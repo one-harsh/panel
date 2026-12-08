@@ -1,0 +1,113 @@
+# https://taskfile.dev/usage/
+#
+# Panel's task runner. Every command CI runs is a task here, so what runs
+# locally is what gates a merge.
+
+version: 3
+
+vars:
+  GO_TEST_FLAGS: -race -count=1
+  # --match 'v*' skips rolling tags; with no v* tag describe falls back to the
+  # short SHA. A tag name is untrusted text, so anything outside the describe
+  # character set collapses to "dev" before it can reach a command line.
+  VERSION:
+    sh: git describe --tags --match 'v*' --always --dirty 2>/dev/null | grep -E '^[A-Za-z0-9._-]+$' || echo dev
+  GOLANGCI_LINT_VERSION: v2.11.4
+
+tasks:
+  default:
+    desc: Format, then run everything CI runs
+    cmds:
+      - task: format
+      - task: ci
+
+  ci:
+    desc: Everything CI runs, in CI's order
+    cmds:
+      - task: lint
+      - task: test
+      - task: build
+
+  lint:
+    desc: Run every static check (gofmt, go vet, golangci-lint)
+    cmds:
+      - task: format:check
+      - task: vet
+      - task: lint:golangci
+
+  format:
+    desc: Format the code with gofmt -s -w
+    cmds:
+      - gofmt -s -w .
+
+  format:check:
+    desc: Fail if any file would be reformatted
+    cmds:
+      - |
+        diff=$(gofmt -s -l .)
+        if [ -n "$diff" ]; then
+          echo "gofmt -s found issues:"
+          echo "$diff"
+          exit 1
+        fi
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  lint:golangci:
+    desc: "Run golangci-lint v2 (go run, pinned; must match .golangci.yml v2)"
+    cmds:
+      - sh -c 'go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
+    env:
+      GOLANGCI_LINT_VERSION: '{{.GOLANGCI_LINT_VERSION}}'
+
+  test:
+    desc: Run every test lane (unit, then integration)
+    cmds:
+      - task: test:unit
+      - task: test:integration
+
+  test:unit:
+    desc: Run unit tests (every package outside the integration harness)
+    cmds:
+      - go test {{.GO_TEST_FLAGS}} $(go list ./... | grep -v /internal/integration_test)
+
+  test:integration:
+    desc: Run integration scenarios end to end through real orchestration
+    cmds:
+      - go test {{.GO_TEST_FLAGS}} -timeout 15m ./internal/integration_test/...
+
+  build:
+    desc: Compile-check the whole module, then build the binary
+    cmds:
+      - task: build:check
+      - task: build:panel
+
+  build:check:
+    desc: Compile-check the whole module (no artifacts)
+    cmds:
+      - CGO_ENABLED=0 go build ./...
+
+  build:panel:
+    desc: Build the panel binary into bin/
+    cmds:
+      - mkdir -p bin
+      - CGO_ENABLED=0 go build -ldflags "-X main.version={{.VERSION}}" -o bin/panel ./cmd/panel
+
+  run:
+    desc: Build panel and run it (pass arguments after --)
+    deps: [build:panel]
+    cmds:
+      - ./bin/panel {{.CLI_ARGS}}
+
+  tidy:
+    desc: Tidy module dependencies
+    cmds:
+      - go mod tidy
+
+  clean:
+    desc: Remove build artifacts
+    cmds:
+      - rm -rf bin/

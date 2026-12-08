@@ -103,7 +103,7 @@ The Taskfile exists so execution is identical everywhere. **If a `task` target e
 
 ## Nil handling is a production contract (binding)
 
-Production code does not add nil guards to make tests easier to construct. A nil guard is valid only where legitimate production wiring or input can produce nil and the behavior under nil is part of the production contract. Required collaborators are passed explicitly; tests supply them with a real fixture or a generated mock. No `if dep == nil { dep = default }` fallbacks to paper over incomplete tests.
+Production code does not add nil guards to make tests easier to construct. A nil guard is valid only where legitimate production wiring or input can produce nil and the behavior under nil is part of the production contract. Required collaborators are passed explicitly; tests supply them as mockery mocks. No `if dep == nil { dep = default }` fallbacks to paper over incomplete tests.
 
 ## Logging supersedes commenting (binding)
 
@@ -120,8 +120,9 @@ If a statement is about runtime — what the code does, what value flowed, which
 
 **Unit tests protect Panel's commitments** — the invariants, the review model's rules, the Gate's verdicts, the Convener's checks, contracts callers depend on. They are not a conformance suite for git, the code host's API or the model provider. Decision test: if this test failed, would it mean we broke a Panel rule, or that an external system changed? Only the first is a unit test.
 
-- **Mock the external seams** — the model provider, the surface, the repository reader, the sandbox — with generated mocks, never hand-rolled stubs.
+- **Mocks come from mockery. Always.** Every mock is generated from `.mockery.yaml`. Never hand-write a mock, stub or fake, however small it would be.
+- **A unit test tests its own package, and nothing else.** Every collaborator the package depends on — internal or external — is a mockery mock. Never construct a real dependency so the test "exercises it for real": that is an integration test wearing a unit test's name, and it fails for another package's reasons. Behavior that spans packages is proven by an integration scenario, not by a unit test that reaches through.
 - **The Gate is tested exhaustively.** Every verdict, its precedence, and every condition listed as a reason. Its inputs are plain data, so this needs no model.
-- **Integration tests ship with the feature.** A change that adds or alters observable behavior — what a review publishes, how a re-review reconciles, how a conversation closes a finding — ships a scenario that drives a review end to end with a scripted model and a fake surface, and asserts on the artifact and on what was published.
+- **Integration tests ship with the feature.** A change that adds or alters observable behavior — what a review publishes, how a re-review reconciles, how a conversation closes a finding — ships a scenario that drives a review end to end through real orchestration, with only the outermost seams — the model provider and the surface — mocked by mockery, and asserts on the artifact and on what was published.
 - **Conformance runs against a real model.** Changes to what reaches the model — context assembly, prompts, tools, the provider seam — run the conformance lane before review, and the description states that it was run, its result, and its token usage.
 - **Git fixtures never sign.** A test that runs git passes signing-disabled flags and a fixed identity on every invocation.

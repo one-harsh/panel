@@ -1,0 +1,55 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/one-harsh/panel
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - misspell
+    - unconvert
+    - bodyclose
+    - contextcheck
+    - nilerr
+    - errorlint
+    - depguard
+  settings:
+    depguard:
+      rules:
+        logging:
+          files:
+            - "!**/internal/logging/**"
+          deny:
+            - pkg: github.com/one-harsh/context-logging
+              desc: log through internal/logging, which owns the field keys
+            - pkg: go.uber.org/zap
+              desc: log through internal/logging
+            - pkg: log$
+              desc: log through internal/logging
+            - pkg: log/slog
+              desc: log through internal/logging
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck

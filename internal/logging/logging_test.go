@@ -1,0 +1,59 @@
+package logging
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/one-harsh/context-logging/loggingtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/review"
+)
+
+func TestReview_IdentityBoundOnceReachesEveryLine(t *testing.T) {
+	var out bytes.Buffer
+	logger, err := New(Config{Output: &out, Version: "v1.2.3"})
+	require.NoError(t, err)
+
+	ctx := Bind(context.Background(), Review(review.Change{
+		Repository: "acme/widgets",
+		Standing:   review.Standing{Head: "h1", MergeBase: "m1", Target: "main"},
+	})...)
+	logger.WithContext(ctx).Info("review started")
+
+	entry := loggingtest.LastEntryFromBytes(t, out.Bytes())
+	assert.Equal(t, "panel", entry["service"])
+	assert.Equal(t, "v1.2.3", entry["version"])
+	assert.Equal(t, "acme/widgets", entry[KeyRepository])
+	assert.Equal(t, "h1", entry[KeyHeadRevision])
+	assert.Equal(t, "m1", entry[KeyMergeBase])
+	assert.Equal(t, "main", entry[KeyTarget])
+}
+
+func TestFields_LandUnderPanelsKeys(t *testing.T) {
+	var out bytes.Buffer
+	logger, err := New(Config{Output: &out})
+	require.NoError(t, err)
+
+	logger.Background().Error("specialist failed",
+		BaseRevision("b1"),
+		Persona("specialist"),
+		Lens(review.LensSecurity),
+		Partition("p1"),
+		Finding("f1"),
+		Outcome(review.OutcomeIncomplete),
+		Error(errors.New("budget exhausted")),
+	)
+
+	entry := loggingtest.LastEntryFromBytes(t, out.Bytes())
+	assert.Equal(t, "b1", entry[KeyBaseRevision])
+	assert.Equal(t, "specialist", entry[KeyPersona])
+	assert.Equal(t, "security", entry[KeyLens])
+	assert.Equal(t, "p1", entry[KeyPartition])
+	assert.Equal(t, "f1", entry[KeyFinding])
+	assert.Equal(t, "incomplete", entry[KeyOutcome])
+	assert.Equal(t, "budget exhausted", entry["error"])
+}

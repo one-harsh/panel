@@ -1,0 +1,25 @@
+.claude/
+.cursor/
+.codex/
+tmp/
+.DS_Store
+
+# Build artifacts
+/bin/
+/dist/
+/panel
+*.exe
+*.test
+*.out
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local env overrides (secrets — never commit)
+.env
+
+# Panel runtime state (local dev): artifacts, transcripts
+.panel/
