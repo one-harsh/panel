@@ -8,7 +8,7 @@ import "github.com/one-harsh/panel/internal/review"
 func Decide(findings []review.Finding, risks []review.RiskFlag, coverage review.Coverage) review.Verdict {
 	openBlocking, openAny := false, false
 	for _, finding := range findings {
-		if !finding.Open() {
+		if finding.Closure != nil {
 			continue
 		}
 		openAny = true
@@ -24,7 +24,7 @@ func Decide(findings []review.Finding, risks []review.RiskFlag, coverage review.
 	if len(risks) > 0 {
 		holds = append(holds, review.OutcomeNeedsPerson)
 	}
-	if !coverage.Complete() {
+	if len(coverage.Shortfalls) > 0 {
 		holds = append(holds, review.OutcomeIncomplete)
 	}
 

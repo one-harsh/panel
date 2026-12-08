@@ -8,21 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestHighest_AMergeNeverSoftensASeverity(t *testing.T) {
-	assert.Equal(t, SeverityBlocking, Highest(SeverityBlocking, SeverityAdvisory))
-	assert.Equal(t, SeverityBlocking, Highest(SeverityAdvisory, SeverityBlocking))
-	assert.Equal(t, SeverityBlocking, Highest(SeverityBlocking, SeverityBlocking))
-	assert.Equal(t, SeverityAdvisory, Highest(SeverityAdvisory, SeverityAdvisory))
-}
-
-func TestFinding_OpenUntilClosedWithACause(t *testing.T) {
-	finding := Finding{ID: "f1", Severity: SeverityBlocking}
-	assert.True(t, finding.Open())
-
-	finding.Closure = &Closure{Cause: ClosureAccepted, By: "author"}
-	assert.False(t, finding.Open())
-}
-
 // A review binds to head, merge base and target together: a retarget is a
 // change that moved, the same as a push.
 func TestStanding_AnyOfTheThreeMovingIsADifferentStanding(t *testing.T) {
@@ -32,11 +17,6 @@ func TestStanding_AnyOfTheThreeMovingIsADifferentStanding(t *testing.T) {
 	assert.NotEqual(t, reviewed, Standing{Head: "h2", MergeBase: "m1", Target: "main"})
 	assert.NotEqual(t, reviewed, Standing{Head: "h1", MergeBase: "m2", Target: "main"})
 	assert.NotEqual(t, reviewed, Standing{Head: "h1", MergeBase: "m1", Target: "release"})
-}
-
-func TestCoverage_CompleteOnlyWithNoShortfall(t *testing.T) {
-	assert.True(t, Coverage{}.Complete())
-	assert.False(t, Coverage{Shortfalls: []Shortfall{{Partition: "p1", Reason: "budget exhausted"}}}.Complete())
 }
 
 // The artifact is a contract: an open finding carries no closure, and a

@@ -34,8 +34,6 @@ type Coverage struct {
 	Shortfalls []Shortfall `json:"shortfalls,omitempty"`
 }
 
-func (c Coverage) Complete() bool { return len(c.Shortfalls) == 0 }
-
 type Outcome string
 
 // The outcomes, in the order of precedence the Gate applies.

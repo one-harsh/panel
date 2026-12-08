@@ -10,15 +10,6 @@ const (
 	SeverityAdvisory Severity = "advisory"
 )
 
-// Highest returns the more severe of two severities: a merged finding takes
-// the highest severity among those merged, so a merge never softens one.
-func Highest(a, b Severity) Severity {
-	if a == SeverityBlocking || b == SeverityBlocking {
-		return SeverityBlocking
-	}
-	return SeverityAdvisory
-}
-
 type AnchorKind string
 
 const (
@@ -91,5 +82,3 @@ type Finding struct {
 	RecursOf FindingID `json:"recurs_of,omitempty"`
 	Closure  *Closure  `json:"closure,omitempty"`
 }
-
-func (f Finding) Open() bool { return f.Closure == nil }
