@@ -1,6 +1,8 @@
 package logging
 
 import (
+	"time"
+
 	contextlogging "github.com/one-harsh/context-logging"
 
 	"github.com/one-harsh/panel/internal/review"
@@ -17,6 +19,8 @@ const (
 	KeyPartition    = "partition"
 	KeyFinding      = "finding"
 	KeyOutcome      = "outcome"
+	KeyGitCommand   = "git_command"
+	KeyDuration     = "duration"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -52,6 +56,14 @@ func Finding(id review.FindingID) Field {
 
 func Outcome(outcome review.Outcome) Field {
 	return contextlogging.StringField(KeyOutcome, string(outcome))
+}
+
+func GitCommand(name string) Field {
+	return contextlogging.StringField(KeyGitCommand, name)
+}
+
+func Duration(elapsed time.Duration) Field {
+	return contextlogging.DurationField(KeyDuration, elapsed)
 }
 
 func Error(err error) Field {

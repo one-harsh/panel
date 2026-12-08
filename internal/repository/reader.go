@@ -12,9 +12,6 @@ type Match struct {
 	Text string
 }
 
-// Reader reads at named revisions and never the working directory: what a
-// persona reads is what the change contains, and a path cannot leave the
-// repository.
 type Reader interface {
 	Resolve(ctx context.Context, ref string) (review.Revision, error)
 	MergeBase(ctx context.Context, head, target review.Revision) (review.Revision, error)

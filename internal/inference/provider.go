@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 )
 
-// One model request per call, and no tools run here: the caller runs what
-// the model asked for. Nothing names a model provider, so a second one is a
-// translation behind this interface.
 type Provider interface {
 	Complete(ctx context.Context, request Request) (Response, error)
 }

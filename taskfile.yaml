@@ -31,7 +31,7 @@ tasks:
   ci:test:
     desc: Run the test pipeline for CI
     cmds:
-      - task: test:unit
+      - task: test:cover
       - task: test:integration
 
   ci:lint:
@@ -110,6 +110,26 @@ tasks:
     cmds:
       - go test {{.GO_TEST_FLAGS}} $(go list ./... | grep -v /internal/integration_test)
 
+  test:cover:
+    desc: Unit-test coverage of hand-written code, gated at MIN_COVERAGE
+    vars:
+      MIN_COVERAGE: "85"
+      # Left out of the figure: generated mocks, test files, package
+      # descriptions, and the integration harness.
+      EXCLUDE_RE: '/mock_[^/]+\.go:|_test\.go:|/doc\.go:|/internal/integration_test/'
+    cmds:
+      - |
+        PKGS=$(go list ./... | grep -v /internal/integration_test)
+        go test {{.GO_TEST_FLAGS}} -coverprofile=coverage.out -covermode=atomic $PKGS
+        grep -Ev '{{.EXCLUDE_RE}}' coverage.out > coverage.filtered.out
+        echo
+        echo "=== Per-function coverage (hand-written code) ==="
+        go tool cover -func=coverage.filtered.out | awk '/^total:/ {next} {print}'
+        TOTAL=$(go tool cover -func=coverage.filtered.out | awk '/^total:/ {gsub("%",""); print $NF}')
+        echo
+        printf "Total: %s%% (gate: %s%%)\n" "$TOTAL" "{{.MIN_COVERAGE}}"
+        awk -v t="$TOTAL" -v m="{{.MIN_COVERAGE}}" 'BEGIN { if (t+0 < m+0) { print "FAIL: coverage below gate"; exit 1 } print "OK"; exit 0 }'
+
   test:integration:
     desc: Run integration scenarios end to end through real orchestration
     cmds:
@@ -146,4 +166,4 @@ tasks:
   clean:
     desc: Remove build artifacts
     cmds:
-      - rm -rf bin/
+      - rm -rf bin/ coverage.out coverage.filtered.out

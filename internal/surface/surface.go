@@ -26,8 +26,6 @@ type Publication struct {
 	Threads []Thread
 }
 
-// Implementations of Surface are the only code that knows a particular code
-// host.
 type Surface interface {
 	Capabilities() Capabilities
 	Publish(ctx context.Context, publication Publication) error

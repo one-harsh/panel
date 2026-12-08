@@ -1,0 +1,261 @@
+package scenarios
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/integration_test"
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/repository"
+	"github.com/one-harsh/panel/internal/review"
+)
+
+const mainGo = "package main\n\nfunc main() {\n\tprintln(\"one\")\n}\n"
+
+func changeUnderReview(t *testing.T) (*integration_test.Repository, review.Revision) {
+	t.Helper()
+	fixture := integration_test.NewRepository(t)
+	fixture.Write("main.go", mainGo)
+	fixture.Write("old.go", "package main\n")
+	fixture.Write("before.go", "package main\n\nvar renamed = true\n")
+	fixture.Write("logo.bin", "\x00\x01\x02")
+	fixture.Write("docs/guide.md", "# Guide\n")
+	fixture.Write("near.txt", "a\nb\nc\nd\ne\n")
+	forkedAt := fixture.Commit("base")
+
+	fixture.Git("checkout", "--quiet", "-b", "change")
+	fixture.Write("main.go", "package main\n\nfunc main() {\n\tprintln(\"two\")\n}\n")
+	fixture.Git("rm", "--quiet", "old.go")
+	fixture.Git("mv", "before.go", "after.go")
+	fixture.Write("logo.bin", "\x00\x03\x04")
+	fixture.Write("my notes.txt", "a note\n")
+	fixture.Write("café.txt", "un café\n")
+	fixture.Write("odd\nname.txt", "needle\n")
+	fixture.Write("near.txt", "A\nb\nc\nD\ne\n")
+	fixture.Commit("the change")
+
+	fixture.Git("checkout", "--quiet", "main")
+	fixture.Write("unrelated.go", "package main\n")
+	fixture.Commit("the target moves on")
+
+	return fixture, review.Revision(forkedAt)
+}
+
+func TestRepositoryReads_AChangeIsItsHeadAgainstTheMergeBase(t *testing.T) {
+	fixture, forkedAt := changeUnderReview(t)
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+
+	head, err := reader.Resolve(ctx, "change")
+	require.NoError(t, err)
+	target, err := reader.Resolve(ctx, "main")
+	require.NoError(t, err)
+
+	mergeBase, err := reader.MergeBase(ctx, head, target)
+	require.NoError(t, err)
+	assert.Equal(t, forkedAt, mergeBase)
+	assert.NotEqual(t, target, mergeBase)
+
+	hunks, err := reader.Hunks(ctx, mergeBase, head)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []review.Hunk{
+		{Path: "main.go", OldStart: 4, OldLines: 1, NewStart: 4, NewLines: 1},
+		{Path: "old.go", OldStart: 1, OldLines: 1},
+		{Path: "after.go"},
+		{Path: "logo.bin"},
+		{Path: "my notes.txt", NewStart: 1, NewLines: 1},
+		{Path: "café.txt", NewStart: 1, NewLines: 1},
+		{Path: "odd\nname.txt", NewStart: 1, NewLines: 1},
+		{Path: "near.txt", OldStart: 1, OldLines: 1, NewStart: 1, NewLines: 1},
+		{Path: "near.txt", OldStart: 4, OldLines: 1, NewStart: 4, NewLines: 1},
+	}, hunks)
+
+	diff, err := reader.Diff(ctx, mergeBase, head, []string{"main.go"})
+	require.NoError(t, err)
+	assert.Contains(t, diff, "+++ b/main.go")
+	assert.NotContains(t, diff, "old.go")
+}
+
+func TestRepositoryReads_FilesAreReadAtARevisionNotFromTheWorkingDirectory(t *testing.T) {
+	fixture, forkedAt := changeUnderReview(t)
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+	head, err := reader.Resolve(ctx, "change")
+	require.NoError(t, err)
+
+	atHead, err := reader.File(ctx, head, "main.go")
+	require.NoError(t, err)
+	assert.Contains(t, string(atHead), `println("two")`)
+
+	atBase, err := reader.File(ctx, forkedAt, "main.go")
+	require.NoError(t, err)
+	assert.Equal(t, mainGo, string(atBase))
+
+	_, err = reader.File(ctx, head, "old.go")
+	assert.ErrorIs(t, err, repository.ErrNotFound)
+
+	for _, directory := range []string{"docs", "docs/"} {
+		_, err = reader.File(ctx, head, directory)
+		assert.ErrorIs(t, err, repository.ErrNotAFile, directory)
+	}
+
+	_, err = reader.File(ctx, head, "../outside.txt")
+	assert.Error(t, err)
+}
+
+func TestRepositoryReads_ListingAndSearching(t *testing.T) {
+	fixture, _ := changeUnderReview(t)
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+	head, err := reader.Resolve(ctx, "change")
+	require.NoError(t, err)
+
+	root, err := reader.List(ctx, head, "")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"after.go", "café.txt", "docs/", "logo.bin", "main.go", "my notes.txt", "near.txt", "odd\nname.txt"}, root)
+
+	docs, err := reader.List(ctx, head, "docs")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"docs/guide.md"}, docs)
+
+	_, err = reader.List(ctx, head, "nowhere")
+	assert.ErrorIs(t, err, repository.ErrNotFound)
+
+	matches, err := reader.Search(ctx, head, `println\("two"\)`)
+	require.NoError(t, err)
+	assert.Equal(t, []repository.Match{{Path: "main.go", Line: 4, Text: "\tprintln(\"two\")"}}, matches)
+
+	needles, err := reader.Search(ctx, head, "^needle$")
+	require.NoError(t, err)
+	assert.Equal(t, []repository.Match{{Path: "odd\nname.txt", Line: 1, Text: "needle"}}, needles)
+
+	none, err := reader.Search(ctx, head, "no such text anywhere")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+
+	_, err = reader.Search(ctx, head, "(")
+	assert.Error(t, err)
+}
+
+func TestRepositoryReads_UnrelatedHistoriesHaveNoMergeBase(t *testing.T) {
+	fixture, forkedAt := changeUnderReview(t)
+	fixture.Git("checkout", "--quiet", "--orphan", "elsewhere")
+	orphan := fixture.Commit("unrelated history")
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+
+	_, err := reader.MergeBase(t.Context(), review.Revision(orphan), forkedAt)
+
+	assert.ErrorIs(t, err, repository.ErrNoMergeBase)
+}
+
+func TestRepositoryReads_ARefThatNamesNothingIsAnError(t *testing.T) {
+	fixture, _ := changeUnderReview(t)
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+
+	_, err := reader.Resolve(t.Context(), "no-such-branch")
+
+	assert.ErrorIs(t, err, repository.ErrUnknownRef)
+}
+
+// Nothing is silently lost.
+func TestRepositoryReads_TheRepositorysOwnDiffSettingsHideNothing(t *testing.T) {
+	fixture, forkedAt := changeUnderReview(t)
+	fixture.Git("config", "diff.interHunkContext", "5")
+	fixture.Git("config", "diff.suppressBlankEmpty", "true")
+	fixture.Git("config", "diff.noprefix", "true")
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	head, err := reader.Resolve(t.Context(), "change")
+	require.NoError(t, err)
+
+	hunks, err := reader.Hunks(t.Context(), forkedAt, head)
+
+	require.NoError(t, err)
+	paths := map[string]bool{}
+	for _, hunk := range hunks {
+		paths[hunk.Path] = true
+	}
+	assert.Len(t, paths, 8)
+	assert.Contains(t, hunks, review.Hunk{Path: "near.txt", OldStart: 4, OldLines: 1, NewStart: 4, NewLines: 1})
+}
+
+func TestRepositoryReads_AnInheritedGitDirectoryDoesNotRedirectTheRead(t *testing.T) {
+	t.Setenv("GIT_DIR", t.TempDir())
+	t.Setenv("GIT_WORK_TREE", t.TempDir())
+
+	fixture, forkedAt := changeUnderReview(t)
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+
+	content, err := reader.File(t.Context(), forkedAt, "main.go")
+
+	require.NoError(t, err)
+	assert.Equal(t, mainGo, string(content))
+}
+
+// A change cannot rewrite the rules it is reviewed under.
+func TestRepositoryReads_AChangeCannotMarkItsOwnFilesAsNotToBeShown(t *testing.T) {
+	fixture := integration_test.NewRepository(t)
+	fixture.Write(".gitattributes", "lock.txt -diff\n")
+	fixture.Write("lock.txt", "one\n")
+	forkedAt := review.Revision(fixture.Commit("base"))
+	fixture.Write(".gitattributes", "lock.txt -diff\nhidden.txt -diff\n")
+	fixture.Write("hidden.txt", "needle\n")
+	fixture.Write("lock.txt", "two\n")
+	head := review.Revision(fixture.Commit("the change, checked out as a review would have it"))
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+
+	hunks, err := reader.Hunks(ctx, forkedAt, head)
+	require.NoError(t, err)
+	assert.Contains(t, hunks, review.Hunk{Path: "hidden.txt", NewStart: 1, NewLines: 1})
+	assert.Contains(t, hunks, review.Hunk{Path: "lock.txt"}, "what the repository already marked stays marked")
+
+	diff, err := reader.Diff(ctx, forkedAt, head, []string{"hidden.txt"})
+	require.NoError(t, err)
+	assert.Contains(t, diff, "+needle")
+
+	matches, err := reader.Search(ctx, head, "needle")
+	require.NoError(t, err)
+	assert.Equal(t, []repository.Match{{Path: "hidden.txt", Line: 1, Text: "needle"}}, matches)
+}
+
+func TestRepositoryReads_ARevisionIsNeverReadAsAnOption(t *testing.T) {
+	fixture, forkedAt := changeUnderReview(t)
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+	written := filepath.Join(t.TempDir(), "written-by-an-option")
+	hostile := review.Revision("--output=" + written)
+
+	_, err := reader.Hunks(ctx, hostile, forkedAt)
+	assert.Error(t, err)
+	_, err = reader.Diff(ctx, forkedAt, hostile, nil)
+	assert.Error(t, err)
+	_, err = reader.MergeBase(ctx, hostile, forkedAt)
+	assert.Error(t, err)
+	_, err = reader.File(ctx, hostile, "main.go")
+	assert.Error(t, err)
+	_, err = reader.List(ctx, hostile, "")
+	assert.Error(t, err)
+	_, err = reader.Search(ctx, hostile, "main")
+	assert.Error(t, err)
+
+	assert.NoFileExists(t, written)
+}
+
+func TestRepositoryReads_AShallowCloneSaysSoWhenAskedForTheMergeBase(t *testing.T) {
+	fixture, _ := changeUnderReview(t)
+	shallow := t.TempDir()
+	fixture.Git("clone", "--quiet", "--depth=1", "--no-single-branch", "file://"+fixture.Dir, shallow)
+	reader := repository.NewGit(shallow, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+	head, err := reader.Resolve(ctx, "origin/change")
+	require.NoError(t, err)
+	target, err := reader.Resolve(ctx, "origin/main")
+	require.NoError(t, err)
+
+	_, err = reader.MergeBase(ctx, head, target)
+
+	assert.ErrorIs(t, err, repository.ErrTooShallow)
+}

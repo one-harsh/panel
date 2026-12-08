@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/one-harsh/context-logging/loggingtest"
 	"github.com/stretchr/testify/assert"
@@ -45,6 +46,8 @@ func TestFields_LandUnderPanelsKeys(t *testing.T) {
 		Partition("p1"),
 		Finding("f1"),
 		Outcome(review.OutcomeIncomplete),
+		GitCommand("diff"),
+		Duration(time.Second),
 		Error(errors.New("budget exhausted")),
 	)
 
@@ -55,5 +58,7 @@ func TestFields_LandUnderPanelsKeys(t *testing.T) {
 	assert.Equal(t, "p1", entry[KeyPartition])
 	assert.Equal(t, "f1", entry[KeyFinding])
 	assert.Equal(t, "incomplete", entry[KeyOutcome])
+	assert.Equal(t, "diff", entry[KeyGitCommand])
+	assert.Contains(t, entry, KeyDuration)
 	assert.Equal(t, "budget exhausted", entry["error"])
 }

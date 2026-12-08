@@ -1,0 +1,264 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/review"
+)
+
+var (
+	ErrNotFound    = errors.New("repository: no such path at that revision")
+	ErrUnknownRef  = errors.New("repository: ref names no commit")
+	ErrNotAFile    = errors.New("repository: path is not a file")
+	ErrNoMergeBase = errors.New("repository: revisions share no ancestor")
+	ErrTooShallow  = errors.New("repository: the clone is too shallow to find where the change forked")
+)
+
+const (
+	emptyTreeSHA1   = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+	emptyTreeSHA256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+)
+
+// A revision that begins with a dash must never be read as an option.
+const noMoreOptions = "--end-of-options"
+
+const (
+	noMatch       = 1
+	treeEntryType = "tree"
+	blobEntryType = "blob"
+)
+
+// Literal pathspecs keep a path that holds a glob character meaning itself,
+// and unquoted paths keep non-ASCII names readable in git's output.
+var everyCommand = []string{"--no-pager", "--literal-pathspecs", "-c", "core.quotePath=false"}
+
+// A user's own diff configuration must not change what Panel parses.
+var everyDiff = []string{
+	"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/",
+	"--ignore-submodules=none", "--submodule=short",
+}
+
+type Git struct {
+	dir    string
+	runner Runner
+	logger *logging.Logger
+}
+
+func NewGit(dir string, runner Runner, logger *logging.Logger) *Git {
+	return &Git{dir: dir, runner: runner, logger: logger}
+}
+
+func (g *Git) run(ctx context.Context, log *logging.BoundLogger, args ...string) ([]byte, error) {
+	return g.execute(ctx, log, everyCommand, args)
+}
+
+func (g *Git) runReadingAttributesAt(ctx context.Context, log *logging.BoundLogger, tree string, args ...string) ([]byte, error) {
+	return g.execute(ctx, log, append(slices.Clone(everyCommand), "--attr-source="+tree), args)
+}
+
+func (g *Git) execute(ctx context.Context, log *logging.BoundLogger, global, args []string) ([]byte, error) {
+	started := time.Now()
+	out, err := g.runner.Run(ctx, g.dir, append(slices.Clone(global), args...)...)
+	log.Debug("git read", logging.GitCommand(args[0]), logging.Duration(time.Since(started)))
+	return out, err
+}
+
+func exitedWith(err error, code int) bool {
+	var exit *ExitError
+	return errors.As(err, &exit) && exit.Code == code
+}
+
+func (g *Git) Resolve(ctx context.Context, ref string) (review.Revision, error) {
+	log := g.logger.WithContext(ctx)
+	out, err := g.run(ctx, log, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+	if exitedWith(err, noMatch) {
+		return "", fmt.Errorf("%w: %q", ErrUnknownRef, ref)
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve %q: %w", ref, err)
+	}
+	return review.Revision(strings.TrimSpace(string(out))), nil
+}
+
+func (g *Git) MergeBase(ctx context.Context, head, target review.Revision) (review.Revision, error) {
+	log := g.logger.WithContext(ctx)
+	out, err := g.run(ctx, log, "merge-base", noMoreOptions, string(head), string(target))
+	if exitedWith(err, noMatch) {
+		// A clone cut short has no common ancestor to find either, and git
+		// answers the same way for both.
+		shallow, err := g.run(ctx, log, "rev-parse", "--is-shallow-repository")
+		if err != nil {
+			return "", fmt.Errorf("merge base of %s and %s: %w", head, target, err)
+		}
+		if strings.TrimSpace(string(shallow)) == "true" {
+			return "", fmt.Errorf("%w: %s and %s", ErrTooShallow, head, target)
+		}
+		return "", fmt.Errorf("%w: %s and %s", ErrNoMergeBase, head, target)
+	}
+	if err != nil {
+		return "", fmt.Errorf("merge base of %s and %s: %w", head, target, err)
+	}
+	return review.Revision(strings.TrimSpace(string(out))), nil
+}
+
+func (g *Git) Hunks(ctx context.Context, from, to review.Revision) ([]review.Hunk, error) {
+	log := g.logger.WithContext(ctx)
+	// A change cannot rewrite the rules it is reviewed under: git's attributes
+	// are read from the older side, so a change cannot mark its own files as
+	// not to be shown.
+	out, err := g.runReadingAttributesAt(ctx, log, string(from),
+		append(slices.Clone(everyDiff), "--unified=0", "--inter-hunk-context=0", noMoreOptions, string(from), string(to), "--")...)
+	if err != nil {
+		return nil, fmt.Errorf("hunks of %s against %s: %w", to, from, err)
+	}
+	return parseHunks(string(out))
+}
+
+func (g *Git) Diff(ctx context.Context, from, to review.Revision, paths []string) (string, error) {
+	log := g.logger.WithContext(ctx)
+	args := append(slices.Clone(everyDiff), noMoreOptions, string(from), string(to), "--")
+	out, err := g.runReadingAttributesAt(ctx, log, string(from), append(args, paths...)...)
+	if err != nil {
+		return "", fmt.Errorf("diff of %s against %s: %w", to, from, err)
+	}
+	return string(out), nil
+}
+
+func (g *Git) File(ctx context.Context, at review.Revision, path string) ([]byte, error) {
+	if path == "" {
+		return nil, fmt.Errorf("%w: the repository's root", ErrNotAFile)
+	}
+	// Asked for a directory with its slash, git lists what is inside, and a
+	// directory holding one file would be read as that file.
+	if strings.HasSuffix(path, "/") {
+		return nil, fmt.Errorf("%w: %s at %s", ErrNotAFile, path, at)
+	}
+	log := g.logger.WithContext(ctx)
+
+	// Whether the path exists is asked first and answered by empty output, so
+	// a path that is not there is never confused with a read that failed.
+	listed, err := g.run(ctx, log, "ls-tree", "-z", "--full-tree", noMoreOptions, string(at), "--", path)
+	if err != nil {
+		return nil, fmt.Errorf("file %s at %s: %w", path, at, err)
+	}
+	entries, err := parseTree(string(listed))
+	if err != nil {
+		return nil, fmt.Errorf("file %s at %s: %w", path, at, err)
+	}
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("%w: %s at %s", ErrNotFound, path, at)
+	}
+	if len(entries) != 1 || entries[0].kind != blobEntryType {
+		return nil, fmt.Errorf("%w: %s at %s", ErrNotAFile, path, at)
+	}
+
+	content, err := g.run(ctx, log, "cat-file", blobEntryType, entries[0].object)
+	if err != nil {
+		return nil, fmt.Errorf("file %s at %s: %w", path, at, err)
+	}
+	return content, nil
+}
+
+func (g *Git) List(ctx context.Context, at review.Revision, dir string) ([]string, error) {
+	log := g.logger.WithContext(ctx)
+	args := []string{"ls-tree", "-z", "--full-tree", noMoreOptions, string(at)}
+	if dir != "" {
+		args = append(args, "--", strings.TrimSuffix(dir, "/")+"/")
+	}
+	listed, err := g.run(ctx, log, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list %q at %s: %w", dir, at, err)
+	}
+	entries, err := parseTree(string(listed))
+	if err != nil {
+		return nil, fmt.Errorf("list %q at %s: %w", dir, at, err)
+	}
+	// Git keeps no empty directories, so nothing listed under a named
+	// directory means the directory is not there.
+	if len(entries) == 0 && dir != "" {
+		return nil, fmt.Errorf("%w: %s at %s", ErrNotFound, dir, at)
+	}
+
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.kind == treeEntryType {
+			entry.path += "/"
+		}
+		names = append(names, entry.path)
+	}
+	return names, nil
+}
+
+func (g *Git) Search(ctx context.Context, at review.Revision, pattern string) ([]Match, error) {
+	log := g.logger.WithContext(ctx)
+	// A search has no older side to take attributes from, so it takes none:
+	// whether a file is searched depends on its content, never on a mark the
+	// change could add.
+	out, err := g.runReadingAttributesAt(ctx, log, emptyTree(at),
+		"grep", "--no-color", "-n", "-I", "-z", "-E", "-e", pattern, noMoreOptions, string(at), "--")
+	if exitedWith(err, noMatch) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("search %q at %s: %w", pattern, at, err)
+	}
+
+	var matches []Match
+	for rest := string(out); rest != ""; {
+		// A path may hold a newline, so a match is read field by field up to
+		// each NUL, and only its text runs to the end of the line.
+		name, afterName, named := strings.Cut(rest, "\x00")
+		line, afterLine, numbered := strings.Cut(afterName, "\x00")
+		if !named || !numbered {
+			return nil, fmt.Errorf("search %q at %s: unexpected line %q", pattern, at, rest)
+		}
+		number, err := strconv.Atoi(line)
+		if err != nil {
+			return nil, fmt.Errorf("search %q at %s: unexpected line number %q", pattern, at, line)
+		}
+		var text string
+		text, rest, _ = strings.Cut(afterLine, "\n")
+		matches = append(matches, Match{
+			Path: strings.TrimPrefix(name, string(at)+":"),
+			Line: number,
+			Text: text,
+		})
+	}
+	return matches, nil
+}
+
+func emptyTree(in review.Revision) string {
+	if len(in) == len(emptyTreeSHA256) {
+		return emptyTreeSHA256
+	}
+	return emptyTreeSHA1
+}
+
+type treeEntry struct {
+	kind   string
+	object string
+	path   string
+}
+
+func parseTree(listed string) ([]treeEntry, error) {
+	var entries []treeEntry
+	for _, record := range strings.Split(listed, "\x00") {
+		if record == "" {
+			continue
+		}
+		meta, path, found := strings.Cut(record, "\t")
+		fields := strings.Fields(meta)
+		if !found || len(fields) != 3 {
+			return nil, fmt.Errorf("unexpected tree entry %q", record)
+		}
+		entries = append(entries, treeEntry{kind: fields[1], object: fields[2], path: path})
+	}
+	return entries, nil
+}
