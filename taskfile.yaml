@@ -22,10 +22,46 @@ tasks:
       - task: ci
 
   ci:
-    desc: Everything CI runs, in CI's order
+    desc: Run the full CI pipeline
+    cmds:
+      - task: ci:test
+      - task: ci:lint
+      - task: ci:build
+
+  ci:test:
+    desc: Run the test pipeline for CI
+    cmds:
+      - task: test:unit
+      - task: test:integration
+
+  ci:lint:
+    desc: Run the lint pipeline for CI
     cmds:
       - task: lint
-      - task: test
+      - task: generate:mocks:check
+
+  generate:mocks:
+    desc: Generate configured mocks for the code using mockery
+    cmds:
+      - find internal/ -type f -name 'mock_*.go' -delete
+      - go tool mockery --config .mockery.yaml
+
+  generate:mocks:check:
+    desc: Verify the generated mocks are current
+    cmds:
+      - |
+        fingerprint() { find internal -type f -name 'mock_*.go' | sort | while read -r f; do echo "$f"; cat "$f"; done | cksum; }
+        before=$(fingerprint)
+        task generate:mocks
+        after=$(fingerprint)
+        if [ "$before" != "$after" ]; then
+          echo "generated mocks were stale; they have been regenerated"
+          exit 1
+        fi
+
+  ci:build:
+    desc: Run the build pipeline for CI
+    cmds:
       - task: build
 
   lint:

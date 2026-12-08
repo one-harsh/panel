@@ -19,8 +19,8 @@ const (
 	KeyOutcome      = "outcome"
 )
 
-// Review is the identity of one review. A review binds to head, merge base
-// and target together, so the three are never bound apart.
+// A review binds to head, merge base and target together, so the three are
+// never bound apart.
 func Review(change review.Change) []Field {
 	return []Field{
 		contextlogging.StringField(KeyRepository, change.Repository),

@@ -8,8 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A review binds to head, merge base and target together: a retarget is a
-// change that moved, the same as a push.
 func TestStanding_AnyOfTheThreeMovingIsADifferentStanding(t *testing.T) {
 	reviewed := Standing{Head: "h1", MergeBase: "m1", Target: "main"}
 
@@ -19,8 +17,6 @@ func TestStanding_AnyOfTheThreeMovingIsADifferentStanding(t *testing.T) {
 	assert.NotEqual(t, reviewed, Standing{Head: "h1", MergeBase: "m1", Target: "release"})
 }
 
-// The artifact is a contract: an open finding carries no closure, and a
-// closed one carries its cause.
 func TestArtifact_FindingStatusOnTheWire(t *testing.T) {
 	artifact := Artifact{
 		Version: ArtifactVersion,

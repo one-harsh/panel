@@ -1,0 +1,22 @@
+with-expecter: true
+inpackage: true
+dir: "{{.InterfaceDir}}"
+filename: "mock_{{.InterfaceNameSnake}}.go"
+mockname: "Mock{{.InterfaceName}}"
+resolve-type-alias: false
+issue-845-fix: true
+disable-version-string: true
+
+packages:
+  github.com/one-harsh/panel/internal/inference:
+    interfaces:
+      Provider:
+  github.com/one-harsh/panel/internal/repository:
+    interfaces:
+      Reader:
+  github.com/one-harsh/panel/internal/surface:
+    interfaces:
+      Surface:
+  github.com/one-harsh/panel/internal/rules/settings:
+    interfaces:
+      Source:

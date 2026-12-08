@@ -5,7 +5,6 @@ type FindingID string
 type Severity string
 
 const (
-	// SeverityBlocking stands between the change and approval.
 	SeverityBlocking Severity = "blocking"
 	SeverityAdvisory Severity = "advisory"
 )
@@ -18,8 +17,6 @@ const (
 	AnchorChange AnchorKind = "change"
 )
 
-// Anchor is where a finding attaches: changed lines, a changed file, or the
-// change as a whole.
 type Anchor struct {
 	Kind      AnchorKind `json:"kind"`
 	Path      string     `json:"path,omitempty"`
@@ -37,48 +34,36 @@ type Substance struct {
 type ClosureCause string
 
 const (
-	// ClosureFixed: a re-check found the issue no longer holds.
-	ClosureFixed ClosureCause = "fixed"
-	// ClosureWithdrawn: Panel was persuaded by a factual correction that
-	// checked out against the code.
-	ClosureWithdrawn ClosureCause = "withdrawn"
-	// ClosureAccepted: the author explicitly accepted the risk.
-	ClosureAccepted ClosureCause = "accepted"
-	// ClosureResolvedByPerson: someone other than the author resolved its thread.
+	ClosureFixed            ClosureCause = "fixed"
+	ClosureWithdrawn        ClosureCause = "withdrawn"
+	ClosureAccepted         ClosureCause = "accepted"
 	ClosureResolvedByPerson ClosureCause = "resolved_by_person"
 )
 
-// Closure is why a finding stopped being open. A finding closes with exactly
-// one cause.
 type Closure struct {
 	Cause ClosureCause `json:"cause"`
-	// By names who accepted the risk or resolved the thread.
-	By string `json:"by,omitempty"`
-	// Concurs is set only on an acceptance whose reason checked out against
-	// the code or the repository's rules. Rules decide the verdict: an accepted
-	// blocking finding without it raises a risk flag, so an author's word alone
-	// never clears the way to approval.
+	By    string       `json:"by,omitempty"`
+	// Rules decide the verdict: an accepted blocking finding without Panel's
+	// concurrence raises a risk flag, so an author's word alone never clears the
+	// way to approval.
 	Concurs bool `json:"concurs,omitempty"`
 }
 
-// Origin is one finding a merged finding was composed from. A merge keeps
-// each constituent's identity and lens, so each is re-checked by its own lens.
+// A merge keeps each constituent's identity and lens, because every lens
+// that raised a finding re-checks it.
 type Origin struct {
 	ID   FindingID `json:"id"`
 	Lens Lens      `json:"lens"`
 }
 
 type Finding struct {
-	ID        FindingID `json:"id"`
-	Lens      Lens      `json:"lens"`
-	Severity  Severity  `json:"severity"`
-	Anchor    Anchor    `json:"anchor"`
-	Substance Substance `json:"substance"`
-	// Citations is the code the finding rests on, all of which its Specialist
-	// read during the review.
+	ID         FindingID `json:"id"`
+	Lens       Lens      `json:"lens"`
+	Severity   Severity  `json:"severity"`
+	Anchor     Anchor    `json:"anchor"`
+	Substance  Substance `json:"substance"`
 	Citations  []CodeRef `json:"citations"`
 	MergedFrom []Origin  `json:"merged_from,omitempty"`
-	// RecursOf links an issue found again after closing to the earlier finding.
-	RecursOf FindingID `json:"recurs_of,omitempty"`
-	Closure  *Closure  `json:"closure,omitempty"`
+	RecursOf   FindingID `json:"recurs_of,omitempty"`
+	Closure    *Closure  `json:"closure,omitempty"`
 }

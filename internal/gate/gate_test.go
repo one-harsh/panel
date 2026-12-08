@@ -26,7 +26,6 @@ var (
 	aShortfall = review.Shortfall{Partition: "p1", Lens: review.LensSecurity, Reason: "budget exhausted"}
 )
 
-// Every combination of the four conditions the verdict is computed from.
 func TestDecide_EveryCombination(t *testing.T) {
 	type want struct {
 		outcome review.Outcome
@@ -87,8 +86,6 @@ func TestDecide_EveryCombination(t *testing.T) {
 	}
 }
 
-// A closed finding never counts, whatever closed it — including a blocking
-// finding the author accepted.
 func TestDecide_ClosedFindingsDoNotCount(t *testing.T) {
 	causes := []review.ClosureCause{
 		review.ClosureFixed,
@@ -119,8 +116,6 @@ func TestDecide_ClosedBlockingBesideOpenAdvisoryIsApprovable(t *testing.T) {
 	assert.Equal(t, review.OutcomeApprovableWithAdvisories, verdict.Outcome)
 }
 
-// The outcome is always the first entry of what holds, and a shortfall is
-// never reported alongside approvable in either form.
 func TestDecide_OutcomeLeadsAndShortfallIsNeverApprovable(t *testing.T) {
 	for _, blocking := range []bool{false, true} {
 		for _, advisory := range []bool{false, true} {

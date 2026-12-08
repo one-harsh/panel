@@ -2,9 +2,6 @@ package gate
 
 import "github.com/one-harsh/panel/internal/review"
 
-// Decide computes a review's verdict. Rules decide the verdict: the result is
-// a function of the findings, the risk flags and the coverage, and of nothing
-// else.
 func Decide(findings []review.Finding, risks []review.RiskFlag, coverage review.Coverage) review.Verdict {
 	openBlocking, openAny := false, false
 	for _, finding := range findings {

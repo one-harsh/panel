@@ -105,16 +105,27 @@ The Taskfile exists so execution is identical everywhere. **If a `task` target e
 
 Production code does not add nil guards to make tests easier to construct. A nil guard is valid only where legitimate production wiring or input can produce nil and the behavior under nil is part of the production contract. Required collaborators are passed explicitly; tests supply them as mockery mocks. No `if dep == nil { dep = default }` fallbacks to paper over incomplete tests.
 
-## Logging supersedes commenting (binding)
+## Logging supersedes commenting (binding on all code)
 
-If a statement is about runtime — what the code does, what value flowed, which branch was taken, what state was observed — it belongs in a structured log line, not a comment. Identifying fields (review, change, head revision, persona, partition) are bound into the context once at ingress, and one bound logger is reused below that point.
+**Log > Comment. Always.** What the code does at runtime — a value that flowed, a branch taken, a state observed — is never a comment. It is a log line from `internal/logging`, which stays queryable and survives the refactor that would rot a comment.
 
-**The only valid comment** explains *why* a non-obvious constraint forces this exact shape — resting on an invariant, a design point or a prior incident — and names what it rests on.
+**Before writing any comment:**
 
-**Markers** (the sole exception, required where they apply, placed at the exact extension point):
+1. Describes what the code does or what was observed? → **Log it.**
+2. Repeats what a well-named function, variable or type already says, or reads like narration? → **Delete it.**
+3. Explains **why** a non-obvious constraint forces this exact shape, resting on an invariant, a design point or a prior incident? → **The only valid comment.** Keep it short and name what it rests on.
 
-- **`// TODO:`** — deferred work, or something to reconcile with the HLD.
-- **`// HLD-Deviation (<invariant or design point>):`** — code knowingly diverging from the HLD. It names what it diverges from, never a section number. A deviation that would require changing the design is surfaced per *Design drivers*, not left as a marker alone.
+**Where it goes.** On the line whose logic is not straightforward, never hoisted into the function's doc comment. A doc comment is a comment: a declaration gets one only when rule 3 is about the declaration's own shape. What a type or a term *is* belongs in the HLD's vocabulary.
+
+- **Valid** — `// Nothing is silently lost: a review that fell short is never also approvable.` on the branch that enforces it.
+- **Invalid** — `// Closure is why a finding stopped being open.` above `type Closure`.
+
+**How to log.** Bind identifying fields — repository, head revision, merge base, target, persona, partition — into the context with `logging.Bind` once at ingress, and reuse one bound logger below it; extend it with `log.With(...)` rather than calling `logger.WithContext(ctx)` again. `Info` for milestones, `Warn` for recoverable anomalies, `Error` for failures an operator must see.
+
+**Markers** are the sole exception, required where they apply, at the exact extension point:
+
+- **`// TODO:`** — deferred work, or something to reconcile with the HLD. For cross-PR scaffolding, `// TODO(post-#<PR>):`.
+- **`// HLD-Deviation (<invariant or design point>):`** — code knowingly diverging from the HLD. It names what it diverges from, never a section number. A deviation that needs a design change is surfaced per *Design drivers*, not left as a marker alone.
 
 ## Testing
 
