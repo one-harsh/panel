@@ -13,7 +13,9 @@ import (
 	"github.com/one-harsh/panel/internal/logging"
 )
 
-const maxSharedMarks = 4
+// The provider takes four marks: two for the opening, and two for the
+// conversation when another turn may follow.
+const maxSharedMarks = 2
 
 var _ inference.Provider = (*Provider)(nil)
 
@@ -91,7 +93,36 @@ func toParams(request inference.Request) (sdk.MessageNewParams, error) {
 		}
 		params.Messages = append(params.Messages, param)
 	}
+
+	// A request that offers tools may be followed by one that repeats it and
+	// adds a turn. The end of this conversation is marked so that one reuses
+	// it, and so is the end of the previous request's, because the provider
+	// looks back only about twenty blocks from a mark and one turn of parallel
+	// reads can add that many.
+	if len(request.Tools) > 0 {
+		for _, back := range []int{1, 3} {
+			if back <= len(params.Messages) {
+				markEnd(params.Messages[len(params.Messages)-back])
+			}
+		}
+	}
 	return params, nil
+}
+
+func markEnd(message sdk.MessageParam) {
+	var content []sdk.ContentBlockParamUnion
+	switch {
+	case message.OfUser != nil:
+		content = message.OfUser.Content
+	case message.OfAssistant != nil:
+		content = message.OfAssistant.Content
+	}
+	for i := len(content) - 1; i >= 0; i-- {
+		if mark := content[i].GetCacheControl(); mark != nil {
+			*mark = sdk.NewCacheControlEphemeralParam()
+			return
+		}
+	}
 }
 
 func toTool(tool inference.Tool) (sdk.ToolParam, error) {

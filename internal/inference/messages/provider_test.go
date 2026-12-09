@@ -90,13 +90,13 @@ func TestComplete_SendsTheOpeningWithEachSharedSegmentMarkedForReuse(t *testing.
 func TestComplete_AnOpeningWithMoreSharedMarksThanTheProviderTakesIsRefused(t *testing.T) {
 	sender := NewMockSender(t)
 	request := inference.Request{Model: "some-model", MaxOutputTokens: 1}
-	for range 5 {
+	for range 3 {
 		request.Opening = append(request.Opening, inference.Segment{Text: "shared", Shared: true})
 	}
 
 	_, err := New(sender, logging.Nop()).Complete(t.Context(), request)
 
-	assert.ErrorContains(t, err, "marks 5")
+	assert.ErrorContains(t, err, "marks 3")
 }
 
 func TestComplete_OffersEachToolWithItsWholeSchema(t *testing.T) {
@@ -174,6 +174,39 @@ func TestComplete_SendsToolCallsAndTheirResultsBack(t *testing.T) {
 			),
 		},
 	}), wire(t, sent))
+}
+
+func TestComplete_MarksWhereThisAndThePreviousRequestEndedWhenAnotherTurnMayFollow(t *testing.T) {
+	conversation := []inference.Message{
+		{Role: inference.RoleUser, Content: []inference.Block{{Kind: inference.BlockText, Text: "begin"}}},
+		{Role: inference.RoleAssistant, Content: []inference.Block{
+			{Kind: inference.BlockToolCall, ToolCall: inference.ToolCall{ID: "call-1", Name: "read_file", Input: json.RawMessage(`{"path":"a.go"}`)}},
+		}},
+		{Role: inference.RoleUser, Content: []inference.Block{
+			{Kind: inference.BlockToolResult, ToolResult: inference.ToolResult{CallID: "call-1", Content: "package a"}},
+		}},
+	}
+	readFile := inference.Tool{Name: "read_file", InputSchema: json.RawMessage(`{"type":"object"}`)}
+
+	_, sent := complete(t, inference.Request{Model: "m", MaxOutputTokens: 1, Messages: conversation, Tools: []inference.Tool{readFile}}, message(t, answered))
+
+	begin := sdk.TextBlockParam{Text: "begin", CacheControl: sdk.NewCacheControlEphemeralParam()}
+	result := sdk.NewToolResultBlock("call-1", "package a", false)
+	result.OfToolResult.CacheControl = sdk.NewCacheControlEphemeralParam()
+	var decoded struct {
+		Messages json.RawMessage `json:"messages"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(wire(t, sent)), &decoded))
+	want, err := json.Marshal([]sdk.MessageParam{
+		sdk.NewUserMessage(sdk.ContentBlockParamUnion{OfText: &begin}),
+		sdk.NewAssistantMessage(sdk.NewToolUseBlock("call-1", json.RawMessage(`{"path":"a.go"}`), "read_file")),
+		sdk.NewUserMessage(result),
+	})
+	require.NoError(t, err)
+	assert.JSONEq(t, string(want), string(decoded.Messages))
+
+	_, unmarked := complete(t, inference.Request{Model: "m", MaxOutputTokens: 1, Messages: conversation}, message(t, answered))
+	assert.NotContains(t, wire(t, unmarked), "cache_control", "a request that offers no tools ends its conversation")
 }
 
 func TestComplete_ReadsTheAnswerIntoPanelsTerms(t *testing.T) {

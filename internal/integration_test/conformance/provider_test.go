@@ -90,7 +90,9 @@ func TestConformance_AnOpeningSharedByTwoPersonasIsPaidForOnce(t *testing.T) {
 	assert.GreaterOrEqual(t, second.CachedTokens*10, sentFirst*9, "the second request reuses the opening")
 }
 
-func TestConformance_AToolCallCarriesOnAfterItsResult(t *testing.T) {
+// Nothing in the opening is marked shared, so whatever the second turn reuses
+// it owes to the mark at the end of the conversation.
+func TestConformance_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefore(t *testing.T) {
 	provider, model := configuredProvider(t)
 	readFile := inference.Tool{
 		Name:        "read_file",
@@ -100,7 +102,7 @@ func TestConformance_AToolCallCarriesOnAfterItsResult(t *testing.T) {
 	request := inference.Request{
 		Model:           model,
 		MaxOutputTokens: 4096,
-		Opening:         []inference.Segment{{Text: "You examine correctness. Read before you judge."}},
+		Opening:         []inference.Segment{{Text: sharedOpening()}, {Text: "You examine correctness. Read before you judge."}},
 		Tools:           []inference.Tool{readFile},
 		Messages: []inference.Message{{
 			Role:    inference.RoleUser,
@@ -134,6 +136,12 @@ func TestConformance_AToolCallCarriesOnAfterItsResult(t *testing.T) {
 	)
 	answered, err := provider.Complete(t.Context(), request)
 	require.NoError(t, err)
+	t.Logf("first turn: fresh %d, stored %d, reused %d; second turn: fresh %d, stored %d, reused %d",
+		calling.Usage.InputTokens, calling.Usage.CacheWriteTokens, calling.Usage.CachedTokens,
+		answered.Usage.InputTokens, answered.Usage.CacheWriteTokens, answered.Usage.CachedTokens)
+
+	sentFirst := calling.Usage.InputTokens + calling.Usage.CachedTokens + calling.Usage.CacheWriteTokens
+	assert.GreaterOrEqual(t, answered.Usage.CachedTokens*10, sentFirst*9, "the second turn reuses the first")
 
 	assert.Equal(t, inference.StopFinished, answered.Stop)
 	assert.True(t, slices.ContainsFunc(answered.Content, func(block inference.Block) bool {
