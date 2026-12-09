@@ -9,18 +9,23 @@ import (
 )
 
 const (
-	KeyRepository   = "repository"
-	KeyHeadRevision = "head_revision"
-	KeyMergeBase    = "merge_base"
-	KeyTarget       = "target"
-	KeyBaseRevision = "base_revision"
-	KeyPersona      = "persona"
-	KeyLens         = "lens"
-	KeyPartition    = "partition"
-	KeyFinding      = "finding"
-	KeyOutcome      = "outcome"
-	KeyGitCommand   = "git_command"
-	KeyDuration     = "duration"
+	KeyRepository       = "repository"
+	KeyHeadRevision     = "head_revision"
+	KeyMergeBase        = "merge_base"
+	KeyTarget           = "target"
+	KeyBaseRevision     = "base_revision"
+	KeyPersona          = "persona"
+	KeyLens             = "lens"
+	KeyPartition        = "partition"
+	KeyFinding          = "finding"
+	KeyOutcome          = "outcome"
+	KeyGitCommand       = "git_command"
+	KeyDuration         = "duration"
+	KeyModel            = "model"
+	KeyInputTokens      = "input_tokens"
+	KeyCachedTokens     = "cached_tokens"
+	KeyCacheWriteTokens = "cache_write_tokens"
+	KeyOutputTokens     = "output_tokens"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -64,6 +69,19 @@ func GitCommand(name string) Field {
 
 func Duration(elapsed time.Duration) Field {
 	return contextlogging.DurationField(KeyDuration, elapsed)
+}
+
+func Model(name string) Field {
+	return contextlogging.StringField(KeyModel, name)
+}
+
+func Tokens(input, cached, cacheWrite, output int) []Field {
+	return []Field{
+		contextlogging.IntField(KeyInputTokens, input),
+		contextlogging.IntField(KeyCachedTokens, cached),
+		contextlogging.IntField(KeyCacheWriteTokens, cacheWrite),
+		contextlogging.IntField(KeyOutputTokens, output),
+	}
 }
 
 func Error(err error) Field {

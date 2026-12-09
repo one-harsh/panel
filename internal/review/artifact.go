@@ -7,13 +7,14 @@ import "time"
 const ArtifactVersion = 1
 
 type PersonaUsage struct {
-	Persona       string      `json:"persona"`
-	Lens          Lens        `json:"lens,omitempty"`
-	Partition     PartitionID `json:"partition,omitempty"`
-	InputTokens   int         `json:"input_tokens"`
-	CachedTokens  int         `json:"cached_tokens"`
-	OutputTokens  int         `json:"output_tokens"`
-	EstimatedCost float64     `json:"estimated_cost"`
+	Persona          string      `json:"persona"`
+	Lens             Lens        `json:"lens,omitempty"`
+	Partition        PartitionID `json:"partition,omitempty"`
+	InputTokens      int         `json:"input_tokens"`
+	CachedTokens     int         `json:"cached_tokens"`
+	CacheWriteTokens int         `json:"cache_write_tokens"`
+	OutputTokens     int         `json:"output_tokens"`
+	EstimatedCost    float64     `json:"estimated_cost"`
 	// Milliseconds keep the contract free of any language's duration encoding.
 	DurationMillis int64 `json:"duration_ms"`
 }

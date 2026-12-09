@@ -22,13 +22,15 @@ const (
 	BlockText       BlockKind = "text"
 	BlockToolCall   BlockKind = "tool_call"
 	BlockToolResult BlockKind = "tool_result"
+	BlockReasoning  BlockKind = "reasoning"
 )
 
 type Block struct {
 	Kind       BlockKind
 	Text       string
-	ToolCall   *ToolCall
-	ToolResult *ToolResult
+	ToolCall   ToolCall
+	ToolResult ToolResult
+	Reasoning  Reasoning
 }
 
 type ToolCall struct {
@@ -41,6 +43,13 @@ type ToolResult struct {
 	CallID  string
 	Content string
 	IsError bool
+}
+
+type Reasoning struct {
+	Summary string
+	// A provider checks that its reasoning comes back exactly as it gave it, so
+	// this is the provider's own record, returned untouched and never read.
+	Sealed json.RawMessage
 }
 
 type Message struct {
@@ -75,13 +84,17 @@ const (
 	StopFinished    StopReason = "finished"
 	StopToolCalls   StopReason = "tool_calls"
 	StopOutputLimit StopReason = "output_limit"
+	StopRefused     StopReason = "refused"
 )
 
 type Usage struct {
 	InputTokens int
 	// Kept apart from InputTokens: token economics is measured by that split.
-	CachedTokens int
-	OutputTokens int
+	// Storing an opening for reuse costs more than reading it plainly, and
+	// reusing it costs far less.
+	CachedTokens     int
+	CacheWriteTokens int
+	OutputTokens     int
 }
 
 type Response struct {

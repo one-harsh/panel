@@ -37,12 +37,21 @@ func (Secret) MarshalText() ([]byte, error) { return []byte(redacted), nil }
 
 func (s Secret) Reveal() string { return string(s) }
 
-type Model struct {
-	Name     string `yaml:"name"`
-	Endpoint string `yaml:"endpoint"`
+// APIMessages names a wire protocol, not a vendor: any endpoint that speaks
+// it is reached the same way.
+const APIMessages = "messages"
+
+type Provider struct {
+	API     string `yaml:"api"`
+	BaseURL string `yaml:"base_url"`
 	// The credential is never written in the settings file, only where to find it.
 	CredentialEnv string `yaml:"credential_env"`
 	Credential    Secret `yaml:"-" json:"-"`
+}
+
+type Model struct {
+	Name     string `yaml:"name"`
+	Provider string `yaml:"provider"`
 }
 
 type Budget struct {
@@ -50,8 +59,9 @@ type Budget struct {
 }
 
 type Settings struct {
-	Model  Model  `yaml:"model"`
-	Budget Budget `yaml:"budget"`
+	Providers map[string]Provider `yaml:"providers"`
+	Model     Model               `yaml:"model"`
+	Budget    Budget              `yaml:"budget"`
 }
 
 func Locate(given string, source Source) (string, error) {
@@ -91,37 +101,66 @@ func Load(path string, source Source) (Settings, error) {
 		return Settings{}, fmt.Errorf("settings %s: %w", path, err)
 	}
 
-	credential, ok := source.LookupEnv(loaded.Model.CredentialEnv)
+	// Only the provider the model runs on has to be reachable: a provider
+	// declared for later is not a reason to fail today.
+	provider := loaded.Providers[loaded.Model.Provider]
+	credential, ok := source.LookupEnv(provider.CredentialEnv)
 	// A credential pasted with its line ending would be sent with it.
 	credential = strings.TrimSpace(credential)
 	if !ok || credential == "" {
-		return Settings{}, fmt.Errorf("settings %s: environment variable %s holds no credential", path, loaded.Model.CredentialEnv)
+		return Settings{}, fmt.Errorf("settings %s: environment variable %s holds no credential", path, provider.CredentialEnv)
 	}
-	loaded.Model.Credential = Secret(credential)
+	provider.Credential = Secret(credential)
+	loaded.Providers[loaded.Model.Provider] = provider
 
 	return loaded, nil
 }
 
 func check(loaded Settings) error {
+	if len(loaded.Providers) == 0 {
+		return errors.New("providers: at least one is required")
+	}
+	for name, provider := range loaded.Providers {
+		if err := checkProvider(provider); err != nil {
+			return fmt.Errorf("providers.%s.%w", name, err)
+		}
+	}
 	if loaded.Model.Name == "" {
 		return errors.New("model.name is required")
 	}
-	if loaded.Model.CredentialEnv == "" {
-		return errors.New("model.credential_env is required")
+	if loaded.Model.Provider == "" {
+		return errors.New("model.provider is required")
 	}
-	if loaded.Model.Endpoint != "" {
-		endpoint, err := url.Parse(loaded.Model.Endpoint)
-		// The value is kept out of both messages: it may be the very thing
-		// that must not be shown.
-		if err != nil || endpoint.Scheme == "" || endpoint.Host == "" {
-			return errors.New("model.endpoint is not an absolute URL")
-		}
-		if endpoint.User != nil {
-			return errors.New("model.endpoint must not carry a user name or password: the credential is never written in the settings file")
-		}
+	if _, declared := loaded.Providers[loaded.Model.Provider]; !declared {
+		return fmt.Errorf("model.provider names %q, which providers does not declare", loaded.Model.Provider)
 	}
 	if loaded.Budget.TokenCap <= 0 {
 		return errors.New("budget.token_cap must be greater than zero")
+	}
+	return nil
+}
+
+func checkProvider(provider Provider) error {
+	switch provider.API {
+	case APIMessages:
+	case "":
+		return errors.New("api is required")
+	default:
+		return fmt.Errorf("api %q is not one Panel speaks", provider.API)
+	}
+	if provider.CredentialEnv == "" {
+		return errors.New("credential_env is required")
+	}
+	if provider.BaseURL != "" {
+		base, err := url.Parse(provider.BaseURL)
+		// The value is kept out of both messages: it may be the very thing
+		// that must not be shown.
+		if err != nil || base.Scheme == "" || base.Host == "" {
+			return errors.New("base_url is not an absolute URL")
+		}
+		if base.User != nil {
+			return errors.New("base_url must not carry a user name or password: the credential is never written in the settings file")
+		}
 	}
 	return nil
 }

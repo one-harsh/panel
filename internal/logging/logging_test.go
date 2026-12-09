@@ -46,6 +46,7 @@ func TestFields_LandUnderPanelsKeys(t *testing.T) {
 		Partition("p1"),
 		Finding("f1"),
 		Outcome(review.OutcomeIncomplete),
+		Model("some-model"),
 		GitCommand("diff"),
 		Duration(time.Second),
 		Error(errors.New("budget exhausted")),
@@ -58,7 +59,22 @@ func TestFields_LandUnderPanelsKeys(t *testing.T) {
 	assert.Equal(t, "p1", entry[KeyPartition])
 	assert.Equal(t, "f1", entry[KeyFinding])
 	assert.Equal(t, "incomplete", entry[KeyOutcome])
+	assert.Equal(t, "some-model", entry[KeyModel])
 	assert.Equal(t, "diff", entry[KeyGitCommand])
 	assert.Contains(t, entry, KeyDuration)
 	assert.Equal(t, "budget exhausted", entry["error"])
+}
+
+func TestTokens_EachCountLandsUnderItsOwnKey(t *testing.T) {
+	var out bytes.Buffer
+	logger, err := New(Config{Output: &out})
+	require.NoError(t, err)
+
+	logger.Background().Info("model answered", Tokens(12, 4000, 300, 25)...)
+
+	entry := loggingtest.LastEntryFromBytes(t, out.Bytes())
+	assert.EqualValues(t, 12, entry[KeyInputTokens])
+	assert.EqualValues(t, 4000, entry[KeyCachedTokens])
+	assert.EqualValues(t, 300, entry[KeyCacheWriteTokens])
+	assert.EqualValues(t, 25, entry[KeyOutputTokens])
 }

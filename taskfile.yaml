@@ -135,6 +135,21 @@ tasks:
     cmds:
       - go test {{.GO_TEST_FLAGS}} -timeout 15m ./internal/integration_test/...
 
+  test:conformance:
+    desc: Run the conformance lane against a real model (needs PANEL_SETTINGS; every run costs money)
+    env:
+      PANEL_CONFORMANCE: "1"
+    cmds:
+      # go test runs in the package directory, so a relative path is made
+      # absolute against where task was run.
+      - |
+        case "$PANEL_SETTINGS" in
+          ""|/*) ;;
+          *) PANEL_SETTINGS="{{.USER_WORKING_DIR}}/$PANEL_SETTINGS" ;;
+        esac
+        export PANEL_SETTINGS
+        go test -count=1 -v -timeout 30m -run '^TestConformance_' ./internal/integration_test/conformance/...
+
   build:
     desc: Compile-check the whole module, then build the binary
     cmds:
