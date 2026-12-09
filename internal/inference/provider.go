@@ -102,3 +102,23 @@ type Response struct {
 	Stop    StopReason
 	Usage   Usage
 }
+
+type ErrorKind string
+
+const (
+	ErrorTransient   ErrorKind = "transient"
+	ErrorRateLimited ErrorKind = "rate_limited"
+	ErrorRejected    ErrorKind = "rejected"
+	ErrorInvalid     ErrorKind = "invalid"
+)
+
+// A provider has already retried what is worth retrying, so this is the
+// request's final answer; its kind says whether asking again later could help.
+type Error struct {
+	Kind ErrorKind
+	Err  error
+}
+
+func (e *Error) Error() string { return string(e.Kind) + ": " + e.Err.Error() }
+
+func (e *Error) Unwrap() error { return e.Err }

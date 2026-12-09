@@ -388,3 +388,48 @@ func TestFile_ADirectoryNamedWithItsSlashIsNotReadAsTheFileInside(t *testing.T) 
 
 	assert.ErrorIs(t, err, ErrNotAFile)
 }
+
+func historyOf(path string) []string {
+	return []string{"log", "-z", "--no-color", "--format=%H%x00%aI%x00%an%x00%s", "--max-count=5", noMoreOptions, "head", "--", path}
+}
+
+func TestHistory_ReturnsTheCommitsThatTouchedAPathNewestFirst(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "c2\x002026-12-08T10:00:00Z\x00Ada\x00Fix the bound\x00c1\x002026-12-07T10:00:00Z\x00Bo\x00\x00", nil, historyOf("a.go")...)
+
+	commits, err := git.History(t.Context(), "head", "a.go", 5)
+
+	require.NoError(t, err)
+	assert.Equal(t, []Commit{
+		{Revision: "c2", Date: "2026-12-08T10:00:00Z", Author: "Ada", Subject: "Fix the bound"},
+		{Revision: "c1", Date: "2026-12-07T10:00:00Z", Author: "Bo"},
+	}, commits)
+}
+
+func TestHistory_APathNothingTouchedHasNoHistory(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "", nil, historyOf("nowhere.go")...)
+
+	commits, err := git.History(t.Context(), "head", "nowhere.go", 5)
+
+	require.NoError(t, err)
+	assert.Empty(t, commits)
+}
+
+func TestHistory_AFailedReadIsAnError(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "", gitFailed, historyOf("a.go")...)
+
+	_, err := git.History(t.Context(), "head", "a.go", 5)
+
+	assert.ErrorIs(t, err, gitFailed)
+}
+
+func TestHistory_OutputItCannotReadIsAnError(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "c2\x002026-12-08T10:00:00Z\x00", nil, historyOf("a.go")...)
+
+	_, err := git.History(t.Context(), "head", "a.go", 5)
+
+	assert.ErrorContains(t, err, "unexpected output")
+}

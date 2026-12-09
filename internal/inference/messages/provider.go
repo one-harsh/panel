@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	sdk "github.com/anthropics/anthropic-sdk-go/v2"
@@ -42,7 +43,7 @@ func (p *Provider) Complete(ctx context.Context, request inference.Request) (inf
 	started := time.Now()
 	message, err := p.sender.Send(ctx, params)
 	if err != nil {
-		return inference.Response{}, fmt.Errorf("model request: %w", err)
+		return inference.Response{}, fmt.Errorf("model request: %w", classify(err))
 	}
 	response, err := fromMessage(message)
 	if err != nil {
@@ -54,6 +55,27 @@ func (p *Provider) Complete(ctx context.Context, request inference.Request) (inf
 		logging.Tokens(usage.InputTokens, usage.CachedTokens, usage.CacheWriteTokens, usage.OutputTokens),
 		logging.Model(request.Model), logging.Duration(time.Since(started)))...)
 	return response, nil
+}
+
+func classify(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	var failed *sdk.Error
+	if !errors.As(err, &failed) {
+		return &inference.Error{Kind: inference.ErrorTransient, Err: err}
+	}
+	switch status := failed.StatusCode; {
+	case status == http.StatusTooManyRequests:
+		return &inference.Error{Kind: inference.ErrorRateLimited, Err: err}
+	case status == http.StatusUnauthorized, status == http.StatusPaymentRequired,
+		status == http.StatusForbidden, status == http.StatusNotFound:
+		return &inference.Error{Kind: inference.ErrorRejected, Err: err}
+	case status == http.StatusRequestTimeout, status == http.StatusConflict, status >= http.StatusInternalServerError:
+		return &inference.Error{Kind: inference.ErrorTransient, Err: err}
+	default:
+		return &inference.Error{Kind: inference.ErrorInvalid, Err: err}
+	}
 }
 
 func toParams(request inference.Request) (sdk.MessageNewParams, error) {

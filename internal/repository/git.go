@@ -234,6 +234,34 @@ func (g *Git) Search(ctx context.Context, at review.Revision, pattern string) ([
 	return matches, nil
 }
 
+func (g *Git) History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error) {
+	log := g.logger.WithContext(ctx)
+	out, err := g.run(ctx, log, "log", "-z", "--no-color", "--format=%H%x00%aI%x00%an%x00%s",
+		"--max-count="+strconv.Itoa(limit), noMoreOptions, string(at), "--", path)
+	if err != nil {
+		return nil, fmt.Errorf("history of %q at %s: %w", path, at, err)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+
+	// A subject may be empty, so fields are counted rather than skipped.
+	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	if len(fields)%4 != 0 {
+		return nil, fmt.Errorf("history of %q at %s: unexpected output %q", path, at, out)
+	}
+	commits := make([]Commit, 0, len(fields)/4)
+	for i := 0; i < len(fields); i += 4 {
+		commits = append(commits, Commit{
+			Revision: review.Revision(fields[i]),
+			Date:     fields[i+1],
+			Author:   fields[i+2],
+			Subject:  fields[i+3],
+		})
+	}
+	return commits, nil
+}
+
 func emptyTree(in review.Revision) string {
 	if len(in) == len(emptyTreeSHA256) {
 		return emptyTreeSHA256

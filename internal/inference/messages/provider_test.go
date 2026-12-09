@@ -346,3 +346,46 @@ func TestComplete_AFailedRequestIsAnError(t *testing.T) {
 
 	assert.ErrorIs(t, err, failed)
 }
+
+func TestComplete_SaysWhatKindOfFailureEndedTheRequest(t *testing.T) {
+	cases := map[string]struct {
+		failure error
+		want    inference.ErrorKind
+	}{
+		"rate limited":            {&sdk.Error{StatusCode: 429}, inference.ErrorRateLimited},
+		"overloaded":              {&sdk.Error{StatusCode: 529}, inference.ErrorTransient},
+		"unavailable":             {&sdk.Error{StatusCode: 503}, inference.ErrorTransient},
+		"timed out":               {&sdk.Error{StatusCode: 408}, inference.ErrorTransient},
+		"no answer at all":        {errors.New("connection reset"), inference.ErrorTransient},
+		"no such credential":      {&sdk.Error{StatusCode: 401}, inference.ErrorRejected},
+		"out of credit":           {&sdk.Error{StatusCode: 402}, inference.ErrorRejected},
+		"not permitted":           {&sdk.Error{StatusCode: 403}, inference.ErrorRejected},
+		"no such model":           {&sdk.Error{StatusCode: 404}, inference.ErrorRejected},
+		"a request it cannot use": {&sdk.Error{StatusCode: 400}, inference.ErrorInvalid},
+		"a request too large":     {&sdk.Error{StatusCode: 413}, inference.ErrorInvalid},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			sender := NewMockSender(t)
+			sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, c.failure)
+
+			_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Model: "m", MaxOutputTokens: 1})
+
+			var failed *inference.Error
+			require.ErrorAs(t, err, &failed)
+			assert.Equal(t, c.want, failed.Kind)
+			assert.ErrorIs(t, err, c.failure)
+		})
+	}
+}
+
+func TestComplete_ARequestCancelledByItsCallerIsNotAProviderFailure(t *testing.T) {
+	sender := NewMockSender(t)
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, context.Canceled)
+
+	_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Model: "m", MaxOutputTokens: 1})
+
+	var failed *inference.Error
+	assert.False(t, errors.As(err, &failed))
+	assert.ErrorIs(t, err, context.Canceled)
+}

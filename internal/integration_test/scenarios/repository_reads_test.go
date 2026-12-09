@@ -140,6 +140,33 @@ func TestRepositoryReads_ListingAndSearching(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestRepositoryReads_AFilesHistoryIsReadAtARevision(t *testing.T) {
+	fixture, forkedAt := changeUnderReview(t)
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+	head, err := reader.Resolve(ctx, "change")
+	require.NoError(t, err)
+
+	history, err := reader.History(ctx, head, "main.go", 10)
+	require.NoError(t, err)
+	require.Len(t, history, 2)
+	assert.Equal(t, head, history[0].Revision)
+	assert.Equal(t, "the change", history[0].Subject)
+	assert.Equal(t, forkedAt, history[1].Revision)
+
+	limited, err := reader.History(ctx, head, "main.go", 1)
+	require.NoError(t, err)
+	assert.Len(t, limited, 1)
+
+	atBase, err := reader.History(ctx, forkedAt, "main.go", 10)
+	require.NoError(t, err)
+	assert.Len(t, atBase, 1, "what came after the revision is not its history")
+
+	untouched, err := reader.History(ctx, head, "nowhere.go", 10)
+	require.NoError(t, err)
+	assert.Empty(t, untouched)
+}
+
 func TestRepositoryReads_UnrelatedHistoriesHaveNoMergeBase(t *testing.T) {
 	fixture, forkedAt := changeUnderReview(t)
 	fixture.Git("checkout", "--quiet", "--orphan", "elsewhere")
@@ -239,6 +266,8 @@ func TestRepositoryReads_ARevisionIsNeverReadAsAnOption(t *testing.T) {
 	_, err = reader.List(ctx, hostile, "")
 	assert.Error(t, err)
 	_, err = reader.Search(ctx, hostile, "main")
+	assert.Error(t, err)
+	_, err = reader.History(ctx, hostile, "main.go", 1)
 	assert.Error(t, err)
 
 	assert.NoFileExists(t, written)

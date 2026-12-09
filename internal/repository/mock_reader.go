@@ -141,6 +141,67 @@ func (_c *MockReader_File_Call) RunAndReturn(run func(context.Context, review.Re
 	return _c
 }
 
+// History provides a mock function with given fields: ctx, at, path, limit
+func (_m *MockReader) History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error) {
+	ret := _m.Called(ctx, at, path, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for History")
+	}
+
+	var r0 []Commit
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, string, int) ([]Commit, error)); ok {
+		return rf(ctx, at, path, limit)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, string, int) []Commit); ok {
+		r0 = rf(ctx, at, path, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]Commit)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision, string, int) error); ok {
+		r1 = rf(ctx, at, path, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockReader_History_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'History'
+type MockReader_History_Call struct {
+	*mock.Call
+}
+
+// History is a helper method to define mock.On call
+//   - ctx context.Context
+//   - at review.Revision
+//   - path string
+//   - limit int
+func (_e *MockReader_Expecter) History(ctx interface{}, at interface{}, path interface{}, limit interface{}) *MockReader_History_Call {
+	return &MockReader_History_Call{Call: _e.mock.On("History", ctx, at, path, limit)}
+}
+
+func (_c *MockReader_History_Call) Run(run func(ctx context.Context, at review.Revision, path string, limit int)) *MockReader_History_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(review.Revision), args[2].(string), args[3].(int))
+	})
+	return _c
+}
+
+func (_c *MockReader_History_Call) Return(_a0 []Commit, _a1 error) *MockReader_History_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockReader_History_Call) RunAndReturn(run func(context.Context, review.Revision, string, int) ([]Commit, error)) *MockReader_History_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Hunks provides a mock function with given fields: ctx, from, to
 func (_m *MockReader) Hunks(ctx context.Context, from review.Revision, to review.Revision) ([]review.Hunk, error) {
 	ret := _m.Called(ctx, from, to)
