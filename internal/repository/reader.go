@@ -23,6 +23,9 @@ type Patch struct {
 	Text string
 	Old  []review.CodeRef
 	New  []review.CodeRef
+	// As the text shows them, at its context, in its order; a file that
+	// changed without a changed line has one with no lines.
+	Hunks []review.Hunk
 }
 
 type Commit struct {

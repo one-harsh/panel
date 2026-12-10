@@ -11,6 +11,9 @@ type kind string
 const (
 	kindNotes       kind = "project_notes"
 	kindListing     kind = "root_listing"
+	kindReadme      kind = "readme"
+	kindExcluded    kind = "excluded"
+	kindMarked      kind = "marked_as_generated"
 	kindDescription kind = "description"
 	kindIssue       kind = "issue"
 	kindPlan        kind = "plan"

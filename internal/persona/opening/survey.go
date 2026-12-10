@@ -1,0 +1,244 @@
+package opening
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/repository"
+	"github.com/one-harsh/panel/internal/review"
+)
+
+// The most a Scout reads whole. A larger change is never planned from part of
+// its diff, so no plan rests on code its Scout never saw.
+const maxSurveyBytes = 256 << 10
+
+// HLD-Deviation (the Scout plans every review, from a map above a size
+// threshold): nothing plans from a map, so a change too large to read whole
+// is not reviewed.
+var ErrTooLarge = errors.New("opening: the change is too large to read whole")
+
+// Notes, Listing and Readme come from the merge base, so a change cannot
+// choose the context it is planned in.
+type Survey struct {
+	Notes          []Note
+	Listing        []string
+	Readme         Note
+	Change         review.Change
+	Diff           repository.Patch
+	Hunks          []review.Hunk
+	Excluded       []review.Exclusion
+	MarkedByChange []review.Exclusion
+}
+
+type Surveyed struct {
+	opening []inference.Segment
+	hunks   map[string][]review.Hunk
+}
+
+// The Scout places what it reads: each block of the diff it is shown gets a
+// number, standing for every hunk inside it, so the Scout never has to split
+// what it cannot see as split. The numbers are made here once, so the opening
+// and what the Scout submits cannot disagree on what one means.
+func PrepareSurvey(s Survey) (Surveyed, error) {
+	excluded := paths(s.Excluded)
+	blocks, err := group(s.Diff.Hunks, s.Hunks, excluded)
+	if err != nil {
+		return Surveyed{}, err
+	}
+	numbers := map[int]string{}
+	hunks := map[string][]review.Hunk{}
+	for i := range s.Diff.Hunks {
+		if within, ok := blocks[i]; ok {
+			number := "h" + strconv.Itoa(len(hunks)+1)
+			numbers[i], hunks[number] = number, within
+		}
+	}
+
+	marked := paths(s.MarkedByChange)
+	diff := numberedDiff(s.Diff, numbers, func(path string) bool { return excluded[path] || marked[path] })
+	if len(diff) > maxSurveyBytes {
+		return Surveyed{}, fmt.Errorf("%w: %d KiB of diff, and the most is %d KiB", ErrTooLarge, len(diff)>>10, maxSurveyBytes>>10)
+	}
+
+	parts, _ := contextMaterial(s.Notes, s.Listing, s.Readme, s.Change)
+	if strings.TrimSpace(diff) == "" {
+		parts = append(parts, "The diff shows no lines outside the files listed below.")
+	} else {
+		parts = append(parts, wrap(kindDiff, diff))
+	}
+	if len(s.Excluded) > 0 {
+		parts = append(parts, wrap(kindExcluded, describeExcluded(s.Excluded)))
+	}
+	if len(s.MarkedByChange) > 0 {
+		parts = append(parts, wrap(kindMarked, describeMarked(s.MarkedByChange, s.Diff.Hunks, numbers)))
+	}
+	return Surveyed{
+		opening: []inference.Segment{{Text: strings.Join(parts, "\n\n")}},
+		hunks:   hunks,
+	}, nil
+}
+
+func (s Surveyed) Opening() []inference.Segment {
+	return slices.Clone(s.opening)
+}
+
+func (s Surveyed) Assignment() string {
+	return `<assignment role="scout"/>`
+}
+
+func (s Surveyed) Hunks() map[string][]review.Hunk {
+	hunks := make(map[string][]review.Hunk, len(s.hunks))
+	for number, within := range s.hunks {
+		hunks[number] = slices.Clone(within)
+	}
+	return hunks
+}
+
+func paths(of []review.Exclusion) map[string]bool {
+	set := map[string]bool{}
+	for _, exclusion := range of {
+		set[exclusion.Hunk.Path] = true
+	}
+	return set
+}
+
+// Each hunk joins the block of the same file that starts at or before it, on
+// the side where it has lines: a hunk that only adds has no old lines to
+// place it by.
+func group(blocks, hunks []review.Hunk, excluded map[string]bool) (map[int][]review.Hunk, error) {
+	byPath := map[string][]int{}
+	for i, block := range blocks {
+		byPath[block.Path] = append(byPath[block.Path], i)
+	}
+	grouped := map[int][]review.Hunk{}
+	for _, hunk := range hunks {
+		if excluded[hunk.Path] {
+			continue
+		}
+		i, ok := blockOf(hunk, blocks, byPath[hunk.Path])
+		if !ok {
+			return nil, fmt.Errorf("opening: the diff shows no block holding %s", describeHunk(hunk))
+		}
+		grouped[i] = append(grouped[i], hunk)
+	}
+	for i, block := range blocks {
+		if _, ok := grouped[i]; !ok && !excluded[block.Path] {
+			return nil, fmt.Errorf("opening: the diff shows %s, which holds no changed hunk", describeHunk(block))
+		}
+	}
+	return grouped, nil
+}
+
+func blockOf(hunk review.Hunk, blocks []review.Hunk, candidates []int) (int, bool) {
+	if hunk == (review.Hunk{Path: hunk.Path}) {
+		for _, i := range candidates {
+			if blocks[i] == (review.Hunk{Path: hunk.Path}) {
+				return i, true
+			}
+		}
+		return 0, false
+	}
+	side := func(h review.Hunk) (int, int) {
+		if hunk.OldLines > 0 {
+			return h.OldStart, h.OldLines
+		}
+		return h.NewStart, h.NewLines
+	}
+	start, lines := side(hunk)
+	found := -1
+	for _, i := range candidates {
+		if blockStart, blockLines := side(blocks[i]); blockLines > 0 && blockStart <= start {
+			found = i
+		}
+	}
+	if found < 0 {
+		return 0, false
+	}
+	blockStart, blockLines := side(blocks[found])
+	return found, start+lines <= blockStart+blockLines
+}
+
+// A number stands on its own line above its block: no line of a diff starts
+// with "[", so it cannot be read as part of the code. A file that changed
+// without a changed line has no block header, so its number stands above the
+// file's.
+func numberedDiff(diff repository.Patch, numbers map[int]string, hidden func(string) bool) string {
+	var b strings.Builder
+	next, hide := 0, false
+	for line := range strings.Lines(diff.Text) {
+		switch {
+		case strings.HasPrefix(line, "diff --git ") && next < len(diff.Hunks):
+			block := diff.Hunks[next]
+			hide = hidden(block.Path)
+			if block == (review.Hunk{Path: block.Path}) {
+				if !hide {
+					fmt.Fprintf(&b, "[%s]\n", numbers[next])
+				}
+				next++
+			}
+		case strings.HasPrefix(line, "@@ ") && next < len(diff.Hunks):
+			if !hide {
+				fmt.Fprintf(&b, "[%s]\n", numbers[next])
+			}
+			next++
+		}
+		if !hide {
+			b.WriteString(line)
+		}
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func describeExcluded(excluded []review.Exclusion) string {
+	var order []string
+	count := map[string]int{}
+	reason := map[string]string{}
+	for _, exclusion := range excluded {
+		path := exclusion.Hunk.Path
+		if count[path] == 0 {
+			order = append(order, path)
+			reason[path] = exclusion.Reason
+		}
+		count[path]++
+	}
+	lines := make([]string, len(order))
+	for i, path := range order {
+		hunks := "hunks"
+		if count[path] == 1 {
+			hunks = "hunk"
+		}
+		lines[i] = fmt.Sprintf("%s (%d %s): %s", path, count[path], hunks, reason[path])
+	}
+	return strings.Join(lines, "\n")
+}
+
+func describeMarked(marked []review.Exclusion, blocks []review.Hunk, numbers map[int]string) string {
+	var order []string
+	added, removed := map[string]int{}, map[string]int{}
+	reason := map[string]string{}
+	for _, exclusion := range marked {
+		path := exclusion.Hunk.Path
+		if _, seen := reason[path]; !seen {
+			order = append(order, path)
+			reason[path] = exclusion.Reason
+		}
+		added[path] += exclusion.Hunk.NewLines
+		removed[path] += exclusion.Hunk.OldLines
+	}
+	lines := make([]string, len(order))
+	for i, path := range order {
+		var held []string
+		for _, at := range slices.Sorted(maps.Keys(numbers)) {
+			if blocks[at].Path == path {
+				held = append(held, numbers[at])
+			}
+		}
+		lines[i] = fmt.Sprintf("%s: %s (%d lines added, %d removed): %s", path, strings.Join(held, ", "), added[path], removed[path], reason[path])
+	}
+	return strings.Join(lines, "\n")
+}

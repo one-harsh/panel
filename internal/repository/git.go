@@ -138,7 +138,7 @@ func (g *Git) Diff(ctx context.Context, from, to review.Revision, paths []string
 	if err != nil {
 		return Patch{}, fmt.Errorf("diff of %s against %s: %w", to, from, err)
 	}
-	return Patch{Text: string(out), Old: parsed.old, New: parsed.new}, nil
+	return Patch{Text: string(out), Old: parsed.old, New: parsed.new, Hunks: parsed.hunks}, nil
 }
 
 func (g *Git) File(ctx context.Context, at review.Revision, path string) ([]byte, error) {

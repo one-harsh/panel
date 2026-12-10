@@ -26,9 +26,9 @@ var partitionID = regexp.MustCompile(`^p[1-9][0-9]*$`)
 
 var lenses = []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}
 
+// Notes and Listing come from the merge base, so a change cannot choose the
+// context it is reviewed in.
 type Review struct {
-	// From the merge base, so a change cannot choose the context it is
-	// reviewed in.
 	Notes   []Note
 	Listing []string
 	Change  review.Change
@@ -95,9 +95,15 @@ func (p Prepared) Assignment(lens review.Lens) (string, error) {
 }
 
 func reviewMaterial(r Review) (string, []review.CodeRef) {
+	parts, shown := contextMaterial(r.Notes, r.Listing, Note{}, r.Change)
+	parts = append(parts, wrap(kindPlan, describePlan(r.Plan)))
+	return strings.Join(parts, "\n\n"), shown
+}
+
+func contextMaterial(notes []Note, listing []string, readme Note, change review.Change) ([]string, []review.CodeRef) {
 	var parts []string
 	var shown []review.CodeRef
-	for _, note := range r.Notes {
+	for _, note := range notes {
 		text, cut := cutNote(note.Text)
 		parts = append(parts, wrap(kindNotes, note.Path+"\n\n"+text))
 		if lines := lineCount(text); lines > 0 {
@@ -107,21 +113,27 @@ func reviewMaterial(r Review) (string, []review.CodeRef) {
 			parts = append(parts, fmt.Sprintf("Only the first %d KiB of those notes are shown; read the rest with read_file.", maxNoteBytes>>10))
 		}
 	}
-	if len(r.Listing) > 0 {
-		listing := slices.Clone(r.Listing)
-		slices.Sort(listing)
-		parts = append(parts, wrap(kindListing, strings.Join(listing, "\n")))
+	if len(listing) > 0 {
+		sorted := slices.Clone(listing)
+		slices.Sort(sorted)
+		parts = append(parts, wrap(kindListing, strings.Join(sorted, "\n")))
 	}
-	if strings.TrimSpace(r.Change.Description) == "" {
+	if readme.Path != "" {
+		text, cut := cutNote(readme.Text)
+		parts = append(parts, wrap(kindReadme, readme.Path+"\n\n"+text))
+		if cut {
+			parts = append(parts, fmt.Sprintf("Only the first %d KiB of the README are shown; read the rest with read_file.", maxNoteBytes>>10))
+		}
+	}
+	if strings.TrimSpace(change.Description) == "" {
 		parts = append(parts, "The change has no description.")
 	} else {
-		parts = append(parts, wrap(kindDescription, r.Change.Description))
+		parts = append(parts, wrap(kindDescription, change.Description))
 	}
-	for _, issue := range r.Change.Issues {
+	for _, issue := range change.Issues {
 		parts = append(parts, wrap(kindIssue, issue.Reference+": "+issue.Title+"\n\n"+issue.Body))
 	}
-	parts = append(parts, wrap(kindPlan, describePlan(r.Plan)))
-	return strings.Join(parts, "\n\n"), shown
+	return parts, shown
 }
 
 func lineCount(text string) int {
