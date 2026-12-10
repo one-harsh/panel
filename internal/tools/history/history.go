@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/repository"
@@ -19,16 +20,25 @@ const (
 	defaultContext = 3
 	maxContext     = 100
 	maxDiffBytes   = 48 << 10
+	maxBlameLines  = 200
+	maxBlameText   = 500
+	blameTimeout   = 20 * time.Second
 )
 
 type Toolset struct {
-	reader   repository.Reader
-	standing review.Standing
-	reads    *tools.Reads
+	reader       repository.Reader
+	standing     review.Standing
+	reads        *tools.Reads
+	blameTimeout time.Duration
 }
 
 func New(reader repository.Reader, standing review.Standing, reads *tools.Reads) *Toolset {
-	return &Toolset{reader: reader, standing: standing, reads: reads}
+	return &Toolset{reader: reader, standing: standing, reads: reads, blameTimeout: blameTimeout}
+}
+
+func describe(commit repository.Commit) string {
+	revision := string(commit.Revision)
+	return fmt.Sprintf("%s %s %s: %s", revision[:min(len(revision), shortRevision)], commit.Date, commit.Author, commit.Subject)
 }
 
 func (s *Toolset) FileHistory() tools.Tool {
@@ -64,8 +74,7 @@ func (s *Toolset) FileHistory() tools.Tool {
 			}
 			var shown strings.Builder
 			for _, commit := range commits {
-				revision := string(commit.Revision)
-				fmt.Fprintf(&shown, "%s %s %s: %s\n", revision[:min(len(revision), shortRevision)], commit.Date, commit.Author, commit.Subject)
+				shown.WriteString(describe(commit) + "\n")
 			}
 			return shown.String(), nil
 		},
@@ -138,6 +147,87 @@ func (s *Toolset) Diff() tools.Tool {
 			}
 			s.reads.Mark(patch.New...)
 			return patch.Text, nil
+		},
+	}
+}
+
+func (s *Toolset) Blame() tools.Tool {
+	return tools.Tool{
+		Kind: tools.KindRead,
+		Definition: inference.Tool{
+			Name: "blame",
+			Description: fmt.Sprintf("Show a file's lines at the change's head or at its merge base, each under the commit that "+
+				"last changed it, to learn why code is the way it is. At most %d lines come back at once; ask for a range "+
+				"with start_line and end_line. The lines count as read.", maxBlameLines),
+			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+				`"path":{"type":"string","description":"Path from the repository's root."},` +
+				`"start_line":{"type":"integer","minimum":1},` +
+				`"end_line":{"type":"integer","minimum":1},` + tools.AtProperty + `},` +
+				`"required":["path"],"additionalProperties":false}`),
+		},
+		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
+			var args struct {
+				Path      string      `json:"path"`
+				StartLine int         `json:"start_line"`
+				EndLine   int         `json:"end_line"`
+				At        review.Side `json:"at"`
+			}
+			if err := tools.Decode(input, &args); err != nil {
+				return "", fmt.Errorf("the input is not what blame takes: %w", err)
+			}
+			name := tools.CleanPath(args.Path)
+			// The file is read first, so a range past its end is answered as
+			// read_file answers it rather than with git's refusal.
+			side, revision, err := tools.ResolveSide(s.standing, args.At)
+			if err != nil {
+				return "", err
+			}
+			lines, err := tools.ReadLines(ctx, s.reader, revision, side, args.Path)
+			if err != nil {
+				return "", err
+			}
+			if len(lines) == 0 {
+				return name + " is empty.", nil
+			}
+			start, end, err := tools.LineRange(name, len(lines), args.StartLine, args.EndLine, maxBlameLines)
+			if err != nil {
+				return "", err
+			}
+
+			bounded, cancel := context.WithTimeout(ctx, s.blameTimeout)
+			defer cancel()
+			blamed, err := s.reader.Blame(bounded, revision, name, start, end)
+			if err != nil {
+				if ctx.Err() == nil && bounded.Err() != nil {
+					return "", fmt.Errorf("blame took longer than %s; ask for fewer lines", s.blameTimeout)
+				}
+				return "", err
+			}
+			if len(blamed) == 0 {
+				return "", fmt.Errorf("blame returned no lines of %s", name)
+			}
+
+			var shown strings.Builder
+			first, last := blamed[0].Number, blamed[len(blamed)-1].Number
+			fmt.Fprintf(&shown, "%s at %s, lines %d–%d of %d, each under the commit that last changed it\n",
+				name, tools.Where(side), first, last, len(lines))
+			var previous review.Revision
+			for _, line := range blamed {
+				if line.Commit.Revision != previous {
+					shown.WriteString(describe(line.Commit) + "\n")
+					previous = line.Commit.Revision
+				}
+				text := line.Text
+				if len(text) > maxBlameText {
+					text = strings.ToValidUTF8(text[:maxBlameText], "") + "…"
+				}
+				fmt.Fprintf(&shown, "%6d\t%s\n", line.Number, text)
+			}
+			s.reads.Mark(review.CodeRef{Path: name, StartLine: first, EndLine: last, At: side})
+			if last < len(lines) {
+				fmt.Fprintf(&shown, "Lines %d–%d are not shown; blame them with start_line %d.\n", last+1, len(lines), last+1)
+			}
+			return shown.String(), nil
 		},
 	}
 }

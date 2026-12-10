@@ -293,6 +293,27 @@ func (g *Git) History(ctx context.Context, at review.Revision, path string, limi
 	return commits, nil
 }
 
+// The lines asked for must be in the file: git refuses a start past its end.
+func (g *Git) Blame(ctx context.Context, at review.Revision, path string, start, end int) ([]BlamedLine, error) {
+	// Blame takes a revision after --end-of-options as an option all the
+	// same, so one that could be read as an option is refused here.
+	if strings.HasPrefix(string(at), "-") {
+		return nil, fmt.Errorf("blame of %s at %s: a revision cannot begin with a dash", path, at)
+	}
+	log := g.logger.WithContext(ctx)
+	// A user's revisions to ignore must not change whom a line is put to.
+	out, err := g.run(ctx, log, "blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file=",
+		"-L", fmt.Sprintf("%d,%d", start, end), string(at), "--", path)
+	if err != nil {
+		return nil, fmt.Errorf("blame of %s at %s: %w", path, at, err)
+	}
+	lines, err := parseBlame(string(out))
+	if err != nil {
+		return nil, fmt.Errorf("blame of %s at %s: %w", path, at, err)
+	}
+	return lines, nil
+}
+
 func emptyTree(in review.Revision) string {
 	if len(in) == len(emptyTreeSHA256) {
 		return emptyTreeSHA256

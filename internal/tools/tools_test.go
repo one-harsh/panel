@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 )
 
@@ -103,4 +105,73 @@ func TestBox_OffersItsToolsInOrderAndRunsThemByName(t *testing.T) {
 	assert.False(t, box.Finished())
 	finished = true
 	assert.True(t, box.Finished())
+}
+
+func TestResolveSide_TheHeadUnlessTheMergeBaseIsNamed(t *testing.T) {
+	standing := review.Standing{Head: "h1", MergeBase: "m1", Target: "main"}
+	for at, want := range map[review.Side]review.Revision{"": "h1", review.SideHead: "h1", review.SideMergeBase: "m1"} {
+		side, revision, err := ResolveSide(standing, at)
+		require.NoError(t, err)
+		assert.Equal(t, want, revision, at)
+		assert.NotEmpty(t, side)
+	}
+	_, _, err := ResolveSide(standing, "target")
+	assert.ErrorContains(t, err, `not "target"`)
+	assert.Equal(t, "the merge base", Where(review.SideMergeBase))
+	assert.Equal(t, "the change's head", Where(review.SideHead))
+}
+
+func TestReadLines_ReadsATextFileOrSaysWhyNot(t *testing.T) {
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().File(mock.Anything, review.Revision("m1"), "a.go").Return([]byte("one\ntwo\n"), nil)
+	reader.EXPECT().File(mock.Anything, review.Revision("m1"), "empty.go").Return([]byte{}, nil)
+	reader.EXPECT().File(mock.Anything, review.Revision("m1"), "new.go").Return(nil, repository.ErrNotFound)
+	reader.EXPECT().File(mock.Anything, review.Revision("m1"), "dir").Return(nil, repository.ErrNotAFile)
+	reader.EXPECT().File(mock.Anything, review.Revision("m1"), "logo.png").Return([]byte("\x89PNG\x00"), nil)
+	reader.EXPECT().File(mock.Anything, review.Revision("m1"), "broken.go").Return(nil, assert.AnError)
+	read := func(name string) ([]string, error) {
+		return ReadLines(t.Context(), reader, "m1", review.SideMergeBase, name)
+	}
+
+	lines, err := read("./a.go")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"one", "two"}, lines)
+
+	lines, err = read("empty.go")
+	require.NoError(t, err)
+	assert.Empty(t, lines)
+
+	_, err = read("new.go")
+	assert.ErrorContains(t, err, "new.go does not exist at the merge base")
+	_, err = read("dir")
+	assert.ErrorContains(t, err, "list_directory")
+	_, err = read("logo.png")
+	assert.ErrorContains(t, err, "binary")
+	_, err = read("broken.go")
+	assert.ErrorIs(t, err, assert.AnError)
+}
+
+func TestLineRange_SettlesWhatARangeAsksFor(t *testing.T) {
+	cases := []struct {
+		start, end, wantStart, wantEnd int
+	}{
+		{0, 0, 1, 10},
+		{3, 0, 3, 12},
+		{3, 5, 3, 5},
+		{3, 50, 3, 12},
+		{1, 0, 1, 10},
+	}
+	for _, c := range cases {
+		start, end, err := LineRange("a.go", 20, c.start, c.end, 10)
+		require.NoError(t, err)
+		assert.Equal(t, []int{c.wantStart, c.wantEnd}, []int{start, end}, "%d–%d", c.start, c.end)
+	}
+	start, end, err := LineRange("a.go", 20, 15, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []int{15, 20}, []int{start, end})
+
+	_, _, err = LineRange("a.go", 20, 21, 0, 10)
+	assert.ErrorContains(t, err, "a.go has 20 lines, so there is no line 21")
+	_, _, err = LineRange("a.go", 20, 5, 4, 10)
+	assert.ErrorContains(t, err, "end_line 4 comes before start_line 5")
 }

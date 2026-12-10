@@ -1,9 +1,11 @@
 package history
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -32,7 +34,7 @@ func run(t *testing.T, tool tools.Tool, input string) (string, error) {
 
 func TestToolset_EveryToolReadsAndTakesAJSONObject(t *testing.T) {
 	s, _, _ := newToolset(t)
-	for _, tool := range []tools.Tool{s.FileHistory(), s.Diff()} {
+	for _, tool := range []tools.Tool{s.FileHistory(), s.Diff(), s.Blame()} {
 		assert.Equal(t, tools.KindRead, tool.Kind, tool.Definition.Name)
 		var schema map[string]any
 		require.NoError(t, json.Unmarshal(tool.Definition.InputSchema, &schema), tool.Definition.Name)
@@ -149,4 +151,104 @@ func TestDiff_SaysWhyNothingCameBack(t *testing.T) {
 
 	_, err = run(t, s.Diff(), `{"paths":"a.go"}`)
 	assert.ErrorContains(t, err, "not what diff takes")
+}
+
+func blamed(number int, text, revision, subject string) repository.BlamedLine {
+	return repository.BlamedLine{Number: number, Text: text, Commit: repository.Commit{
+		Revision: review.Revision(revision), Date: "2026-03-02T10:00:00+01:00", Author: "Ada", Subject: subject,
+	}}
+}
+
+func TestBlame_ShowsEachCommitOnceAboveItsLinesAndCountsThemAsRead(t *testing.T) {
+	s, reader, reads := newToolset(t)
+	reader.EXPECT().File(mock.Anything, base, "a.go").Return([]byte(strings.Repeat("x\n", 10)), nil)
+	reader.EXPECT().Blame(mock.Anything, base, "a.go", 2, 4).Return([]repository.BlamedLine{
+		blamed(2, "if retried {", "0123456789abcdef", "Fix double charge on retry"),
+		blamed(3, "\treturn", "0123456789abcdef", "Fix double charge on retry"),
+		blamed(4, "}", "fedcba9876543210", "First"),
+	}, nil)
+
+	shown, err := run(t, s.Blame(), `{"path":"./a.go","start_line":2,"end_line":4,"at":"merge_base"}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, "a.go at the merge base, lines 2–4 of 10, each under the commit that last changed it\n"+
+		"0123456789ab 2026-03-02T10:00:00+01:00 Ada: Fix double charge on retry\n"+
+		"     2\tif retried {\n"+
+		"     3\t\treturn\n"+
+		"fedcba987654 2026-03-02T10:00:00+01:00 Ada: First\n"+
+		"     4\t}\n"+
+		"Lines 5–10 are not shown; blame them with start_line 5.\n", shown)
+	assert.True(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 2, EndLine: 4, At: review.SideMergeBase}))
+	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 2, EndLine: 4}))
+}
+
+func TestBlame_ALongFileIsBlamedInPagesAndALongLineIsCut(t *testing.T) {
+	s, reader, _ := newToolset(t)
+	reader.EXPECT().File(mock.Anything, head, "a.go").Return([]byte(strings.Repeat("x\n", 1000)), nil)
+	reader.EXPECT().Blame(mock.Anything, head, "a.go", 1, maxBlameLines).Return([]repository.BlamedLine{
+		blamed(1, strings.Repeat("y", maxBlameText+10), "c1", "First"),
+	}, nil)
+
+	shown, err := run(t, s.Blame(), `{"path":"a.go"}`)
+
+	require.NoError(t, err)
+	assert.Contains(t, shown, strings.Repeat("y", maxBlameText)+"…\n")
+}
+
+func TestBlame_AnEmptyFileSaysSo(t *testing.T) {
+	s, reader, _ := newToolset(t)
+	reader.EXPECT().File(mock.Anything, head, "empty.go").Return([]byte{}, nil)
+
+	shown, err := run(t, s.Blame(), `{"path":"empty.go"}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, "empty.go is empty.", shown)
+}
+
+func TestBlame_ABlameThatRunsTooLongIsCutShort(t *testing.T) {
+	s, reader, _ := newToolset(t)
+	s.blameTimeout = 10 * time.Millisecond
+	reader.EXPECT().File(mock.Anything, head, "a.go").Return([]byte("x\n"), nil)
+	reader.EXPECT().Blame(mock.Anything, head, "a.go", 1, 1).RunAndReturn(
+		func(ctx context.Context, _ review.Revision, _ string, _, _ int) ([]repository.BlamedLine, error) {
+			<-ctx.Done()
+			return nil, &repository.ExitError{Code: -1, Stderr: "signal: killed"}
+		})
+
+	_, err := run(t, s.Blame(), `{"path":"a.go"}`)
+
+	assert.ErrorContains(t, err, "ask for fewer lines")
+}
+
+func TestBlame_SaysWhyNothingCameBack(t *testing.T) {
+	cases := map[string]struct {
+		input   string
+		content []byte
+		missing error
+		blame   []repository.BlamedLine
+		failure error
+		want    string
+	}{
+		"input it cannot read": {input: `{"path":1}`, want: "not what blame takes"},
+		"an unknown side":      {input: `{"path":"a.go","at":"target"}`, want: "at must be head or merge_base"},
+		"no such file":         {input: `{"path":"a.go"}`, missing: repository.ErrNotFound, want: "a.go does not exist at the change's head"},
+		"beyond its end":       {input: `{"path":"a.go","start_line":5}`, content: []byte("x\n"), want: "no line 5"},
+		"a failed blame":       {input: `{"path":"a.go"}`, content: []byte("x\n"), failure: assert.AnError, want: assert.AnError.Error()},
+		"a blame of nothing":   {input: `{"path":"a.go"}`, content: []byte("x\n"), want: "blame returned no lines"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			s, reader, _ := newToolset(t)
+			if c.content != nil || c.missing != nil {
+				reader.EXPECT().File(mock.Anything, head, "a.go").Return(c.content, c.missing)
+			}
+			if c.content != nil && !strings.Contains(c.input, "start_line") {
+				reader.EXPECT().Blame(mock.Anything, head, "a.go", 1, 1).Return(c.blame, c.failure)
+			}
+
+			_, err := run(t, s.Blame(), c.input)
+
+			assert.ErrorContains(t, err, c.want)
+		})
+	}
 }

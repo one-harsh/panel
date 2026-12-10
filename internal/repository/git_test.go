@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -501,4 +502,76 @@ func TestHistory_OutputItCannotReadIsAnError(t *testing.T) {
 	_, err := git.History(t.Context(), "head", "a.go", 5)
 
 	assert.ErrorContains(t, err, "unexpected output")
+}
+
+func blameOf(path string, start, end int) []string {
+	return []string{"blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file=", "-L", fmt.Sprintf("%d,%d", start, end), "head", "--", path}
+}
+
+func TestBlame_PutsEachLineToTheCommitThatLastChangedIt(t *testing.T) {
+	git, runner := newGit(t)
+	out := strings.Join([]string{
+		"c2c2 4 3 1",
+		"author Ada",
+		"author-mail <ada@example.com>",
+		"author-time 1765188000",
+		"author-tz +0100",
+		"summary Fix the bound",
+		"filename a.go",
+		"\tif n >= 10 {",
+		"c1c1 2 4 1",
+		"author Bo",
+		"author-time 1765101600",
+		"author-tz -0530",
+		"summary First",
+		"boundary",
+		"filename a.go",
+		"\t",
+		"",
+	}, "\n")
+	expectRun(runner, out, nil, blameOf("a.go", 3, 4)...)
+
+	lines, err := git.Blame(t.Context(), "head", "a.go", 3, 4)
+
+	require.NoError(t, err)
+	assert.Equal(t, []BlamedLine{
+		{Number: 3, Text: "if n >= 10 {", Commit: Commit{Revision: "c2c2", Author: "Ada", Date: "2025-12-08T11:00:00+01:00", Subject: "Fix the bound"}},
+		{Number: 4, Text: "", Commit: Commit{Revision: "c1c1", Author: "Bo", Date: "2025-12-07T04:30:00-05:30", Subject: "First"}},
+	}, lines)
+}
+
+// Blame reads a revision after --end-of-options as an option all the same.
+func TestBlame_ARevisionThatCouldBeReadAsAnOptionIsRefused(t *testing.T) {
+	git, _ := newGit(t)
+
+	_, err := git.Blame(t.Context(), "--output=x", "a.go", 1, 1)
+
+	assert.ErrorContains(t, err, "cannot begin with a dash")
+}
+
+func TestBlame_AFailedOrUnreadableBlameIsAnError(t *testing.T) {
+	cases := map[string]struct {
+		out  string
+		err  error
+		want string
+	}{
+		"git failed":                   {"", gitFailed, gitFailed.Error()},
+		"a header it cannot read":      {"c1\n", nil, "unexpected blame header"},
+		"a line number it cannot read": {"c1 1 x 1\n", nil, "unexpected blame header"},
+		"a time it cannot read":        {"c1 1 1 1\nauthor-time soon\n\tx\n", nil, "unexpected blame field"},
+		"a zone it cannot read":        {"c1 1 1 1\nauthor-tz CET\n\tx\n", nil, "unexpected blame field"},
+		"zone hours":                   {"c1 1 1 1\nauthor-tz +ab00\n\tx\n", nil, "unexpected blame field"},
+		"zone minutes":                 {"c1 1 1 1\nauthor-tz +00ab\n\tx\n", nil, "unexpected blame field"},
+		"an unfinished entry":          {"c1 1 1 1\nauthor Ada\n", nil, "ends inside an entry"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			git, runner := newGit(t)
+			expectRun(runner, c.out, c.err, blameOf("a.go", 1, 1)...)
+
+			_, err := git.Blame(t.Context(), "head", "a.go", 1, 1)
+
+			assert.ErrorContains(t, err, c.want)
+		})
+	}
 }

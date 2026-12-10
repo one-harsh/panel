@@ -150,7 +150,6 @@ func TestRepositoryReads_ListingAndSearching(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// Whole-function context widens a hunk to the function the change is in.
 func TestRepositoryReads_ADiffCanShowTheWholeFunctionAChangeIsIn(t *testing.T) {
 	fixture := integration_test.NewRepository(t)
 	body := func(changed string) string {
@@ -194,6 +193,33 @@ func TestRepositoryReads_AFilesHistoryIsReadAtARevision(t *testing.T) {
 	untouched, err := reader.History(ctx, head, "nowhere.go", 10)
 	require.NoError(t, err)
 	assert.Empty(t, untouched)
+}
+
+func TestRepositoryReads_BlamePutsEachLineToTheCommitThatLastChangedIt(t *testing.T) {
+	fixture, forkedAt := changeUnderReview(t)
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+	head, err := reader.Resolve(ctx, "change")
+	require.NoError(t, err)
+
+	lines, err := reader.Blame(ctx, head, "main.go", 3, 5)
+	require.NoError(t, err)
+	require.Len(t, lines, 3)
+	assert.Equal(t, forkedAt, lines[0].Commit.Revision)
+	assert.Equal(t, "base", lines[0].Commit.Subject)
+	assert.Equal(t, "func main() {", lines[0].Text)
+	assert.Equal(t, head, lines[1].Commit.Revision)
+	assert.Equal(t, 4, lines[1].Number)
+	assert.Equal(t, "\tprintln(\"two\")", lines[1].Text)
+	assert.NotEmpty(t, lines[1].Commit.Author)
+	assert.Regexp(t, `^\d{4}-\d{2}-\d{2}T`, lines[1].Commit.Date)
+
+	atBase, err := reader.Blame(ctx, forkedAt, "main.go", 4, 4)
+	require.NoError(t, err)
+	assert.Equal(t, "\tprintln(\"one\")", atBase[0].Text)
+
+	_, err = reader.Blame(ctx, head, "main.go", 40, 41)
+	assert.Error(t, err, "git refuses lines past the end")
 }
 
 func TestRepositoryReads_UnrelatedHistoriesHaveNoMergeBase(t *testing.T) {
@@ -299,6 +325,8 @@ func TestRepositoryReads_ARevisionIsNeverReadAsAnOption(t *testing.T) {
 	_, err = reader.Search(ctx, hostile, "main")
 	assert.Error(t, err)
 	_, err = reader.History(ctx, hostile, "main.go", 1)
+	assert.Error(t, err)
+	_, err = reader.Blame(ctx, hostile, "main.go", 1, 1)
 	assert.Error(t, err)
 
 	assert.NoFileExists(t, written)

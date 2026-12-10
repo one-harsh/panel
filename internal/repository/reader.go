@@ -12,7 +12,6 @@ type Match struct {
 	Text string
 }
 
-// How much unchanged code a diff shows around each change.
 type DiffContext struct {
 	Lines         int
 	WholeFunction bool
@@ -33,6 +32,12 @@ type Commit struct {
 	Subject  string
 }
 
+type BlamedLine struct {
+	Number int
+	Text   string
+	Commit Commit
+}
+
 type Reader interface {
 	Resolve(ctx context.Context, ref string) (review.Revision, error)
 	MergeBase(ctx context.Context, head, target review.Revision) (review.Revision, error)
@@ -43,4 +48,5 @@ type Reader interface {
 	List(ctx context.Context, at review.Revision, dir string) ([]string, error)
 	Files(ctx context.Context, at review.Revision) ([]string, error)
 	History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error)
+	Blame(ctx context.Context, at review.Revision, path string, start, end int) ([]BlamedLine, error)
 }

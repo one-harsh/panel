@@ -22,6 +22,68 @@ func (_m *MockReader) EXPECT() *MockReader_Expecter {
 	return &MockReader_Expecter{mock: &_m.Mock}
 }
 
+// Blame provides a mock function with given fields: ctx, at, path, start, end
+func (_m *MockReader) Blame(ctx context.Context, at review.Revision, path string, start int, end int) ([]BlamedLine, error) {
+	ret := _m.Called(ctx, at, path, start, end)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Blame")
+	}
+
+	var r0 []BlamedLine
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, string, int, int) ([]BlamedLine, error)); ok {
+		return rf(ctx, at, path, start, end)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, string, int, int) []BlamedLine); ok {
+		r0 = rf(ctx, at, path, start, end)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]BlamedLine)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision, string, int, int) error); ok {
+		r1 = rf(ctx, at, path, start, end)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockReader_Blame_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Blame'
+type MockReader_Blame_Call struct {
+	*mock.Call
+}
+
+// Blame is a helper method to define mock.On call
+//   - ctx context.Context
+//   - at review.Revision
+//   - path string
+//   - start int
+//   - end int
+func (_e *MockReader_Expecter) Blame(ctx interface{}, at interface{}, path interface{}, start interface{}, end interface{}) *MockReader_Blame_Call {
+	return &MockReader_Blame_Call{Call: _e.mock.On("Blame", ctx, at, path, start, end)}
+}
+
+func (_c *MockReader_Blame_Call) Run(run func(ctx context.Context, at review.Revision, path string, start int, end int)) *MockReader_Blame_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(review.Revision), args[2].(string), args[3].(int), args[4].(int))
+	})
+	return _c
+}
+
+func (_c *MockReader_Blame_Call) Return(_a0 []BlamedLine, _a1 error) *MockReader_Blame_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockReader_Blame_Call) RunAndReturn(run func(context.Context, review.Revision, string, int, int) ([]BlamedLine, error)) *MockReader_Blame_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Diff provides a mock function with given fields: ctx, from, to, paths, around
 func (_m *MockReader) Diff(ctx context.Context, from review.Revision, to review.Revision, paths []string, around DiffContext) (Patch, error) {
 	ret := _m.Called(ctx, from, to, paths, around)

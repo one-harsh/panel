@@ -1,7 +1,6 @@
 package files
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,11 +24,6 @@ const (
 	maxFound         = 200
 )
 
-// Every read tool takes it, so a persona can read the code a change replaced
-// as well as the code it wrote.
-const atProperty = `"at":{"type":"string","enum":["head","merge_base"],` +
-	`"description":"The side of the change to read: its head, the default, or its merge base, from before the change."}`
-
 type Toolset struct {
 	reader        repository.Reader
 	standing      review.Standing
@@ -39,23 +33,6 @@ type Toolset struct {
 
 func New(reader repository.Reader, standing review.Standing, reads *tools.Reads) *Toolset {
 	return &Toolset{reader: reader, standing: standing, reads: reads, searchTimeout: searchTimeout}
-}
-
-func (s *Toolset) side(at review.Side) (review.Side, review.Revision, error) {
-	switch at {
-	case "", review.SideHead:
-		return review.SideHead, s.standing.Head, nil
-	case review.SideMergeBase:
-		return review.SideMergeBase, s.standing.MergeBase, nil
-	}
-	return "", "", fmt.Errorf("at must be head or merge_base, not %q", at)
-}
-
-func where(side review.Side) string {
-	if side == review.SideMergeBase {
-		return "the merge base"
-	}
-	return "the change's head"
 }
 
 func (s *Toolset) ReadFile() tools.Tool {
@@ -68,7 +45,7 @@ func (s *Toolset) ReadFile() tools.Tool {
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"path":{"type":"string","description":"Path from the repository's root."},` +
 				`"start_line":{"type":"integer","minimum":1},` +
-				`"end_line":{"type":"integer","minimum":1},` + atProperty + `},` +
+				`"end_line":{"type":"integer","minimum":1},` + tools.AtProperty + `},` +
 				`"required":["path"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -81,44 +58,28 @@ func (s *Toolset) ReadFile() tools.Tool {
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what read_file takes: %w", err)
 			}
-			side, revision, err := s.side(args.At)
+			side, revision, err := tools.ResolveSide(s.standing, args.At)
 			if err != nil {
 				return "", err
 			}
-			content, err := s.reader.File(ctx, revision, tools.CleanPath(args.Path))
-			switch {
-			case errors.Is(err, repository.ErrNotFound):
-				return "", fmt.Errorf("%s does not exist at %s", args.Path, where(side))
-			case errors.Is(err, repository.ErrNotAFile):
-				return "", fmt.Errorf("%s is a directory; list it with list_directory", args.Path)
-			case err != nil:
+			lines, err := tools.ReadLines(ctx, s.reader, revision, side, args.Path)
+			if err != nil {
 				return "", err
 			}
-			if bytes.IndexByte(content, 0) >= 0 {
-				return "", fmt.Errorf("%s is a binary file and is not shown", args.Path)
-			}
-			return s.numbered(side, tools.CleanPath(args.Path), string(content), args.StartLine, args.EndLine)
+			return s.numbered(side, tools.CleanPath(args.Path), lines, args.StartLine, args.EndLine)
 		},
 	}
 }
 
-func (s *Toolset) numbered(side review.Side, name, content string, start, end int) (string, error) {
-	if content == "" {
+func (s *Toolset) numbered(side review.Side, name string, lines []string, start, end int) (string, error) {
+	if len(lines) == 0 {
 		return name + " is empty.", nil
 	}
-	lines := strings.Split(strings.TrimSuffix(content, "\n"), "\n")
 	total := len(lines)
-	start = max(start, 1)
-	if start > total {
-		return "", fmt.Errorf("%s has %d lines, so there is no line %d", name, total, start)
+	start, end, err := tools.LineRange(name, total, start, end, maxLinesPerRead)
+	if err != nil {
+		return "", err
 	}
-	if end == 0 || end > total {
-		end = total
-	}
-	if end < start {
-		return "", fmt.Errorf("end_line %d comes before start_line %d", end, start)
-	}
-	end = min(end, start+maxLinesPerRead-1)
 
 	var shown strings.Builder
 	last := start - 1
@@ -138,7 +99,7 @@ func (s *Toolset) numbered(side review.Side, name, content string, start, end in
 	}
 	s.reads.Mark(review.CodeRef{Path: name, StartLine: start, EndLine: last, At: side})
 
-	header := fmt.Sprintf("%s at %s, lines %d–%d of %d\n", name, where(side), start, last, total)
+	header := fmt.Sprintf("%s at %s, lines %d–%d of %d\n", name, tools.Where(side), start, last, total)
 	if last < total {
 		fmt.Fprintf(&shown, "Lines %d–%d are not shown; read them with start_line %d.\n", last+1, total, last+1)
 	}
@@ -154,7 +115,7 @@ func (s *Toolset) Search() tools.Tool {
 				"expression. At most %d matches come back; narrow the pattern to see others.", maxSearchMatches),
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"pattern":{"type":"string","description":"An extended regular expression, as grep -E takes."},` +
-				atProperty + `},` +
+				tools.AtProperty + `},` +
 				`"required":["pattern"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -168,7 +129,7 @@ func (s *Toolset) Search() tools.Tool {
 			if args.Pattern == "" {
 				return "", errors.New("search needs a pattern")
 			}
-			side, revision, err := s.side(args.At)
+			side, revision, err := tools.ResolveSide(s.standing, args.At)
 			if err != nil {
 				return "", err
 			}
@@ -184,11 +145,11 @@ func (s *Toolset) Search() tools.Tool {
 				return "", err
 			}
 			if len(matches) == 0 {
-				return fmt.Sprintf("No line matches %s at %s.", args.Pattern, where(side)), nil
+				return fmt.Sprintf("No line matches %s at %s.", args.Pattern, tools.Where(side)), nil
 			}
 
 			var shown strings.Builder
-			fmt.Fprintf(&shown, "Matches at %s:\n", where(side))
+			fmt.Fprintf(&shown, "Matches at %s:\n", tools.Where(side))
 			for _, match := range matches[:min(len(matches), maxSearchMatches)] {
 				text := match.Text
 				if len(text) > maxMatchLength {
@@ -213,7 +174,7 @@ func (s *Toolset) ListDirectory() tools.Tool {
 			Description: "List what a directory holds at the change's head or at its merge base. Directories end with a slash.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"path":{"type":"string","description":"A directory from the repository's root; empty for the root."},` +
-				atProperty + `},` +
+				tools.AtProperty + `},` +
 				`"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -224,13 +185,13 @@ func (s *Toolset) ListDirectory() tools.Tool {
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what list_directory takes: %w", err)
 			}
-			side, revision, err := s.side(args.At)
+			side, revision, err := tools.ResolveSide(s.standing, args.At)
 			if err != nil {
 				return "", err
 			}
 			names, err := s.reader.List(ctx, revision, tools.CleanPath(args.Path))
 			if errors.Is(err, repository.ErrNotFound) {
-				return "", fmt.Errorf("%s is not a directory at %s", args.Path, where(side))
+				return "", fmt.Errorf("%s is not a directory at %s", args.Path, tools.Where(side))
 			}
 			if err != nil {
 				return "", err
@@ -258,7 +219,7 @@ func (s *Toolset) FindFiles() tools.Tool {
 				"as internal/**/*.go does. At most %d files come back; narrow the pattern to see others.", maxFound),
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"pattern":{"type":"string","description":"A file's name, or a path from the repository's root; * ? and [] match as in a shell."},` +
-				atProperty + `},` +
+				tools.AtProperty + `},` +
 				`"required":["pattern"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -273,7 +234,7 @@ func (s *Toolset) FindFiles() tools.Tool {
 			if err != nil {
 				return "", err
 			}
-			side, revision, err := s.side(args.At)
+			side, revision, err := tools.ResolveSide(s.standing, args.At)
 			if err != nil {
 				return "", err
 			}
@@ -289,10 +250,10 @@ func (s *Toolset) FindFiles() tools.Tool {
 				}
 			}
 			if len(found) == 0 {
-				return fmt.Sprintf("No file at %s matches %s.", where(side), args.Pattern), nil
+				return fmt.Sprintf("No file at %s matches %s.", tools.Where(side), args.Pattern), nil
 			}
 			var shown strings.Builder
-			fmt.Fprintf(&shown, "Files at %s matching %s:\n", where(side), args.Pattern)
+			fmt.Fprintf(&shown, "Files at %s matching %s:\n", tools.Where(side), args.Pattern)
 			for _, name := range found[:min(len(found), maxFound)] {
 				shown.WriteString(name + "\n")
 			}
