@@ -645,3 +645,44 @@ func TestShow_AFailedOrUnreadableShowIsAnError(t *testing.T) {
 	_, err = git.Show(t.Context(), "c3", nil, DiffContext{Lines: 3})
 	assert.ErrorIs(t, err, gitFailed)
 }
+
+func TestAttribute_ReadsItFromTheRevisionAndLeavesOutPathsWithoutIt(t *testing.T) {
+	git, runner := newGit(t)
+	expectRunReadingAttributesAt(runner, "b1",
+		"mock_a.go\x00linguist-generated\x00set\x00a.pb.go\x00linguist-generated\x00true\x00main.go\x00linguist-generated\x00unspecified\x00",
+		nil, "check-attr", "-z", "linguist-generated", "--", "mock_a.go", "a.pb.go", "main.go")
+
+	values, err := git.Attribute(t.Context(), "b1", "linguist-generated", []string{"mock_a.go", "a.pb.go", "main.go"})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"mock_a.go": "set", "a.pb.go": "true"}, values)
+}
+
+func TestAttribute_NoPathsAsksGitNothing(t *testing.T) {
+	git, _ := newGit(t)
+
+	values, err := git.Attribute(t.Context(), "b1", "linguist-generated", nil)
+
+	require.NoError(t, err)
+	assert.Empty(t, values)
+}
+
+func TestAttribute_Failures(t *testing.T) {
+	t.Run("a name git would read as an option", func(t *testing.T) {
+		git, _ := newGit(t)
+		_, err := git.Attribute(t.Context(), "b1", "-a", []string{"x"})
+		assert.Error(t, err)
+	})
+	t.Run("git fails", func(t *testing.T) {
+		git, runner := newGit(t)
+		expectRunReadingAttributesAt(runner, "b1", "", gitFailed, "check-attr", "-z", "linguist-generated", "--", "x")
+		_, err := git.Attribute(t.Context(), "b1", "linguist-generated", []string{"x"})
+		assert.ErrorIs(t, err, gitFailed)
+	})
+	t.Run("output it cannot read", func(t *testing.T) {
+		git, runner := newGit(t)
+		expectRunReadingAttributesAt(runner, "b1", "x\x00linguist-generated\x00", nil, "check-attr", "-z", "linguist-generated", "--", "x")
+		_, err := git.Attribute(t.Context(), "b1", "linguist-generated", []string{"x"})
+		assert.ErrorContains(t, err, "unexpected output")
+	})
+}

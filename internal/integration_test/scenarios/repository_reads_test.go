@@ -333,6 +333,29 @@ func TestRepositoryReads_AChangeCannotMarkItsOwnFilesAsNotToBeShown(t *testing.T
 	assert.Equal(t, []repository.Match{{Path: "hidden.txt", Line: 1, Text: "needle"}}, matches)
 }
 
+// What the change adds to the attributes files is read at the head and not at
+// the merge base, so a change cannot mark its own files at the revision the
+// review trusts.
+func TestRepositoryReads_AnAttributeIsReadAsTheRevisionHasIt(t *testing.T) {
+	fixture := integration_test.NewRepository(t)
+	fixture.Write(".gitattributes", "*.pb.go linguist-generated\n")
+	fixture.Write("api.pb.go", "package api\n")
+	base := review.Revision(fixture.Commit("base"))
+	fixture.Write(".gitattributes", "*.pb.go linguist-generated\nhand.go linguist-generated=true\n")
+	fixture.Write("hand.go", "package api\n")
+	head := review.Revision(fixture.Commit("mark a hand-written file"))
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	paths := []string{"api.pb.go", "hand.go", "other.go"}
+
+	atBase, err := reader.Attribute(t.Context(), base, "linguist-generated", paths)
+	require.NoError(t, err)
+	atHead, err := reader.Attribute(t.Context(), head, "linguist-generated", paths)
+	require.NoError(t, err)
+
+	assert.Equal(t, map[string]string{"api.pb.go": "set"}, atBase)
+	assert.Equal(t, map[string]string{"api.pb.go": "set", "hand.go": "true"}, atHead)
+}
+
 func TestRepositoryReads_ARevisionIsNeverReadAsAnOption(t *testing.T) {
 	fixture, forkedAt := changeUnderReview(t)
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
@@ -361,6 +384,8 @@ func TestRepositoryReads_ARevisionIsNeverReadAsAnOption(t *testing.T) {
 	_, err = reader.IsAncestor(ctx, hostile, forkedAt)
 	assert.Error(t, err)
 	_, err = reader.Show(ctx, hostile, nil, repository.DiffContext{})
+	assert.Error(t, err)
+	_, err = reader.Attribute(ctx, hostile, "linguist-generated", []string{"main.go"})
 	assert.Error(t, err)
 
 	assert.NoFileExists(t, written)

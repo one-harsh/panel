@@ -22,6 +22,67 @@ func (_m *MockReader) EXPECT() *MockReader_Expecter {
 	return &MockReader_Expecter{mock: &_m.Mock}
 }
 
+// Attribute provides a mock function with given fields: ctx, at, name, paths
+func (_m *MockReader) Attribute(ctx context.Context, at review.Revision, name string, paths []string) (map[string]string, error) {
+	ret := _m.Called(ctx, at, name, paths)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Attribute")
+	}
+
+	var r0 map[string]string
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, string, []string) (map[string]string, error)); ok {
+		return rf(ctx, at, name, paths)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, string, []string) map[string]string); ok {
+		r0 = rf(ctx, at, name, paths)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[string]string)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision, string, []string) error); ok {
+		r1 = rf(ctx, at, name, paths)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockReader_Attribute_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Attribute'
+type MockReader_Attribute_Call struct {
+	*mock.Call
+}
+
+// Attribute is a helper method to define mock.On call
+//   - ctx context.Context
+//   - at review.Revision
+//   - name string
+//   - paths []string
+func (_e *MockReader_Expecter) Attribute(ctx interface{}, at interface{}, name interface{}, paths interface{}) *MockReader_Attribute_Call {
+	return &MockReader_Attribute_Call{Call: _e.mock.On("Attribute", ctx, at, name, paths)}
+}
+
+func (_c *MockReader_Attribute_Call) Run(run func(ctx context.Context, at review.Revision, name string, paths []string)) *MockReader_Attribute_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(review.Revision), args[2].(string), args[3].([]string))
+	})
+	return _c
+}
+
+func (_c *MockReader_Attribute_Call) Return(_a0 map[string]string, _a1 error) *MockReader_Attribute_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockReader_Attribute_Call) RunAndReturn(run func(context.Context, review.Revision, string, []string) (map[string]string, error)) *MockReader_Attribute_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Blame provides a mock function with given fields: ctx, at, path, start, end
 func (_m *MockReader) Blame(ctx context.Context, at review.Revision, path string, start int, end int) ([]BlamedLine, error) {
 	ret := _m.Called(ctx, at, path, start, end)

@@ -327,6 +327,32 @@ func (g *Git) IsAncestor(ctx context.Context, ancestor, of review.Revision) (boo
 	return true, nil
 }
 
+func (g *Git) Attribute(ctx context.Context, at review.Revision, name string, paths []string) (map[string]string, error) {
+	// check-attr takes no end of options before the attribute's name.
+	if name == "" || strings.HasPrefix(name, "-") {
+		return nil, fmt.Errorf("%q is not an attribute's name", name)
+	}
+	values := map[string]string{}
+	if len(paths) == 0 {
+		return values, nil
+	}
+	log := g.logger.WithContext(ctx)
+	out, err := g.runReadingAttributesAt(ctx, log, string(at), append([]string{"check-attr", "-z", name, "--"}, paths...)...)
+	if err != nil {
+		return nil, fmt.Errorf("attribute %s at %s: %w", name, at, err)
+	}
+	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	if len(fields)%3 != 0 {
+		return nil, fmt.Errorf("attribute %s at %s: unexpected output from git check-attr", name, at)
+	}
+	for i := 0; i < len(fields); i += 3 {
+		if value := fields[i+2]; value != "unspecified" {
+			values[fields[i]] = value
+		}
+	}
+	return values, nil
+}
+
 func (g *Git) Show(ctx context.Context, commit review.Revision, paths []string, around DiffContext) (ShownCommit, error) {
 	log := g.logger.WithContext(ctx)
 	out, err := g.run(ctx, log, "log", "--max-count=1", "--no-color", "--format=%H%x00%P%x00%aI%x00%an%x00%B", noMoreOptions, string(commit))
