@@ -49,6 +49,7 @@ The six invariants, in short:
 | `internal/convener` | Orchestration of one review |
 | `internal/herald` | Publishing a review to its surface |
 | `internal/persona` | Running one persona |
+| `internal/tools` | What a persona may call. The package holds what every tool shares; `files` reads a tree at a revision, `history` how revisions relate, `declare` records what a persona declares, and `kit` assembles each persona's tools |
 | `internal/inference` | The seam to a model provider |
 | `internal/repository` | Reading the repository under review at a revision |
 | `internal/surface` | The seam to wherever reviews are published |

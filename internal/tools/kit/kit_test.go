@@ -1,0 +1,61 @@
+package kit
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/repository"
+	"github.com/one-harsh/panel/internal/review"
+)
+
+func specialist(t *testing.T, lens review.Lens) Specialist {
+	return NewSpecialist(repository.NewMockReader(t), "head", lens, "p1", logging.Nop())
+}
+
+// Shared inputs, separate reasoning: lenses on one partition share an opening,
+// and tool definitions are sent ahead of it.
+func TestSpecialist_EveryLensIsGivenTheSameToolsInTheSameOrder(t *testing.T) {
+	encoded := func(lens review.Lens) string {
+		raw, err := json.Marshal(specialist(t, lens).Box.Definitions())
+		require.NoError(t, err)
+		return string(raw)
+	}
+
+	correctness := encoded(review.LensCorrectness)
+	for _, lens := range []review.Lens{review.LensSecurity, review.LensIntentAndScope, review.LensTests} {
+		assert.Equal(t, correctness, encoded(lens), lens)
+	}
+
+	box := specialist(t, review.LensCorrectness).Box
+	var kinds []string
+	for _, definition := range box.Definitions() {
+		kind, ok := box.Kind(definition.Name)
+		require.True(t, ok)
+		kinds = append(kinds, definition.Name+":"+string(kind))
+	}
+	assert.Equal(t, []string{
+		"read_file:read", "search:read", "list_directory:read", "file_history:read",
+		"record_finding:declare", "finish:declare",
+	}, kinds)
+}
+
+func TestSpecialist_WhatItWasGivenCountsAsReadAndFinishingEndsIt(t *testing.T) {
+	s := specialist(t, review.LensSecurity)
+	s.Reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
+
+	recorded, err := s.Box.Run(t.Context(), "record_finding", json.RawMessage(
+		`{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r",`+
+			`"citations":[{"path":"a.go","start_line":2,"end_line":3}]}`))
+	require.NoError(t, err)
+	assert.Equal(t, "Recorded as p1-security-1.", recorded)
+
+	assert.False(t, s.Box.Finished())
+	_, err = s.Box.Run(t.Context(), "finish", json.RawMessage(`{}`))
+	require.NoError(t, err)
+	assert.True(t, s.Box.Finished())
+	assert.Len(t, s.Declarations.Declared().Findings, 1)
+}
