@@ -50,6 +50,7 @@ func TestFields_LandUnderPanelsKeys(t *testing.T) {
 		GitCommand("diff"),
 		Tool("read_file"),
 		Turn(3),
+		Problems(2),
 		Duration(time.Second),
 		Error(errors.New("budget exhausted")),
 	)
@@ -62,6 +63,7 @@ func TestFields_LandUnderPanelsKeys(t *testing.T) {
 	assert.Equal(t, "f1", entry[KeyFinding])
 	assert.Equal(t, "read_file", entry[KeyTool])
 	assert.EqualValues(t, 3, entry[KeyTurn])
+	assert.EqualValues(t, 2, entry[KeyProblems])
 	assert.Equal(t, "incomplete", entry[KeyOutcome])
 	assert.Equal(t, "some-model", entry[KeyModel])
 	assert.Equal(t, "diff", entry[KeyGitCommand])

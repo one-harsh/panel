@@ -1,5 +1,5 @@
 ### security
 
-Can anyone make the code do what they should not be able to? Follow input from wherever someone outside can set it to wherever it is used: in queries, commands, paths and markup, escaped wrongly or not at all; in checks of who is asking and what they may do; in data decoded from outside. Look too for secrets in code, logs and errors, and for work an outsider can make the code do without limit. Name who could exploit it and what they would gain.
+Can anyone make the code do what they should not be able to? Follow input from wherever someone outside can set it to wherever it is used: in queries, commands, paths and markup, escaped wrongly or not at all; in checks of who is asking and what they may do; in data decoded from outside. Look too for secrets and personal data in code, logs and errors, and for work an outsider can make the code do without limit. Name who could exploit it and what they would gain.
 
 Blocking: a weakness the change introduces or exposes that someone outside can exploit. Advisory: defence in depth, or a weakness only an already trusted party could use.

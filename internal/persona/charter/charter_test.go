@@ -26,6 +26,15 @@ func TestSpecialists_FramesTheRoleThenGivesEveryLensInAFixedOrder(t *testing.T) 
 	}
 }
 
+func TestScout_FramesTheRoleThenGivesTheScouts(t *testing.T) {
+	text := Scout().String()
+
+	framing, role := strings.Index(text, "# Panel"), strings.Index(text, "## Your role: the Scout")
+	assert.Zero(t, framing)
+	assert.Positive(t, role)
+	assert.NotContains(t, text, "## Your role: a Specialist")
+}
+
 func TestMust_AMissingCharterStopsPanel(t *testing.T) {
 	assert.Panics(t, func() { must(instruction.Embedded(embed.FS{}, "missing.md")) })
 }

@@ -10,7 +10,7 @@ import (
 // instructions to a model, so nothing generated or fetched may be placed among
 // these files.
 //
-//go:embed framing.md specialists.md lenses
+//go:embed framing.md specialists.md scout.md lenses
 var files embed.FS
 
 // Fixed order, so every lens is given the same bytes.
@@ -23,8 +23,14 @@ var specialists = must(instruction.Embedded(files,
 	"lenses/tests.md",
 ))
 
+var scout = must(instruction.Embedded(files, "framing.md", "scout.md"))
+
 func Specialists() instruction.Text {
 	return specialists
+}
+
+func Scout() instruction.Text {
+	return scout
 }
 
 // A charter missing from the build stops Panel when it starts, before any

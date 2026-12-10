@@ -60,3 +60,26 @@ func TestSpecialist_WhatItWasGivenCountsAsReadAndFinishingEndsIt(t *testing.T) {
 	assert.True(t, s.Box.Finished())
 	assert.Len(t, s.Declarations.Declared().Findings, 1)
 }
+
+func TestScout_ReadsWithTheLensesToolsAndDeclaresOnlyAPlan(t *testing.T) {
+	scout := NewScout(repository.NewMockReader(t), review.Standing{Head: "head", MergeBase: "base"},
+		map[string][]review.Hunk{"h1": {{Path: "a.py", NewStart: 1, NewLines: 1}}}, nil, nil, logging.Nop())
+
+	var kinds []string
+	for _, definition := range scout.Box.Definitions() {
+		kind, ok := scout.Box.Kind(definition.Name)
+		require.True(t, ok)
+		kinds = append(kinds, definition.Name+":"+string(kind))
+	}
+	assert.Equal(t, []string{
+		"read_file:read", "search:read", "list_directory:read", "find_files:read", "file_history:read", "diff:read", "blame:read", "show_commit:read",
+		"submit_plan:declare",
+	}, kinds)
+
+	assert.False(t, scout.Box.Finished())
+	_, err := scout.Box.Run(t.Context(), "submit_plan", json.RawMessage(
+		`{"intent":"i","partitions":[{"hunks":["h1"],"questions":["q?"],"lenses":["correctness","security","intent_and_scope","tests"]}]}`))
+	require.NoError(t, err)
+	assert.True(t, scout.Box.Finished())
+	assert.Len(t, scout.Planning.Planned().Plan.Partitions, 1)
+}

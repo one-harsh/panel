@@ -18,6 +18,35 @@ type Specialist struct {
 	Declarations *declare.Toolset
 }
 
+type Scout struct {
+	Box      *tools.Box
+	Planning *declare.Planning
+}
+
+// The Scout reads with the lenses' tools, to find what each part depends on,
+// and declares only a plan: it raises no findings, so a lens is given
+// questions to examine, never a conclusion to agree with.
+func NewScout(reader repository.Reader, standing review.Standing, hunks map[string][]review.Hunk, excluded, marked []review.Exclusion, logger *logging.Logger) Scout {
+	reads := tools.NewReads()
+	tree := files.New(reader, standing, reads)
+	past := history.New(reader, standing, reads)
+	planning := declare.NewPlanning(reader, standing, hunks, excluded, marked, logger)
+	return Scout{
+		Box: tools.NewBox([]tools.Tool{
+			tree.ReadFile(),
+			tree.Search(),
+			tree.ListDirectory(),
+			tree.FindFiles(),
+			past.FileHistory(),
+			past.Diff(),
+			past.Blame(),
+			past.ShowCommit(),
+			planning.SubmitPlan(),
+		}, planning.Finished),
+		Planning: planning,
+	}
+}
+
 // Every lens on a partition shares one opening, and tool definitions are sent
 // ahead of it, so every lens is given the same list, in the same order.
 func NewSpecialist(reader repository.Reader, change review.Change, lens review.Lens, partition review.PartitionID, logger *logging.Logger) Specialist {

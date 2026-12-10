@@ -28,6 +28,7 @@ const (
 	KeyOutputTokens     = "output_tokens"
 	KeyTool             = "tool"
 	KeyTurn             = "turn"
+	KeyProblems         = "problems"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -92,6 +93,10 @@ func Tool(name string) Field {
 
 func Turn(number int) Field {
 	return contextlogging.IntField(KeyTurn, number)
+}
+
+func Problems(count int) Field {
+	return contextlogging.IntField(KeyProblems, count)
 }
 
 func Error(err error) Field {
