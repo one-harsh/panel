@@ -22,6 +22,7 @@ const (
 	maxMatchLength   = 500
 	searchTimeout    = 20 * time.Second
 	maxListed        = 500
+	maxFound         = 200
 )
 
 // Every read tool takes it, so a persona can read the code a change replaced
@@ -242,6 +243,63 @@ func (s *Toolset) ListDirectory() tools.Tool {
 				shown += fmt.Sprintf("%d more entries are not shown.\n", len(names)-maxListed)
 			}
 			return shown, nil
+		},
+	}
+}
+
+func (s *Toolset) FindFiles() tools.Tool {
+	return tools.Tool{
+		Kind: tools.KindRead,
+		Definition: inference.Tool{
+			Name: "find_files",
+			Description: fmt.Sprintf("Find files at the change's head or at its merge base by name or by path. A pattern "+
+				"without a slash matches a file's name in any directory, as *_test.go does; a pattern with one matches "+
+				"the path from the repository's root, where * stays within a directory and ** spans any number of them, "+
+				"as internal/**/*.go does. At most %d files come back; narrow the pattern to see others.", maxFound),
+			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+				`"pattern":{"type":"string","description":"A file's name, or a path from the repository's root; * ? and [] match as in a shell."},` +
+				atProperty + `},` +
+				`"required":["pattern"],"additionalProperties":false}`),
+		},
+		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
+			var args struct {
+				Pattern string      `json:"pattern"`
+				At      review.Side `json:"at"`
+			}
+			if err := tools.Decode(input, &args); err != nil {
+				return "", fmt.Errorf("the input is not what find_files takes: %w", err)
+			}
+			pattern, err := compile(args.Pattern)
+			if err != nil {
+				return "", err
+			}
+			side, revision, err := s.side(args.At)
+			if err != nil {
+				return "", err
+			}
+			names, err := s.reader.Files(ctx, revision)
+			if err != nil {
+				return "", err
+			}
+
+			var found []string
+			for _, name := range names {
+				if pattern.matches(name) {
+					found = append(found, name)
+				}
+			}
+			if len(found) == 0 {
+				return fmt.Sprintf("No file at %s matches %s.", where(side), args.Pattern), nil
+			}
+			var shown strings.Builder
+			fmt.Fprintf(&shown, "Files at %s matching %s:\n", where(side), args.Pattern)
+			for _, name := range found[:min(len(found), maxFound)] {
+				shown.WriteString(name + "\n")
+			}
+			if len(found) > maxFound {
+				fmt.Fprintf(&shown, "%d more files are not shown; narrow the pattern.\n", len(found)-maxFound)
+			}
+			return shown.String(), nil
 		},
 	}
 }

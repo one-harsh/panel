@@ -124,6 +124,10 @@ func TestRepositoryReads_ListingAndSearching(t *testing.T) {
 	_, err = reader.List(ctx, head, "nowhere")
 	assert.ErrorIs(t, err, repository.ErrNotFound)
 
+	files, err := reader.Files(ctx, head)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"after.go", "café.txt", "docs/guide.md", "logo.bin", "main.go", "my notes.txt", "near.txt", "odd\nname.txt"}, files)
+
 	matches, err := reader.Search(ctx, head, `println\("two"\)`)
 	require.NoError(t, err)
 	assert.Equal(t, []repository.Match{{Path: "main.go", Line: 4, Text: "\tprintln(\"two\")"}}, matches)
@@ -264,6 +268,8 @@ func TestRepositoryReads_ARevisionIsNeverReadAsAnOption(t *testing.T) {
 	_, err = reader.File(ctx, hostile, "main.go")
 	assert.Error(t, err)
 	_, err = reader.List(ctx, hostile, "")
+	assert.Error(t, err)
+	_, err = reader.Files(ctx, hostile)
 	assert.Error(t, err)
 	_, err = reader.Search(ctx, hostile, "main")
 	assert.Error(t, err)

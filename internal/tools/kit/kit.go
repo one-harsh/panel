@@ -30,6 +30,7 @@ func NewSpecialist(reader repository.Reader, standing review.Standing, lens revi
 			tree.ReadFile(),
 			tree.Search(),
 			tree.ListDirectory(),
+			tree.FindFiles(),
 			past.FileHistory(),
 			declarations.RecordFinding(lens, partition),
 			declarations.Finish(),

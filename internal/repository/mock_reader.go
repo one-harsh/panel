@@ -141,6 +141,65 @@ func (_c *MockReader_File_Call) RunAndReturn(run func(context.Context, review.Re
 	return _c
 }
 
+// Files provides a mock function with given fields: ctx, at
+func (_m *MockReader) Files(ctx context.Context, at review.Revision) ([]string, error) {
+	ret := _m.Called(ctx, at)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Files")
+	}
+
+	var r0 []string
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision) ([]string, error)); ok {
+		return rf(ctx, at)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision) []string); ok {
+		r0 = rf(ctx, at)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision) error); ok {
+		r1 = rf(ctx, at)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockReader_Files_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Files'
+type MockReader_Files_Call struct {
+	*mock.Call
+}
+
+// Files is a helper method to define mock.On call
+//   - ctx context.Context
+//   - at review.Revision
+func (_e *MockReader_Expecter) Files(ctx interface{}, at interface{}) *MockReader_Files_Call {
+	return &MockReader_Files_Call{Call: _e.mock.On("Files", ctx, at)}
+}
+
+func (_c *MockReader_Files_Call) Run(run func(ctx context.Context, at review.Revision)) *MockReader_Files_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(review.Revision))
+	})
+	return _c
+}
+
+func (_c *MockReader_Files_Call) Return(_a0 []string, _a1 error) *MockReader_Files_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockReader_Files_Call) RunAndReturn(run func(context.Context, review.Revision) ([]string, error)) *MockReader_Files_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // History provides a mock function with given fields: ctx, at, path, limit
 func (_m *MockReader) History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error) {
 	ret := _m.Called(ctx, at, path, limit)

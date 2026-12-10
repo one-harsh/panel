@@ -196,6 +196,27 @@ func (g *Git) List(ctx context.Context, at review.Revision, dir string) ([]strin
 	return names, nil
 }
 
+// A submodule is another repository, not one of this one's files, so it is
+// left out.
+func (g *Git) Files(ctx context.Context, at review.Revision) ([]string, error) {
+	log := g.logger.WithContext(ctx)
+	listed, err := g.run(ctx, log, "ls-tree", "-r", "-z", "--full-tree", noMoreOptions, string(at))
+	if err != nil {
+		return nil, fmt.Errorf("files at %s: %w", at, err)
+	}
+	entries, err := parseTree(string(listed))
+	if err != nil {
+		return nil, fmt.Errorf("files at %s: %w", at, err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.kind == blobEntryType {
+			names = append(names, entry.path)
+		}
+	}
+	return names, nil
+}
+
 func (g *Git) Search(ctx context.Context, at review.Revision, pattern string) ([]Match, error) {
 	log := g.logger.WithContext(ctx)
 	// A search has no older side to take attributes from, so it takes none:

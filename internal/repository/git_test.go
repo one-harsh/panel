@@ -271,6 +271,29 @@ func TestList_AnEntryItCannotReadIsAnError(t *testing.T) {
 	assert.ErrorContains(t, err, "tree entry")
 }
 
+func TestFiles_ListsEveryFileAtTheRevisionButNotSubmodules(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "100644 blob b10b\tdocs/guide.md\x00160000 commit c0de\tvendor/lib\x00100644 blob b11b\tmain.go\x00", nil,
+		"ls-tree", "-r", "-z", "--full-tree", "--end-of-options", "h1")
+
+	names, err := git.Files(t.Context(), "h1")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"docs/guide.md", "main.go"}, names)
+}
+
+func TestFiles_AFailedOrUnreadableListingIsAnError(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "", gitFailed, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", "h1")
+	expectRun(runner, "not an entry\x00", nil, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", "h2")
+
+	_, err := git.Files(t.Context(), "h1")
+	assert.ErrorIs(t, err, gitFailed)
+
+	_, err = git.Files(t.Context(), "h2")
+	assert.ErrorContains(t, err, "tree entry")
+}
+
 func TestSearch_ReturnsEachMatchingLine(t *testing.T) {
 	git, runner := newGit(t)
 	out := "h1:main.go\x003\x00func main() {\nh1:dir/a b.go\x0012\x00\tmain()\n"

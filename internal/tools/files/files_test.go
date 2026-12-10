@@ -43,7 +43,7 @@ func lines(count int) string {
 
 func TestToolset_EveryToolReadsAndTakesAJSONObject(t *testing.T) {
 	s, _, _ := newToolset(t)
-	for _, tool := range []tools.Tool{s.ReadFile(), s.Search(), s.ListDirectory()} {
+	for _, tool := range []tools.Tool{s.ReadFile(), s.Search(), s.ListDirectory(), s.FindFiles()} {
 		assert.Equal(t, tools.KindRead, tool.Kind, tool.Definition.Name)
 		var schema map[string]any
 		require.NoError(t, json.Unmarshal(tool.Definition.InputSchema, &schema), tool.Definition.Name)
@@ -313,4 +313,100 @@ func TestListDirectory_ShowsAtMostItsAllowance(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, shown, "3 more entries are not shown")
+}
+
+var tree = []string{"README.md", "cmd/panel/main.go", "internal/a.go", "internal/a_test.go", "internal/tools/files/files.go", "docs/README.md"}
+
+func TestFindFiles_APatternWithoutASlashIsAFileNameInAnyDirectory(t *testing.T) {
+	s, reader, _ := newToolset(t)
+	reader.EXPECT().Files(mock.Anything, head).Return(tree, nil)
+
+	shown, err := run(t, s.FindFiles(), `{"pattern":"README.md"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "Files at the change's head matching README.md:\nREADME.md\ndocs/README.md\n", shown)
+
+	shown, err = run(t, s.FindFiles(), `{"pattern":"*_test.go"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "Files at the change's head matching *_test.go:\ninternal/a_test.go\n", shown)
+}
+
+func TestFindFiles_APatternWithASlashIsAPathFromTheRoot(t *testing.T) {
+	cases := map[string][]string{
+		"internal/*.go":     {"internal/a.go", "internal/a_test.go"},
+		"internal/**/*.go":  {"internal/a.go", "internal/a_test.go", "internal/tools/files/files.go"},
+		"**/main.go":        {"cmd/panel/main.go"},
+		"/*.md":             {"README.md"},
+		"./docs/README.md":  {"docs/README.md"},
+		"internal/**":       {"internal/a.go", "internal/a_test.go", "internal/tools/files/files.go"},
+		"cmd/**/panel/*.go": {"cmd/panel/main.go"},
+		"internal/tools/*":  nil,
+		"**/files/**/x.go":  nil,
+	}
+	for text, want := range cases {
+		t.Run(text, func(t *testing.T) {
+			p, err := compile(text)
+			require.NoError(t, err)
+			var found []string
+			for _, name := range tree {
+				if p.matches(name) {
+					found = append(found, name)
+				}
+			}
+			assert.Equal(t, want, found)
+		})
+	}
+}
+
+func TestFindFiles_FindsAtTheMergeBase(t *testing.T) {
+	s, reader, _ := newToolset(t)
+	reader.EXPECT().Files(mock.Anything, base).Return([]string{"old.go"}, nil)
+
+	shown, err := run(t, s.FindFiles(), `{"pattern":"*.go","at":"merge_base"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "Files at the merge base matching *.go:\nold.go\n", shown)
+
+	shown, err = run(t, s.FindFiles(), `{"pattern":"new.go","at":"merge_base"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "No file at the merge base matches new.go.", shown)
+}
+
+func TestFindFiles_ShowsAtMostItsAllowance(t *testing.T) {
+	s, reader, _ := newToolset(t)
+	names := make([]string, maxFound+4)
+	for i := range names {
+		names[i] = fmt.Sprintf("f%d.go", i)
+	}
+	reader.EXPECT().Files(mock.Anything, head).Return(names, nil)
+
+	shown, err := run(t, s.FindFiles(), `{"pattern":"*.go"}`)
+
+	require.NoError(t, err)
+	assert.Contains(t, shown, "f199.go\n4 more files are not shown; narrow the pattern.\n")
+	assert.NotContains(t, shown, "f200.go")
+}
+
+func TestFindFiles_SaysWhyNothingCameBack(t *testing.T) {
+	cases := map[string]struct {
+		input string
+		want  string
+	}{
+		"no pattern":           {`{"pattern":" "}`, "needs a pattern"},
+		"a malformed pattern":  {`{"pattern":"src/[a"}`, "src/[a is not a pattern find_files can use"},
+		"an unknown side":      {`{"pattern":"*.go","at":"target"}`, "at must be head or merge_base"},
+		"input it cannot read": {`{"pattern":1}`, "not what find_files takes"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			s, _, _ := newToolset(t)
+
+			_, err := run(t, s.FindFiles(), c.input)
+
+			assert.ErrorContains(t, err, c.want)
+		})
+	}
+
+	s, reader, _ := newToolset(t)
+	reader.EXPECT().Files(mock.Anything, head).Return(nil, assert.AnError)
+	_, err := run(t, s.FindFiles(), `{"pattern":"*.go"}`)
+	assert.ErrorIs(t, err, assert.AnError)
 }

@@ -27,5 +27,6 @@ type Reader interface {
 	File(ctx context.Context, at review.Revision, path string) ([]byte, error)
 	Search(ctx context.Context, at review.Revision, pattern string) ([]Match, error)
 	List(ctx context.Context, at review.Revision, dir string) ([]string, error)
+	Files(ctx context.Context, at review.Revision) ([]string, error)
 	History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error)
 }
