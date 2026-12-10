@@ -17,12 +17,15 @@ import (
 	"github.com/one-harsh/panel/internal/tools"
 )
 
-const head = review.Revision("head")
+const (
+	head = review.Revision("head")
+	base = review.Revision("base")
+)
 
 func newToolset(t *testing.T) (*Toolset, *repository.MockReader, *tools.Reads) {
 	reader := repository.NewMockReader(t)
 	reads := tools.NewReads()
-	return New(reader, head, reads), reader, reads
+	return New(reader, review.Standing{Head: head, MergeBase: base, Target: "main"}, reads), reader, reads
 }
 
 func run(t *testing.T, tool tools.Tool, input string) (string, error) {
@@ -57,6 +60,20 @@ func TestReadFile_ShowsNumberedLinesAndCountsThemAsRead(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "a.go at the change's head, lines 1–3 of 3\n     1\tpackage a\n     2\t\n     3\tfunc A() {}\n", shown)
 	assert.True(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 3}))
+}
+
+// The code a change replaced is read at the merge base, and counts as read
+// there only: the same line number at the head is other code.
+func TestReadFile_ReadsTheMergeBaseAndCountsItAsReadThere(t *testing.T) {
+	s, reader, reads := newToolset(t)
+	reader.EXPECT().File(mock.Anything, base, "a.go").Return([]byte("package a\n"), nil)
+
+	shown, err := run(t, s.ReadFile(), `{"path":"a.go","at":"merge_base"}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, "a.go at the merge base, lines 1–1 of 1\n     1\tpackage a\n", shown)
+	assert.True(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 1, At: review.SideMergeBase}))
+	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 1}))
 }
 
 func TestReadFile_ReadsARangeAndCountsOnlyThatAsRead(t *testing.T) {
@@ -109,7 +126,9 @@ func TestReadFile_SaysWhyNothingCameBack(t *testing.T) {
 		failure error
 		want    string
 	}{
-		"no such file":          {`{"path":"gone.go"}`, nil, repository.ErrNotFound, "does not exist"},
+		"no such file":          {`{"path":"gone.go"}`, nil, repository.ErrNotFound, "gone.go does not exist at the change's head"},
+		"added by the change":   {`{"path":"new.go","at":"merge_base"}`, nil, repository.ErrNotFound, "new.go does not exist at the merge base"},
+		"an unknown side":       {`{"path":"a.go","at":"target"}`, nil, nil, `at must be head or merge_base, not "target"`},
 		"a directory":           {`{"path":"dir"}`, nil, repository.ErrNotAFile, "list_directory"},
 		"a binary file":         {`{"path":"logo.png"}`, []byte("\x89PNG\x00"), nil, "binary"},
 		"beyond its end":        {`{"path":"a.go","start_line":9}`, []byte(lines(3)), nil, "no line 9"},
@@ -121,7 +140,7 @@ func TestReadFile_SaysWhyNothingCameBack(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, reader, _ := newToolset(t)
 			if c.content != nil || c.failure != nil {
-				reader.EXPECT().File(mock.Anything, head, mock.Anything).Return(c.content, c.failure)
+				reader.EXPECT().File(mock.Anything, mock.Anything, mock.Anything).Return(c.content, c.failure)
 			}
 
 			_, err := run(t, s.ReadFile(), c.input)
@@ -151,10 +170,26 @@ func TestSearch_ShowsMatchesAndCountsEachMatchedLineAsRead(t *testing.T) {
 	shown, err := run(t, s.Search(), `{"pattern":"Fix"}`)
 
 	require.NoError(t, err)
-	assert.Contains(t, shown, "a.go:4: // Fix it\n")
+	assert.True(t, strings.HasPrefix(shown, "Matches at the change's head:\na.go:4: // Fix it\n"), shown)
 	assert.Contains(t, shown, "b.go:9: "+strings.Repeat("z", maxMatchLength)+"…\n")
 	assert.True(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 4, EndLine: 4}))
 	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 3, EndLine: 4}))
+}
+
+func TestSearch_SearchesTheMergeBaseAndCountsMatchesAsReadThere(t *testing.T) {
+	s, reader, reads := newToolset(t)
+	reader.EXPECT().Search(mock.Anything, base, "Old").Return([]repository.Match{{Path: "a.go", Line: 2, Text: "Old()"}}, nil)
+	reader.EXPECT().Search(mock.Anything, base, "Gone").Return(nil, nil)
+
+	shown, err := run(t, s.Search(), `{"pattern":"Old","at":"merge_base"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "Matches at the merge base:\na.go:2: Old()\n", shown)
+	assert.True(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 2, EndLine: 2, At: review.SideMergeBase}))
+	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 2, EndLine: 2}))
+
+	shown, err = run(t, s.Search(), `{"pattern":"Gone","at":"merge_base"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "No line matches Gone at the merge base.", shown)
 }
 
 func TestSearch_ShowsAtMostItsAllowanceAndSaysHowManyMore(t *testing.T) {
@@ -179,7 +214,7 @@ func TestSearch_NoMatchIsAnAnswer(t *testing.T) {
 	shown, err := run(t, s.Search(), `{"pattern":"absent"}`)
 
 	require.NoError(t, err)
-	assert.Equal(t, "No line matches absent.", shown)
+	assert.Equal(t, "No line matches absent at the change's head.", shown)
 }
 
 func TestSearch_ASearchThatRunsTooLongIsCutShort(t *testing.T) {
@@ -224,6 +259,9 @@ func TestSearch_AFailedSearchIsAnErrorAndAPatternIsNeeded(t *testing.T) {
 
 	_, err = run(t, s.Search(), `{"pattern":1}`)
 	assert.ErrorContains(t, err, "not what search takes")
+
+	_, err = run(t, s.Search(), `{"pattern":"x","at":"target"}`)
+	assert.ErrorContains(t, err, "at must be head or merge_base")
 }
 
 func TestListDirectory_ListsWhatADirectoryHolds(t *testing.T) {
@@ -232,6 +270,8 @@ func TestListDirectory_ListsWhatADirectoryHolds(t *testing.T) {
 	reader.EXPECT().List(mock.Anything, head, "docs").Return(nil, nil)
 	reader.EXPECT().List(mock.Anything, head, "gone").Return(nil, repository.ErrNotFound)
 	reader.EXPECT().List(mock.Anything, head, "broken").Return(nil, assert.AnError)
+	reader.EXPECT().List(mock.Anything, base, "old").Return([]string{"old.go"}, nil)
+	reader.EXPECT().List(mock.Anything, base, "new").Return(nil, repository.ErrNotFound)
 
 	shown, err := run(t, s.ListDirectory(), `{}`)
 	require.NoError(t, err)
@@ -242,7 +282,17 @@ func TestListDirectory_ListsWhatADirectoryHolds(t *testing.T) {
 	assert.Equal(t, "The directory is empty.", shown)
 
 	_, err = run(t, s.ListDirectory(), `{"path":"gone"}`)
-	assert.ErrorContains(t, err, "not a directory")
+	assert.ErrorContains(t, err, "gone is not a directory at the change's head")
+
+	shown, err = run(t, s.ListDirectory(), `{"path":"old","at":"merge_base"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "old.go\n", shown)
+
+	_, err = run(t, s.ListDirectory(), `{"path":"new","at":"merge_base"}`)
+	assert.ErrorContains(t, err, "new is not a directory at the merge base")
+
+	_, err = run(t, s.ListDirectory(), `{"at":"target"}`)
+	assert.ErrorContains(t, err, "at must be head or merge_base")
 
 	_, err = run(t, s.ListDirectory(), `{"path":"broken"}`)
 	assert.ErrorIs(t, err, assert.AnError)

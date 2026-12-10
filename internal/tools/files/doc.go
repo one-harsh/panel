@@ -1,4 +1,5 @@
-// Package files holds the read tools that read one tree of the repository at
-// a revision: a file, a search across files, a directory. What they show
-// counts as read, so a finding may cite it.
+// Package files holds the read tools that read a tree of the repository, at
+// the change's head or at its merge base: a file, a search across files, a
+// directory. What they show counts as read on the side it was read at, so a
+// finding may cite it there.
 package files

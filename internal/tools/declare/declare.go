@@ -68,7 +68,8 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 		Definition: inference.Tool{
 			Name: "record_finding",
 			Description: "Record one finding. Every citation must be code you have read in this review, through the " +
-				"material you were given or your read tools; a finding citing code you have not read is not recorded.",
+				"material you were given or your read tools; a finding citing code you have not read is not recorded. " +
+				"Cite lines on the side you read them: code read at the merge base is cited with at merge_base.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"severity":{"type":"string","enum":["blocking","advisory"]},` +
 				`"anchor":{"type":"object","properties":{` +
@@ -80,7 +81,8 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				`"remedy":{"type":"string","description":"How to fix it."},` +
 				`"proposal":{"type":"string","description":"Optionally, the concrete change that fixes it."},` +
 				`"citations":{"type":"array","minItems":1,"items":{"type":"object","properties":{` +
-				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},` +
+				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},` +
+				`"at":{"type":"string","enum":["head","merge_base"],"description":"The side the lines are on; the head when left out."}},` +
 				`"required":["path","start_line","end_line"],"additionalProperties":false}}},` +
 				`"required":["severity","anchor","problem","impact","remedy","citations"],"additionalProperties":false}`),
 		},
@@ -124,6 +126,11 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			id := review.FindingID(fmt.Sprintf("%s-%s-%d", partition, lens, len(s.declared.Findings)+1))
 			for i := range args.Citations {
 				args.Citations[i].Path = tools.CleanPath(args.Citations[i].Path)
+				// A citation on the head leaves its side out, so each has one
+				// spelling, and one written before sides existed still matches.
+				if args.Citations[i].At == review.SideHead {
+					args.Citations[i].At = ""
+				}
 			}
 			if args.Anchor.Path != "" {
 				args.Anchor.Path = tools.CleanPath(args.Anchor.Path)
@@ -163,6 +170,11 @@ func validFinding(severity review.Severity, anchor review.Anchor, problem, impac
 		if citation.Path == "" || citation.StartLine < 1 || citation.EndLine < citation.StartLine {
 			return errors.New("each citation needs a path and a start_line no later than its end_line")
 		}
+		switch citation.At {
+		case "", review.SideHead, review.SideMergeBase:
+		default:
+			return fmt.Errorf("a citation's at must be head or merge_base, not %q", citation.At)
+		}
 	}
 	return nil
 }
@@ -170,7 +182,11 @@ func validFinding(severity review.Severity, anchor review.Anchor, problem, impac
 func describe(refs []review.CodeRef) string {
 	parts := make([]string, 0, len(refs))
 	for _, ref := range refs {
-		parts = append(parts, fmt.Sprintf("%s lines %d–%d", ref.Path, ref.StartLine, ref.EndLine))
+		part := fmt.Sprintf("%s lines %d–%d", ref.Path, ref.StartLine, ref.EndLine)
+		if ref.At == review.SideMergeBase {
+			part += " at the merge base"
+		}
+		parts = append(parts, part)
 	}
 	return strings.Join(parts, ", ")
 }

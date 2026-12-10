@@ -23,7 +23,7 @@ func TestReads_JoinsAdjacentAndOverlappingReads(t *testing.T) {
 		review.CodeRef{Path: "a.go", StartLine: 35, EndLine: 50},
 	)
 
-	assert.Equal(t, []span{{1, 20}, {30, 50}}, reads.spans["a.go"])
+	assert.Equal(t, []span{{1, 20}, {30, 50}}, reads.spans[file{at: review.SideHead, name: "a.go"}])
 	assert.True(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 2, EndLine: 19}))
 	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 15, EndLine: 31}))
 	assert.False(t, reads.Covers(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 1}))
@@ -36,6 +36,22 @@ func TestReads_APathIsTheSameHoweverItIsSpelled(t *testing.T) {
 	assert.True(t, reads.Covers(review.CodeRef{Path: "/a.go", StartLine: 2, EndLine: 3}))
 	assert.Equal(t, "a.go", CleanPath("./a.go"))
 	assert.Equal(t, "", CleanPath(""))
+}
+
+// A change can move a line, so having read it on one side says nothing of
+// the other; a citation naming no side is on the head.
+func TestReads_EachSideIsReadOnItsOwn(t *testing.T) {
+	reads := NewReads()
+	reads.Mark(
+		review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10, At: review.SideMergeBase},
+		review.CodeRef{Path: "a.go", StartLine: 20, EndLine: 30},
+	)
+
+	assert.True(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 2, EndLine: 3, At: review.SideMergeBase}))
+	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 2, EndLine: 3}))
+	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 2, EndLine: 3, At: review.SideHead}))
+	assert.True(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 21, EndLine: 22, At: review.SideHead}))
+	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 21, EndLine: 22, At: review.SideMergeBase}))
 }
 
 func TestReads_MarksFromParallelReadsAreAllKept(t *testing.T) {

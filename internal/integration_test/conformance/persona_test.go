@@ -62,9 +62,18 @@ func TestConformance_ASpecialistExaminesAChangeAndFinishes(t *testing.T) {
 	hunks, err := reader.Hunks(ctx, base, head)
 	require.NoError(t, err)
 
-	specialist := kit.NewSpecialist(reader, head, review.LensCorrectness, "p1", logging.Nop())
+	standing := review.Standing{Head: head, MergeBase: base, Target: "main"}
+	specialist := kit.NewSpecialist(reader, standing, review.LensCorrectness, "p1", logging.Nop())
+	// The diff shows the lines a hunk removed as well as those it added.
 	for _, hunk := range hunks {
-		specialist.Reads.Mark(review.CodeRef{Path: hunk.Path, StartLine: hunk.NewStart, EndLine: hunk.NewStart + hunk.NewLines - 1})
+		if hunk.NewLines > 0 {
+			specialist.Reads.Mark(review.CodeRef{Path: hunk.Path, StartLine: hunk.NewStart, EndLine: hunk.NewStart + hunk.NewLines - 1})
+		}
+		if hunk.OldLines > 0 {
+			specialist.Reads.Mark(review.CodeRef{
+				Path: hunk.Path, StartLine: hunk.OldStart, EndLine: hunk.OldStart + hunk.OldLines - 1, At: review.SideMergeBase,
+			})
+		}
 	}
 
 	transcriptPath := filepath.Join(t.TempDir(), "review.jsonl")

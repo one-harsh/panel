@@ -31,8 +31,18 @@ type Hunk struct {
 	NewLines int    `json:"new_lines"`
 }
 
+// Side names which tree of a change a line is on. A citation without one is
+// on the head, which is what every citation meant before sides existed.
+type Side string
+
+const (
+	SideHead      Side = "head"
+	SideMergeBase Side = "merge_base"
+)
+
 type CodeRef struct {
 	Path      string `json:"path"`
 	StartLine int    `json:"start_line"`
 	EndLine   int    `json:"end_line"`
+	At        Side   `json:"at,omitempty"`
 }

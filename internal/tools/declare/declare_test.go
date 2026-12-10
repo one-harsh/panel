@@ -73,6 +73,27 @@ func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
 	}}, s.Declared().Findings)
 }
 
+// Code read at the merge base supports a citation there and nowhere else, and
+// a citation on the head is written without its side.
+func TestRecordFinding_ACitationIsCheckedOnTheSideItNames(t *testing.T) {
+	s := newToolset()
+	s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 5, At: review.SideMergeBase})
+	record := s.RecordFinding(review.LensCorrectness, "p1")
+
+	_, err := run(t, record, finding(`[{"path":"b.go","start_line":2,"end_line":3}]`))
+	assert.ErrorContains(t, err, "you have not read b.go lines 2–3. Read")
+
+	_, err = run(t, record, finding(`[{"path":"a.go","start_line":2,"end_line":3,"at":"merge_base"}]`))
+	assert.ErrorContains(t, err, "you have not read a.go lines 2–3 at the merge base")
+
+	_, err = run(t, record, finding(`[{"path":"b.go","start_line":2,"end_line":3,"at":"merge_base"},{"path":"a.go","start_line":1,"end_line":2,"at":"head"}]`))
+	require.NoError(t, err)
+	assert.Equal(t, []review.CodeRef{
+		{Path: "b.go", StartLine: 2, EndLine: 3, At: review.SideMergeBase},
+		{Path: "a.go", StartLine: 1, EndLine: 2},
+	}, s.Declared().Findings[0].Citations)
+}
+
 func TestRecordFinding_RefusesAFindingItCannotUse(t *testing.T) {
 	cases := map[string]string{
 		"an unknown severity":      `{"severity":"urgent","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,
@@ -82,6 +103,7 @@ func TestRecordFinding_RefusesAFindingItCannotUse(t *testing.T) {
 		"no remedy":                `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":" ","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,
 		"no citation":              `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[]}`,
 		"a citation without lines": `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":0,"end_line":0}]}`,
+		"a citation on no side":    `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1,"at":"target"}]}`,
 		"input it cannot read":     `{"severity":1}`,
 	}
 	for name, input := range cases {
