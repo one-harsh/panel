@@ -1,20 +1,25 @@
 package conformance
 
 import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/one-harsh/panel/internal/inference"
-	"github.com/one-harsh/panel/internal/inference/instruction"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
+	"github.com/one-harsh/panel/internal/persona/charter"
+	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools"
 	"github.com/one-harsh/panel/internal/tools/kit"
 )
 
@@ -41,13 +46,10 @@ func Total(price, quantity int) int {
 }
 `
 
-const specialistCharter = `You are a Specialist on a code review, examining one partition of a change through the correctness lens: does the code do what it claims, for every input it can receive?
-
-Use your read tools to read whatever you need beyond the diff. Record each problem you find with record_finding, citing only lines you have read. Then call finish, whether or not you found anything. Only what you record counts; text you write outside a tool call is discarded.`
-
-// The first time the tools reach a model: a Specialist reads, declares
-// through its tools, and ends by finishing.
-func TestConformance_ASpecialistExaminesAChangeAndFinishes(t *testing.T) {
+// Shared inputs, separate reasoning, measured: two lenses examine one
+// partition from one opening, each reads and declares through its tools, and
+// the second reuses the opening the first stored.
+func TestConformance_TwoLensesExamineAPartitionFromOneOpening(t *testing.T) {
 	provider, model := configuredProvider(t)
 	ctx := t.Context()
 
@@ -58,51 +60,120 @@ func TestConformance_ASpecialistExaminesAChangeAndFinishes(t *testing.T) {
 	head := review.Revision(fixture.Commit("Add an order total with a bulk discount"))
 
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	hunks, err := reader.Hunks(ctx, base, head)
+	require.NoError(t, err)
 	patch, err := reader.Diff(ctx, base, head, nil, repository.DiffContext{Lines: 3})
 	require.NoError(t, err)
+	listing, err := reader.List(ctx, base, "")
+	require.NoError(t, err)
+	before, err := tools.ReadLines(ctx, reader, base, review.SideMergeBase, "pricing/pricing.go")
+	require.NoError(t, err)
 
-	standing := review.Standing{Head: head, MergeBase: base, Target: "main"}
-	specialist := kit.NewSpecialist(reader, standing, review.LensCorrectness, "p1", logging.Nop())
-	specialist.Reads.Mark(patch.New...)
-	for _, old := range patch.Old {
-		old.At = review.SideMergeBase
-		specialist.Reads.Mark(old)
+	orientation := review.CodeRef{Path: "pricing/pricing.go", StartLine: 1, EndLine: len(before), At: review.SideMergeBase}
+	partition := review.Partition{
+		ID:          "p1",
+		Hunks:       hunks,
+		Lenses:      []review.Lens{review.LensCorrectness, review.LensSecurity},
+		Orientation: []review.CodeRef{orientation},
+		Assessment: review.Assessment{
+			Connections: "Total is new and calls Discount, which the change leaves as it was.",
+			Questions:   []string{"How does Total use Discount?"},
+		},
+		Skips: []review.LensSkip{
+			{Lens: review.LensIntentAndScope, Reason: "left out of this conformance run"},
+			{Lens: review.LensTests, Reason: "left out of this conformance run"},
+		},
 	}
+	prepared, err := opening.Prepare(opening.Review{
+		// A fresh first line makes this run's opening one no earlier run
+		// stored, so what the second lens reuses, the first one stored.
+		Notes:   []opening.Note{{Path: "AGENTS.md", Text: fmt.Sprintf("Conformance run %d.", time.Now().UnixNano())}},
+		Listing: listing,
+		Change:  review.Change{Description: "Add an order total. Orders of ten or more items get 10 percent off."},
+		Plan:    review.Plan{Intent: "Add an order total with a bulk discount.", Scope: review.ScopeDelta, Partitions: []review.Partition{partition}},
+	}, opening.Partition{
+		Plan:        partition,
+		Diff:        patch,
+		Orientation: []opening.Excerpt{{Ref: orientation, Lines: before}},
+	})
+	require.NoError(t, err)
 
 	transcriptPath := filepath.Join(t.TempDir(), "review.jsonl")
 	transcript, err := persona.CreateTranscriptFile(transcriptPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = transcript.Close() })
-
-	shared := strings.Join([]string{
-		"The change's description: Add an order total. Orders of ten or more items get 10 percent off.",
-		"The partition's diff, head against merge base:\n\n" + patch.Text,
-	}, "\n\n")
-	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
-		Persona:         "specialist",
-		Lens:            review.LensCorrectness,
-		Partition:       "p1",
-		Model:           model,
-		Charter:         instruction.Of(specialistCharter),
-		Opening:         []inference.Segment{{Text: shared, Shared: true}},
-		Task:            "Examine partition p1 through the correctness lens.",
-		MaxOutputTokens: 16_000,
-		Budget:          persona.Budget{Tokens: 200_000, Turns: 12},
-	}, specialist.Box)
-	require.NoError(t, err)
-
-	declared := specialist.Declarations.Declared()
 	t.Logf("transcript: %s", transcriptPath)
-	t.Logf("turns %d: fresh %d, stored %d, reused %d, output %d",
-		result.Turns, result.Usage.InputTokens, result.Usage.CacheWriteTokens, result.Usage.CachedTokens, result.Usage.OutputTokens)
-	for _, finding := range declared.Findings {
-		t.Logf("finding %s (%s) at %s:%d: %s", finding.ID, finding.Severity, finding.Anchor.Path, finding.Anchor.StartLine, finding.Substance.Problem)
-	}
-	for _, claim := range declared.Unsupported {
-		t.Logf("refused claim: %s", claim.Substance.Problem)
-	}
 
-	assert.True(t, result.Finished, "shortfall: %s", result.Shortfall)
-	assert.Positive(t, len(declared.Findings)+len(declared.Unsupported),
-		"the planted issue should bring at least one call to record_finding")
+	standing := review.Standing{Head: head, MergeBase: base, Target: "main"}
+	runner := persona.NewRunner(provider, transcript, logging.Nop())
+	// One after the other, so the first has stored the opening before the
+	// second asks for it.
+	for _, lens := range partition.Lenses {
+		specialist := kit.NewSpecialist(reader, standing, lens, partition.ID, logging.Nop())
+		specialist.Reads.Mark(prepared.Shown()...)
+		task, err := prepared.Assignment(lens)
+		require.NoError(t, err)
+
+		result, err := runner.Run(ctx, persona.Assignment{
+			Persona:         "specialist",
+			Lens:            lens,
+			Partition:       partition.ID,
+			Model:           model,
+			Charter:         charter.Specialists(),
+			Opening:         prepared.Opening(),
+			Task:            task,
+			MaxOutputTokens: 16_000,
+			Budget:          persona.Budget{Tokens: 200_000, Turns: 12},
+		}, specialist.Box)
+		require.NoError(t, err)
+
+		declared := specialist.Declarations.Declared()
+		t.Logf("%s, turns %d: fresh %d, stored %d, reused %d, output %d", lens,
+			result.Turns, result.Usage.InputTokens, result.Usage.CacheWriteTokens, result.Usage.CachedTokens, result.Usage.OutputTokens)
+		for _, finding := range declared.Findings {
+			t.Logf("finding %s (%s) at %s:%d: %s", finding.ID, finding.Severity, finding.Anchor.Path, finding.Anchor.StartLine, finding.Substance.Problem)
+		}
+		for _, claim := range declared.Unsupported {
+			t.Logf("refused claim: %s", claim.Substance.Problem)
+		}
+
+		assert.True(t, result.Finished, "%s fell short: %s", lens, result.Shortfall)
+		if lens == review.LensCorrectness {
+			assert.Positive(t, len(declared.Findings)+len(declared.Unsupported),
+				"the planted issue should bring at least one call to record_finding")
+		}
+	}
+	require.NoError(t, transcript.Close())
+
+	// Endpoints that cache on their own report no writes, so only the reuse is
+	// asserted. The tools and instructions may be reused from an earlier run,
+	// so the first lens's first turn sets the floor; the second lens reusing
+	// more than that floor can only be the opening the first one stored.
+	turns := firstTurns(t, transcriptPath)
+	assert.Greater(t, turns[partition.Lenses[1]].CachedTokens, turns[partition.Lenses[0]].CachedTokens,
+		"the second lens reuses the opening the first one stored")
+}
+
+// Each lens's first turn is where the opening is stored or reused, before its
+// own conversation adds anything to reuse.
+func firstTurns(t *testing.T, path string) map[review.Lens]persona.Usage {
+	t.Helper()
+	file, err := os.Open(path)
+	require.NoError(t, err)
+	defer func() { _ = file.Close() }()
+
+	turns := map[review.Lens]persona.Usage{}
+	lines := bufio.NewScanner(file)
+	lines.Buffer(nil, 16<<20)
+	for lines.Scan() {
+		var entry persona.Entry
+		require.NoError(t, json.Unmarshal(lines.Bytes(), &entry))
+		if entry.Event == persona.EventReceived && entry.Turn == 1 && entry.Usage != nil {
+			t.Logf("%s, first turn: fresh %d, stored %d, reused %d",
+				entry.Lens, entry.Usage.InputTokens, entry.Usage.CacheWriteTokens, entry.Usage.CachedTokens)
+			turns[entry.Lens] = *entry.Usage
+		}
+	}
+	require.NoError(t, lines.Err())
+	return turns
 }

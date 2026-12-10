@@ -1,0 +1,37 @@
+package charter
+
+import (
+	"embed"
+
+	"github.com/one-harsh/panel/internal/inference/instruction"
+)
+
+// Only hand-written charters belong here: whatever is embedded becomes Panel's
+// instructions to a model, so nothing generated or fetched may be placed among
+// these files.
+//
+//go:embed framing.md specialists.md lenses
+var files embed.FS
+
+// Fixed order, so every lens is given the same bytes.
+var specialists = must(instruction.Embedded(files,
+	"framing.md",
+	"specialists.md",
+	"lenses/correctness.md",
+	"lenses/security.md",
+	"lenses/intent_and_scope.md",
+	"lenses/tests.md",
+))
+
+func Specialists() instruction.Text {
+	return specialists
+}
+
+// A charter missing from the build stops Panel when it starts, before any
+// review, rather than giving a persona no instructions.
+func must(text instruction.Text, err error) instruction.Text {
+	if err != nil {
+		panic(err)
+	}
+	return text
+}
