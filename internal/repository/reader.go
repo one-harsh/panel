@@ -38,6 +38,14 @@ type BlamedLine struct {
 	Commit Commit
 }
 
+type ShownCommit struct {
+	Commit  Commit
+	Message string
+	Parents []review.Revision
+	// Against the commit's first parent, or against nothing for a root.
+	Patch Patch
+}
+
 type Reader interface {
 	Resolve(ctx context.Context, ref string) (review.Revision, error)
 	MergeBase(ctx context.Context, head, target review.Revision) (review.Revision, error)
@@ -49,4 +57,6 @@ type Reader interface {
 	Files(ctx context.Context, at review.Revision) ([]string, error)
 	History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error)
 	Blame(ctx context.Context, at review.Revision, path string, start, end int) ([]BlamedLine, error)
+	IsAncestor(ctx context.Context, ancestor, of review.Revision) (bool, error)
+	Show(ctx context.Context, commit review.Revision, paths []string, around DiffContext) (ShownCommit, error)
 }

@@ -3,7 +3,9 @@ package history
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -25,6 +27,10 @@ const (
 	blameTimeout   = 20 * time.Second
 )
 
+// Only a hash names a commit here: it is what file_history and blame show,
+// and it cannot be read as an option or name a moving branch.
+var commitHash = regexp.MustCompile(`^[0-9a-f]{4,64}$`)
+
 type Toolset struct {
 	reader       repository.Reader
 	standing     review.Standing
@@ -37,8 +43,7 @@ func New(reader repository.Reader, standing review.Standing, reads *tools.Reads)
 }
 
 func describe(commit repository.Commit) string {
-	revision := string(commit.Revision)
-	return fmt.Sprintf("%s %s %s: %s", revision[:min(len(revision), shortRevision)], commit.Date, commit.Author, commit.Subject)
+	return fmt.Sprintf("%s %s %s: %s", short(commit.Revision), commit.Date, commit.Author, commit.Subject)
 }
 
 func (s *Toolset) FileHistory() tools.Tool {
@@ -118,12 +123,7 @@ func (s *Toolset) Diff() tools.Tool {
 				}
 				around.Lines = *args.Context
 			}
-			var paths []string
-			for _, name := range args.Paths {
-				if cleaned := tools.CleanPath(name); cleaned != "" {
-					paths = append(paths, cleaned)
-				}
-			}
+			paths := cleanPaths(args.Paths)
 
 			patch, err := s.reader.Diff(ctx, s.standing.MergeBase, s.standing.Head, paths, around)
 			if err != nil {
@@ -230,4 +230,105 @@ func (s *Toolset) Blame() tools.Tool {
 			return shown.String(), nil
 		},
 	}
+}
+
+func (s *Toolset) ShowCommit() tools.Tool {
+	return tools.Tool{
+		Kind: tools.KindRead,
+		Definition: inference.Tool{
+			Name: "show_commit",
+			Description: fmt.Sprintf("Show a commit in the change's history: its message, author, parents, and what it changed "+
+				"against its first parent, for the paths named or for all of it. Name the commit by its hash, as file_history "+
+				"and blame show it. A past commit is context: what it shows does not count as read. At most %d KiB of diff "+
+				"comes back; name fewer paths to see more.", maxDiffBytes>>10),
+			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+				`"commit":{"type":"string","description":"The commit's hash, whole or its first characters."},` +
+				`"paths":{"type":"array","items":{"type":"string"},"description":"Files or directories from the repository's root."}},` +
+				`"required":["commit"],"additionalProperties":false}`),
+		},
+		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
+			var args struct {
+				Commit string   `json:"commit"`
+				Paths  []string `json:"paths"`
+			}
+			if err := tools.Decode(input, &args); err != nil {
+				return "", fmt.Errorf("the input is not what show_commit takes: %w", err)
+			}
+			name := strings.ToLower(strings.TrimSpace(args.Commit))
+			if !commitHash.MatchString(name) {
+				return "", fmt.Errorf("%q is not a commit's hash; name it as file_history and blame show it", args.Commit)
+			}
+			revision, err := s.reader.Resolve(ctx, name)
+			if errors.Is(err, repository.ErrUnknownRef) {
+				return "", fmt.Errorf("no commit is named %s", name)
+			}
+			if err != nil {
+				return "", err
+			}
+			// What a persona examines is the change and how it came to be,
+			// so a commit on some other line of work is not shown.
+			inHistory, err := s.reader.IsAncestor(ctx, revision, s.standing.Head)
+			if err != nil {
+				return "", err
+			}
+			if !inHistory {
+				return "", fmt.Errorf("%s is not in the change's history", name)
+			}
+			paths := cleanPaths(args.Paths)
+			shown, err := s.reader.Show(ctx, revision, paths, repository.DiffContext{Lines: defaultContext})
+			if err != nil {
+				return "", err
+			}
+			return describeShown(shown, paths), nil
+		},
+	}
+}
+
+func describeShown(shown repository.ShownCommit, paths []string) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "commit %s\n", shown.Commit.Revision)
+	switch len(shown.Parents) {
+	case 0:
+		out.WriteString("A root commit, with no parent; its diff is everything it added.\n")
+	case 1:
+		fmt.Fprintf(&out, "Parent: %s\n", short(shown.Parents[0]))
+	default:
+		parents := make([]string, 0, len(shown.Parents))
+		for _, parent := range shown.Parents {
+			parents = append(parents, short(parent))
+		}
+		fmt.Fprintf(&out, "Parents: %s. A merge; its diff is against its first parent.\n", strings.Join(parents, ", "))
+	}
+	fmt.Fprintf(&out, "Author: %s, %s\n\n", shown.Commit.Author, shown.Commit.Date)
+	for _, line := range strings.Split(shown.Message, "\n") {
+		out.WriteString(strings.TrimRight("    "+line, " ") + "\n")
+	}
+	out.WriteString("\n")
+
+	patch := shown.Patch.Text
+	switch {
+	case patch == "" && len(paths) > 0:
+		fmt.Fprintf(&out, "It left %s as they were.\n", strings.Join(paths, ", "))
+	case patch == "":
+		out.WriteString("It changed no file.\n")
+	case len(patch) > maxDiffBytes:
+		fmt.Fprintf(&out, "Its diff is %d KiB, more than the %d KiB shown at once; name fewer paths.\n", len(patch)>>10, maxDiffBytes>>10)
+	default:
+		out.WriteString(patch)
+	}
+	return out.String()
+}
+
+func short(revision review.Revision) string {
+	return string(revision[:min(len(revision), shortRevision)])
+}
+
+func cleanPaths(names []string) []string {
+	var paths []string
+	for _, name := range names {
+		if cleaned := tools.CleanPath(name); cleaned != "" {
+			paths = append(paths, cleaned)
+		}
+	}
+	return paths
 }

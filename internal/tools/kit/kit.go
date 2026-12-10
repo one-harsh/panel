@@ -34,6 +34,7 @@ func NewSpecialist(reader repository.Reader, standing review.Standing, lens revi
 			past.FileHistory(),
 			past.Diff(),
 			past.Blame(),
+			past.ShowCommit(),
 			declarations.RecordFinding(lens, partition),
 			declarations.Finish(),
 		}, declarations.Finished),

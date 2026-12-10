@@ -34,7 +34,7 @@ func run(t *testing.T, tool tools.Tool, input string) (string, error) {
 
 func TestToolset_EveryToolReadsAndTakesAJSONObject(t *testing.T) {
 	s, _, _ := newToolset(t)
-	for _, tool := range []tools.Tool{s.FileHistory(), s.Diff(), s.Blame()} {
+	for _, tool := range []tools.Tool{s.FileHistory(), s.Diff(), s.Blame(), s.ShowCommit()} {
 		assert.Equal(t, tools.KindRead, tool.Kind, tool.Definition.Name)
 		var schema map[string]any
 		require.NoError(t, json.Unmarshal(tool.Definition.InputSchema, &schema), tool.Definition.Name)
@@ -251,4 +251,102 @@ func TestBlame_SaysWhyNothingCameBack(t *testing.T) {
 			assert.ErrorContains(t, err, c.want)
 		})
 	}
+}
+
+const fullHash = review.Revision("0123456789abcdef0123456789abcdef01234567")
+
+func shownCommit(parents ...review.Revision) repository.ShownCommit {
+	return repository.ShownCommit{
+		Commit:  repository.Commit{Revision: fullHash, Date: "2026-03-02T10:00:00+01:00", Author: "Ada", Subject: "Fix double charge"},
+		Message: "Fix double charge\n\nA retry charged twice.",
+		Parents: parents,
+		Patch:   repository.Patch{Text: patchText, New: []review.CodeRef{{Path: "a.go", StartLine: 4, EndLine: 6}}},
+	}
+}
+
+// A past commit is context, so nothing it shows counts as read.
+func TestShowCommit_ShowsACommitInTheChangesHistory(t *testing.T) {
+	s, reader, reads := newToolset(t)
+	reader.EXPECT().Resolve(mock.Anything, "0123456789ab").Return(fullHash, nil)
+	reader.EXPECT().IsAncestor(mock.Anything, fullHash, head).Return(true, nil)
+	reader.EXPECT().Show(mock.Anything, fullHash, []string{"a.go"}, repository.DiffContext{Lines: defaultContext}).
+		Return(shownCommit("fedcba9876543210"), nil)
+
+	shown, err := run(t, s.ShowCommit(), `{"commit":" 0123456789AB ","paths":["./a.go"]}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, "commit "+string(fullHash)+"\n"+
+		"Parent: fedcba987654\n"+
+		"Author: Ada, 2026-03-02T10:00:00+01:00\n\n"+
+		"    Fix double charge\n\n"+
+		"    A retry charged twice.\n\n"+patchText, shown)
+	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 4, EndLine: 4}))
+}
+
+func TestShowCommit_SaysWhatKindOfCommitAndDiffItIs(t *testing.T) {
+	cases := map[string]struct {
+		shown repository.ShownCommit
+		input string
+		want  string
+	}{
+		"a root":  {shownCommit(), `{"commit":"0123"}`, "A root commit, with no parent; its diff is everything it added.\n"},
+		"a merge": {shownCommit("aaaa", "bbbb"), `{"commit":"0123"}`, "Parents: aaaa, bbbb. A merge; its diff is against its first parent.\n"},
+		"no change to the paths": {func() repository.ShownCommit { c := shownCommit("aaaa"); c.Patch = repository.Patch{}; return c }(),
+			`{"commit":"0123","paths":["a.go","b.go"]}`, "It left a.go, b.go as they were.\n"},
+		"no change at all": {func() repository.ShownCommit { c := shownCommit("aaaa"); c.Patch = repository.Patch{}; return c }(),
+			`{"commit":"0123"}`, "It changed no file.\n"},
+		"a diff too long": {func() repository.ShownCommit {
+			c := shownCommit("aaaa")
+			c.Patch = repository.Patch{Text: strings.Repeat("x", maxDiffBytes+1)}
+			return c
+		}(), `{"commit":"0123"}`, "name fewer paths"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			s, reader, _ := newToolset(t)
+			reader.EXPECT().Resolve(mock.Anything, "0123").Return(fullHash, nil)
+			reader.EXPECT().IsAncestor(mock.Anything, fullHash, head).Return(true, nil)
+			reader.EXPECT().Show(mock.Anything, fullHash, mock.Anything, mock.Anything).Return(c.shown, nil)
+
+			shown, err := run(t, s.ShowCommit(), c.input)
+
+			require.NoError(t, err)
+			assert.Contains(t, shown, c.want)
+			assert.Contains(t, shown, "    Fix double charge\n")
+		})
+	}
+}
+
+// Only a hash names a commit: a branch name moves, and a name with a dash
+// could be read as an option.
+func TestShowCommit_RefusesWhatIsNotAHashInTheChangesHistory(t *testing.T) {
+	for _, input := range []string{`{"commit":"main"}`, `{"commit":"--output=x"}`, `{"commit":"012"}`, `{"commit":"HEAD~1"}`} {
+		s, _, _ := newToolset(t)
+		_, err := run(t, s.ShowCommit(), input)
+		assert.ErrorContains(t, err, "is not a commit's hash", input)
+	}
+
+	s, reader, _ := newToolset(t)
+	reader.EXPECT().Resolve(mock.Anything, "aaaa").Return("", repository.ErrUnknownRef)
+	reader.EXPECT().Resolve(mock.Anything, "bbbb").Return("", assert.AnError)
+	reader.EXPECT().Resolve(mock.Anything, "cccc").Return("cccc1", nil)
+	reader.EXPECT().Resolve(mock.Anything, "dddd").Return("dddd1", nil)
+	reader.EXPECT().Resolve(mock.Anything, "eeee").Return("eeee1", nil)
+	reader.EXPECT().IsAncestor(mock.Anything, review.Revision("cccc1"), head).Return(false, nil)
+	reader.EXPECT().IsAncestor(mock.Anything, review.Revision("dddd1"), head).Return(false, assert.AnError)
+	reader.EXPECT().IsAncestor(mock.Anything, review.Revision("eeee1"), head).Return(true, nil)
+	reader.EXPECT().Show(mock.Anything, review.Revision("eeee1"), []string(nil), mock.Anything).Return(repository.ShownCommit{}, assert.AnError)
+
+	_, err := run(t, s.ShowCommit(), `{"commit":"aaaa"}`)
+	assert.ErrorContains(t, err, "no commit is named aaaa")
+	_, err = run(t, s.ShowCommit(), `{"commit":"bbbb"}`)
+	assert.ErrorIs(t, err, assert.AnError)
+	_, err = run(t, s.ShowCommit(), `{"commit":"cccc"}`)
+	assert.ErrorContains(t, err, "cccc is not in the change's history")
+	_, err = run(t, s.ShowCommit(), `{"commit":"dddd"}`)
+	assert.ErrorIs(t, err, assert.AnError)
+	_, err = run(t, s.ShowCommit(), `{"commit":"eeee"}`)
+	assert.ErrorIs(t, err, assert.AnError)
+	_, err = run(t, s.ShowCommit(), `{"commit":1}`)
+	assert.ErrorContains(t, err, "not what show_commit takes")
 }

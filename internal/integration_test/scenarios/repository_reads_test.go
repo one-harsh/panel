@@ -222,6 +222,36 @@ func TestRepositoryReads_BlamePutsEachLineToTheCommitThatLastChangedIt(t *testin
 	assert.Error(t, err, "git refuses lines past the end")
 }
 
+func TestRepositoryReads_ACommitIsShownWithItsMessageAndWhatItChanged(t *testing.T) {
+	fixture, forkedAt := changeUnderReview(t)
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+	head, err := reader.Resolve(ctx, "change")
+	require.NoError(t, err)
+	target, err := reader.Resolve(ctx, "main")
+	require.NoError(t, err)
+
+	shown, err := reader.Show(ctx, head, []string{"main.go"}, repository.DiffContext{Lines: 3})
+	require.NoError(t, err)
+	assert.Equal(t, head, shown.Commit.Revision)
+	assert.Equal(t, "the change", shown.Message)
+	assert.Equal(t, []review.Revision{forkedAt}, shown.Parents)
+	assert.Contains(t, shown.Patch.Text, "+\tprintln(\"two\")")
+	assert.NotContains(t, shown.Patch.Text, "old.go")
+
+	root, err := reader.Show(ctx, forkedAt, []string{"main.go"}, repository.DiffContext{Lines: 3})
+	require.NoError(t, err)
+	assert.Empty(t, root.Parents)
+	assert.Contains(t, root.Patch.Text, "new file mode")
+
+	inHistory, err := reader.IsAncestor(ctx, forkedAt, head)
+	require.NoError(t, err)
+	assert.True(t, inHistory)
+	onAnotherLine, err := reader.IsAncestor(ctx, target, head)
+	require.NoError(t, err)
+	assert.False(t, onAnotherLine)
+}
+
 func TestRepositoryReads_UnrelatedHistoriesHaveNoMergeBase(t *testing.T) {
 	fixture, forkedAt := changeUnderReview(t)
 	fixture.Git("checkout", "--quiet", "--orphan", "elsewhere")
@@ -327,6 +357,10 @@ func TestRepositoryReads_ARevisionIsNeverReadAsAnOption(t *testing.T) {
 	_, err = reader.History(ctx, hostile, "main.go", 1)
 	assert.Error(t, err)
 	_, err = reader.Blame(ctx, hostile, "main.go", 1, 1)
+	assert.Error(t, err)
+	_, err = reader.IsAncestor(ctx, hostile, forkedAt)
+	assert.Error(t, err)
+	_, err = reader.Show(ctx, hostile, nil, repository.DiffContext{})
 	assert.Error(t, err)
 
 	assert.NoFileExists(t, written)

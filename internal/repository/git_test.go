@@ -575,3 +575,73 @@ func TestBlame_AFailedOrUnreadableBlameIsAnError(t *testing.T) {
 		})
 	}
 }
+
+func TestIsAncestor_SaysWhetherOneCommitIsInAnothersHistory(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "", nil, "merge-base", "--is-ancestor", "--end-of-options", "c1", "h1")
+	expectRun(runner, "", gitNoMatch, "merge-base", "--is-ancestor", "--end-of-options", "c2", "h1")
+	expectRun(runner, "", gitFailed, "merge-base", "--is-ancestor", "--end-of-options", "c3", "h1")
+
+	yes, err := git.IsAncestor(t.Context(), "c1", "h1")
+	require.NoError(t, err)
+	assert.True(t, yes)
+
+	no, err := git.IsAncestor(t.Context(), "c2", "h1")
+	require.NoError(t, err)
+	assert.False(t, no)
+
+	_, err = git.IsAncestor(t.Context(), "c3", "h1")
+	assert.ErrorIs(t, err, gitFailed)
+}
+
+var showFormat = []string{"log", "--max-count=1", "--no-color", "--format=%H%x00%P%x00%aI%x00%an%x00%B", "--end-of-options"}
+
+func expectShow(runner *MockRunner, commit, out string, err error) {
+	expectRun(runner, out, err, append(slices.Clone(showFormat), commit)...)
+}
+
+func TestShow_ReadsTheCommitAndItsDiffAgainstItsFirstParent(t *testing.T) {
+	cases := map[string]struct {
+		parents string
+		from    string
+		want    []review.Revision
+	}{
+		"an ordinary commit": {"p1", "p1", []review.Revision{"p1"}},
+		"a merge":            {"p1 p2", "p1", []review.Revision{"p1", "p2"}},
+		"a root":             {"", emptyTreeSHA1, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			git, runner := newGit(t)
+			commit := strings.Repeat("c", 40)
+			expectShow(runner, "c1", commit+"\x00"+c.parents+"\x002026-12-08T10:00:00+01:00\x00Ada\x00Fix the bound\n\nTen is included.\n\n", nil)
+			expectRunReadingAttributesAt(runner, c.from, "", nil, diffWith("--unified=3", "--end-of-options", c.from, commit, "--", "a.go")...)
+
+			shown, err := git.Show(t.Context(), "c1", []string{"a.go"}, DiffContext{Lines: 3})
+
+			require.NoError(t, err)
+			assert.Equal(t, ShownCommit{
+				Commit:  Commit{Revision: review.Revision(commit), Date: "2026-12-08T10:00:00+01:00", Author: "Ada", Subject: "Fix the bound"},
+				Message: "Fix the bound\n\nTen is included.",
+				Parents: c.want,
+			}, shown)
+		})
+	}
+}
+
+func TestShow_AFailedOrUnreadableShowIsAnError(t *testing.T) {
+	git, runner := newGit(t)
+	expectShow(runner, "c1", "", gitFailed)
+	expectShow(runner, "c2", "only\x00two", nil)
+	expectShow(runner, "c3", "c3c3\x00p1\x00date\x00Ada\x00Subject\n", nil)
+	expectRunReadingAttributesAt(runner, "p1", "", gitFailed, diffWith("--unified=3", "--end-of-options", "p1", "c3c3", "--")...)
+
+	_, err := git.Show(t.Context(), "c1", nil, DiffContext{Lines: 3})
+	assert.ErrorIs(t, err, gitFailed)
+
+	_, err = git.Show(t.Context(), "c2", nil, DiffContext{Lines: 3})
+	assert.ErrorContains(t, err, "unexpected output")
+
+	_, err = git.Show(t.Context(), "c3", nil, DiffContext{Lines: 3})
+	assert.ErrorIs(t, err, gitFailed)
+}

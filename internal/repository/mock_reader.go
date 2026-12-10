@@ -384,6 +384,64 @@ func (_c *MockReader_Hunks_Call) RunAndReturn(run func(context.Context, review.R
 	return _c
 }
 
+// IsAncestor provides a mock function with given fields: ctx, ancestor, of
+func (_m *MockReader) IsAncestor(ctx context.Context, ancestor review.Revision, of review.Revision) (bool, error) {
+	ret := _m.Called(ctx, ancestor, of)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IsAncestor")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision) (bool, error)); ok {
+		return rf(ctx, ancestor, of)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision) bool); ok {
+		r0 = rf(ctx, ancestor, of)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision, review.Revision) error); ok {
+		r1 = rf(ctx, ancestor, of)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockReader_IsAncestor_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsAncestor'
+type MockReader_IsAncestor_Call struct {
+	*mock.Call
+}
+
+// IsAncestor is a helper method to define mock.On call
+//   - ctx context.Context
+//   - ancestor review.Revision
+//   - of review.Revision
+func (_e *MockReader_Expecter) IsAncestor(ctx interface{}, ancestor interface{}, of interface{}) *MockReader_IsAncestor_Call {
+	return &MockReader_IsAncestor_Call{Call: _e.mock.On("IsAncestor", ctx, ancestor, of)}
+}
+
+func (_c *MockReader_IsAncestor_Call) Run(run func(ctx context.Context, ancestor review.Revision, of review.Revision)) *MockReader_IsAncestor_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(review.Revision), args[2].(review.Revision))
+	})
+	return _c
+}
+
+func (_c *MockReader_IsAncestor_Call) Return(_a0 bool, _a1 error) *MockReader_IsAncestor_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockReader_IsAncestor_Call) RunAndReturn(run func(context.Context, review.Revision, review.Revision) (bool, error)) *MockReader_IsAncestor_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // List provides a mock function with given fields: ctx, at, dir
 func (_m *MockReader) List(ctx context.Context, at review.Revision, dir string) ([]string, error) {
 	ret := _m.Called(ctx, at, dir)
@@ -615,6 +673,65 @@ func (_c *MockReader_Search_Call) Return(_a0 []Match, _a1 error) *MockReader_Sea
 }
 
 func (_c *MockReader_Search_Call) RunAndReturn(run func(context.Context, review.Revision, string) ([]Match, error)) *MockReader_Search_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Show provides a mock function with given fields: ctx, commit, paths, around
+func (_m *MockReader) Show(ctx context.Context, commit review.Revision, paths []string, around DiffContext) (ShownCommit, error) {
+	ret := _m.Called(ctx, commit, paths, around)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Show")
+	}
+
+	var r0 ShownCommit
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, []string, DiffContext) (ShownCommit, error)); ok {
+		return rf(ctx, commit, paths, around)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, []string, DiffContext) ShownCommit); ok {
+		r0 = rf(ctx, commit, paths, around)
+	} else {
+		r0 = ret.Get(0).(ShownCommit)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision, []string, DiffContext) error); ok {
+		r1 = rf(ctx, commit, paths, around)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockReader_Show_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Show'
+type MockReader_Show_Call struct {
+	*mock.Call
+}
+
+// Show is a helper method to define mock.On call
+//   - ctx context.Context
+//   - commit review.Revision
+//   - paths []string
+//   - around DiffContext
+func (_e *MockReader_Expecter) Show(ctx interface{}, commit interface{}, paths interface{}, around interface{}) *MockReader_Show_Call {
+	return &MockReader_Show_Call{Call: _e.mock.On("Show", ctx, commit, paths, around)}
+}
+
+func (_c *MockReader_Show_Call) Run(run func(ctx context.Context, commit review.Revision, paths []string, around DiffContext)) *MockReader_Show_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(review.Revision), args[2].([]string), args[3].(DiffContext))
+	})
+	return _c
+}
+
+func (_c *MockReader_Show_Call) Return(_a0 ShownCommit, _a1 error) *MockReader_Show_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockReader_Show_Call) RunAndReturn(run func(context.Context, review.Revision, []string, DiffContext) (ShownCommit, error)) *MockReader_Show_Call {
 	_c.Call.Return(run)
 	return _c
 }

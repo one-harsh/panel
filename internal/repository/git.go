@@ -314,6 +314,52 @@ func (g *Git) Blame(ctx context.Context, at review.Revision, path string, start,
 	return lines, nil
 }
 
+// A commit is its own ancestor.
+func (g *Git) IsAncestor(ctx context.Context, ancestor, of review.Revision) (bool, error) {
+	log := g.logger.WithContext(ctx)
+	_, err := g.run(ctx, log, "merge-base", "--is-ancestor", noMoreOptions, string(ancestor), string(of))
+	if exitedWith(err, noMatch) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("whether %s is an ancestor of %s: %w", ancestor, of, err)
+	}
+	return true, nil
+}
+
+func (g *Git) Show(ctx context.Context, commit review.Revision, paths []string, around DiffContext) (ShownCommit, error) {
+	log := g.logger.WithContext(ctx)
+	out, err := g.run(ctx, log, "log", "--max-count=1", "--no-color", "--format=%H%x00%P%x00%aI%x00%an%x00%B", noMoreOptions, string(commit))
+	if err != nil {
+		return ShownCommit{}, fmt.Errorf("commit %s: %w", commit, err)
+	}
+	fields := strings.SplitN(string(out), "\x00", 5)
+	if len(fields) != 5 || fields[0] == "" {
+		return ShownCommit{}, fmt.Errorf("commit %s: unexpected output %q", commit, out)
+	}
+	message := strings.TrimRight(fields[4], "\n")
+	subject, _, _ := strings.Cut(message, "\n")
+	shown := ShownCommit{
+		Commit:  Commit{Revision: review.Revision(fields[0]), Date: fields[2], Author: fields[3], Subject: subject},
+		Message: message,
+	}
+	for _, parent := range strings.Fields(fields[1]) {
+		shown.Parents = append(shown.Parents, review.Revision(parent))
+	}
+
+	// A merge is shown against its first parent, the line it was merged
+	// into, so its diff is what the merge brought in.
+	from := review.Revision(emptyTree(shown.Commit.Revision))
+	if len(shown.Parents) > 0 {
+		from = shown.Parents[0]
+	}
+	shown.Patch, err = g.Diff(ctx, from, shown.Commit.Revision, paths, around)
+	if err != nil {
+		return ShownCommit{}, fmt.Errorf("commit %s: %w", commit, err)
+	}
+	return shown, nil
+}
+
 func emptyTree(in review.Revision) string {
 	if len(in) == len(emptyTreeSHA256) {
 		return emptyTreeSHA256
