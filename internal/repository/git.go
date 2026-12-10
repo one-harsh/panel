@@ -121,14 +121,24 @@ func (g *Git) Hunks(ctx context.Context, from, to review.Revision) ([]review.Hun
 	return parseHunks(string(out))
 }
 
-func (g *Git) Diff(ctx context.Context, from, to review.Revision, paths []string) (string, error) {
+func (g *Git) Diff(ctx context.Context, from, to review.Revision, paths []string, around DiffContext) (Patch, error) {
 	log := g.logger.WithContext(ctx)
-	args := append(slices.Clone(everyDiff), noMoreOptions, string(from), string(to), "--")
+	// The context is always named, so a user's diff.context setting does not
+	// change what is shown.
+	args := append(slices.Clone(everyDiff), "--unified="+strconv.Itoa(around.Lines))
+	if around.WholeFunction {
+		args = append(args, "--function-context")
+	}
+	args = append(args, noMoreOptions, string(from), string(to), "--")
 	out, err := g.runReadingAttributesAt(ctx, log, string(from), append(args, paths...)...)
 	if err != nil {
-		return "", fmt.Errorf("diff of %s against %s: %w", to, from, err)
+		return Patch{}, fmt.Errorf("diff of %s against %s: %w", to, from, err)
 	}
-	return string(out), nil
+	parsed, err := parseDiff(string(out))
+	if err != nil {
+		return Patch{}, fmt.Errorf("diff of %s against %s: %w", to, from, err)
+	}
+	return Patch{Text: string(out), Old: parsed.old, New: parsed.new}, nil
 }
 
 func (g *Git) File(ctx context.Context, at review.Revision, path string) ([]byte, error) {

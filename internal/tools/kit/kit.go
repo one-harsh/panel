@@ -23,7 +23,7 @@ type Specialist struct {
 func NewSpecialist(reader repository.Reader, standing review.Standing, lens review.Lens, partition review.PartitionID, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
 	tree := files.New(reader, standing, reads)
-	past := history.New(reader, standing.Head)
+	past := history.New(reader, standing, reads)
 	declarations := declare.New(reads, logger)
 	return Specialist{
 		Box: tools.NewBox([]tools.Tool{
@@ -32,6 +32,7 @@ func NewSpecialist(reader repository.Reader, standing review.Standing, lens revi
 			tree.ListDirectory(),
 			tree.FindFiles(),
 			past.FileHistory(),
+			past.Diff(),
 			declarations.RecordFinding(lens, partition),
 			declarations.Finish(),
 		}, declarations.Finished),

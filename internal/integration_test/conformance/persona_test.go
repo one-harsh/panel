@@ -57,23 +57,15 @@ func TestConformance_ASpecialistExaminesAChangeAndFinishes(t *testing.T) {
 	head := review.Revision(fixture.Commit("Add an order total with a bulk discount"))
 
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	diff, err := reader.Diff(ctx, base, head, nil)
-	require.NoError(t, err)
-	hunks, err := reader.Hunks(ctx, base, head)
+	patch, err := reader.Diff(ctx, base, head, nil, repository.DiffContext{Lines: 3})
 	require.NoError(t, err)
 
 	standing := review.Standing{Head: head, MergeBase: base, Target: "main"}
 	specialist := kit.NewSpecialist(reader, standing, review.LensCorrectness, "p1", logging.Nop())
-	// The diff shows the lines a hunk removed as well as those it added.
-	for _, hunk := range hunks {
-		if hunk.NewLines > 0 {
-			specialist.Reads.Mark(review.CodeRef{Path: hunk.Path, StartLine: hunk.NewStart, EndLine: hunk.NewStart + hunk.NewLines - 1})
-		}
-		if hunk.OldLines > 0 {
-			specialist.Reads.Mark(review.CodeRef{
-				Path: hunk.Path, StartLine: hunk.OldStart, EndLine: hunk.OldStart + hunk.OldLines - 1, At: review.SideMergeBase,
-			})
-		}
+	specialist.Reads.Mark(patch.New...)
+	for _, old := range patch.Old {
+		old.At = review.SideMergeBase
+		specialist.Reads.Mark(old)
 	}
 
 	transcriptPath := filepath.Join(t.TempDir(), "review.jsonl")
@@ -83,7 +75,7 @@ func TestConformance_ASpecialistExaminesAChangeAndFinishes(t *testing.T) {
 
 	shared := strings.Join([]string{
 		"The change's description: Add an order total. Orders of ten or more items get 10 percent off.",
-		"The partition's diff, head against merge base:\n\n" + diff,
+		"The partition's diff, head against merge base:\n\n" + patch.Text,
 	}, "\n\n")
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:   "specialist",

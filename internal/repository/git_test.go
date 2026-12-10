@@ -153,12 +153,58 @@ func TestHunks_AFailedDiffIsAnError(t *testing.T) {
 
 func TestDiff_IsLimitedToTheGivenPaths(t *testing.T) {
 	git, runner := newGit(t)
-	expectRunReadingAttributesAt(runner, "m1", "the diff", nil, diffWith("--end-of-options", "m1", "h1", "--", "a.go", "dir/b.go")...)
+	expectRunReadingAttributesAt(runner, "m1", "", nil, diffWith("--unified=3", "--end-of-options", "m1", "h1", "--", "a.go", "dir/b.go")...)
 
-	diff, err := git.Diff(t.Context(), "m1", "h1", []string{"a.go", "dir/b.go"})
+	patch, err := git.Diff(t.Context(), "m1", "h1", []string{"a.go", "dir/b.go"}, DiffContext{Lines: 3})
 
 	require.NoError(t, err)
-	assert.Equal(t, "the diff", diff)
+	assert.Equal(t, Patch{}, patch)
+}
+
+// What a diff shows on each side is every line its hunks span, and a renamed
+// file's old lines are under its old path.
+func TestDiff_SaysWhichLinesItShowsOnEachSide(t *testing.T) {
+	git, runner := newGit(t)
+	diff := strings.Join([]string{
+		"diff --git a/old.go b/new.go",
+		"similarity index 80%",
+		"rename from old.go",
+		"rename to new.go",
+		"--- a/old.go",
+		"+++ b/new.go",
+		"@@ -4,3 +4,4 @@ func A() {",
+		" kept",
+		"-gone",
+		"+came",
+		"+also",
+		" kept",
+		"diff --git a/added.go b/added.go",
+		"new file mode 100644",
+		"--- /dev/null",
+		"+++ b/added.go",
+		"@@ -0,0 +1 @@",
+		"+package a",
+		"",
+	}, "\n")
+	expectRunReadingAttributesAt(runner, "m1", diff, nil, diffWith("--unified=0", "--function-context", "--end-of-options", "m1", "h1", "--")...)
+
+	patch, err := git.Diff(t.Context(), "m1", "h1", nil, DiffContext{WholeFunction: true})
+
+	require.NoError(t, err)
+	assert.Equal(t, Patch{
+		Text: diff,
+		Old:  []review.CodeRef{{Path: "old.go", StartLine: 4, EndLine: 6}},
+		New:  []review.CodeRef{{Path: "new.go", StartLine: 4, EndLine: 7}, {Path: "added.go", StartLine: 1, EndLine: 1}},
+	}, patch)
+}
+
+func TestDiff_ADiffItCannotReadIsAnError(t *testing.T) {
+	git, runner := newGit(t)
+	expectRunReadingAttributesAt(runner, "m1", "diff --git a/a.go b/a.go\n@@ nonsense @@\n", nil, diffWith("--unified=3", "--end-of-options", "m1", "h1", "--")...)
+
+	_, err := git.Diff(t.Context(), "m1", "h1", nil, DiffContext{Lines: 3})
+
+	assert.ErrorContains(t, err, "unexpected hunk header")
 }
 
 func TestFile_ReturnsTheContentAtThatRevision(t *testing.T) {
@@ -352,9 +398,9 @@ func TestExitError_SaysHowGitEnded(t *testing.T) {
 
 func TestDiff_AFailedDiffIsAnError(t *testing.T) {
 	git, runner := newGit(t)
-	expectRunReadingAttributesAt(runner, "m1", "", gitFailed, diffWith("--end-of-options", "m1", "h1", "--")...)
+	expectRunReadingAttributesAt(runner, "m1", "", gitFailed, diffWith("--unified=3", "--end-of-options", "m1", "h1", "--")...)
 
-	_, err := git.Diff(t.Context(), "m1", "h1", nil)
+	_, err := git.Diff(t.Context(), "m1", "h1", nil, DiffContext{Lines: 3})
 
 	assert.ErrorIs(t, err, error(gitFailed))
 }

@@ -73,10 +73,16 @@ func TestRepositoryReads_AChangeIsItsHeadAgainstTheMergeBase(t *testing.T) {
 		{Path: "near.txt", OldStart: 4, OldLines: 1, NewStart: 4, NewLines: 1},
 	}, hunks)
 
-	diff, err := reader.Diff(ctx, mergeBase, head, []string{"main.go"})
+	patch, err := reader.Diff(ctx, mergeBase, head, []string{"main.go"}, repository.DiffContext{Lines: 1})
 	require.NoError(t, err)
-	assert.Contains(t, diff, "+++ b/main.go")
-	assert.NotContains(t, diff, "old.go")
+	assert.Contains(t, patch.Text, "+++ b/main.go")
+	assert.NotContains(t, patch.Text, "old.go")
+	assert.Equal(t, []review.CodeRef{{Path: "main.go", StartLine: 3, EndLine: 5}}, patch.Old)
+	assert.Equal(t, []review.CodeRef{{Path: "main.go", StartLine: 3, EndLine: 5}}, patch.New)
+
+	renamed, err := reader.Diff(ctx, mergeBase, head, []string{"before.go", "after.go"}, repository.DiffContext{Lines: 3})
+	require.NoError(t, err)
+	assert.Contains(t, renamed.Text, "rename to after.go")
 }
 
 func TestRepositoryReads_FilesAreReadAtARevisionNotFromTheWorkingDirectory(t *testing.T) {
@@ -142,6 +148,25 @@ func TestRepositoryReads_ListingAndSearching(t *testing.T) {
 
 	_, err = reader.Search(ctx, head, "(")
 	assert.Error(t, err)
+}
+
+// Whole-function context widens a hunk to the function the change is in.
+func TestRepositoryReads_ADiffCanShowTheWholeFunctionAChangeIsIn(t *testing.T) {
+	fixture := integration_test.NewRepository(t)
+	body := func(changed string) string {
+		return "package a\n\nfunc A() {\n\tone()\n\ttwo()\n\t" + changed + "()\n\tfour()\n\tfive()\n}\n\nfunc B() {\n\tsix()\n}\n"
+	}
+	fixture.Write("a.go", body("three"))
+	base := review.Revision(fixture.Commit("base"))
+	fixture.Write("a.go", body("tres"))
+	head := review.Revision(fixture.Commit("change"))
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+
+	patch, err := reader.Diff(t.Context(), base, head, nil, repository.DiffContext{WholeFunction: true})
+
+	require.NoError(t, err)
+	assert.Equal(t, []review.CodeRef{{Path: "a.go", StartLine: 3, EndLine: 9}}, patch.New)
+	assert.NotContains(t, patch.Text, "six()")
 }
 
 func TestRepositoryReads_AFilesHistoryIsReadAtARevision(t *testing.T) {
@@ -243,9 +268,9 @@ func TestRepositoryReads_AChangeCannotMarkItsOwnFilesAsNotToBeShown(t *testing.T
 	assert.Contains(t, hunks, review.Hunk{Path: "hidden.txt", NewStart: 1, NewLines: 1})
 	assert.Contains(t, hunks, review.Hunk{Path: "lock.txt"}, "what the repository already marked stays marked")
 
-	diff, err := reader.Diff(ctx, forkedAt, head, []string{"hidden.txt"})
+	patch, err := reader.Diff(ctx, forkedAt, head, []string{"hidden.txt"}, repository.DiffContext{Lines: 3})
 	require.NoError(t, err)
-	assert.Contains(t, diff, "+needle")
+	assert.Contains(t, patch.Text, "+needle")
 
 	matches, err := reader.Search(ctx, head, "needle")
 	require.NoError(t, err)
@@ -261,7 +286,7 @@ func TestRepositoryReads_ARevisionIsNeverReadAsAnOption(t *testing.T) {
 
 	_, err := reader.Hunks(ctx, hostile, forkedAt)
 	assert.Error(t, err)
-	_, err = reader.Diff(ctx, forkedAt, hostile, nil)
+	_, err = reader.Diff(ctx, forkedAt, hostile, nil, repository.DiffContext{})
 	assert.Error(t, err)
 	_, err = reader.MergeBase(ctx, hostile, forkedAt)
 	assert.Error(t, err)

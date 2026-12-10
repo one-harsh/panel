@@ -33,9 +33,19 @@ func (f changedFile) path() string {
 	return f.oldPath
 }
 
+type parsedDiff struct {
+	hunks    []review.Hunk
+	old, new []review.CodeRef
+}
+
 func parseHunks(diff string) ([]review.Hunk, error) {
+	parsed, err := parseDiff(diff)
+	return parsed.hunks, err
+}
+
+func parseDiff(diff string) (parsedDiff, error) {
 	var (
-		hunks            []review.Hunk
+		parsed           parsedDiff
 		file             *changedFile
 		oldLeft, newLeft int
 	)
@@ -49,7 +59,7 @@ func parseHunks(diff string) ([]review.Hunk, error) {
 		// Nothing is silently lost: a file that changed without a changed
 		// line — a binary, a pure rename, a mode change — still yields a hunk,
 		// so every changed file is accounted for.
-		hunks = append(hunks, review.Hunk{Path: file.path()})
+		parsed.hunks = append(parsed.hunks, review.Hunk{Path: file.path()})
 		return nil
 	}
 
@@ -71,7 +81,7 @@ func parseHunks(diff string) ([]review.Hunk, error) {
 				newLeft--
 			}
 			if oldLeft < 0 || newLeft < 0 {
-				return nil, fmt.Errorf("a hunk in %s holds more lines than its header says", file.path())
+				return parsedDiff{}, fmt.Errorf("a hunk in %s holds more lines than its header says", file.path())
 			}
 			continue
 		}
@@ -79,7 +89,7 @@ func parseHunks(diff string) ([]review.Hunk, error) {
 		switch {
 		case strings.HasPrefix(line, fileHeader):
 			if err := finish(); err != nil {
-				return nil, err
+				return parsedDiff{}, err
 			}
 			file = &changedFile{}
 			// No later line names the file when it changed without a changed
@@ -94,14 +104,14 @@ func parseHunks(diff string) ([]review.Hunk, error) {
 			_, raw, _ := strings.Cut(line, " to ")
 			path, err := unquote(raw)
 			if err != nil {
-				return nil, err
+				return parsedDiff{}, err
 			}
 			file.newPath = path
 
 		case strings.HasPrefix(line, oldHeader):
 			path, err := sidePath(strings.TrimPrefix(line, oldHeader), "a/")
 			if err != nil {
-				return nil, err
+				return parsedDiff{}, err
 			}
 			if path != "" {
 				file.oldPath = path
@@ -110,28 +120,36 @@ func parseHunks(diff string) ([]review.Hunk, error) {
 		case strings.HasPrefix(line, newHeader):
 			path, err := sidePath(strings.TrimPrefix(line, newHeader), "b/")
 			if err != nil {
-				return nil, err
+				return parsedDiff{}, err
 			}
 			file.newPath = path
 
 		case strings.HasPrefix(line, hunkHeader):
 			hunk, err := parseHunkHeader(line)
 			if err != nil {
-				return nil, err
+				return parsedDiff{}, err
 			}
 			hunk.Path = file.path()
-			hunks = append(hunks, hunk)
+			parsed.hunks = append(parsed.hunks, hunk)
+			// A hunk's header spans every line it shows, unchanged ones
+			// included, and a renamed file's old lines are under its old path.
+			if hunk.OldLines > 0 {
+				parsed.old = append(parsed.old, review.CodeRef{Path: file.oldPath, StartLine: hunk.OldStart, EndLine: hunk.OldStart + hunk.OldLines - 1})
+			}
+			if hunk.NewLines > 0 {
+				parsed.new = append(parsed.new, review.CodeRef{Path: file.path(), StartLine: hunk.NewStart, EndLine: hunk.NewStart + hunk.NewLines - 1})
+			}
 			file.hunks++
 			oldLeft, newLeft = hunk.OldLines, hunk.NewLines
 		}
 	}
 	if oldLeft > 0 || newLeft > 0 {
-		return nil, fmt.Errorf("the diff ends inside a hunk in %s", file.path())
+		return parsedDiff{}, fmt.Errorf("the diff ends inside a hunk in %s", file.path())
 	}
 	if err := finish(); err != nil {
-		return nil, err
+		return parsedDiff{}, err
 	}
-	return hunks, nil
+	return parsed, nil
 }
 
 func samePathFrom(sides string) string {

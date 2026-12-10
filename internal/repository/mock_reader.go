@@ -22,27 +22,27 @@ func (_m *MockReader) EXPECT() *MockReader_Expecter {
 	return &MockReader_Expecter{mock: &_m.Mock}
 }
 
-// Diff provides a mock function with given fields: ctx, from, to, paths
-func (_m *MockReader) Diff(ctx context.Context, from review.Revision, to review.Revision, paths []string) (string, error) {
-	ret := _m.Called(ctx, from, to, paths)
+// Diff provides a mock function with given fields: ctx, from, to, paths, around
+func (_m *MockReader) Diff(ctx context.Context, from review.Revision, to review.Revision, paths []string, around DiffContext) (Patch, error) {
+	ret := _m.Called(ctx, from, to, paths, around)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Diff")
 	}
 
-	var r0 string
+	var r0 Patch
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision, []string) (string, error)); ok {
-		return rf(ctx, from, to, paths)
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision, []string, DiffContext) (Patch, error)); ok {
+		return rf(ctx, from, to, paths, around)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision, []string) string); ok {
-		r0 = rf(ctx, from, to, paths)
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision, []string, DiffContext) Patch); ok {
+		r0 = rf(ctx, from, to, paths, around)
 	} else {
-		r0 = ret.Get(0).(string)
+		r0 = ret.Get(0).(Patch)
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, review.Revision, review.Revision, []string) error); ok {
-		r1 = rf(ctx, from, to, paths)
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision, review.Revision, []string, DiffContext) error); ok {
+		r1 = rf(ctx, from, to, paths, around)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -60,23 +60,24 @@ type MockReader_Diff_Call struct {
 //   - from review.Revision
 //   - to review.Revision
 //   - paths []string
-func (_e *MockReader_Expecter) Diff(ctx interface{}, from interface{}, to interface{}, paths interface{}) *MockReader_Diff_Call {
-	return &MockReader_Diff_Call{Call: _e.mock.On("Diff", ctx, from, to, paths)}
+//   - around DiffContext
+func (_e *MockReader_Expecter) Diff(ctx interface{}, from interface{}, to interface{}, paths interface{}, around interface{}) *MockReader_Diff_Call {
+	return &MockReader_Diff_Call{Call: _e.mock.On("Diff", ctx, from, to, paths, around)}
 }
 
-func (_c *MockReader_Diff_Call) Run(run func(ctx context.Context, from review.Revision, to review.Revision, paths []string)) *MockReader_Diff_Call {
+func (_c *MockReader_Diff_Call) Run(run func(ctx context.Context, from review.Revision, to review.Revision, paths []string, around DiffContext)) *MockReader_Diff_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(review.Revision), args[2].(review.Revision), args[3].([]string))
+		run(args[0].(context.Context), args[1].(review.Revision), args[2].(review.Revision), args[3].([]string), args[4].(DiffContext))
 	})
 	return _c
 }
 
-func (_c *MockReader_Diff_Call) Return(_a0 string, _a1 error) *MockReader_Diff_Call {
+func (_c *MockReader_Diff_Call) Return(_a0 Patch, _a1 error) *MockReader_Diff_Call {
 	_c.Call.Return(_a0, _a1)
 	return _c
 }
 
-func (_c *MockReader_Diff_Call) RunAndReturn(run func(context.Context, review.Revision, review.Revision, []string) (string, error)) *MockReader_Diff_Call {
+func (_c *MockReader_Diff_Call) RunAndReturn(run func(context.Context, review.Revision, review.Revision, []string, DiffContext) (Patch, error)) *MockReader_Diff_Call {
 	_c.Call.Return(run)
 	return _c
 }

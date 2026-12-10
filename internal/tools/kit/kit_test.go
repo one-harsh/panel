@@ -38,7 +38,7 @@ func TestSpecialist_EveryLensIsGivenTheSameToolsInTheSameOrder(t *testing.T) {
 		kinds = append(kinds, definition.Name+":"+string(kind))
 	}
 	assert.Equal(t, []string{
-		"read_file:read", "search:read", "list_directory:read", "find_files:read", "file_history:read",
+		"read_file:read", "search:read", "list_directory:read", "find_files:read", "file_history:read", "diff:read",
 		"record_finding:declare", "finish:declare",
 	}, kinds)
 }
