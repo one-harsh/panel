@@ -3,6 +3,8 @@ package inference
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/one-harsh/panel/internal/inference/instruction"
 )
 
 type Provider interface {
@@ -71,7 +73,10 @@ type Segment struct {
 }
 
 type Request struct {
-	Model           string
+	Model        string
+	Instructions instruction.Text
+	// The start of the first user message, ahead of that message's own
+	// content: reviewed material goes here and never in Instructions.
 	Opening         []Segment
 	Messages        []Message
 	Tools           []Tool

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/inference/instruction"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/tools"
@@ -25,9 +26,10 @@ func assignment() Assignment {
 		Lens:      review.LensCorrectness,
 		Partition: "p1",
 		Model:     "some-model",
+		Charter:   instruction.Of("charter"),
 		Opening: []inference.Segment{
 			{Text: "shared material", Shared: true},
-			{Text: "charter"},
+			{Text: "partition material"},
 		},
 		Task:            "Examine partition p1.",
 		MaxOutputTokens: 1000,
@@ -160,6 +162,7 @@ func TestRun_AnswersEachCallAndEndsWhenThePersonaFinishes(t *testing.T) {
 	require.Len(t, f.requests, 2)
 	first := f.requests[0]
 	assert.Equal(t, "some-model", first.Model)
+	assert.Equal(t, assignment().Charter, first.Instructions)
 	assert.Equal(t, assignment().Opening, first.Opening)
 	assert.Equal(t, definitions, first.Tools)
 	assert.Equal(t, 1000, first.MaxOutputTokens)
@@ -405,6 +408,7 @@ func TestRun_RefusesAnAssignmentItCannotStart(t *testing.T) {
 	broken := map[string]func(*Assignment){
 		"no persona":    func(a *Assignment) { a.Persona = "" },
 		"no model":      func(a *Assignment) { a.Model = "" },
+		"no charter":    func(a *Assignment) { a.Charter = instruction.Text{} },
 		"no task":       func(a *Assignment) { a.Task = " " },
 		"no output":     func(a *Assignment) { a.MaxOutputTokens = 0 },
 		"no tokens":     func(a *Assignment) { a.Budget.Tokens = 0 },
@@ -450,7 +454,7 @@ func TestRun_RecordsEachTurnInTheTranscript(t *testing.T) {
 		return entry
 	}
 	assert.Equal(t, []Entry{
-		with(Entry{Event: EventStart, Model: "some-model", Opening: []string{"shared material", "charter"}, Tools: []string{"read_file", "search", "record_finding", "finish"}}),
+		with(Entry{Event: EventStart, Model: "some-model", Charter: "charter", Opening: []string{"shared material", "partition material"}, Tools: []string{"read_file", "search", "record_finding", "finish"}}),
 		with(Entry{Event: EventSent, Turn: 1, Blocks: []Block{{Kind: inference.BlockText, Text: "Examine partition p1."}}}),
 		with(Entry{Event: EventReceived, Turn: 1, Stop: inference.StopToolCalls, Usage: usage(5), Blocks: []Block{
 			{Kind: inference.BlockText, Text: "reading"},

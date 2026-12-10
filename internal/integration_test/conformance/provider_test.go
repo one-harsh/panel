@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/inference/instruction"
 	"github.com/one-harsh/panel/internal/inference/messages"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/rules/settings"
@@ -48,19 +49,20 @@ func sharedOpening() string {
 	// so the first request is known to store it and the second to reuse it.
 	fmt.Fprintf(&opening, "Conformance run %d.\n", time.Now().UnixNano())
 	for line := 1; line <= 600; line++ {
-		fmt.Fprintf(&opening, "Line %d of the material every persona in this review reads before its own charter.\n", line)
+		fmt.Fprintf(&opening, "Line %d of the material every persona in this review reads before its own assignment.\n", line)
 	}
 	return opening.String()
 }
 
-func ask(t *testing.T, provider inference.Provider, model, opening, charter string) inference.Usage {
+func ask(t *testing.T, provider inference.Provider, model, opening, assignment string) inference.Usage {
 	t.Helper()
 	response, err := provider.Complete(t.Context(), inference.Request{
 		Model:           model,
+		Instructions:    instruction.Of("You are one of several reviewers, each examining the same material through its own lens."),
 		MaxOutputTokens: 512,
 		Opening: []inference.Segment{
 			{Text: opening, Shared: true},
-			{Text: charter},
+			{Text: assignment},
 		},
 		Messages: []inference.Message{{
 			Role:    inference.RoleUser,
@@ -69,7 +71,7 @@ func ask(t *testing.T, provider inference.Provider, model, opening, charter stri
 	})
 	require.NoError(t, err)
 	t.Logf("%s: fresh %d, stored %d, reused %d, output %d",
-		charter, response.Usage.InputTokens, response.Usage.CacheWriteTokens, response.Usage.CachedTokens, response.Usage.OutputTokens)
+		assignment, response.Usage.InputTokens, response.Usage.CacheWriteTokens, response.Usage.CachedTokens, response.Usage.OutputTokens)
 	return response.Usage
 }
 
@@ -79,8 +81,8 @@ func TestConformance_AnOpeningSharedByTwoPersonasIsPaidForOnce(t *testing.T) {
 	provider, model := configuredProvider(t)
 	opening := sharedOpening()
 
-	first := ask(t, provider, model, opening, "You examine correctness.")
-	second := ask(t, provider, model, opening, "You examine security.")
+	first := ask(t, provider, model, opening, "Your lens is correctness.")
+	second := ask(t, provider, model, opening, "Your lens is security.")
 
 	// Endpoints that cache on their own report no writes, so only the reuse is
 	// asserted: what the second request reads is the opening, nearly all of
@@ -102,7 +104,8 @@ func TestConformance_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefore(t *
 	request := inference.Request{
 		Model:           model,
 		MaxOutputTokens: 4096,
-		Opening:         []inference.Segment{{Text: sharedOpening()}, {Text: "You examine correctness. Read before you judge."}},
+		Instructions:    instruction.Of("You examine correctness. Read before you judge."),
+		Opening:         []inference.Segment{{Text: sharedOpening()}},
 		Tools:           []inference.Tool{readFile},
 		Messages: []inference.Message{{
 			Role:    inference.RoleUser,

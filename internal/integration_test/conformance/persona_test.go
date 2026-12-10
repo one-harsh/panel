@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/inference/instruction"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
@@ -78,14 +79,12 @@ func TestConformance_ASpecialistExaminesAChangeAndFinishes(t *testing.T) {
 		"The partition's diff, head against merge base:\n\n" + patch.Text,
 	}, "\n\n")
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
-		Persona:   "specialist",
-		Lens:      review.LensCorrectness,
-		Partition: "p1",
-		Model:     model,
-		Opening: []inference.Segment{
-			{Text: shared, Shared: true},
-			{Text: specialistCharter},
-		},
+		Persona:         "specialist",
+		Lens:            review.LensCorrectness,
+		Partition:       "p1",
+		Model:           model,
+		Charter:         instruction.Of(specialistCharter),
+		Opening:         []inference.Segment{{Text: shared, Shared: true}},
 		Task:            "Examine partition p1 through the correctness lens.",
 		MaxOutputTokens: 16_000,
 		Budget:          persona.Budget{Tokens: 200_000, Turns: 12},

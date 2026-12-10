@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	sdk "github.com/anthropics/anthropic-sdk-go/v2"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/inference/instruction"
 	"github.com/one-harsh/panel/internal/logging"
 )
 
@@ -54,20 +56,35 @@ func complete(t *testing.T, request inference.Request, answer *sdk.Message) (inf
 	return response, sent
 }
 
+var instructions = instruction.Of("You are a Specialist.")
+
+func system() []sdk.TextBlockParam {
+	return []sdk.TextBlockParam{{Text: "You are a Specialist."}}
+}
+
 func adaptive() sdk.ThinkingConfigParamUnion {
 	return sdk.ThinkingConfigParamUnion{OfAdaptive: &sdk.ThinkingConfigAdaptiveParam{
 		Display: sdk.ThinkingConfigAdaptiveDisplaySummarized,
 	}}
 }
 
-func TestComplete_SendsTheOpeningWithEachSharedSegmentMarkedForReuse(t *testing.T) {
+func shared(text string) sdk.ContentBlockParamUnion {
+	block := sdk.NewTextBlock(text)
+	block.OfText.CacheControl = sdk.NewCacheControlEphemeralParam()
+	return block
+}
+
+// Reviewed material goes in the opening, so it reaches the model as part of a
+// user message and never where the model takes its instructions.
+func TestComplete_SendsInstructionsAloneAndTheOpeningAtTheStartOfTheFirstMessage(t *testing.T) {
 	request := inference.Request{
 		Model:           "some-model",
+		Instructions:    instructions,
 		MaxOutputTokens: 4096,
 		Opening: []inference.Segment{
 			{Text: "what every persona in the review reads", Shared: true},
 			{Text: "what a partition's personas read", Shared: true},
-			{Text: "one persona's charter"},
+			{Text: "one persona's assignment"},
 		},
 		Messages: []inference.Message{{Role: inference.RoleUser, Content: []inference.Block{{Kind: inference.BlockText, Text: "begin"}}}},
 	}
@@ -78,18 +95,82 @@ func TestComplete_SendsTheOpeningWithEachSharedSegmentMarkedForReuse(t *testing.
 		Model:     "some-model",
 		MaxTokens: 4096,
 		Thinking:  adaptive(),
-		System: []sdk.TextBlockParam{
-			{Text: "what every persona in the review reads", CacheControl: sdk.NewCacheControlEphemeralParam()},
-			{Text: "what a partition's personas read", CacheControl: sdk.NewCacheControlEphemeralParam()},
-			{Text: "one persona's charter"},
-		},
-		Messages: []sdk.MessageParam{sdk.NewUserMessage(sdk.NewTextBlock("begin"))},
+		System:    system(),
+		Messages: []sdk.MessageParam{sdk.NewUserMessage(
+			shared("what every persona in the review reads"),
+			shared("what a partition's personas read"),
+			sdk.NewTextBlock("one persona's assignment"),
+			sdk.NewTextBlock("begin"),
+		)},
 	}), wire(t, sent))
+}
+
+func TestComplete_AnOpeningWithNothingAfterItIsTheFirstMessageOnItsOwn(t *testing.T) {
+	request := inference.Request{Instructions: instructions, Model: "m", Opening: []inference.Segment{{Text: "shared material", Shared: true}}}
+
+	_, sent := complete(t, request, message(t, `{"content": [], "usage": {}}`))
+
+	assert.JSONEq(t, wire(t, sdk.MessageNewParams{
+		Model:    "m",
+		System:   system(),
+		Thinking: adaptive(),
+		Messages: []sdk.MessageParam{sdk.NewUserMessage(shared("shared material"))},
+	}), wire(t, sent))
+}
+
+// The provider refuses a request with more than four marks.
+func TestComplete_TheOpeningsMarksAndTheConversationsTogetherStayWithinFour(t *testing.T) {
+	text := func(role inference.Role, text string) inference.Message {
+		return inference.Message{Role: role, Content: []inference.Block{{Kind: inference.BlockText, Text: text}}}
+	}
+	request := inference.Request{
+		Instructions: instructions,
+		Model:        "m",
+		Opening:      []inference.Segment{{Text: "review", Shared: true}, {Text: "partition", Shared: true}, {Text: "assignment"}},
+		Messages: []inference.Message{
+			text(inference.RoleUser, "begin"), text(inference.RoleAssistant, "reading"), text(inference.RoleUser, "go on"),
+		},
+		Tools: []inference.Tool{{Name: "read_file", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+	}
+
+	_, sent := complete(t, request, message(t, answered))
+
+	assert.Equal(t, 4, strings.Count(wire(t, sent), `"cache_control"`))
+}
+
+func TestComplete_ARequestWithoutInstructionsIsRefused(t *testing.T) {
+	for name, given := range map[string]instruction.Text{
+		"none":  {},
+		"blank": instruction.Of(" \n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			sender := NewMockSender(t)
+			request := inference.Request{Model: "m", Instructions: given, Opening: []inference.Segment{{Text: "shared material", Shared: true}}}
+
+			_, err := New(sender, logging.Nop()).Complete(t.Context(), request)
+
+			assert.ErrorContains(t, err, "instructions")
+		})
+	}
+}
+
+func TestComplete_AnOpeningAheadOfAnAssistantMessageIsRefused(t *testing.T) {
+	sender := NewMockSender(t)
+	request := inference.Request{
+		Instructions: instructions,
+		Model:        "m",
+		Opening:      []inference.Segment{{Text: "shared material"}},
+		Messages:     []inference.Message{{Role: inference.RoleAssistant, Content: []inference.Block{{Kind: inference.BlockText, Text: "hello"}}}},
+	}
+
+	_, err := New(sender, logging.Nop()).Complete(t.Context(), request)
+
+	assert.ErrorContains(t, err, "first user message")
 }
 
 func TestComplete_AnOpeningWithMoreSharedMarksThanTheProviderTakesIsRefused(t *testing.T) {
 	sender := NewMockSender(t)
-	request := inference.Request{Model: "some-model", MaxOutputTokens: 1}
+	request := inference.Request{Instructions: instructions, Model: "some-model", MaxOutputTokens: 1}
 	for range 3 {
 		request.Opening = append(request.Opening, inference.Segment{Text: "shared", Shared: true})
 	}
@@ -101,6 +182,7 @@ func TestComplete_AnOpeningWithMoreSharedMarksThanTheProviderTakesIsRefused(t *t
 
 func TestComplete_OffersEachToolWithItsWholeSchema(t *testing.T) {
 	request := inference.Request{
+		Instructions:    instructions,
 		Model:           "some-model",
 		MaxOutputTokens: 1,
 		Tools: []inference.Tool{{
@@ -130,7 +212,7 @@ func TestComplete_AToolSchemaItCannotReadIsRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			sender := NewMockSender(t)
-			request := inference.Request{Model: "m", Tools: []inference.Tool{{Name: "read_file", InputSchema: json.RawMessage(schema)}}}
+			request := inference.Request{Instructions: instructions, Model: "m", Tools: []inference.Tool{{Name: "read_file", InputSchema: json.RawMessage(schema)}}}
 
 			_, err := New(sender, logging.Nop()).Complete(t.Context(), request)
 
@@ -141,6 +223,7 @@ func TestComplete_AToolSchemaItCannotReadIsRefused(t *testing.T) {
 
 func TestComplete_SendsToolCallsAndTheirResultsBack(t *testing.T) {
 	request := inference.Request{
+		Instructions:    instructions,
 		Model:           "some-model",
 		MaxOutputTokens: 1,
 		Messages: []inference.Message{
@@ -160,6 +243,7 @@ func TestComplete_SendsToolCallsAndTheirResultsBack(t *testing.T) {
 
 	assert.JSONEq(t, wire(t, sdk.MessageNewParams{
 		Model:     "some-model",
+		System:    system(),
 		MaxTokens: 1,
 		Thinking:  adaptive(),
 		Messages: []sdk.MessageParam{
@@ -188,7 +272,7 @@ func TestComplete_MarksWhereThisAndThePreviousRequestEndedWhenAnotherTurnMayFoll
 	}
 	readFile := inference.Tool{Name: "read_file", InputSchema: json.RawMessage(`{"type":"object"}`)}
 
-	_, sent := complete(t, inference.Request{Model: "m", MaxOutputTokens: 1, Messages: conversation, Tools: []inference.Tool{readFile}}, message(t, answered))
+	_, sent := complete(t, inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1, Messages: conversation, Tools: []inference.Tool{readFile}}, message(t, answered))
 
 	begin := sdk.TextBlockParam{Text: "begin", CacheControl: sdk.NewCacheControlEphemeralParam()}
 	result := sdk.NewToolResultBlock("call-1", "package a", false)
@@ -205,12 +289,12 @@ func TestComplete_MarksWhereThisAndThePreviousRequestEndedWhenAnotherTurnMayFoll
 	require.NoError(t, err)
 	assert.JSONEq(t, string(want), string(decoded.Messages))
 
-	_, unmarked := complete(t, inference.Request{Model: "m", MaxOutputTokens: 1, Messages: conversation}, message(t, answered))
+	_, unmarked := complete(t, inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1, Messages: conversation}, message(t, answered))
 	assert.NotContains(t, wire(t, unmarked), "cache_control", "a request that offers no tools ends its conversation")
 }
 
 func TestComplete_ReadsTheAnswerIntoPanelsTerms(t *testing.T) {
-	response, _ := complete(t, inference.Request{Model: "some-model", MaxOutputTokens: 1}, message(t, answered))
+	response, _ := complete(t, inference.Request{Instructions: instructions, Model: "some-model", MaxOutputTokens: 1}, message(t, answered))
 
 	assert.Equal(t, inference.StopToolCalls, response.Stop)
 	assert.Equal(t, inference.Usage{InputTokens: 12, CachedTokens: 4000, CacheWriteTokens: 300, OutputTokens: 25}, response.Usage)
@@ -235,9 +319,10 @@ func TestComplete_ReasoningGoesBackExactlyAsItCame(t *testing.T) {
 		"stop_reason": "end_turn",
 		"usage": {"input_tokens": 1, "output_tokens": 1}
 	}`
-	first, _ := complete(t, inference.Request{Model: "some-model", MaxOutputTokens: 1}, message(t, withBoth))
+	first, _ := complete(t, inference.Request{Instructions: instructions, Model: "some-model", MaxOutputTokens: 1}, message(t, withBoth))
 
 	next := inference.Request{
+		Instructions:    instructions,
 		Model:           "some-model",
 		MaxOutputTokens: 1,
 		Messages:        []inference.Message{{Role: inference.RoleAssistant, Content: first.Content}},
@@ -246,6 +331,7 @@ func TestComplete_ReasoningGoesBackExactlyAsItCame(t *testing.T) {
 
 	assert.JSONEq(t, wire(t, sdk.MessageNewParams{
 		Model:     "some-model",
+		System:    system(),
 		MaxTokens: 1,
 		Thinking:  adaptive(),
 		Messages: []sdk.MessageParam{sdk.NewAssistantMessage(
@@ -264,7 +350,7 @@ func TestComplete_ReasoningThatIsNotThisProvidersIsRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			sender := NewMockSender(t)
-			request := inference.Request{Model: "m", Messages: []inference.Message{{
+			request := inference.Request{Instructions: instructions, Model: "m", Messages: []inference.Message{{
 				Role:    inference.RoleAssistant,
 				Content: []inference.Block{{Kind: inference.BlockReasoning, Reasoning: inference.Reasoning{Sealed: json.RawMessage(record)}}},
 			}}}
@@ -289,7 +375,7 @@ func TestComplete_NamesWhyTheModelStopped(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			answer := message(t, `{"content": [{"type":"text","text":"x"}], "stop_reason": "`+reason+`", "usage": {}}`)
 
-			response, _ := complete(t, inference.Request{Model: "m", MaxOutputTokens: 1}, answer)
+			response, _ := complete(t, inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1}, answer)
 
 			assert.Equal(t, want, response.Stop)
 		})
@@ -299,7 +385,7 @@ func TestComplete_NamesWhyTheModelStopped(t *testing.T) {
 func TestComplete_PopulatingTheStoreForASharedOpeningAnswersNothing(t *testing.T) {
 	answer := message(t, `{"content": [], "usage": {"cache_creation_input_tokens": 5000}}`)
 
-	response, sent := complete(t, inference.Request{Model: "m", MaxOutputTokens: 0}, answer)
+	response, sent := complete(t, inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 0}, answer)
 
 	assert.Zero(t, sent.MaxTokens)
 	assert.Empty(t, response.Content)
@@ -315,7 +401,7 @@ func TestComplete_AnAnswerItCannotReadIsAnError(t *testing.T) {
 			sender := NewMockSender(t)
 			sender.EXPECT().Send(mock.Anything, mock.Anything).Return(message(t, answer), nil)
 
-			_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Model: "m", MaxOutputTokens: 1})
+			_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
 
 			assert.ErrorContains(t, err, "unknown")
 		})
@@ -330,7 +416,7 @@ func TestComplete_ARequestItCannotBuildIsRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sender := NewMockSender(t)
 
-			_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Model: "m", Messages: []inference.Message{msg}})
+			_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", Messages: []inference.Message{msg}})
 
 			assert.ErrorContains(t, err, "unknown")
 		})
@@ -342,7 +428,7 @@ func TestComplete_AFailedRequestIsAnError(t *testing.T) {
 	failed := errors.New("overloaded")
 	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, failed)
 
-	_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Model: "m", MaxOutputTokens: 1})
+	_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
 
 	assert.ErrorIs(t, err, failed)
 }
@@ -369,7 +455,7 @@ func TestComplete_SaysWhatKindOfFailureEndedTheRequest(t *testing.T) {
 			sender := NewMockSender(t)
 			sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, c.failure)
 
-			_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Model: "m", MaxOutputTokens: 1})
+			_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
 
 			var failed *inference.Error
 			require.ErrorAs(t, err, &failed)
@@ -383,7 +469,7 @@ func TestComplete_ARequestCancelledByItsCallerIsNotAProviderFailure(t *testing.T
 	sender := NewMockSender(t)
 	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, context.Canceled)
 
-	_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Model: "m", MaxOutputTokens: 1})
+	_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
 
 	var failed *inference.Error
 	assert.False(t, errors.As(err, &failed))

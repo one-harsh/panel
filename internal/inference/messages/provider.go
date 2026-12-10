@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	sdk "github.com/anthropics/anthropic-sdk-go/v2"
@@ -87,17 +88,17 @@ func toParams(request inference.Request) (sdk.MessageNewParams, error) {
 		}},
 	}
 
-	shared := 0
-	for _, segment := range request.Opening {
-		block := sdk.TextBlockParam{Text: segment.Text}
-		if segment.Shared {
-			shared++
-			block.CacheControl = sdk.NewCacheControlEphemeralParam()
-		}
-		params.System = append(params.System, block)
+	// Every persona has instructions, and a request without them, such as one
+	// populating the store, would store a beginning no persona's request shares.
+	instructions := request.Instructions.String()
+	if strings.TrimSpace(instructions) == "" {
+		return sdk.MessageNewParams{}, errors.New("a request carries Panel's instructions")
 	}
-	if shared > maxSharedMarks {
-		return sdk.MessageNewParams{}, fmt.Errorf("an opening may mark %d segments as shared, and this one marks %d", maxSharedMarks, shared)
+	params.System = []sdk.TextBlockParam{{Text: instructions}}
+
+	opening, err := toOpening(request.Opening)
+	if err != nil {
+		return sdk.MessageNewParams{}, err
 	}
 
 	for _, tool := range request.Tools {
@@ -108,8 +109,20 @@ func toParams(request inference.Request) (sdk.MessageNewParams, error) {
 		params.Tools = append(params.Tools, sdk.ToolUnionParam{OfTool: &param})
 	}
 
-	for _, message := range request.Messages {
-		param, err := toMessage(message)
+	// A request that only populates the store has an opening and nothing to
+	// follow it.
+	if len(request.Messages) == 0 && len(opening) > 0 {
+		params.Messages = append(params.Messages, sdk.NewUserMessage(opening...))
+	}
+	for i, message := range request.Messages {
+		var ahead []sdk.ContentBlockParamUnion
+		if i == 0 {
+			if len(opening) > 0 && message.Role != inference.RoleUser {
+				return sdk.MessageNewParams{}, fmt.Errorf("an opening starts the first user message, and this request starts with a message from %q", message.Role)
+			}
+			ahead = opening
+		}
+		param, err := toMessage(message, ahead)
 		if err != nil {
 			return sdk.MessageNewParams{}, err
 		}
@@ -175,8 +188,26 @@ func toTool(tool inference.Tool) (sdk.ToolParam, error) {
 	}, nil
 }
 
-func toMessage(message inference.Message) (sdk.MessageParam, error) {
-	blocks := make([]sdk.ContentBlockParamUnion, 0, len(message.Content))
+func toOpening(segments []inference.Segment) ([]sdk.ContentBlockParamUnion, error) {
+	blocks := make([]sdk.ContentBlockParamUnion, 0, len(segments))
+	shared := 0
+	for _, segment := range segments {
+		block := sdk.NewTextBlock(segment.Text)
+		if segment.Shared {
+			shared++
+			block.OfText.CacheControl = sdk.NewCacheControlEphemeralParam()
+		}
+		blocks = append(blocks, block)
+	}
+	if shared > maxSharedMarks {
+		return nil, fmt.Errorf("an opening may mark %d segments as shared, and this one marks %d", maxSharedMarks, shared)
+	}
+	return blocks, nil
+}
+
+func toMessage(message inference.Message, ahead []sdk.ContentBlockParamUnion) (sdk.MessageParam, error) {
+	blocks := make([]sdk.ContentBlockParamUnion, 0, len(ahead)+len(message.Content))
+	blocks = append(blocks, ahead...)
 	for _, block := range message.Content {
 		switch block.Kind {
 		case inference.BlockText:

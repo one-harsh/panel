@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/inference/instruction"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/tools"
@@ -50,8 +51,10 @@ type Assignment struct {
 	Lens      review.Lens
 	Partition review.PartitionID
 	Model     string
-	// The opening carries the shared material and then the charter; the task
-	// is the first message.
+	// Who the persona is, sent where the model takes its instructions. The
+	// opening, which carries the material it examines, starts its first
+	// message, and the task follows.
+	Charter         instruction.Text
 	Opening         []inference.Segment
 	Task            string
 	MaxOutputTokens int
@@ -64,6 +67,8 @@ func (a Assignment) check() error {
 		return errors.New("persona: an assignment names its persona")
 	case a.Model == "":
 		return errors.New("persona: an assignment names its model")
+	case strings.TrimSpace(a.Charter.String()) == "":
+		return errors.New("persona: an assignment carries its charter")
 	case strings.TrimSpace(a.Task) == "":
 		return errors.New("persona: an assignment carries its task")
 	case a.MaxOutputTokens <= 0 || a.Budget.Tokens <= 0 || a.Budget.Turns <= 0:
@@ -138,7 +143,10 @@ type run struct {
 
 func (r *run) execute(ctx context.Context) (Result, error) {
 	start := r.runner.now()
-	r.record(Entry{Event: EventStart, Model: r.assignment.Model, Opening: openingText(r.assignment.Opening), Tools: r.toolNames()})
+	r.record(Entry{
+		Event: EventStart, Model: r.assignment.Model, Charter: r.assignment.Charter.String(),
+		Opening: openingText(r.assignment.Opening), Tools: r.toolNames(),
+	})
 	r.say(r.assignment.Task)
 
 	result, err := r.loop(ctx)
@@ -175,6 +183,7 @@ func (r *run) loop(ctx context.Context) (Result, error) {
 		r.unsent = nil
 		response, err := r.runner.provider.Complete(ctx, inference.Request{
 			Model:           r.assignment.Model,
+			Instructions:    r.assignment.Charter,
 			Opening:         r.assignment.Opening,
 			Messages:        r.messages,
 			Tools:           r.definitions,

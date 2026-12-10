@@ -38,6 +38,7 @@ type Entry struct {
 	Partition review.PartitionID   `json:"partition,omitempty"`
 	Turn      int                  `json:"turn,omitempty"`
 	Model     string               `json:"model,omitempty"`
+	Charter   string               `json:"charter,omitempty"`
 	Opening   []string             `json:"opening,omitempty"`
 	Tools     []string             `json:"tools,omitempty"`
 	Blocks    []Block              `json:"blocks,omitempty"`
