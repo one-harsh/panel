@@ -34,14 +34,15 @@ type Declared struct {
 
 type Toolset struct {
 	reads  *tools.Reads
+	change review.Change
 	logger *logging.Logger
 
 	mu       sync.Mutex
 	declared Declared
 }
 
-func New(reads *tools.Reads, logger *logging.Logger) *Toolset {
-	return &Toolset{reads: reads, logger: logger}
+func New(reads *tools.Reads, change review.Change, logger *logging.Logger) *Toolset {
+	return &Toolset{reads: reads, change: change, logger: logger}
 }
 
 func (s *Toolset) Declared() Declared {
@@ -67,9 +68,11 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 		Kind: tools.KindDeclare,
 		Definition: inference.Tool{
 			Name: "record_finding",
-			Description: "Record one finding. Every citation must be code you have read in this review, through the " +
-				"material you were given or your read tools; a finding citing code you have not read is not recorded. " +
-				"Cite lines on the side you read them: code read at the merge base is cited with at merge_base.",
+			Description: "Record one finding, with the evidence it rests on: citations of code, quotes from the change's " +
+				"description or issues, or both, and at least one of either. Every citation must be code you have read in this " +
+				"review, through the material you were given or your read tools; a finding citing code you have not read is not " +
+				"recorded. Cite lines on the side you read them: code read at the merge base is cited with at merge_base. " +
+				"Copy a quote's words exactly from the description or the issue it names.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"severity":{"type":"string","enum":["blocking","advisory"]},` +
 				`"anchor":{"type":"object","properties":{` +
@@ -80,11 +83,16 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				`"impact":{"type":"string","description":"Why it matters."},` +
 				`"remedy":{"type":"string","description":"How to fix it."},` +
 				`"proposal":{"type":"string","description":"Optionally, the concrete change that fixes it."},` +
-				`"citations":{"type":"array","minItems":1,"items":{"type":"object","properties":{` +
+				`"citations":{"type":"array","items":{"type":"object","properties":{` +
 				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},` +
 				`"at":{"type":"string","enum":["head","merge_base"],"description":"The side the lines are on; the head when left out."}},` +
-				`"required":["path","start_line","end_line"],"additionalProperties":false}}},` +
-				`"required":["severity","anchor","problem","impact","remedy","citations"],"additionalProperties":false}`),
+				`"required":["path","start_line","end_line"],"additionalProperties":false}},` +
+				`"quotes":{"type":"array","items":{"type":"object","properties":{` +
+				`"source":{"type":"string","enum":["description","issue"]},` +
+				`"reference":{"type":"string","description":"The issue quoted, as the material names it; only for an issue."},` +
+				`"text":{"type":"string","description":"The words, copied exactly."}},` +
+				`"required":["source","text"],"additionalProperties":false}}},` +
+				`"required":["severity","anchor","problem","impact","remedy"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
 			var args struct {
@@ -95,12 +103,21 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				Remedy    string           `json:"remedy"`
 				Proposal  string           `json:"proposal"`
 				Citations []review.CodeRef `json:"citations"`
+				Quotes    []review.Quote   `json:"quotes"`
 			}
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what record_finding takes: %w", err)
 			}
-			if err := validFinding(args.Severity, args.Anchor, args.Problem, args.Impact, args.Remedy, args.Citations); err != nil {
+			if err := validFinding(args.Severity, args.Anchor, args.Problem, args.Impact, args.Remedy, args.Citations, args.Quotes); err != nil {
 				return "", err
+			}
+			// A mismatch is a slip in copying text the persona has in front of
+			// it, not a claim without evidence, so it is not kept as a refused
+			// claim that would make the review incomplete.
+			for _, quote := range args.Quotes {
+				if err := s.check(quote); err != nil {
+					return "", err
+				}
 			}
 			substance := review.Substance{Problem: args.Problem, Impact: args.Impact, Remedy: args.Remedy, Proposal: args.Proposal}
 
@@ -136,14 +153,15 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				args.Anchor.Path = tools.CleanPath(args.Anchor.Path)
 			}
 			s.declared.Findings = append(s.declared.Findings, review.Finding{
-				ID: id, Lens: lens, Severity: args.Severity, Anchor: args.Anchor, Substance: substance, Citations: args.Citations,
+				ID: id, Lens: lens, Severity: args.Severity, Anchor: args.Anchor, Substance: substance,
+				Citations: args.Citations, Quotes: args.Quotes,
 			})
 			return "Recorded as " + string(id) + ".", nil
 		},
 	}
 }
 
-func validFinding(severity review.Severity, anchor review.Anchor, problem, impact, remedy string, citations []review.CodeRef) error {
+func validFinding(severity review.Severity, anchor review.Anchor, problem, impact, remedy string, citations []review.CodeRef, quotes []review.Quote) error {
 	if severity != review.SeverityBlocking && severity != review.SeverityAdvisory {
 		return fmt.Errorf("severity must be blocking or advisory, not %q", severity)
 	}
@@ -163,8 +181,18 @@ func validFinding(severity review.Severity, anchor review.Anchor, problem, impac
 	if strings.TrimSpace(problem) == "" || strings.TrimSpace(impact) == "" || strings.TrimSpace(remedy) == "" {
 		return errors.New("a finding needs its problem, impact and remedy")
 	}
-	if len(citations) == 0 {
-		return errors.New("a finding needs at least one citation of the code it rests on")
+	if len(citations) == 0 && len(quotes) == 0 {
+		return errors.New("a finding needs evidence: at least one citation of code you have read, or one quote from the description or an issue")
+	}
+	for _, quote := range quotes {
+		switch {
+		case quote.Source != review.QuoteDescription && quote.Source != review.QuoteIssue:
+			return fmt.Errorf("a quote's source must be description or issue, not %q", quote.Source)
+		case quote.Source == review.QuoteIssue && strings.TrimSpace(quote.Reference) == "":
+			return errors.New("a quote from an issue names the issue in reference")
+		case comparable(quote.Text) == "":
+			return errors.New("a quote needs its words")
+		}
 	}
 	for _, citation := range citations {
 		if citation.Path == "" || citation.StartLine < 1 || citation.EndLine < citation.StartLine {
@@ -177,6 +205,30 @@ func validFinding(severity review.Severity, anchor review.Anchor, problem, impac
 		}
 	}
 	return nil
+}
+
+func (s *Toolset) check(quote review.Quote) error {
+	source, name := s.change.Description, "the description"
+	if quote.Source == review.QuoteIssue {
+		i := slices.IndexFunc(s.change.Issues, func(issue review.Issue) bool { return issue.Reference == quote.Reference })
+		if i < 0 {
+			return fmt.Errorf("the change names no issue %q", quote.Reference)
+		}
+		source, name = s.change.Issues[i].Title+"\n"+s.change.Issues[i].Body, "issue "+quote.Reference
+	}
+	if !strings.Contains(comparable(source), comparable(quote.Text)) {
+		return fmt.Errorf("not recorded: %q is not in %s word for word. Copy its words exactly, then record the finding again", quote.Text, name)
+	}
+	return nil
+}
+
+// Models reflow text and swap quotation marks and dashes when they copy it,
+// so those differences are forgiven; the words themselves must match.
+var typographic = strings.NewReplacer("\u2018", "'", "\u2019", "'", "\u201c", `"`, "\u201d", `"`,
+	"\u2010", "-", "\u2011", "-", "\u2012", "-", "\u2013", "-", "\u2014", "-", "\u2212", "-")
+
+func comparable(text string) string {
+	return strings.Join(strings.Fields(strings.ToLower(typographic.Replace(text))), " ")
 }
 
 func describe(refs []review.CodeRef) string {

@@ -13,7 +13,8 @@ import (
 )
 
 func specialist(t *testing.T, lens review.Lens) Specialist {
-	return NewSpecialist(repository.NewMockReader(t), review.Standing{Head: "head", MergeBase: "base", Target: "main"}, lens, "p1", logging.Nop())
+	change := review.Change{Standing: review.Standing{Head: "head", MergeBase: "base", Target: "main"}}
+	return NewSpecialist(repository.NewMockReader(t), change, lens, "p1", logging.Nop())
 }
 
 // Shared inputs, separate reasoning: lenses on one partition share an opening,

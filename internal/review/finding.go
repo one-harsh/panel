@@ -56,13 +56,29 @@ type Origin struct {
 	Lens Lens      `json:"lens"`
 }
 
+type QuoteSource string
+
+const (
+	QuoteDescription QuoteSource = "description"
+	QuoteIssue       QuoteSource = "issue"
+)
+
+// For a problem no code shows, such as a promise the change does not keep or
+// an attempt to steer the review.
+type Quote struct {
+	Source    QuoteSource `json:"source"`
+	Reference string      `json:"reference,omitempty"`
+	Text      string      `json:"text"`
+}
+
 type Finding struct {
 	ID         FindingID `json:"id"`
 	Lens       Lens      `json:"lens"`
 	Severity   Severity  `json:"severity"`
 	Anchor     Anchor    `json:"anchor"`
 	Substance  Substance `json:"substance"`
-	Citations  []CodeRef `json:"citations"`
+	Citations  []CodeRef `json:"citations,omitempty"`
+	Quotes     []Quote   `json:"quotes,omitempty"`
 	MergedFrom []Origin  `json:"merged_from,omitempty"`
 	RecursOf   FindingID `json:"recurs_of,omitempty"`
 	Closure    *Closure  `json:"closure,omitempty"`

@@ -84,12 +84,16 @@ func TestConformance_TwoLensesExamineAPartitionFromOneOpening(t *testing.T) {
 			{Lens: review.LensTests, Reason: "left out of this conformance run"},
 		},
 	}
+	change := review.Change{
+		Standing:    review.Standing{Head: head, MergeBase: base, Target: "main"},
+		Description: "Add an order total. Orders of ten or more items get 10 percent off.",
+	}
 	prepared, err := opening.Prepare(opening.Review{
 		// A fresh first line makes this run's opening one no earlier run
 		// stored, so what the second lens reuses, the first one stored.
 		Notes:   []opening.Note{{Path: "AGENTS.md", Text: fmt.Sprintf("Conformance run %d.", time.Now().UnixNano())}},
 		Listing: listing,
-		Change:  review.Change{Description: "Add an order total. Orders of ten or more items get 10 percent off."},
+		Change:  change,
 		Plan:    review.Plan{Intent: "Add an order total with a bulk discount.", Scope: review.ScopeDelta, Partitions: []review.Partition{partition}},
 	}, opening.Partition{
 		Plan:        partition,
@@ -104,12 +108,11 @@ func TestConformance_TwoLensesExamineAPartitionFromOneOpening(t *testing.T) {
 	t.Cleanup(func() { _ = transcript.Close() })
 	t.Logf("transcript: %s", transcriptPath)
 
-	standing := review.Standing{Head: head, MergeBase: base, Target: "main"}
 	runner := persona.NewRunner(provider, transcript, logging.Nop())
 	// One after the other, so the first has stored the opening before the
 	// second asks for it.
 	for _, lens := range partition.Lenses {
-		specialist := kit.NewSpecialist(reader, standing, lens, partition.ID, logging.Nop())
+		specialist := kit.NewSpecialist(reader, change, lens, partition.ID, logging.Nop())
 		specialist.Reads.Mark(prepared.Shown()...)
 		task, err := prepared.Assignment(lens)
 		require.NoError(t, err)

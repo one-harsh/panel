@@ -134,15 +134,19 @@ func TestPrepare_SaysSoWhenTheChangeHasNoDescription(t *testing.T) {
 	assert.NotContains(t, text, `kind="description"`)
 }
 
-func TestPrepare_LongNotesAreCutAtALineAndSaySo(t *testing.T) {
+func TestPrepare_LongNotesAreCutAtALineAndOnlyWhatIsShownCountsAsRead(t *testing.T) {
 	r, p := inputs()
 	line := strings.Repeat("x", 99) + "\n"
 	r.Notes[0].Text = strings.Repeat(line, 200)
 
-	text := prepare(t, r, p).Opening()[0].Text
+	prepared := prepare(t, r, p)
 
-	assert.Equal(t, maxNoteBytes/len(line), strings.Count(text, line))
+	text := prepared.Opening()[0].Text
+
+	shown := maxNoteBytes / len(line)
+	assert.Equal(t, shown, strings.Count(text, line))
 	assert.Contains(t, text, "Only the first 16 KiB of those notes are shown; read the rest with read_file.")
+	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "AGENTS.md", StartLine: 1, EndLine: shown, At: review.SideMergeBase})
 }
 
 func TestPrepare_OrientationPastTheAllowanceOrUnreadableIsListedNotShown(t *testing.T) {
@@ -172,6 +176,7 @@ func TestPrepare_CountsAsReadWhatItShowsOnEachSide(t *testing.T) {
 	r, p := inputs()
 
 	assert.ElementsMatch(t, []review.CodeRef{
+		{Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideMergeBase},
 		{Path: "pricing/pricing.go", StartLine: 6, EndLine: 10},
 		{Path: "pricing/pricing.go", StartLine: 5, EndLine: 8, At: review.SideMergeBase},
 		{Path: "pricing/pricing.go", StartLine: 1, EndLine: 2},
@@ -185,7 +190,7 @@ func TestPrepare_SaysSoWhenThePartitionsDiffShowsNothing(t *testing.T) {
 	prepared := prepare(t, r, p)
 
 	assert.Contains(t, prepared.Opening()[1].Text, "The partition's diff shows no lines.")
-	assert.Equal(t, []review.CodeRef{{Path: "pricing/pricing.go", StartLine: 1, EndLine: 2}}, prepared.Shown())
+	assert.NotContains(t, prepared.Shown(), review.CodeRef{Path: "pricing/pricing.go", StartLine: 6, EndLine: 10})
 }
 
 func TestPrepare_RefusesWhatItCannotShowFaithfully(t *testing.T) {

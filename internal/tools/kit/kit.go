@@ -20,11 +20,11 @@ type Specialist struct {
 
 // Every lens on a partition shares one opening, and tool definitions are sent
 // ahead of it, so every lens is given the same list, in the same order.
-func NewSpecialist(reader repository.Reader, standing review.Standing, lens review.Lens, partition review.PartitionID, logger *logging.Logger) Specialist {
+func NewSpecialist(reader repository.Reader, change review.Change, lens review.Lens, partition review.PartitionID, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
-	tree := files.New(reader, standing, reads)
-	past := history.New(reader, standing, reads)
-	declarations := declare.New(reads, logger)
+	tree := files.New(reader, change.Standing, reads)
+	past := history.New(reader, change.Standing, reads)
+	declarations := declare.New(reads, change, logger)
 	return Specialist{
 		Box: tools.NewBox([]tools.Tool{
 			tree.ReadFile(),

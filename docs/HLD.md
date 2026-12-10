@@ -164,7 +164,7 @@ A finding carries:
 - **an anchor** — changed lines, a changed file, or the change as a whole;
 - **a lens and a severity** — blocking or advisory, set by the Specialist that raised it;
 - **its substance** — what is wrong, why it matters, how to fix it, and optionally a concrete proposed change;
-- **its citations** — the code it rests on, all of which its Specialist read during the review.
+- **its evidence** — the code it rests on, all of which its Specialist read during the review, and quotes from the change's description or issues, each checked word for word against them; at least one of either.
 
 A claim resting on code its Specialist did not read is not a finding: it is never recorded as one, and is listed with what it claimed as a shortfall for that lens and partition (4.6).
 

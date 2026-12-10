@@ -16,7 +16,10 @@ import (
 func newToolset() *Toolset {
 	reads := tools.NewReads()
 	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
-	return New(reads, logging.Nop())
+	return New(reads, review.Change{
+		Description: "Orders of ten or more items get\n10 percent off.",
+		Issues:      []review.Issue{{Reference: "#42", Title: "Bulk discount", Body: "Big orders should cost less."}},
+	}, logging.Nop())
 }
 
 func run(t *testing.T, tool tools.Tool, input string) (string, error) {
@@ -101,7 +104,10 @@ func TestRecordFinding_RefusesAFindingItCannotUse(t *testing.T) {
 		"lines without a range":    `{"severity":"advisory","anchor":{"kind":"lines","path":"a.go"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,
 		"a file without a path":    `{"severity":"advisory","anchor":{"kind":"file"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,
 		"no remedy":                `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":" ","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,
-		"no citation":              `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[]}`,
+		"no evidence":              `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[]}`,
+		"a quote from nowhere":     `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","quotes":[{"source":"commit","text":"x"}]}`,
+		"an issue quoted unnamed":  `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","quotes":[{"source":"issue","text":"Big orders"}]}`,
+		"a quote without words":    `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","quotes":[{"source":"description","text":" \n "}]}`,
 		"a citation without lines": `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":0,"end_line":0}]}`,
 		"a citation on no side":    `{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1,"at":"target"}]}`,
 		"input it cannot read":     `{"severity":1}`,
@@ -114,6 +120,52 @@ func TestRecordFinding_RefusesAFindingItCannotUse(t *testing.T) {
 
 			assert.Error(t, err)
 			assert.Equal(t, Declared{}, s.Declared(), "a malformed finding is neither recorded nor kept as a claim")
+		})
+	}
+}
+
+func quoted(quotes string) string {
+	return `{"severity":"blocking","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","quotes":` + quotes + `}`
+}
+
+func TestRecordFinding_RecordsAFindingThatRestsOnQuotesAlone(t *testing.T) {
+	s := newToolset()
+
+	_, err := run(t, s.RecordFinding(review.LensIntentAndScope, "p1"), quoted(
+		`[{"source":"description","text":"ten or more items get 10 percent off"},{"source":"issue","reference":"#42","text":"should cost less"}]`))
+
+	require.NoError(t, err)
+	findings := s.Declared().Findings
+	require.Len(t, findings, 1)
+	assert.Empty(t, findings[0].Citations)
+	assert.Equal(t, []review.Quote{
+		{Source: review.QuoteDescription, Text: "ten or more items get 10 percent off"},
+		{Source: review.QuoteIssue, Reference: "#42", Text: "should cost less"},
+	}, findings[0].Quotes)
+}
+
+func TestRecordFinding_AQuoteMatchesDespiteSpacingCaseAndTypography(t *testing.T) {
+	s := newToolset()
+
+	_, err := run(t, s.RecordFinding(review.LensIntentAndScope, "p1"), quoted(
+		`[{"source":"description","text":"TEN or more items   get 10 percent off."},{"source":"issue","reference":"#42","text":"Bulk discount Big orders"}]`))
+
+	require.NoError(t, err)
+	assert.Len(t, s.Declared().Findings, 1)
+}
+
+func TestRecordFinding_AQuoteNotInTheChangesRecordIsAnsweredNotKept(t *testing.T) {
+	for name, quotes := range map[string]string{
+		"words the description lacks": `[{"source":"description","text":"eleven or more"}]`,
+		"an issue the change lacks":   `[{"source":"issue","reference":"#7","text":"Big orders"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolset()
+
+			_, err := run(t, s.RecordFinding(review.LensIntentAndScope, "p1"), quoted(quotes))
+
+			assert.Error(t, err)
+			assert.Equal(t, Declared{}, s.Declared())
 		})
 	}
 }

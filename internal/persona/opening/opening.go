@@ -66,13 +66,14 @@ func Prepare(r Review, p Partition) (Prepared, error) {
 	if err != nil {
 		return Prepared{}, err
 	}
+	shared, notes := reviewMaterial(r)
 	return Prepared{
 		opening: []inference.Segment{
-			{Text: reviewMaterial(r), Shared: true},
+			{Text: shared, Shared: true},
 			{Text: partition, Shared: true},
 		},
 		partition: p.Plan,
-		shown:     shown,
+		shown:     append(notes, shown...),
 	}, nil
 }
 
@@ -93,11 +94,15 @@ func (p Prepared) Assignment(lens review.Lens) (string, error) {
 	return `<assignment lens="` + string(lens) + `" partition="` + string(p.partition.ID) + `"/>`, nil
 }
 
-func reviewMaterial(r Review) string {
+func reviewMaterial(r Review) (string, []review.CodeRef) {
 	var parts []string
+	var shown []review.CodeRef
 	for _, note := range r.Notes {
 		text, cut := cutNote(note.Text)
 		parts = append(parts, wrap(kindNotes, note.Path+"\n\n"+text))
+		if lines := lineCount(text); lines > 0 {
+			shown = append(shown, review.CodeRef{Path: note.Path, StartLine: 1, EndLine: lines, At: review.SideMergeBase})
+		}
 		if cut {
 			parts = append(parts, fmt.Sprintf("Only the first %d KiB of those notes are shown; read the rest with read_file.", maxNoteBytes>>10))
 		}
@@ -116,7 +121,14 @@ func reviewMaterial(r Review) string {
 		parts = append(parts, wrap(kindIssue, issue.Reference+": "+issue.Title+"\n\n"+issue.Body))
 	}
 	parts = append(parts, wrap(kindPlan, describePlan(r.Plan)))
-	return strings.Join(parts, "\n\n")
+	return strings.Join(parts, "\n\n"), shown
+}
+
+func lineCount(text string) int {
+	if text == "" {
+		return 0
+	}
+	return strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
 }
 
 // Cut at a line's end, so a note is never shown with half a line.
