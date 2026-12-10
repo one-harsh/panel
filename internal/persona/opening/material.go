@@ -1,0 +1,49 @@
+package opening
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+type kind string
+
+const (
+	kindNotes       kind = "project_notes"
+	kindListing     kind = "root_listing"
+	kindDescription kind = "description"
+	kindIssue       kind = "issue"
+	kindPlan        kind = "plan"
+	kindDiff        kind = "diff"
+	kindOrientation kind = "orientation"
+	kindNotShown    kind = "orientation_not_shown"
+	kindAssessment  kind = "assessment"
+)
+
+const tag = "material"
+
+// A model may read any of these as a closing tag, so all of them count: any
+// case, spaces around the slash, and anything trailing the name.
+var closing = regexp.MustCompile(`(?i)<\s*/\s*(` + tag + `(?:-[0-9]+)?)`)
+
+// The body is never escaped: escaping would hide the escaping bugs the security
+// lens looks for, and would change the code a persona reads and quotes. A tag
+// whose name the body never closes keeps it in its place just as well.
+func wrap(of kind, body string) string {
+	name := nameFor(body)
+	return "<" + name + ` kind="` + string(of) + `">` + "\n" + body + "\n</" + name + ">"
+}
+
+// The plain name unless the body closes it, so the name depends on the body
+// alone and two personas given the same body are given the same bytes.
+func nameFor(body string) string {
+	closed := map[string]bool{}
+	for _, match := range closing.FindAllStringSubmatch(body, -1) {
+		closed[strings.ToLower(match[1])] = true
+	}
+	name := tag
+	for number := 2; closed[name]; number++ {
+		name = tag + "-" + strconv.Itoa(number)
+	}
+	return name
+}

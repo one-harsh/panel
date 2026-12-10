@@ -1,0 +1,232 @@
+package opening
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/repository"
+	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools"
+)
+
+const (
+	// The allowance of one diff read, so orientation costs no more than one.
+	maxOrientationBytes = 48 << 10
+	// Some projects' notes for agents run to tens of kilobytes, and every lens
+	// pays for them again on every turn.
+	maxNoteBytes = 16 << 10
+)
+
+// Panel numbers partitions itself, so nothing a Scout writes reaches the
+// assignment, which stands outside every tag.
+var partitionID = regexp.MustCompile(`^p[1-9][0-9]*$`)
+
+var lenses = []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}
+
+type Review struct {
+	// From the merge base, so a change cannot choose the context it is
+	// reviewed in.
+	Notes   []Note
+	Listing []string
+	Change  review.Change
+	Plan    review.Plan
+}
+
+type Note struct {
+	Path string
+	Text string
+}
+
+type Partition struct {
+	Plan        review.Partition
+	Diff        repository.Patch
+	Orientation []Excerpt
+}
+
+type Excerpt struct {
+	Ref    review.CodeRef
+	Lines  []string
+	Unread string
+}
+
+type Prepared struct {
+	opening   []inference.Segment
+	partition review.Partition
+	shown     []review.CodeRef
+}
+
+func Prepare(r Review, p Partition) (Prepared, error) {
+	if !partitionID.MatchString(string(p.Plan.ID)) {
+		return Prepared{}, fmt.Errorf("opening: partition %q is not one Panel numbered", p.Plan.ID)
+	}
+	partition, shown, err := partitionMaterial(p)
+	if err != nil {
+		return Prepared{}, err
+	}
+	return Prepared{
+		opening: []inference.Segment{
+			{Text: reviewMaterial(r), Shared: true},
+			{Text: partition, Shared: true},
+		},
+		partition: p.Plan,
+		shown:     shown,
+	}, nil
+}
+
+func (p Prepared) Opening() []inference.Segment {
+	return slices.Clone(p.opening)
+}
+
+// Material given in the opening counts as read, so a lens may cite it without
+// reading it again.
+func (p Prepared) Shown() []review.CodeRef {
+	return slices.Clone(p.shown)
+}
+
+func (p Prepared) Assignment(lens review.Lens) (string, error) {
+	if !slices.Contains(lenses, lens) || !slices.Contains(p.partition.Lenses, lens) {
+		return "", fmt.Errorf("opening: lens %q is not assigned to partition %s", lens, p.partition.ID)
+	}
+	return `<assignment lens="` + string(lens) + `" partition="` + string(p.partition.ID) + `"/>`, nil
+}
+
+func reviewMaterial(r Review) string {
+	var parts []string
+	for _, note := range r.Notes {
+		text, cut := cutNote(note.Text)
+		parts = append(parts, wrap(kindNotes, note.Path+"\n\n"+text))
+		if cut {
+			parts = append(parts, fmt.Sprintf("Only the first %d KiB of those notes are shown; read the rest with read_file.", maxNoteBytes>>10))
+		}
+	}
+	if len(r.Listing) > 0 {
+		listing := slices.Clone(r.Listing)
+		slices.Sort(listing)
+		parts = append(parts, wrap(kindListing, strings.Join(listing, "\n")))
+	}
+	if strings.TrimSpace(r.Change.Description) == "" {
+		parts = append(parts, "The change has no description.")
+	} else {
+		parts = append(parts, wrap(kindDescription, r.Change.Description))
+	}
+	for _, issue := range r.Change.Issues {
+		parts = append(parts, wrap(kindIssue, issue.Reference+": "+issue.Title+"\n\n"+issue.Body))
+	}
+	parts = append(parts, wrap(kindPlan, describePlan(r.Plan)))
+	return strings.Join(parts, "\n\n")
+}
+
+// Cut at a line's end, so a note is never shown with half a line.
+func cutNote(text string) (string, bool) {
+	if len(text) <= maxNoteBytes {
+		return text, false
+	}
+	shown := text[:maxNoteBytes]
+	if end := strings.LastIndexByte(shown, '\n'); end > 0 {
+		shown = shown[:end]
+	}
+	return strings.ToValidUTF8(shown, ""), true
+}
+
+func describePlan(p review.Plan) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Intent: %s\nScope: %s", p.Intent, p.Scope)
+	if p.ScopeReason != "" {
+		fmt.Fprintf(&b, ", because %s", p.ScopeReason)
+	}
+	b.WriteString("\n\nPartitions:")
+	for _, partition := range p.Partitions {
+		fmt.Fprintf(&b, "\n%s, examined by %s", partition.ID, joinLenses(partition.Lenses))
+		for _, hunk := range partition.Hunks {
+			fmt.Fprintf(&b, "\n  %s", describeHunk(hunk))
+		}
+		for _, skip := range partition.Skips {
+			fmt.Fprintf(&b, "\n  %s is not examined here: %s", skip.Lens, skip.Reason)
+		}
+	}
+	if len(p.Excluded) > 0 {
+		b.WriteString("\n\nExcluded:")
+		for _, excluded := range p.Excluded {
+			fmt.Fprintf(&b, "\n  %s: %s", describeHunk(excluded.Hunk), excluded.Reason)
+		}
+	}
+	return b.String()
+}
+
+func joinLenses(of []review.Lens) string {
+	names := make([]string, len(of))
+	for i, lens := range of {
+		names[i] = string(lens)
+	}
+	return strings.Join(names, ", ")
+}
+
+func describeHunk(h review.Hunk) string {
+	return fmt.Sprintf("%s @@ -%d,%d +%d,%d @@", h.Path, h.OldStart, h.OldLines, h.NewStart, h.NewLines)
+}
+
+func partitionMaterial(p Partition) (string, []review.CodeRef, error) {
+	var parts []string
+	var shown []review.CodeRef
+	if strings.TrimSpace(p.Diff.Text) == "" {
+		parts = append(parts, "The partition's diff shows no lines.")
+	} else {
+		parts = append(parts, wrap(kindDiff, p.Diff.Text))
+		shown = append(shown, p.Diff.New...)
+		for _, old := range p.Diff.Old {
+			old.At = review.SideMergeBase
+			shown = append(shown, old)
+		}
+	}
+
+	var notShown []string
+	spent, full := 0, false
+	for _, excerpt := range p.Orientation {
+		where := describeRange(excerpt.Ref)
+		if excerpt.Unread != "" {
+			notShown = append(notShown, where+": "+excerpt.Unread)
+			continue
+		}
+		if want := excerpt.Ref.EndLine - excerpt.Ref.StartLine + 1; len(excerpt.Lines) != want {
+			return "", nil, fmt.Errorf("opening: orientation %s holds %d lines, not %d", where, len(excerpt.Lines), want)
+		}
+		body := where + "\n" + numbered(excerpt.Ref.StartLine, excerpt.Lines)
+		// Past the first range that does not fit, none is shown, so which
+		// ranges are shown follows the plan's order and nothing else.
+		if full || spent+len(body) > maxOrientationBytes {
+			full = true
+			notShown = append(notShown, where+": past what the opening shows; read it with read_file")
+			continue
+		}
+		spent += len(body)
+		parts = append(parts, wrap(kindOrientation, body))
+		shown = append(shown, excerpt.Ref)
+	}
+	if len(notShown) > 0 {
+		parts = append(parts, wrap(kindNotShown, strings.Join(notShown, "\n")))
+	}
+
+	assessment := "Connections: " + p.Plan.Assessment.Connections
+	if len(p.Plan.Assessment.Questions) > 0 {
+		assessment += "\n\nQuestions:\n- " + strings.Join(p.Plan.Assessment.Questions, "\n- ")
+	}
+	parts = append(parts, wrap(kindAssessment, assessment))
+	return strings.Join(parts, "\n\n"), shown, nil
+}
+
+func describeRange(ref review.CodeRef) string {
+	return fmt.Sprintf("%s, lines %d–%d, at %s", ref.Path, ref.StartLine, ref.EndLine, tools.Where(ref.At))
+}
+
+// Numbered as read_file numbers them, so code looks the same wherever a
+// persona meets it.
+func numbered(first int, lines []string) string {
+	var b strings.Builder
+	for i, line := range lines {
+		fmt.Fprintf(&b, "%6d\t%s\n", first+i, line)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
