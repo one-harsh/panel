@@ -11,6 +11,10 @@ packages:
   github.com/one-harsh/panel/internal/inference:
     interfaces:
       Provider:
+  github.com/one-harsh/panel/internal/persona:
+    interfaces:
+      Toolbox:
+      Transcript:
   github.com/one-harsh/panel/internal/repository:
     interfaces:
       Reader:

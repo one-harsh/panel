@@ -1,0 +1,477 @@
+package persona
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools"
+)
+
+func assignment() Assignment {
+	return Assignment{
+		Persona:   "specialist",
+		Lens:      review.LensCorrectness,
+		Partition: "p1",
+		Model:     "some-model",
+		Opening: []inference.Segment{
+			{Text: "shared material", Shared: true},
+			{Text: "charter"},
+		},
+		Task:            "Examine partition p1.",
+		MaxOutputTokens: 1000,
+		Budget:          Budget{Tokens: 1_000_000, Turns: 50},
+	}
+}
+
+var definitions = []inference.Tool{
+	{Name: "read_file"}, {Name: "search"}, {Name: "record_finding"}, {Name: "finish"},
+}
+
+// The box answers for its definitions and kinds; each test says what its
+// tools do when run. Finishing is what the finish tool records.
+type fixture struct {
+	box      *MockToolbox
+	provider *inference.MockProvider
+
+	mu       sync.Mutex
+	requests []inference.Request
+	finished bool
+}
+
+func newFixture(t *testing.T) *fixture {
+	f := &fixture{box: NewMockToolbox(t), provider: inference.NewMockProvider(t)}
+	f.box.EXPECT().Definitions().Return(definitions)
+	kinds := map[string]tools.Kind{"read_file": tools.KindRead, "search": tools.KindRead, "record_finding": tools.KindDeclare, "finish": tools.KindDeclare}
+	f.box.EXPECT().Kind(mock.Anything).RunAndReturn(func(name string) (tools.Kind, bool) {
+		kind, ok := kinds[name]
+		return kind, ok
+	}).Maybe()
+	f.box.EXPECT().Finished().RunAndReturn(func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.finished
+	}).Maybe()
+	return f
+}
+
+func (f *fixture) finishes() {
+	f.box.EXPECT().Run(mock.Anything, "finish", mock.Anything).RunAndReturn(func(context.Context, string, json.RawMessage) (string, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.finished = true
+		return "Finished.", nil
+	}).Maybe()
+}
+
+// The persona goes on adding to its conversation after a request is sent, so
+// each request is kept as it was at the time.
+func (f *fixture) replies(responses ...inference.Response) {
+	for _, response := range responses {
+		f.provider.EXPECT().Complete(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, request inference.Request) (inference.Response, error) {
+			kept := request
+			kept.Messages = slices.Clone(request.Messages)
+			for i := range kept.Messages {
+				kept.Messages[i].Content = slices.Clone(kept.Messages[i].Content)
+			}
+			f.mu.Lock()
+			f.requests = append(f.requests, kept)
+			f.mu.Unlock()
+			return response, nil
+		}).Once()
+	}
+}
+
+func (f *fixture) run(t *testing.T, a Assignment, transcript Transcript) Result {
+	t.Helper()
+	result, err := NewRunner(f.provider, transcript, logging.Nop()).Run(t.Context(), a, f.box)
+	require.NoError(t, err)
+	return result
+}
+
+func call(id, name, input string) inference.Block {
+	return inference.Block{Kind: inference.BlockToolCall, ToolCall: inference.ToolCall{ID: id, Name: name, Input: json.RawMessage(input)}}
+}
+
+func text(content string) inference.Block {
+	return inference.Block{Kind: inference.BlockText, Text: content}
+}
+
+func result(id, content string, isError bool) inference.Block {
+	return inference.Block{Kind: inference.BlockToolResult, ToolResult: inference.ToolResult{CallID: id, Content: content, IsError: isError}}
+}
+
+func reply(input int, blocks ...inference.Block) inference.Response {
+	stop := inference.StopFinished
+	for _, block := range blocks {
+		if block.Kind == inference.BlockToolCall {
+			stop = inference.StopToolCalls
+		}
+	}
+	return inference.Response{Content: blocks, Stop: stop, Usage: inference.Usage{InputTokens: input, CachedTokens: 7, CacheWriteTokens: 3, OutputTokens: 10}}
+}
+
+func lastUser(t *testing.T, request inference.Request) []inference.Block {
+	t.Helper()
+	last := request.Messages[len(request.Messages)-1]
+	require.Equal(t, inference.RoleUser, last.Role)
+	return last.Content
+}
+
+func texts(blocks []inference.Block) []string {
+	var out []string
+	for _, block := range blocks {
+		if block.Kind == inference.BlockText {
+			out = append(out, block.Text)
+		}
+	}
+	return out
+}
+
+func TestRun_AnswersEachCallAndEndsWhenThePersonaFinishes(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", json.RawMessage(`{"path":"a.go"}`)).Return("a.go contents", nil).Once()
+	f.box.EXPECT().Run(mock.Anything, "search", json.RawMessage(`{"pattern":"x"}`)).Return("", errors.New("a pattern is needed")).Once()
+	f.finishes()
+	thinking := inference.Block{Kind: inference.BlockReasoning, Reasoning: inference.Reasoning{Summary: "look", Sealed: json.RawMessage(`{"s":1}`)}}
+	f.replies(
+		reply(100, thinking, call("c1", "read_file", `{"path":"a.go"}`), call("c2", "search", `{"pattern":"x"}`)),
+		reply(200, call("c3", "finish", `{}`)),
+	)
+
+	got := f.run(t, assignment(), nil)
+
+	assert.Equal(t, Result{
+		Finished: true,
+		Turns:    2,
+		Usage:    inference.Usage{InputTokens: 300, CachedTokens: 14, CacheWriteTokens: 6, OutputTokens: 20},
+	}, got)
+	require.Len(t, f.requests, 2)
+	first := f.requests[0]
+	assert.Equal(t, "some-model", first.Model)
+	assert.Equal(t, assignment().Opening, first.Opening)
+	assert.Equal(t, definitions, first.Tools)
+	assert.Equal(t, 1000, first.MaxOutputTokens)
+	assert.Equal(t, []inference.Message{{Role: inference.RoleUser, Content: []inference.Block{text("Examine partition p1.")}}}, first.Messages)
+
+	// The reply goes back as it came, reasoning included, and its calls are
+	// answered in the order they were made.
+	assert.Equal(t, []inference.Message{
+		{Role: inference.RoleUser, Content: []inference.Block{text("Examine partition p1.")}},
+		{Role: inference.RoleAssistant, Content: []inference.Block{thinking, call("c1", "read_file", `{"path":"a.go"}`), call("c2", "search", `{"pattern":"x"}`)}},
+		{Role: inference.RoleUser, Content: []inference.Block{result("c1", "a.go contents", false), result("c2", "a pattern is needed", true)}},
+	}, f.requests[1].Messages)
+}
+
+func TestRun_DeclarationsRunAfterTheReadsOfTheSameReply(t *testing.T) {
+	f := newFixture(t)
+	var mu sync.Mutex
+	var order []string
+	ran := func(name string) func(context.Context, string, json.RawMessage) (string, error) {
+		return func(context.Context, string, json.RawMessage) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			order = append(order, name)
+			return name + " done", nil
+		}
+	}
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).RunAndReturn(ran("record_finding")).Once()
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(ran("read_file")).Once()
+	f.finishes()
+	f.replies(
+		reply(1, call("c1", "record_finding", `{}`), call("c2", "read_file", `{}`)),
+		reply(1, call("c3", "finish", `{}`)),
+	)
+
+	f.run(t, assignment(), nil)
+
+	assert.Equal(t, []string{"read_file", "record_finding"}, order)
+	assert.Equal(t, []inference.Block{result("c1", "record_finding done", false), result("c2", "read_file done", false)}, lastUser(t, f.requests[1]))
+}
+
+func TestRun_ReadsOfOneReplyRunTogether(t *testing.T) {
+	f := newFixture(t)
+	// Each read waits until both have started, which only happens if they run
+	// at the same time.
+	var started sync.WaitGroup
+	started.Add(2)
+	both := make(chan struct{})
+	go func() { started.Wait(); close(both) }()
+	together := func(context.Context, string, json.RawMessage) (string, error) {
+		started.Done()
+		select {
+		case <-both:
+			return "read", nil
+		case <-time.After(5 * time.Second):
+			return "", errors.New("the other read never started")
+		}
+	}
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(together).Once()
+	f.box.EXPECT().Run(mock.Anything, "search", mock.Anything).RunAndReturn(together).Once()
+	f.finishes()
+	f.replies(
+		reply(1, call("c1", "read_file", `{}`), call("c2", "search", `{}`)),
+		reply(1, call("c3", "finish", `{}`)),
+	)
+
+	f.run(t, assignment(), nil)
+
+	assert.Equal(t, []inference.Block{result("c1", "read", false), result("c2", "read", false)}, lastUser(t, f.requests[1]))
+}
+
+func TestRun_AnUnknownToolOrAPanicFailsOnlyItsOwnCall(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(func(context.Context, string, json.RawMessage) (string, error) {
+		panic("boom")
+	}).Once()
+	f.box.EXPECT().Run(mock.Anything, "search", mock.Anything).Return("found", nil).Once()
+	f.finishes()
+	f.replies(
+		reply(1, call("c1", "write_file", `{}`), call("c2", "read_file", `{}`), call("c3", "search", `{}`)),
+		reply(1, call("c4", "finish", `{}`)),
+	)
+
+	got := f.run(t, assignment(), nil)
+
+	assert.True(t, got.Finished)
+	assert.Equal(t, []inference.Block{
+		result("c1", `there is no tool named "write_file"`, true),
+		result("c2", "the tool failed unexpectedly and did not complete", true),
+		result("c3", "found", false),
+	}, lastUser(t, f.requests[1]))
+}
+
+func TestRun_ATurnWithoutACallIsRemindedOnceThenFallsShort(t *testing.T) {
+	f := newFixture(t)
+	f.replies(
+		reply(1, text("I think it is fine.")),
+		reply(1, text("Still fine.")),
+	)
+
+	got := f.run(t, assignment(), nil)
+
+	assert.False(t, got.Finished)
+	assert.Equal(t, "it twice ended a turn without calling a tool, and never finished", got.Shortfall)
+	assert.Equal(t, 2, got.Turns)
+	require.Len(t, f.requests, 2)
+	assert.Equal(t, inference.Message{Role: inference.RoleAssistant, Content: []inference.Block{text("I think it is fine.")}}, f.requests[1].Messages[1])
+	assert.Equal(t, []string{"Your reply called no tool. Only what you declare through record_finding and finish counts, and you have not finished. " +
+		"Declare what you have found, and end your work."}, texts(lastUser(t, f.requests[1])))
+}
+
+func TestRun_AnEmptyReplyAddsNothingToTheConversation(t *testing.T) {
+	f := newFixture(t)
+	f.finishes()
+	f.replies(
+		reply(1),
+		reply(1, call("c1", "finish", `{}`)),
+	)
+
+	got := f.run(t, assignment(), nil)
+
+	assert.True(t, got.Finished)
+	// A provider rejects an empty assistant message, so the reminder joins the
+	// task in the one user message.
+	require.Len(t, f.requests[1].Messages, 1)
+	reminded := texts(f.requests[1].Messages[0].Content)
+	require.Len(t, reminded, 2)
+	assert.Equal(t, "Examine partition p1.", reminded[0])
+	assert.Contains(t, reminded[1], "Your reply called no tool.")
+}
+
+func TestRun_IsToldWhereItsBudgetStandsAsItRunsDown(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil)
+	f.finishes()
+	a := assignment()
+	a.Budget = Budget{Tokens: 1000, Turns: 100}
+	// Each turn is charged its fresh input, stored input and output: 287 + 3 + 10.
+	turn := func(id string) inference.Response { return reply(287, call(id, "read_file", `{}`)) }
+	f.replies(turn("c1"), turn("c2"), turn("c3"), turn("c4"), reply(1, call("c5", "finish", `{}`)))
+
+	got := f.run(t, a, nil)
+
+	assert.True(t, got.Finished)
+	require.Len(t, f.requests, 5)
+	notices := func(i int) []string { return texts(lastUser(t, f.requests[i])) }
+	assert.Equal(t, []string{"Examine partition p1."}, notices(0))
+	assert.Empty(t, notices(1), "700 of 1000 left: over half")
+	assert.Equal(t, []string{"Budget: about 400 tokens and 98 turns remain. When either runs out, nothing but record_finding and finish will run, " +
+		"so plan what is left of your work and declare as you go."}, notices(2), "past a half")
+	assert.Equal(t, []string{"Budget: about 100 tokens and 97 turns remain. When either runs out, nothing but record_finding and finish will run, " +
+		"so plan what is left of your work and declare as you go."}, notices(3), "past seven eighths, told once")
+	assert.Equal(t, []string{"Your budget is spent: from now on, nothing but record_finding and finish will run. " +
+		"Declare what you have found, and end your work."}, notices(4))
+}
+
+func TestRun_OnceTheBudgetIsSpentReadsAreRefusedAndDeclarationsStillRun(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded as p1-correctness-1.", nil).Once()
+	f.finishes()
+	a := assignment()
+	a.Budget.Turns = 1
+	f.replies(
+		reply(1, call("c1", "read_file", `{}`)),
+		reply(1, call("c2", "search", `{}`), call("c3", "record_finding", `{}`)),
+		reply(1, call("c4", "finish", `{}`)),
+	)
+
+	got := f.run(t, a, nil)
+
+	assert.True(t, got.Finished)
+	assert.Equal(t, 3, got.Turns, "closing turns are not charged to the budget")
+	assert.Equal(t, []inference.Block{
+		result("c2", "not run: your budget is spent, and nothing but record_finding and finish will run", true),
+		result("c3", "Recorded as p1-correctness-1.", false),
+	}, lastUser(t, f.requests[2]))
+}
+
+func TestRun_APersonaThatNeverFinishesAfterItsBudgetFallsShort(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil)
+	a := assignment()
+	a.Budget.Turns = 1
+	declare := func(id string) inference.Response { return reply(1, call(id, "record_finding", `{}`)) }
+	f.replies(declare("c1"), declare("c2"), declare("c3"), declare("c4"))
+
+	got := f.run(t, a, nil)
+
+	assert.False(t, got.Finished)
+	assert.Equal(t, "its budget ran out before it finished", got.Shortfall)
+	assert.Equal(t, 1+closingTurns, got.Turns)
+}
+
+func TestRun_AFailedRequestIsAShortfallCarryingTheUsageSoFar(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil)
+	f.replies(reply(100, call("c1", "read_file", `{}`)))
+	f.provider.EXPECT().Complete(mock.Anything, mock.Anything).
+		Return(inference.Response{}, &inference.Error{Kind: inference.ErrorRateLimited, Err: errors.New("slow down")}).Once()
+
+	got := f.run(t, assignment(), nil)
+
+	assert.Equal(t, Result{
+		Shortfall: "its model request failed: rate_limited: slow down",
+		Turns:     1,
+		Usage:     inference.Usage{InputTokens: 100, CachedTokens: 7, CacheWriteTokens: 3, OutputTokens: 10},
+	}, got)
+}
+
+func TestRun_ARefusalOrAReplyPastTheOutputLimitIsAShortfall(t *testing.T) {
+	for stop, want := range map[inference.StopReason]string{
+		inference.StopRefused:     "its model refused to continue",
+		inference.StopOutputLimit: "a reply ran past the output limit of 1000 tokens",
+	} {
+		t.Run(string(stop), func(t *testing.T) {
+			f := newFixture(t)
+			response := reply(1, call("c1", "read_file", `{}`))
+			response.Stop = stop
+			f.replies(response)
+
+			got := f.run(t, assignment(), nil)
+
+			assert.Equal(t, want, got.Shortfall)
+			assert.Equal(t, 1, got.Turns)
+		})
+	}
+}
+
+func TestRun_ACancelledReviewIsAnErrorNotAShortfall(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	f.provider.EXPECT().Complete(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, inference.Request) (inference.Response, error) {
+		cancel()
+		return inference.Response{}, context.Canceled
+	}).Once()
+
+	_, err := NewRunner(f.provider, nil, logging.Nop()).Run(ctx, assignment(), f.box)
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestRun_RefusesAnAssignmentItCannotStart(t *testing.T) {
+	broken := map[string]func(*Assignment){
+		"no persona":    func(a *Assignment) { a.Persona = "" },
+		"no model":      func(a *Assignment) { a.Model = "" },
+		"no task":       func(a *Assignment) { a.Task = " " },
+		"no output":     func(a *Assignment) { a.MaxOutputTokens = 0 },
+		"no tokens":     func(a *Assignment) { a.Budget.Tokens = 0 },
+		"no turns left": func(a *Assignment) { a.Budget.Turns = 0 },
+	}
+	for name, breaks := range broken {
+		t.Run(name, func(t *testing.T) {
+			a := assignment()
+			breaks(&a)
+			_, err := NewRunner(inference.NewMockProvider(t), nil, logging.Nop()).Run(t.Context(), a, NewMockToolbox(t))
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestRun_RecordsEachTurnInTheTranscript(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("contents", nil).Once()
+	f.finishes()
+	f.replies(
+		reply(5, text("reading"), call("c1", "read_file", `{"path":"a.go"}`)),
+		reply(6, call("c2", "finish", `{}`)),
+	)
+	transcript := NewMockTranscript(t)
+	var entries []Entry
+	transcript.EXPECT().Record(mock.Anything).RunAndReturn(func(entry Entry) error {
+		entries = append(entries, entry)
+		return nil
+	})
+	runner := NewRunner(f.provider, transcript, logging.Nop())
+	at := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	runner.now = func() time.Time { return at }
+
+	_, err := runner.Run(t.Context(), assignment(), f.box)
+	require.NoError(t, err)
+
+	usage := func(input int) *Usage {
+		return &Usage{InputTokens: input, CachedTokens: 7, CacheWriteTokens: 3, OutputTokens: 10}
+	}
+	who := Entry{At: at, Persona: "specialist", Lens: review.LensCorrectness, Partition: "p1"}
+	with := func(entry Entry) Entry {
+		entry.At, entry.Persona, entry.Lens, entry.Partition = who.At, who.Persona, who.Lens, who.Partition
+		return entry
+	}
+	assert.Equal(t, []Entry{
+		with(Entry{Event: EventStart, Model: "some-model", Opening: []string{"shared material", "charter"}, Tools: []string{"read_file", "search", "record_finding", "finish"}}),
+		with(Entry{Event: EventSent, Turn: 1, Blocks: []Block{{Kind: inference.BlockText, Text: "Examine partition p1."}}}),
+		with(Entry{Event: EventReceived, Turn: 1, Stop: inference.StopToolCalls, Usage: usage(5), Blocks: []Block{
+			{Kind: inference.BlockText, Text: "reading"},
+			{Kind: inference.BlockToolCall, CallID: "c1", Tool: "read_file", Input: json.RawMessage(`{"path":"a.go"}`)},
+		}}),
+		with(Entry{Event: EventSent, Turn: 2, Blocks: []Block{{Kind: inference.BlockToolResult, CallID: "c1", Text: "contents"}}}),
+		with(Entry{Event: EventReceived, Turn: 2, Stop: inference.StopToolCalls, Usage: usage(6), Blocks: []Block{
+			{Kind: inference.BlockToolCall, CallID: "c2", Tool: "finish", Input: json.RawMessage(`{}`)},
+		}}),
+		with(Entry{Event: EventEnd, Finished: true, Usage: &Usage{InputTokens: 11, CachedTokens: 14, CacheWriteTokens: 6, OutputTokens: 20}}),
+	}, entries)
+}
+
+func TestRun_AFailingTranscriptDoesNotStopThePersona(t *testing.T) {
+	f := newFixture(t)
+	f.finishes()
+	f.replies(reply(1, call("c1", "finish", `{}`)))
+	transcript := NewMockTranscript(t)
+	transcript.EXPECT().Record(mock.Anything).Return(errors.New("disk full"))
+
+	got := f.run(t, assignment(), transcript)
+
+	assert.True(t, got.Finished)
+}

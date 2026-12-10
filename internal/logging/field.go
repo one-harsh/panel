@@ -26,6 +26,8 @@ const (
 	KeyCachedTokens     = "cached_tokens"
 	KeyCacheWriteTokens = "cache_write_tokens"
 	KeyOutputTokens     = "output_tokens"
+	KeyTool             = "tool"
+	KeyTurn             = "turn"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -82,6 +84,14 @@ func Tokens(input, cached, cacheWrite, output int) []Field {
 		contextlogging.IntField(KeyCacheWriteTokens, cacheWrite),
 		contextlogging.IntField(KeyOutputTokens, output),
 	}
+}
+
+func Tool(name string) Field {
+	return contextlogging.StringField(KeyTool, name)
+}
+
+func Turn(number int) Field {
+	return contextlogging.IntField(KeyTurn, number)
 }
 
 func Error(err error) Field {
