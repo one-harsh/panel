@@ -38,7 +38,7 @@ It reviews the commits on the checked-out branch that `main` does not have, prin
 
 | Flag | What it does |
 |---|---|
-| `[head]` | The commit to review; the checked-out one when left out |
+| `[head]` | The commit to review, after any flags; the checked-out one when left out |
 | `--target <branch>` | The branch the change is reviewed against; `main` when left out |
 | `--staged` | Review what is staged too, as a commit on the checked-out one, without touching the branch, the index or the working tree |
 | `--description <file>` | What the change sets out to do; the branch's commit messages otherwise |

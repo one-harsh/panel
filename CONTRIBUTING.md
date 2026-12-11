@@ -9,7 +9,7 @@ Panel is early. Its design is written in [`docs/HLD.md`](docs/HLD.md), and much 
 
 ## Panel reviews pull requests to itself
 
-A workflow reviews pull requests with the Panel on `main` and posts the review as a comment: on its own, on every push, when the author is the repository's owner, a member or a collaborator and the pull request is out of draft, and otherwise when one of them comments `/panel` alone on a comment's first line. Each review is a new comment, and the one before it is collapsed as outdated. Its findings are advice to weigh; a person decides what to change.
+A workflow reviews pull requests with the Panel on `main` and posts the review as a comment. It runs on its own when a pull request by the repository's owner, a member or a collaborator opens, is pushed to, is reopened or is marked ready, unless it is a draft. Any other pull request is reviewed when one of them comments `/panel` alone on a comment's first line, which also asks again after a push. Each review is a new comment, and the one before it is collapsed as outdated. Its findings are advice to weigh; a person decides what to change.
 
 ## What every change does
 
