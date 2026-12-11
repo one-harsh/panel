@@ -13,7 +13,7 @@ name: panel review
 
 on:
   pull_request_target:
-    types: [opened, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review]
   issue_comment:
     types: [created]
 
@@ -24,10 +24,10 @@ permissions:
 jobs:
   review:
     name: review
-    # On its own for a pull request out of draft by the repository's owner, a
-    # member or a collaborator; otherwise only when one of them comments /panel
-    # alone on the comment's first line, so opening pull requests never spends
-    # the model budget.
+    # On its own, on every push, for a pull request out of draft by the
+    # repository's owner, a member or a collaborator; otherwise only when one
+    # of them comments /panel alone on the comment's first line, so opening
+    # pull requests never spends the model budget.
     if: >-
       (github.event_name == 'pull_request_target'
         && !github.event.pull_request.draft
@@ -40,7 +40,7 @@ jobs:
           || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\r\n"')))))
     # On the job, not the workflow: every comment starts a run, and a run that
     # joined the group before its condition skipped it would cancel a review.
-    # Asking again cancels the review it replaces.
+    # A push, or asking again, cancels the review it replaces.
     concurrency:
       group: panel-review-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: true
@@ -80,14 +80,15 @@ jobs:
 
       - name: Review
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          REVIEW_API_KEY: ${{ secrets.REVIEW_API_KEY }}
         run: |
-          "$RUNNER_TEMP/panel" review "$(git rev-parse refs/panel/head)" \
+          "$RUNNER_TEMP/panel" review \
             --target "origin/$(jq -r .baseRefName "$RUNNER_TEMP/pull-request.json")" \
             --description "$RUNNER_TEMP/description.md" \
             --settings .github/panel.yaml \
             --artifact "$RUNNER_TEMP/review.json" \
-            --report "$RUNNER_TEMP/review.md"
+            --report "$RUNNER_TEMP/review.md" \
+            "$(git rev-parse refs/panel/head)"
 
       # Kept before posting, so a review that cannot be posted is not lost.
       - uses: actions/upload-artifact@v4
@@ -99,10 +100,12 @@ jobs:
 
       # The comment names the commit reviewed, since the pull request may have
       # moved on while it ran. A review longer than a comment can hold keeps
-      # its verdict and points to the run that holds it whole. Asking again
-      # updates the review's own comment, found by its marker among this
-      # workflow's comments; a failure to read them fails the step rather than
-      # posting a second.
+      # its verdict and points to the run that holds it whole. Each review is
+      # a new comment, so it notifies and the last one stays readable; the
+      # last one, found by its marker among this workflow's comments, is then
+      # collapsed as outdated. It is collapsed only once its replacement is
+      # posted, and a failure to collapse it leaves both showing rather than
+      # failing a review that was posted.
       - name: Post the review
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,10 +122,11 @@ jobs:
           printf '\nReviewed at %s.\n%s\n' "$(git rev-parse refs/panel/head)" "$marker" >> "$RUNNER_TEMP/comment.md"
           jq -n --rawfile body "$RUNNER_TEMP/comment.md" '{body: $body}' > "$RUNNER_TEMP/comment.json"
           comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
-          existing=$(printf '%s\n' "$comments" | tail -n 1)
-          if [ -n "$existing" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" --input "$RUNNER_TEMP/comment.json" > /dev/null
-          else
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --input "$RUNNER_TEMP/comment.json" > /dev/null
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .node_id")
+          previous=$(printf '%s\n' "$comments" | tail -n 1)
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --input "$RUNNER_TEMP/comment.json" > /dev/null
+          if [ -n "$previous" ]; then
+            gh api graphql -f id="$previous" \
+              -f query='mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) { minimizedComment { isMinimized } } }' \
+              > /dev/null || echo "::warning::The previous review could not be collapsed as outdated."
           fi

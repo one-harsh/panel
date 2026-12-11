@@ -43,8 +43,14 @@ tasks:
       BASE: '{{.DCO_BASE | default "HEAD~1"}}'
     cmds:
       - |
+        # A base that cannot be read must fail rather than leave nothing to
+        # check, which would pass.
+        commits=$(git rev-list --no-merges {{.BASE}}..HEAD) || {
+          echo "cannot list {{.BASE}}..HEAD: is the base fetched?"
+          exit 1
+        }
         missing=""
-        for sha in $(git rev-list --no-merges {{.BASE}}..HEAD); do
+        for sha in $commits; do
           if [ -n "${DCO_EXEMPT_WEBFLOW:-}" ] && [ "$(git show -s --format=%ce "$sha")" = "noreply@github.com" ]; then
             continue
           fi
@@ -57,6 +63,7 @@ tasks:
           printf "Fix: git commit --amend --signoff, or git rebase --signoff <base>; and git commit -s from now on\n"
           exit 1
         fi
+        echo "$(printf '%s\n' "$commits" | grep -c .) commit(s) in {{.BASE}}..HEAD signed off"
 
   ci:test:
     desc: Run the test pipeline for CI
@@ -166,7 +173,7 @@ tasks:
       - go test {{.GO_TEST_FLAGS}} -timeout 15m ./internal/integration_test/...
 
   test:conformance:
-    desc: Run the conformance lane against a real model (needs PANEL_SETTINGS; every run costs money)
+    desc: Run the conformance lane against a real model (needs PANEL_SETTINGS; every run costs money). RUN='^TestConformanceReuse_', with PANEL_SETTINGS naming settings for Claude, runs the checks of Panel's cache marks, which only a provider that honours the marks can run
     env:
       PANEL_CONFORMANCE: "1"
     cmds:
@@ -178,7 +185,7 @@ tasks:
           *) PANEL_SETTINGS="{{.USER_WORKING_DIR}}/$PANEL_SETTINGS" ;;
         esac
         export PANEL_SETTINGS
-        go test -count=1 -v -timeout 30m -run '^TestConformance_' ./internal/integration_test/conformance/...
+        go test -count=1 -v -timeout 30m -run '{{.RUN | default "^TestConformance_"}}' ./internal/integration_test/conformance/...
 
   test:seeded:
     desc: Measure how good reviews are on the seeded cases (needs PANEL_SETTINGS on the production model; every run costs money). CASE=<name> runs one case, RUNS=<n> repeats each

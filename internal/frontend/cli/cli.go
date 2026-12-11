@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/one-harsh/panel/internal/convener"
@@ -104,6 +105,13 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		o.head = flags.Arg(0)
 	default:
 		flags.Usage()
+		// Flags stop at the first argument that is not one, so a flag written
+		// after the head reads as a second head; saying so names the mistake.
+		if extra := flags.Arg(1); strings.HasPrefix(extra, "-") {
+			fmt.Fprintf(stderr, "panel: flags go before the head, so %q was read as a second head\n", extra)
+		} else {
+			fmt.Fprintln(stderr, "panel: review one head at a time")
+		}
 		return exitMisuse
 	}
 
