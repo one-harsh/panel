@@ -69,10 +69,17 @@ type Budget struct {
 	TokenCap int `yaml:"token_cap"`
 }
 
+// A transcript holds the code under review, so only the operator turns it on
+// and chooses where it is kept.
+type Transcripts struct {
+	Directory string `yaml:"directory"`
+}
+
 type Settings struct {
-	Providers map[string]Provider `yaml:"providers"`
-	Model     Model               `yaml:"model"`
-	Budget    Budget              `yaml:"budget"`
+	Providers   map[string]Provider `yaml:"providers"`
+	Model       Model               `yaml:"model"`
+	Budget      Budget              `yaml:"budget"`
+	Transcripts *Transcripts        `yaml:"transcripts"`
 }
 
 func Locate(given string, source Source) (string, error) {
@@ -147,6 +154,9 @@ func check(loaded Settings) error {
 	}
 	if prices := loaded.Model.Prices; prices != nil && (prices.Fresh < 0 || prices.Stored < 0 || prices.Reused < 0 || prices.Output < 0) {
 		return errors.New("model.prices cannot be negative")
+	}
+	if loaded.Transcripts != nil && strings.TrimSpace(loaded.Transcripts.Directory) == "" {
+		return errors.New("transcripts.directory is required when transcripts are on")
 	}
 	if loaded.Budget.TokenCap <= 0 {
 		return errors.New("budget.token_cap must be greater than zero")

@@ -265,6 +265,21 @@ func (g *Git) Search(ctx context.Context, at review.Revision, pattern string) ([
 	return matches, nil
 }
 
+func (g *Git) Messages(ctx context.Context, from, to review.Revision) ([]string, error) {
+	log := g.logger.WithContext(ctx)
+	out, err := g.run(ctx, log, "log", "-z", "--no-color", "--no-merges", "--reverse", "--format=%B", noMoreOptions, string(from)+".."+string(to), "--")
+	if err != nil {
+		return nil, fmt.Errorf("messages of %s..%s: %w", from, to, err)
+	}
+	var messages []string
+	for _, message := range strings.Split(string(out), "\x00") {
+		if message = strings.TrimSpace(message); message != "" {
+			messages = append(messages, message)
+		}
+	}
+	return messages, nil
+}
+
 func (g *Git) History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error) {
 	log := g.logger.WithContext(ctx)
 	out, err := g.run(ctx, log, "log", "-z", "--no-color", "--format=%H%x00%aI%x00%an%x00%s",

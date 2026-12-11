@@ -23,6 +23,8 @@ model:
   prices: {fresh: 3, stored: 3.75, reused: 0.3, output: 15}
 budget:
   token_cap: 400000
+transcripts:
+  directory: /var/lib/panel/transcripts
 `
 
 const (
@@ -73,6 +75,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Model{Name: "some-model", Provider: "main", Prices: &Prices{Fresh: 3, Stored: 3.75, Reused: 0.3, Output: 15}}, loaded.Model)
 	assert.Equal(t, 400000, loaded.Budget.TokenCap)
+	assert.Equal(t, &Transcripts{Directory: "/var/lib/panel/transcripts"}, loaded.Transcripts)
 	provider := loaded.Providers["main"]
 	assert.Equal(t, APIMessages, provider.API)
 	assert.Equal(t, "https://models.example.com", provider.BaseURL)
@@ -88,6 +91,7 @@ func TestLoad_TheBaseURLIsOptional(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, loaded.Providers["main"].BaseURL)
+	assert.Nil(t, loaded.Transcripts, "transcripts are off unless the operator turns them on")
 }
 
 func TestLoad_OnlyTheProviderTheModelRunsOnNeedsItsCredential(t *testing.T) {
@@ -145,9 +149,10 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"a model on a provider nobody declared": {
 			oneProvider + "model: {name: m, provider: elsewhere}\n" + aBudget, `"elsewhere"`,
 		},
-		"a negative price": {oneProvider + "model: {name: m, provider: main, prices: {output: -1}}\n" + aBudget, "model.prices cannot be negative"},
-		"no budget cap":    {oneProvider + itsModel, "budget.token_cap"},
-		"a negative cap":   {oneProvider + itsModel + "budget: {token_cap: -5}\n", "budget.token_cap"},
+		"a negative price":               {oneProvider + "model: {name: m, provider: main, prices: {output: -1}}\n" + aBudget, "model.prices cannot be negative"},
+		"no budget cap":                  {oneProvider + itsModel, "budget.token_cap"},
+		"transcripts with nowhere to go": {oneProvider + itsModel + aBudget + "transcripts: {directory: \" \"}\n", "transcripts.directory is required"},
+		"a negative cap":                 {oneProvider + itsModel + "budget: {token_cap: -5}\n", "budget.token_cap"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

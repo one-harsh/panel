@@ -95,6 +95,81 @@ func (_c *MockRunner_Run_Call) RunAndReturn(run func(context.Context, string, ..
 	return _c
 }
 
+// RunWith provides a mock function with given fields: ctx, dir, env, args
+func (_m *MockRunner) RunWith(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
+	_va := make([]interface{}, len(args))
+	for _i := range args {
+		_va[_i] = args[_i]
+	}
+	var _ca []interface{}
+	_ca = append(_ca, ctx, dir, env)
+	_ca = append(_ca, _va...)
+	ret := _m.Called(_ca...)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RunWith")
+	}
+
+	var r0 []byte
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, []string, ...string) ([]byte, error)); ok {
+		return rf(ctx, dir, env, args...)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, []string, ...string) []byte); ok {
+		r0 = rf(ctx, dir, env, args...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]byte)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, []string, ...string) error); ok {
+		r1 = rf(ctx, dir, env, args...)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockRunner_RunWith_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RunWith'
+type MockRunner_RunWith_Call struct {
+	*mock.Call
+}
+
+// RunWith is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dir string
+//   - env []string
+//   - args ...string
+func (_e *MockRunner_Expecter) RunWith(ctx interface{}, dir interface{}, env interface{}, args ...interface{}) *MockRunner_RunWith_Call {
+	return &MockRunner_RunWith_Call{Call: _e.mock.On("RunWith",
+		append([]interface{}{ctx, dir, env}, args...)...)}
+}
+
+func (_c *MockRunner_RunWith_Call) Run(run func(ctx context.Context, dir string, env []string, args ...string)) *MockRunner_RunWith_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		variadicArgs := make([]string, len(args)-3)
+		for i, a := range args[3:] {
+			if a != nil {
+				variadicArgs[i] = a.(string)
+			}
+		}
+		run(args[0].(context.Context), args[1].(string), args[2].([]string), variadicArgs...)
+	})
+	return _c
+}
+
+func (_c *MockRunner_RunWith_Call) Return(_a0 []byte, _a1 error) *MockRunner_RunWith_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockRunner_RunWith_Call) RunAndReturn(run func(context.Context, string, []string, ...string) ([]byte, error)) *MockRunner_RunWith_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockRunner creates a new instance of MockRunner. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockRunner(t interface {

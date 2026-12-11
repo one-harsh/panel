@@ -621,6 +621,66 @@ func (_c *MockReader_MergeBase_Call) RunAndReturn(run func(context.Context, revi
 	return _c
 }
 
+// Messages provides a mock function with given fields: ctx, from, to
+func (_m *MockReader) Messages(ctx context.Context, from review.Revision, to review.Revision) ([]string, error) {
+	ret := _m.Called(ctx, from, to)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Messages")
+	}
+
+	var r0 []string
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision) ([]string, error)); ok {
+		return rf(ctx, from, to)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision) []string); ok {
+		r0 = rf(ctx, from, to)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision, review.Revision) error); ok {
+		r1 = rf(ctx, from, to)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockReader_Messages_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Messages'
+type MockReader_Messages_Call struct {
+	*mock.Call
+}
+
+// Messages is a helper method to define mock.On call
+//   - ctx context.Context
+//   - from review.Revision
+//   - to review.Revision
+func (_e *MockReader_Expecter) Messages(ctx interface{}, from interface{}, to interface{}) *MockReader_Messages_Call {
+	return &MockReader_Messages_Call{Call: _e.mock.On("Messages", ctx, from, to)}
+}
+
+func (_c *MockReader_Messages_Call) Run(run func(ctx context.Context, from review.Revision, to review.Revision)) *MockReader_Messages_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(review.Revision), args[2].(review.Revision))
+	})
+	return _c
+}
+
+func (_c *MockReader_Messages_Call) Return(_a0 []string, _a1 error) *MockReader_Messages_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockReader_Messages_Call) RunAndReturn(run func(context.Context, review.Revision, review.Revision) ([]string, error)) *MockReader_Messages_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Resolve provides a mock function with given fields: ctx, ref
 func (_m *MockReader) Resolve(ctx context.Context, ref string) (review.Revision, error) {
 	ret := _m.Called(ctx, ref)

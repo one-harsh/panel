@@ -15,6 +15,9 @@ var _ Runner = (*Exec)(nil)
 
 type Runner interface {
 	Run(ctx context.Context, dir string, args ...string) ([]byte, error)
+	// Extra variables, set after the inherited ones are cleaned, so a caller
+	// can point one command at a copy of the index.
+	RunWith(ctx context.Context, dir string, env []string, args ...string) ([]byte, error)
 }
 
 type ExitError struct {
@@ -33,7 +36,11 @@ var elsewhere = []string{
 
 type Exec struct{}
 
-func (Exec) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+func (e Exec) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return e.RunWith(ctx, dir, nil, args...)
+}
+
+func (Exec) RunWith(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, "git", args...)
 	command.Dir = dir
 	// Git started from inside a hook inherits variables that point it at the
@@ -44,7 +51,7 @@ func (Exec) Run(ctx context.Context, dir string, args ...string) ([]byte, error)
 	})
 	// Reads run in parallel, and an optional lock taken by one makes another
 	// fail. A fixed locale keeps git's output the same on every machine.
-	command.Env = append(environment, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	command.Env = append(append(environment, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"), env...)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 

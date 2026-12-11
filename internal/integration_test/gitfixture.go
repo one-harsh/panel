@@ -23,6 +23,16 @@ func NewRepository(t *testing.T) *Repository {
 
 func (r *Repository) Git(args ...string) string {
 	r.t.Helper()
+	out, err := r.Attempt(args...)
+	if err != nil {
+		r.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return out
+}
+
+// For a command whose failure is the state under test, such as a merge that
+// stops on a conflict.
+func (r *Repository) Attempt(args ...string) (string, error) {
 	// Git fixtures never sign, and they take nothing from the machine's own
 	// git configuration: every invocation carries its identity and settings.
 	settings := []string{
@@ -47,10 +57,7 @@ func (r *Repository) Git(args ...string) string {
 		"GIT_COMMITTER_DATE=2026-01-01T00:00:00Z",
 	)
 	out, err := command.CombinedOutput()
-	if err != nil {
-		r.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), err
 }
 
 func (r *Repository) Write(path, content string) {

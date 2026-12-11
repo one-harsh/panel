@@ -19,6 +19,7 @@ packages:
     interfaces:
       Reader:
       Runner:
+      Worktree:
   github.com/one-harsh/panel/internal/surface:
     interfaces:
       Surface:

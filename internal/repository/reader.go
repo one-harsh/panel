@@ -62,6 +62,9 @@ type Reader interface {
 	Blame(ctx context.Context, at review.Revision, path string, start, end int) ([]BlamedLine, error)
 	IsAncestor(ctx context.Context, ancestor, of review.Revision) (bool, error)
 	Show(ctx context.Context, commit review.Revision, paths []string, around DiffContext) (ShownCommit, error)
+	// Oldest first and without merges, so a branch's messages read as the
+	// story of its change rather than of how it was kept up to date.
+	Messages(ctx context.Context, from, to review.Revision) ([]string, error)
 	// Read from the attributes files at that revision, never the working tree,
 	// so a review sees only what was committed.
 	Attribute(ctx context.Context, at review.Revision, name string, paths []string) (map[string]string, error)
