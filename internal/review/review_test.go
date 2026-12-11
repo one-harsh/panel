@@ -50,3 +50,25 @@ func TestArtifact_FindingStatusOnTheWire(t *testing.T) {
 	assert.JSONEq(t, `{"cause":"accepted","by":"author","concurs":true}`, string(decoded.Findings[3].Closure))
 	assert.Equal(t, []string{"gone"}, decoded.Lost)
 }
+
+func TestFinding_AMergeCarriesEachMemberWholeOnTheWire(t *testing.T) {
+	merged := Finding{
+		ID: "p1-security-1", Lens: LensSecurity, Severity: SeverityBlocking, Anchor: Anchor{Kind: AnchorChange},
+		MergedFrom: []Origin{{
+			ID: "p1-correctness-1", Lens: LensCorrectness, Severity: SeverityAdvisory,
+			Anchor:    Anchor{Kind: AnchorFile, Path: "a.py"},
+			Substance: Substance{Problem: "p", Impact: "i", Remedy: "r"},
+		}},
+	}
+
+	encoded, err := json.Marshal(merged)
+	require.NoError(t, err)
+
+	var decoded struct {
+		MergedFrom []json.RawMessage `json:"merged_from"`
+	}
+	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	require.Len(t, decoded.MergedFrom, 1)
+	assert.JSONEq(t, `{"id":"p1-correctness-1","lens":"correctness","severity":"advisory",`+
+		`"anchor":{"kind":"file","path":"a.py"},"substance":{"problem":"p","impact":"i","remedy":"r"}}`, string(decoded.MergedFrom[0]))
+}

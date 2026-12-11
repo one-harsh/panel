@@ -49,11 +49,14 @@ type Closure struct {
 	Concurs bool `json:"concurs,omitempty"`
 }
 
-// A merge keeps each constituent's identity and lens, because every lens
-// that raised a finding re-checks it.
+// A merge keeps each member whole: every lens that raised a finding re-checks
+// it, and the lead's wording never stands in for what another lens said.
 type Origin struct {
-	ID   FindingID `json:"id"`
-	Lens Lens      `json:"lens"`
+	ID        FindingID `json:"id"`
+	Lens      Lens      `json:"lens"`
+	Severity  Severity  `json:"severity"`
+	Anchor    Anchor    `json:"anchor"`
+	Substance Substance `json:"substance"`
 }
 
 type QuoteSource string

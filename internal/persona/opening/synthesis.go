@@ -1,0 +1,83 @@
+package opening
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/review"
+)
+
+var errNothingToSynthesize = errors.New("opening: there are no findings to synthesize")
+
+type Synthesis struct {
+	Change   review.Change
+	Plan     review.Plan
+	Findings []review.Finding
+}
+
+type Synthesized struct {
+	opening []inference.Segment
+}
+
+// The plan is given without the Scout's assessment and orientation, which are
+// its reasoning, and without its risk flags, which feed the verdict: either
+// would draw the summary past what the findings say. Issues are left out too,
+// since a finding resting on one quotes it.
+func PrepareSynthesis(s Synthesis) (Synthesized, error) {
+	if len(s.Findings) == 0 {
+		return Synthesized{}, errNothingToSynthesize
+	}
+	var parts []string
+	if strings.TrimSpace(s.Change.Description) == "" {
+		parts = append(parts, "The change has no description.")
+	} else {
+		parts = append(parts, wrap(kindDescription, s.Change.Description))
+	}
+	parts = append(parts, wrap(kindPlan, describePlan(s.Plan)))
+	for _, finding := range s.Findings {
+		parts = append(parts, wrap(kindFinding, describeFinding(finding)))
+	}
+	return Synthesized{opening: []inference.Segment{{Text: strings.Join(parts, "\n\n")}}}, nil
+}
+
+func (s Synthesized) Opening() []inference.Segment {
+	return slices.Clone(s.opening)
+}
+
+func (s Synthesized) Assignment() string {
+	return `<assignment role="synthesizer"/>`
+}
+
+func describeFinding(f review.Finding) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s (%s, %s)\nAt: %s\nProblem: %s\nImpact: %s\nRemedy: %s",
+		f.ID, f.Lens, f.Severity, describeAnchor(f.Anchor), f.Substance.Problem, f.Substance.Impact, f.Substance.Remedy)
+	if f.Substance.Proposal != "" {
+		fmt.Fprintf(&b, "\nProposal: %s", f.Substance.Proposal)
+	}
+	for _, citation := range f.Citations {
+		fmt.Fprintf(&b, "\nCites: %s", describeRange(citation))
+	}
+	for _, quote := range f.Quotes {
+		from := string(quote.Source)
+		if quote.Reference != "" {
+			from += " " + quote.Reference
+		}
+		fmt.Fprintf(&b, "\nQuotes the %s: %q", from, quote.Text)
+	}
+	return b.String()
+}
+
+func describeAnchor(a review.Anchor) string {
+	switch a.Kind {
+	case review.AnchorLines:
+		return fmt.Sprintf("%s, lines %d–%d", a.Path, a.StartLine, a.EndLine)
+	case review.AnchorFile:
+		return a.Path
+	default:
+		return "the change as a whole"
+	}
+}

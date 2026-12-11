@@ -1,0 +1,192 @@
+package declare
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/review"
+)
+
+var (
+	negativeQuantity = review.Finding{
+		ID: "p1-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory,
+		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 5, EndLine: 7},
+		Substance: review.Substance{Problem: "A negative quantity is priced.", Impact: "Totals go negative.", Remedy: "Reject it."},
+		Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 5, EndLine: 7}},
+	}
+	truncates = review.Finding{
+		ID: "p1-correctness-2", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory,
+		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 6, EndLine: 6},
+		Substance: review.Substance{Problem: "The discount truncates.", Impact: "Prices are off by a unit.", Remedy: "Round."},
+		Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 6, EndLine: 6}},
+	}
+	credit = review.Finding{
+		ID: "p1-security-1", Lens: review.LensSecurity, Severity: review.SeverityBlocking,
+		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 4, EndLine: 6},
+		Substance: review.Substance{Problem: "A buyer can order minus ten.", Impact: "The order credits them.", Remedy: "Refuse quantities below one."},
+		Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 4, EndLine: 6}, {Path: "app/orders.py", StartLine: 5, EndLine: 7}},
+		Quotes:    []review.Quote{{Source: review.QuoteDescription, Text: "any quantity"}},
+	}
+	untested = review.Finding{
+		ID: "p1-tests-1", Lens: review.LensTests, Severity: review.SeverityAdvisory,
+		Anchor:    review.Anchor{Kind: review.AnchorFile, Path: "tests/test_orders.py"},
+		Substance: review.Substance{Problem: "Ten itself is not tested.", Impact: "The threshold can move.", Remedy: "Test ten."},
+		Citations: []review.CodeRef{{Path: "tests/test_orders.py", StartLine: 1, EndLine: 4}},
+	}
+	undescribed = review.Finding{
+		ID: "p1-intent_and_scope-1", Lens: review.LensIntentAndScope, Severity: review.SeverityAdvisory,
+		Anchor:    review.Anchor{Kind: review.AnchorChange},
+		Substance: review.Substance{Problem: "The service is not described.", Impact: "It is missed.", Remedy: "Describe it."},
+		Quotes:    []review.Quote{{Source: review.QuoteDescription, Text: "a discount"}},
+	}
+	alsoUndescribed = review.Finding{
+		ID: "p2-intent_and_scope-1", Lens: review.LensIntentAndScope, Severity: review.SeverityAdvisory,
+		Anchor:    review.Anchor{Kind: review.AnchorChange},
+		Substance: review.Substance{Problem: "The schema change is not described.", Impact: "It is missed.", Remedy: "Describe it."},
+		Quotes:    []review.Quote{{Source: review.QuoteDescription, Text: "a discount"}},
+	}
+)
+
+func newSynthesis() *Synthesis {
+	return NewSynthesis([]review.Finding{negativeQuantity, truncates, credit, untested, undescribed, alsoUndescribed}, logging.Nop())
+}
+
+func submitReview(t *testing.T, s *Synthesis, submitted submittedReview) (string, error) {
+	t.Helper()
+	input, err := json.Marshal(submitted)
+	require.NoError(t, err)
+	return s.SubmitReview().Run(t.Context(), input)
+}
+
+func TestSubmitReview_BuildsEachMergeFromItsLeadAndKeepsEveryMemberWhole(t *testing.T) {
+	s := newSynthesis()
+
+	accepted, err := submitReview(t, s, submittedReview{
+		Merges: []submittedMerge{
+			{Findings: []review.FindingID{"p1-security-1", "p1-correctness-1"}, Lead: "p1-correctness-1"},
+			{Findings: []review.FindingID{"p1-intent_and_scope-1", "p2-intent_and_scope-1"}, Lead: "p2-intent_and_scope-1"},
+		},
+		Summary: "One missing check lets a buyer credit themselves; fix it first.",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "Accepted: p1-correctness-1 also holds p1-security-1; p2-intent_and_scope-1 also holds p1-intent_and_scope-1.", accepted)
+	reviewed := s.Reviewed()
+	assert.True(t, reviewed.Finished)
+	assert.Equal(t, "One missing check lets a buyer credit themselves; fix it first.", reviewed.Summary)
+	require.Len(t, reviewed.Findings, 4)
+
+	missingCheck := reviewed.Findings[0]
+	assert.Equal(t, review.FindingID("p1-correctness-1"), missingCheck.ID)
+	assert.Equal(t, review.LensCorrectness, missingCheck.Lens)
+	assert.Equal(t, review.SeverityBlocking, missingCheck.Severity, "the highest severity among the members")
+	assert.Equal(t, negativeQuantity.Anchor, missingCheck.Anchor)
+	assert.Equal(t, negativeQuantity.Substance, missingCheck.Substance)
+	assert.Equal(t, []review.CodeRef{{Path: "app/orders.py", StartLine: 5, EndLine: 7}, {Path: "app/orders.py", StartLine: 4, EndLine: 6}}, missingCheck.Citations)
+	assert.Equal(t, credit.Quotes, missingCheck.Quotes)
+	assert.Equal(t, []review.Origin{
+		{ID: "p1-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Anchor: negativeQuantity.Anchor, Substance: negativeQuantity.Substance},
+		{ID: "p1-security-1", Lens: review.LensSecurity, Severity: review.SeverityBlocking, Anchor: credit.Anchor, Substance: credit.Substance},
+	}, missingCheck.MergedFrom)
+
+	assert.Equal(t, truncates, reviewed.Findings[1])
+	assert.Equal(t, untested, reviewed.Findings[2])
+	assert.Equal(t, review.FindingID("p2-intent_and_scope-1"), reviewed.Findings[3].ID)
+	assert.Equal(t, review.SeverityAdvisory, reviewed.Findings[3].Severity)
+	assert.Equal(t, undescribed.Quotes, reviewed.Findings[3].Quotes)
+}
+
+func TestSubmitReview_WithoutMergesKeepsEveryFindingAsItWas(t *testing.T) {
+	s := newSynthesis()
+
+	accepted, err := submitReview(t, s, submittedReview{Summary: "Six separate issues."})
+
+	require.NoError(t, err)
+	assert.Equal(t, "Accepted: no findings merged.", accepted)
+	assert.Equal(t, []review.Finding{negativeQuantity, truncates, credit, untested, undescribed, alsoUndescribed}, s.Reviewed().Findings)
+}
+
+func TestSubmitReview_RefusesAReviewItCannotAcceptAndSaysWhy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		merge  submittedMerge
+		reason string
+	}{
+		"an unknown finding": {submittedMerge{Findings: []review.FindingID{"p1-correctness-1", "p9-tests-1"}, Lead: "p1-correctness-1"},
+			`merge 1 names "p9-tests-1", which is not a finding`},
+		"a finding named twice": {submittedMerge{Findings: []review.FindingID{"p1-correctness-1", "p1-correctness-1"}, Lead: "p1-correctness-1"},
+			"merge 1 names p1-correctness-1 twice"},
+		"one finding": {submittedMerge{Findings: []review.FindingID{"p1-correctness-1"}, Lead: "p1-correctness-1"},
+			"merge 1 holds fewer than two findings"},
+		"a lead outside the merge": {submittedMerge{Findings: []review.FindingID{"p1-correctness-1", "p1-security-1"}, Lead: "p1-tests-1"},
+			`merge 1's lead "p1-tests-1" is not one of its findings`},
+		"two files": {submittedMerge{Findings: []review.FindingID{"p1-correctness-1", "p1-tests-1"}, Lead: "p1-correctness-1"},
+			"merge 1 joins findings in different places (app/orders.py, tests/test_orders.py)"},
+		"a file and the whole change": {submittedMerge{Findings: []review.FindingID{"p1-tests-1", "p1-intent_and_scope-1"}, Lead: "p1-tests-1"},
+			"merge 1 joins findings in different places (tests/test_orders.py, the change as a whole)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSynthesis()
+
+			_, err := submitReview(t, s, submittedReview{Merges: []submittedMerge{tc.merge}, Summary: "s"})
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "- "+tc.reason)
+			assert.False(t, s.Finished())
+		})
+	}
+}
+
+func TestSubmitReview_RefusesAFindingHeldByTwoMergesAndAnEmptySummaryAtOnce(t *testing.T) {
+	s := newSynthesis()
+
+	_, err := submitReview(t, s, submittedReview{
+		Merges: []submittedMerge{
+			{Findings: []review.FindingID{"p1-correctness-1", "p1-security-1"}, Lead: "p1-security-1"},
+			{Findings: []review.FindingID{"p1-correctness-2", "p1-security-1"}, Lead: "p1-correctness-2"},
+		},
+		Summary: " ",
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "- summary is empty\n")
+	assert.Contains(t, err.Error(), "- merge 2 names p1-security-1, which merge 1 already holds\n")
+}
+
+func TestSubmitReview_LogsEachRefusalWithItsNumberOfProblems(t *testing.T) {
+	var out bytes.Buffer
+	logger, err := logging.New(logging.Config{Output: &out})
+	require.NoError(t, err)
+	s := NewSynthesis([]review.Finding{negativeQuantity}, logger)
+
+	_, err = submitReview(t, s, submittedReview{Merges: []submittedMerge{{Findings: []review.FindingID{"x"}, Lead: "y"}}})
+
+	require.Error(t, err)
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
+	assert.Equal(t, "review refused", entry["msg"])
+	assert.EqualValues(t, strings.Count(err.Error(), "\n- "), entry[logging.KeyProblems])
+}
+
+func TestSubmitReview_IsTheLastCall(t *testing.T) {
+	s := newSynthesis()
+	_, err := submitReview(t, s, submittedReview{Summary: "s"})
+	require.NoError(t, err)
+
+	_, err = submitReview(t, s, submittedReview{Summary: "again"})
+
+	require.ErrorIs(t, err, errFinished)
+	assert.Equal(t, "s", s.Reviewed().Summary)
+}
+
+func TestSubmitReview_RefusesInputItCannotRead(t *testing.T) {
+	_, err := newSynthesis().SubmitReview().Run(t.Context(), json.RawMessage(`{"summary":3}`))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the input is not what submit_review takes")
+}

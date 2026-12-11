@@ -1,0 +1,109 @@
+package opening
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/review"
+)
+
+func synthesis() Synthesis {
+	return Synthesis{
+		Change: review.Change{
+			Description: "Give bulk orders a discount.",
+			Issues:      []review.Issue{{Reference: "#7", Title: "Bulk pricing", Body: "Customers ask for it."}},
+		},
+		Plan: review.Plan{
+			Intent: "Discount orders of ten or more.",
+			Scope:  review.ScopeWhole,
+			Partitions: []review.Partition{{
+				ID:          "p1",
+				Hunks:       []review.Hunk{{Path: "app/orders.py", OldStart: 4, OldLines: 1, NewStart: 4, NewLines: 4}},
+				Orientation: []review.CodeRef{{Path: "app/discount.py", StartLine: 1, EndLine: 2}},
+				Assessment:  review.Assessment{Connections: "Calls the discount helper.", Questions: []string{"Does the threshold include ten?"}},
+				Lenses:      []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope},
+				Skips:       []review.LensSkip{{Lens: review.LensTests, Reason: "no test changed"}},
+			}},
+			Excluded: []review.Exclusion{{Hunk: review.Hunk{Path: "gen/orders_pb2.py"}, Reason: "generated: protoc"}},
+		},
+		Findings: []review.Finding{
+			{
+				ID: "p1-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory,
+				Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 5, EndLine: 7},
+				Substance: review.Substance{Problem: "A negative quantity is priced.", Impact: "Totals go negative.", Remedy: "Reject it.", Proposal: "if quantity < 1: raise ValueError"},
+				Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 5, EndLine: 7}},
+			},
+			{
+				ID: "p1-intent_and_scope-1", Lens: review.LensIntentAndScope, Severity: review.SeverityBlocking,
+				Anchor:    review.Anchor{Kind: review.AnchorChange},
+				Substance: review.Substance{Problem: "The service is not described.", Impact: "Reviewers miss it.", Remedy: "Describe it."},
+				Quotes:    []review.Quote{{Source: review.QuoteIssue, Reference: "#7", Text: "Customers ask for it."}},
+			},
+		},
+	}
+}
+
+func TestPrepareSynthesis_GivesTheDescriptionThePlanAndEveryFinding(t *testing.T) {
+	prepared, err := PrepareSynthesis(synthesis())
+	require.NoError(t, err)
+
+	opening := prepared.Opening()
+	require.Len(t, opening, 1)
+	assert.False(t, opening[0].Shared)
+	text := opening[0].Text
+	at := -1
+	for _, part := range []string{
+		`<material kind="description">` + "\nGive bulk orders a discount.",
+		`<material kind="plan">` + "\nIntent: Discount orders of ten or more.",
+		"tests is not examined here: no test changed",
+		"gen/orders_pb2.py @@ -0,0 +0,0 @@: generated: protoc",
+		`<material kind="finding">` + "\np1-correctness-1 (correctness, advisory)\nAt: app/orders.py, lines 5–7\n" +
+			"Problem: A negative quantity is priced.\nImpact: Totals go negative.\nRemedy: Reject it.\n" +
+			"Proposal: if quantity < 1: raise ValueError\nCites: app/orders.py, lines 5–7, at the change's head",
+		`<material kind="finding">` + "\np1-intent_and_scope-1 (intent_and_scope, blocking)\nAt: the change as a whole",
+		`Quotes the issue #7: "Customers ask for it."`,
+	} {
+		next := strings.Index(text, part)
+		assert.Greater(t, next, at, part)
+		at = next
+	}
+	assert.Equal(t, `<assignment role="synthesizer"/>`, prepared.Assignment())
+}
+
+func TestPrepareSynthesis_LeavesOutTheScoutsReasoningAndTheIssues(t *testing.T) {
+	prepared, err := PrepareSynthesis(synthesis())
+	require.NoError(t, err)
+
+	text := prepared.Opening()[0].Text
+	for _, absent := range []string{"Calls the discount helper.", "Does the threshold include ten?", "app/discount.py", "Bulk pricing"} {
+		assert.NotContains(t, text, absent)
+	}
+}
+
+func TestPrepareSynthesis_ANotDescribedChangeAndAFileAnchor(t *testing.T) {
+	s := synthesis()
+	s.Change.Description = " "
+	s.Findings = s.Findings[:1]
+	s.Findings[0].Anchor = review.Anchor{Kind: review.AnchorFile, Path: "app/orders.py"}
+
+	prepared, err := PrepareSynthesis(s)
+	require.NoError(t, err)
+
+	text := prepared.Opening()[0].Text
+	assert.True(t, strings.HasPrefix(text, "The change has no description."))
+	assert.Contains(t, text, "\nAt: app/orders.py\n")
+}
+
+// With no findings there is nothing to merge or summarize, so the
+// Synthesizer is not run at all.
+func TestPrepareSynthesis_RefusesWhenThereIsNothingToSynthesize(t *testing.T) {
+	s := synthesis()
+	s.Findings = nil
+
+	_, err := PrepareSynthesis(s)
+
+	assert.ErrorIs(t, err, errNothingToSynthesize)
+}

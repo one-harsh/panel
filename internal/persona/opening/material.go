@@ -21,6 +21,7 @@ const (
 	kindOrientation kind = "orientation"
 	kindNotShown    kind = "orientation_not_shown"
 	kindAssessment  kind = "assessment"
+	kindFinding     kind = "finding"
 )
 
 const tag = "material"
