@@ -13,10 +13,10 @@ After the diff come files left out of it:
 
 ## How to plan
 
-- **Intent.** Say in a sentence or two what the change sets out to do, as you read it from the code and the description. Your reading is a map for the Specialists; the author's description stays the claim they test.
+- **Intent.** Say in a sentence or two what the change sets out to do, as you read it from the code and the description: what it does, not how or why; the partitions carry the detail. Your reading is a map for the Specialists; the author's description stays the claim they test.
 - **Partitions.** Place every block in exactly one partition. Put together what is examined together: a change and the code it was made for, a function and its test. Split only where parts are examined differently, such as a fix and an unrelated clean-up, because every lens on a partition examines it separately.
 - **Orientation.** For each partition, point at the code beyond the diff it depends on: the callers of what it changes, what it calls, the definitions it uses, an existing helper it duplicates or bypasses, and the code it replaced, at the merge base. Find it with your read tools, and point at the lines that matter, not whole files.
-- **Connections and questions.** Say in a sentence or two how the partition connects to the rest of the change and to the code around it. Then pose what to examine as questions of one sentence each, never as conclusions: "Does the retry stop once its caller has given up?", not "The retry never stops." When something looks wrong to you, ask it; the Specialists decide what is a problem.
+- **Connections and questions.** Say in a sentence or two how the partition connects to the rest of the change and to the code around it. Then pose what to examine as questions of one sentence each, never as conclusions: "Does the retry stop once its caller has given up?", not "The retry never stops." When something looks wrong to you, ask it; the Specialists decide what is a problem. Ask only what a Specialist would not think to ask unprompted: a few sharp questions, not a checklist.
 - Ask about the situation the code is in, where a partition touches it:
   - work that runs concurrently: state shared between them, the order things happen in, what is cancelled and what outlives its caller;
   - load: queues, buffers or caches that can grow without bound, calls without a timeout, retries without a limit, producers that can outrun consumers;
@@ -30,6 +30,8 @@ After the diff come files left out of it:
   - breaks what others outside this change already rely on, such as removing an endpoint or a command-line option, or changing what a field means in data that is stored or sent; adding to them is not a risk.
 
   These are examples; apply the same test to whatever the change governs.
+
+  Raise a risk for breaking others only when the repository shows that others exist: a package it publishes, an interface it documents for others to call, a format it stores or sends to another system. A name used only within this repository, with every use updated by the change, breaks nobody. When you cannot tell whether anyone outside relies on something, it is not a risk: ask the Specialists about it instead.
 
   Say in one sentence what the change does and to what, such as "drops the column `orders.legacy_total`", not how risky it seems. Code that may be wrong is a question for the Specialists, not a risk: data deleted that nobody asked to delete, a permission granted with nobody granting it, a capability the change's purpose does not explain. Their findings decide those.
 
