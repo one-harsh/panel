@@ -19,7 +19,8 @@ func TestRun_TheVersionOrAMistakenCommand(t *testing.T) {
 		"no command":             {nil, exitMisuse, "", "panel: no command given; try panel review\n"},
 		"an unknown command":     {[]string{"approve"}, exitMisuse, "", "panel: \"approve\" is not a command; try panel review\n"},
 		"an unknown flag":        {[]string{"--colour"}, exitMisuse, "", "flag provided but not defined: -colour"},
-		"two heads":              {[]string{"review", "a", "b"}, exitMisuse, "", "usage: panel review [flags] [head]"},
+		"two heads":              {[]string{"review", "a", "b"}, exitMisuse, "", "panel: review one head at a time"},
+		"a flag after the head":  {[]string{"review", "a", "--target", "main"}, exitMisuse, "", `panel: flags go before the head, so "--target" was read as a second head`},
 		"an unknown review flag": {[]string{"review", "--colour"}, exitMisuse, "", "flag provided but not defined: -colour"},
 	} {
 		t.Run(name, func(t *testing.T) {

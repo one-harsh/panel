@@ -82,12 +82,13 @@ jobs:
         env:
           REVIEW_API_KEY: ${{ secrets.REVIEW_API_KEY }}
         run: |
-          "$RUNNER_TEMP/panel" review "$(git rev-parse refs/panel/head)" \
+          "$RUNNER_TEMP/panel" review \
             --target "origin/$(jq -r .baseRefName "$RUNNER_TEMP/pull-request.json")" \
             --description "$RUNNER_TEMP/description.md" \
             --settings .github/panel.yaml \
             --artifact "$RUNNER_TEMP/review.json" \
-            --report "$RUNNER_TEMP/review.md"
+            --report "$RUNNER_TEMP/review.md" \
+            "$(git rev-parse refs/panel/head)"
 
       # Kept before posting, so a review that cannot be posted is not lost.
       - uses: actions/upload-artifact@v4
