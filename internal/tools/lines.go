@@ -11,6 +11,12 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 )
 
+// Every diff a persona is shown, in its opening or from its diff tool,
+// carries this much unchanged code around each change, so a change looks the
+// same wherever it is met, and the blocks the Scout numbers are the blocks a
+// lens sees.
+const ContextLines = 3
+
 // Its errors are worded for a persona. An empty file has no lines, not one
 // empty line.
 func ReadLines(ctx context.Context, reader repository.Reader, revision review.Revision, side review.Side, name string) ([]string, error) {

@@ -28,3 +28,7 @@ packages:
   github.com/one-harsh/panel/internal/inference/messages:
     interfaces:
       Sender:
+  github.com/one-harsh/panel/internal/convener:
+    interfaces:
+      Runner:
+      Gate:

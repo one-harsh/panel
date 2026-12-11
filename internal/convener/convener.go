@@ -1,0 +1,225 @@
+package convener
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/persona"
+	"github.com/one-harsh/panel/internal/persona/charter"
+	"github.com/one-harsh/panel/internal/persona/opening"
+	"github.com/one-harsh/panel/internal/repository"
+	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules/exclusion"
+	"github.com/one-harsh/panel/internal/rules/settings"
+	"github.com/one-harsh/panel/internal/tools"
+	"github.com/one-harsh/panel/internal/tools/declare"
+	"github.com/one-harsh/panel/internal/tools/kit"
+)
+
+// Allowances per assignment, so a review's budget grows with its plan.
+const (
+	scoutTokens, scoutTurns             = 150_000, 16
+	lensTokens, lensTurns               = 100_000, 12
+	synthesizerTokens, synthesizerTurns = 40_000, 4
+
+	scoutOutputTokens       = 16_000
+	lensOutputTokens        = 16_000
+	synthesizerOutputTokens = 8_000
+
+	// Enough to keep a review moving without bursting past a provider's
+	// limits on requests at once.
+	maxAtOnce = 8
+)
+
+var ErrNotPlanned = errors.New("convener: the Scout did not plan the review")
+
+type Runner interface {
+	Run(ctx context.Context, assignment persona.Assignment, box persona.Toolbox) (persona.Result, error)
+}
+
+type Gate interface {
+	Decide(findings []review.Finding, risks []review.RiskFlag, coverage review.Coverage) review.Verdict
+}
+
+type Request struct {
+	Change       review.Change
+	BaseRevision review.Revision
+}
+
+type Convener struct {
+	runner   Runner
+	gate     Gate
+	reader   repository.Reader
+	model    settings.Model
+	tokenCap int
+	logger   *logging.Logger
+	now      func() time.Time
+}
+
+func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, tokenCap int, logger *logging.Logger) *Convener {
+	return &Convener{runner: runner, gate: gate, reader: reader, model: model, tokenCap: tokenCap, logger: logger, now: time.Now}
+}
+
+// Review returns an error only when nothing was reviewed: the change could
+// not be read, is too large to read whole, or was never planned, or the
+// review was cancelled. Anything that falls short after the plan is recorded
+// in the artifact instead.
+func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact, error) {
+	change := request.Change
+	standing := change.Standing
+	ctx = logging.Bind(ctx, logging.Review(change)...)
+	started := c.now()
+	if c.tokenCap <= synthesizerTokens {
+		return review.Artifact{}, fmt.Errorf("convener: a token cap of %d leaves nothing past the %d held back for the Synthesizer", c.tokenCap, synthesizerTokens)
+	}
+
+	hunks, err := c.reader.Hunks(ctx, standing.MergeBase, standing.Head)
+	if err != nil {
+		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+	}
+	diff, err := c.reader.Diff(ctx, standing.MergeBase, standing.Head, nil, repository.DiffContext{Lines: tools.ContextLines})
+	if err != nil {
+		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+	}
+	found, err := exclusion.Generated(ctx, c.reader, standing, hunks)
+	if err != nil {
+		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+	}
+	gathered, err := gather(ctx, c.reader, standing.MergeBase)
+	if err != nil {
+		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+	}
+
+	surveyed, err := opening.PrepareSurvey(opening.Survey{
+		Notes: gathered.notes, Listing: gathered.listing, Readme: gathered.readme, Change: change,
+		Diff: diff, Hunks: hunks, Excluded: found.Excluded, MarkedByChange: found.MarkedByChange,
+	})
+	if errors.Is(err, opening.ErrTooLarge) {
+		// HLD-Deviation (the Scout plans every review, from a map above a
+		// size threshold): nothing plans from a map, so a change too large to
+		// read whole is not reviewed.
+		c.logger.WithContext(ctx).Warn("review not run: the change is too large to read whole")
+		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+	}
+	if err != nil {
+		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+	}
+
+	planned, usage, err := c.plan(ctx, standing, surveyed, found)
+	if err != nil {
+		return review.Artifact{}, err
+	}
+	left := c.tokenCap - synthesizerTokens - charged(usage.result)
+	examined, err := c.examine(ctx, change, gathered, planned.Plan, left)
+	if err != nil {
+		return review.Artifact{}, err
+	}
+	composed, err := c.compose(ctx, change, planned.Plan, examined.findings)
+	if err != nil {
+		return review.Artifact{}, err
+	}
+
+	risks := append(planned.Risks, leftOutRisks(planned.LeftOut)...)
+	coverage := review.Coverage{Shortfalls: append(examined.shortfalls, composed.shortfalls...)}
+	verdict := c.gate.Decide(composed.findings, risks, coverage)
+	finished := c.now()
+	c.logger.WithContext(ctx).Info("review recorded", logging.Outcome(verdict.Outcome), logging.Duration(finished.Sub(started)))
+	return review.Artifact{
+		Version:      review.ArtifactVersion,
+		Change:       change,
+		BaseRevision: request.BaseRevision,
+		Plan:         planned.Plan,
+		Findings:     composed.findings,
+		Risks:        risks,
+		Coverage:     coverage,
+		Verdict:      verdict,
+		Summary:      composed.summary,
+		Usage:        c.priced(append(append([]spent{usage}, examined.usage...), composed.usage...)),
+		StartedAt:    started,
+		FinishedAt:   finished,
+	}, nil
+}
+
+// A Scout that does not finish fails the review: without a plan, nothing was
+// reviewed, and an artifact would claim otherwise.
+func (c *Convener) plan(ctx context.Context, standing review.Standing, surveyed opening.Surveyed, found exclusion.Found) (declare.Planned, spent, error) {
+	scout := kit.NewScout(c.reader, standing, surveyed.Hunks(), found.Excluded, found.MarkedByChange, c.logger)
+	started := c.now()
+	result, err := c.runner.Run(ctx, persona.Assignment{
+		Persona:         "scout",
+		Model:           c.model.Name,
+		Charter:         charter.Scout(),
+		Opening:         surveyed.Opening(),
+		Task:            surveyed.Assignment(),
+		MaxOutputTokens: scoutOutputTokens,
+		Budget:          persona.Budget{Tokens: min(scoutTokens, c.tokenCap-synthesizerTokens), Turns: scoutTurns},
+	}, scout.Box)
+	if err != nil {
+		return declare.Planned{}, spent{}, fmt.Errorf("convener: %w", err)
+	}
+	planned := scout.Planning.Planned()
+	if !planned.Finished {
+		c.logger.WithContext(ctx).Warn("review not run: the Scout did not plan it")
+		return declare.Planned{}, spent{}, fmt.Errorf("%w: %s", ErrNotPlanned, result.Shortfall)
+	}
+	return planned, spent{persona: "scout", result: result, took: c.now().Sub(started)}, nil
+}
+
+// Rules decide that a person approves a change whose own generated files
+// were left out on the Scout's judgement, however the Scout put it.
+func leftOutRisks(leftOut []declare.LeftOut) []review.RiskFlag {
+	var risks []review.RiskFlag
+	for _, file := range leftOut {
+		// TODO: add that naming the generator in the repository's rules
+		// excludes such a file by rule, once the repository's rules are read.
+		risks = append(risks, review.RiskFlag{
+			Source:   review.RiskFromRules,
+			Category: "left_out_as_generated",
+			Reason:   fmt.Sprintf("%s was left out of the review as generated from %s, on the Scout's judgement", file.Path, file.Source),
+		})
+	}
+	return risks
+}
+
+type spent struct {
+	persona   string
+	lens      review.Lens
+	partition review.PartitionID
+	result    persona.Result
+	took      time.Duration
+}
+
+func charged(result persona.Result) int {
+	return result.Usage.InputTokens + result.Usage.CacheWriteTokens + result.Usage.OutputTokens
+}
+
+func (c *Convener) priced(all []spent) []review.PersonaUsage {
+	usage := make([]review.PersonaUsage, 0, len(all))
+	for _, s := range all {
+		usage = append(usage, review.PersonaUsage{
+			Persona:          s.persona,
+			Lens:             s.lens,
+			Partition:        s.partition,
+			InputTokens:      s.result.Usage.InputTokens,
+			CachedTokens:     s.result.Usage.CachedTokens,
+			CacheWriteTokens: s.result.Usage.CacheWriteTokens,
+			OutputTokens:     s.result.Usage.OutputTokens,
+			EstimatedCost:    cost(c.model.Prices, s.result.Usage),
+			DurationMillis:   s.took.Milliseconds(),
+		})
+	}
+	return usage
+}
+
+func cost(prices *settings.Prices, usage inference.Usage) *float64 {
+	if prices == nil {
+		return nil
+	}
+	total := (float64(usage.InputTokens)*prices.Fresh + float64(usage.CacheWriteTokens)*prices.Stored +
+		float64(usage.CachedTokens)*prices.Reused + float64(usage.OutputTokens)*prices.Output) / 1e6
+	return &total
+}

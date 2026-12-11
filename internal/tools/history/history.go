@@ -19,7 +19,6 @@ const (
 	defaultHistory = 10
 	maxHistory     = 30
 	shortRevision  = 12
-	defaultContext = 3
 	maxContext     = 100
 	maxDiffBytes   = 48 << 10
 	maxBlameLines  = 200
@@ -95,7 +94,7 @@ func (s *Toolset) Diff() tools.Tool {
 				"when none are. context is how many unchanged lines surround each change, %d by default; whole_function shows "+
 				"the whole function each change is in. A renamed file shows as a rename only when both its paths are named. "+
 				"What it shows counts as read: its new lines at the head, its old lines at the merge base. At most %d KiB "+
-				"comes back; name fewer paths to see more.", defaultContext, maxDiffBytes>>10),
+				"comes back; name fewer paths to see more.", tools.ContextLines, maxDiffBytes>>10),
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"paths":{"type":"array","items":{"type":"string"},"description":"Files or directories from the repository's root."},` +
 				fmt.Sprintf(`"context":{"type":"integer","minimum":0,"maximum":%d},`, maxContext) +
@@ -113,7 +112,7 @@ func (s *Toolset) Diff() tools.Tool {
 			}
 			// A whole function is context enough, so it adds lines around
 			// itself only when asked.
-			around := repository.DiffContext{Lines: defaultContext, WholeFunction: args.WholeFunction}
+			around := repository.DiffContext{Lines: tools.ContextLines, WholeFunction: args.WholeFunction}
 			if args.WholeFunction {
 				around.Lines = 0
 			}
@@ -275,7 +274,7 @@ func (s *Toolset) ShowCommit() tools.Tool {
 				return "", fmt.Errorf("%s is not in the change's history", name)
 			}
 			paths := cleanPaths(args.Paths)
-			shown, err := s.reader.Show(ctx, revision, paths, repository.DiffContext{Lines: defaultContext})
+			shown, err := s.reader.Show(ctx, revision, paths, repository.DiffContext{Lines: tools.ContextLines})
 			if err != nil {
 				return "", err
 			}

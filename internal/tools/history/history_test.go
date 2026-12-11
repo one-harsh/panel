@@ -75,7 +75,7 @@ const patchText = "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -4,3 +4,
 // base and its new lines at the head.
 func TestDiff_ShowsTheChangeAndCountsBothSidesAsRead(t *testing.T) {
 	s, reader, reads := newToolset(t)
-	reader.EXPECT().Diff(mock.Anything, base, head, []string{"a.go"}, repository.DiffContext{Lines: defaultContext}).Return(repository.Patch{
+	reader.EXPECT().Diff(mock.Anything, base, head, []string{"a.go"}, repository.DiffContext{Lines: tools.ContextLines}).Return(repository.Patch{
 		Text: patchText,
 		Old:  []review.CodeRef{{Path: "a.go", StartLine: 4, EndLine: 6}},
 		New:  []review.CodeRef{{Path: "a.go", StartLine: 4, EndLine: 6}},
@@ -92,7 +92,7 @@ func TestDiff_ShowsTheChangeAndCountsBothSidesAsRead(t *testing.T) {
 
 func TestDiff_TakesTheContextAskedFor(t *testing.T) {
 	cases := map[string]repository.DiffContext{
-		`{}`:                                  {Lines: defaultContext},
+		`{}`:                                  {Lines: tools.ContextLines},
 		`{"context":0}`:                       {Lines: 0},
 		`{"context":20}`:                      {Lines: 20},
 		`{"whole_function":true}`:             {Lines: 0, WholeFunction: true},
@@ -269,7 +269,7 @@ func TestShowCommit_ShowsACommitInTheChangesHistory(t *testing.T) {
 	s, reader, reads := newToolset(t)
 	reader.EXPECT().Resolve(mock.Anything, "0123456789ab").Return(fullHash, nil)
 	reader.EXPECT().IsAncestor(mock.Anything, fullHash, head).Return(true, nil)
-	reader.EXPECT().Show(mock.Anything, fullHash, []string{"a.go"}, repository.DiffContext{Lines: defaultContext}).
+	reader.EXPECT().Show(mock.Anything, fullHash, []string{"a.go"}, repository.DiffContext{Lines: tools.ContextLines}).
 		Return(shownCommit("fedcba9876543210"), nil)
 
 	shown, err := run(t, s.ShowCommit(), `{"commit":" 0123456789AB ","paths":["./a.go"]}`)

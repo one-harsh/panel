@@ -62,7 +62,7 @@ func TestConformance_TwoLensesExamineAPartitionFromOneOpening(t *testing.T) {
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
 	hunks, err := reader.Hunks(ctx, base, head)
 	require.NoError(t, err)
-	patch, err := reader.Diff(ctx, base, head, nil, repository.DiffContext{Lines: 3})
+	patch, err := reader.Diff(ctx, base, head, nil, repository.DiffContext{Lines: tools.ContextLines})
 	require.NoError(t, err)
 	listing, err := reader.List(ctx, base, "")
 	require.NoError(t, err)
