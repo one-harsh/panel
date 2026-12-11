@@ -58,6 +58,7 @@ type Assignment struct {
 	Opening         []inference.Segment
 	Task            string
 	MaxOutputTokens int
+	Effort          string
 	Budget          Budget
 	// Called once, when the first answer arrives: by then the opening is
 	// stored, so personas sharing it can start and reuse it.
@@ -191,6 +192,7 @@ func (r *run) loop(ctx context.Context) (Result, error) {
 			Messages:        r.messages,
 			Tools:           r.definitions,
 			MaxOutputTokens: r.assignment.MaxOutputTokens,
+			Effort:          r.assignment.Effort,
 		})
 		if err != nil {
 			if ctx.Err() != nil {

@@ -90,7 +90,8 @@ func TestConformance_TheSynthesizerMergesOnlyTheSameIssue(t *testing.T) {
 	synthesizer := kit.NewSynthesizer(findings, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:         "synthesizer",
-		Model:           model,
+		Model:           model.Name,
+		Effort:          model.Effort,
 		Charter:         charter.Synthesizer(),
 		Opening:         synthesized.Opening(),
 		Task:            synthesized.Assignment(),

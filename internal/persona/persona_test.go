@@ -33,6 +33,7 @@ func assignment() Assignment {
 		},
 		Task:            "Examine partition p1.",
 		MaxOutputTokens: 1000,
+		Effort:          "medium",
 		Budget:          Budget{Tokens: 1_000_000, Turns: 50},
 	}
 }
@@ -166,6 +167,7 @@ func TestRun_AnswersEachCallAndEndsWhenThePersonaFinishes(t *testing.T) {
 	assert.Equal(t, assignment().Opening, first.Opening)
 	assert.Equal(t, definitions, first.Tools)
 	assert.Equal(t, 1000, first.MaxOutputTokens)
+	assert.Equal(t, "medium", first.Effort)
 	assert.Equal(t, []inference.Message{{Role: inference.RoleUser, Content: []inference.Block{text("Examine partition p1.")}}}, first.Messages)
 
 	// The reply goes back as it came, reasoning included, and its calls are

@@ -15,5 +15,8 @@ model:
   # Per million tokens, in USD, from GraphN's pricing. GraphN lists no
   # separate price for a cache write, so a stored token is priced as fresh.
   prices: {fresh: 0.30, stored: 0.30, reused: 0.03, output: 1.20}
+  # The model's default reasoning runs long enough to spend a persona's whole
+  # budget; medium leaves room to finish.
+  effort: medium
 budget:
   token_cap: 400000

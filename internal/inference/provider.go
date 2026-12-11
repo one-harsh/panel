@@ -81,6 +81,9 @@ type Request struct {
 	Messages        []Message
 	Tools           []Tool
 	MaxOutputTokens int
+	// How long the model reasons before it answers: low, medium or high.
+	// Empty leaves it to the provider's default.
+	Effort string
 }
 
 type StopReason string

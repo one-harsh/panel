@@ -31,7 +31,7 @@ func operatorSettings(t *testing.T) settings.Settings {
 	return loaded
 }
 
-func configuredProvider(t *testing.T) (*messages.Provider, string) {
+func configuredProvider(t *testing.T) (*messages.Provider, settings.Model) {
 	t.Helper()
 	operator := operatorSettings(t)
 	declared := operator.Providers[operator.Model.Provider]
@@ -40,7 +40,7 @@ func configuredProvider(t *testing.T) (*messages.Provider, string) {
 		BaseURL: declared.BaseURL,
 		APIKey:  declared.Credential.Reveal(),
 	}), logging.Nop())
-	return provider, operator.Model.Name
+	return provider, operator.Model
 }
 
 func sharedOpening() string {
@@ -54,10 +54,11 @@ func sharedOpening() string {
 	return opening.String()
 }
 
-func ask(t *testing.T, provider inference.Provider, model, opening, assignment string) inference.Usage {
+func ask(t *testing.T, provider inference.Provider, model settings.Model, opening, assignment string) inference.Usage {
 	t.Helper()
 	response, err := provider.Complete(t.Context(), inference.Request{
-		Model:           model,
+		Model:           model.Name,
+		Effort:          model.Effort,
 		Instructions:    instruction.Of("You are one of several reviewers, each examining the same material through its own lens."),
 		MaxOutputTokens: 512,
 		Opening: []inference.Segment{
@@ -102,7 +103,8 @@ func TestConformanceReuse_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefor
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`),
 	}
 	request := inference.Request{
-		Model:           model,
+		Model:           model.Name,
+		Effort:          model.Effort,
 		MaxOutputTokens: 4096,
 		Instructions:    instruction.Of("You examine correctness. Read before you judge."),
 		Opening:         []inference.Segment{{Text: sharedOpening()}},

@@ -154,7 +154,7 @@ func newReaderOf(t *testing.T, tree map[review.Revision]map[string]string, patch
 // The Convener under test: whatever a persona does reaches it only through
 // the runner it is handed.
 func newConvener(t *testing.T, runner *MockRunner, reader repository.Reader, tokenCap int) *Convener {
-	c := New(runner, NewMockGate(t), reader, settings.Model{Name: "some-model", Prices: prices}, tokenCap, logging.Nop())
+	c := New(runner, NewMockGate(t), reader, settings.Model{Name: "some-model", Prices: prices, Effort: "medium"}, tokenCap, logging.Nop())
 	c.now = func() time.Time { return fixed }
 	return c
 }

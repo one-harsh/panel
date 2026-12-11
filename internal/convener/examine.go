@@ -180,6 +180,7 @@ func (c *Convener) runLens(ctx context.Context, change review.Change, job lensJo
 		Opening:         job.prepared.Opening(),
 		Task:            task,
 		MaxOutputTokens: lensOutputTokens,
+		Effort:          c.model.Effort,
 		Budget:          persona.Budget{Tokens: share, Turns: lensTurns},
 		Answered:        answered,
 	}, specialist.Box)

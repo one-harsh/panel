@@ -87,6 +87,9 @@ func toParams(request inference.Request) (sdk.MessageNewParams, error) {
 			Display: sdk.ThinkingConfigAdaptiveDisplaySummarized,
 		}},
 	}
+	if request.Effort != "" {
+		params.OutputConfig = sdk.OutputConfigParam{Effort: sdk.OutputConfigEffort(request.Effort)}
+	}
 
 	// Every persona has instructions, and a request without them, such as one
 	// populating the store, would store a beginning no persona's request shares.

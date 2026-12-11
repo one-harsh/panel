@@ -47,6 +47,7 @@ func (c *Convener) compose(ctx context.Context, change review.Change, plan revie
 		Opening:         synthesized.Opening(),
 		Task:            synthesized.Assignment(),
 		MaxOutputTokens: synthesizerOutputTokens,
+		Effort:          c.model.Effort,
 		Budget:          persona.Budget{Tokens: synthesizerTokens, Turns: synthesizerTurns},
 	}, synthesizer.Box)
 	if err != nil {

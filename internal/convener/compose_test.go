@@ -47,6 +47,7 @@ func TestCompose_ASynthesizerThatDoesNotFinishLeavesTheFindingsUnmerged(t *testi
 	got, err := c.compose(t.Context(), change, partitionPlan(), findings)
 
 	require.NoError(t, err)
+	assert.Equal(t, "medium", given.Effort)
 	assert.Equal(t, findings, got.findings)
 	assert.Empty(t, got.summary)
 	assert.Equal(t, []review.Shortfall{{Reason: "the Synthesizer did not finish, so the findings are not merged: its model refused to continue"}}, got.shortfalls)

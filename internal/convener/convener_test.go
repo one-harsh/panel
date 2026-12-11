@@ -40,6 +40,7 @@ func TestReview_AScoutThatDoesNotPlanReviewsNothing(t *testing.T) {
 			assert.ErrorContains(t, err, "its model refused to continue")
 			assert.Equal(t, "scout", given.Persona)
 			assert.Equal(t, "some-model", given.Model)
+			assert.Equal(t, "medium", given.Effort)
 			assert.Equal(t, `<assignment role="scout"/>`, given.Task)
 			assert.Equal(t, persona.Budget{Tokens: tc.scoutTokens, Turns: scoutTurns}, given.Budget)
 		})
