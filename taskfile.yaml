@@ -150,6 +150,24 @@ tasks:
         export PANEL_SETTINGS
         go test -count=1 -v -timeout 30m -run '^TestConformance_' ./internal/integration_test/conformance/...
 
+  test:seeded:
+    desc: Measure how good reviews are on the seeded cases (needs PANEL_SETTINGS on the production model; every run costs money). CASE=<name> runs one case, RUNS=<n> repeats each
+    env:
+      PANEL_SEEDED: "1"
+      PANEL_SEEDED_OUT: "{{.ROOT_DIR}}/tmp/seeded"
+      PANEL_SEEDED_CASE: "{{.CASE}}"
+      PANEL_SEEDED_RUNS: "{{.RUNS}}"
+    cmds:
+      # go test runs in the package directory, so a relative path is made
+      # absolute against where task was run.
+      - |
+        case "$PANEL_SETTINGS" in
+          ""|/*) ;;
+          *) PANEL_SETTINGS="{{.USER_WORKING_DIR}}/$PANEL_SETTINGS" ;;
+        esac
+        export PANEL_SETTINGS
+        go test -count=1 -v -timeout 60m -run '^TestSeeded$' ./internal/integration_test/seeded/...
+
   build:
     desc: Compile-check the whole module, then build the binary
     cmds:

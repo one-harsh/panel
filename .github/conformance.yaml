@@ -1,0 +1,13 @@
+# The conformance lane on every merge to main asks only whether Panel still
+# works against a real model, so it runs on one chosen for cost. How good a
+# review is, is the seeded set's question, on the production model.
+# The credential is read from the repository secret named by credential_env.
+providers:
+  anthropic:
+    api: messages
+    credential_env: ANTHROPIC_API_KEY
+model:
+  name: claude-sonnet-5-5
+  provider: anthropic
+budget:
+  token_cap: 400000

@@ -98,3 +98,28 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: task ci:build
         run: task ci:build
+
+  # Costs money on every run, so only a merge to main runs it, never a pull
+  # request, and only once every other lane has passed.
+  conformance:
+    name: conformance
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [test, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: task test:conformance
+        env:
+          PANEL_SETTINGS: .github/conformance.yaml
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: task test:conformance

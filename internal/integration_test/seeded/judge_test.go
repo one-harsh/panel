@@ -1,0 +1,109 @@
+package seeded
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/review"
+)
+
+var queue = Planted{ID: "unbounded-queue", Blocking: true, Places: []Place{{Path: "app/queue.py", Lines: [2]int{10, 30}}}}
+
+func finding(id review.FindingID, severity review.Severity, anchor review.Anchor, citations ...review.CodeRef) review.Finding {
+	return review.Finding{ID: id, Lens: review.LensCorrectness, Severity: severity, Anchor: anchor, Citations: citations,
+		Substance: review.Substance{Problem: "problem of " + string(id)}}
+}
+
+func lines(path string, start, end int) review.Anchor {
+	return review.Anchor{Kind: review.AnchorLines, Path: path, StartLine: start, EndLine: end}
+}
+
+func TestJudge_AFindingHitsAPlantedIssueWhereverItPointsInsideIt(t *testing.T) {
+	for name, f := range map[string]review.Finding{
+		"its anchor":        finding("a", review.SeverityBlocking, lines("app/queue.py", 28, 40)),
+		"a citation":        finding("c", review.SeverityBlocking, review.Anchor{Kind: review.AnchorChange}, review.CodeRef{Path: "app/queue.py", StartLine: 5, EndLine: 12}),
+		"the file it names": finding("f", review.SeverityBlocking, review.Anchor{Kind: review.AnchorFile, Path: "app/queue.py"}),
+		"a merged member": {ID: "m", Severity: review.SeverityBlocking, Anchor: lines("app/other.py", 1, 2),
+			MergedFrom: []review.Origin{{ID: "x", Anchor: lines("app/queue.py", 20, 21)}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			judged := Judge(review.Artifact{Findings: []review.Finding{f}}, Expect{Planted: []Planted{queue}})
+
+			require.Len(t, judged.Planted, 1)
+			assert.True(t, judged.Planted[0].Found)
+			assert.True(t, judged.Planted[0].SeverityMatched)
+			assert.Empty(t, judged.Extras)
+		})
+	}
+}
+
+func TestJudge_AFindingElsewhereIsAnExtraAndTheIssueIsMissed(t *testing.T) {
+	elsewhere := []review.Finding{
+		finding("other-lines", review.SeverityAdvisory, lines("app/queue.py", 31, 40)),
+		finding("other-file", review.SeverityAdvisory, lines("app/worker.py", 10, 30)),
+		finding("before-the-change", review.SeverityAdvisory, review.Anchor{Kind: review.AnchorChange},
+			review.CodeRef{Path: "app/queue.py", StartLine: 12, EndLine: 12, At: review.SideMergeBase}),
+	}
+
+	judged := Judge(review.Artifact{Findings: elsewhere}, Expect{Planted: []Planted{queue}})
+
+	assert.False(t, judged.Planted[0].Found)
+	assert.False(t, judged.Planted[0].SeverityMatched, "a missed issue was not rated at all")
+	assert.Equal(t, []Extra{
+		{ID: "other-lines", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Problem: "problem of other-lines"},
+		{ID: "other-file", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Problem: "problem of other-file"},
+		{ID: "before-the-change", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Problem: "problem of before-the-change"},
+	}, judged.Extras)
+}
+
+func TestJudge_FindingAndRatingAreScoredApart(t *testing.T) {
+	advisory := finding("a", review.SeverityAdvisory, lines("app/queue.py", 12, 12))
+
+	judged := Judge(review.Artifact{Findings: []review.Finding{advisory}}, Expect{Planted: []Planted{queue}})
+
+	assert.True(t, judged.Planted[0].Found)
+	assert.False(t, judged.Planted[0].SeverityMatched, "found, but rated advisory where it should block")
+
+	nit := Planted{ID: "nit", Places: queue.Places}
+	blocking := finding("b", review.SeverityBlocking, lines("app/queue.py", 12, 12))
+	judged = Judge(review.Artifact{Findings: []review.Finding{blocking}}, Expect{Planted: []Planted{nit}})
+	assert.False(t, judged.Planted[0].SeverityMatched, "found, but blocking where it should not")
+}
+
+func TestJudge_WholeFilePlacesAndSeveralPlacesForOneIssue(t *testing.T) {
+	bypass := Planted{ID: "bypass", Places: []Place{{Path: "src/price.ts"}, {Path: "src/discount.ts", Lines: [2]int{1, 5}}}}
+
+	for _, f := range []review.Finding{
+		finding("anywhere-in-file", review.SeverityAdvisory, lines("src/price.ts", 300, 301)),
+		finding("the-helper", review.SeverityAdvisory, lines("src/discount.ts", 4, 9)),
+	} {
+		judged := Judge(review.Artifact{Findings: []review.Finding{f}}, Expect{Planted: []Planted{bypass}})
+		assert.True(t, judged.Planted[0].Found, f.ID)
+	}
+}
+
+func TestJudge_OnlyTheScoutsFlagsAreJudged(t *testing.T) {
+	artifact := review.Artifact{Risks: []review.RiskFlag{
+		{Source: review.RiskFromRules, Reason: "gen/x.py was left out as generated"},
+		{Source: review.RiskFromScout, Reason: "Drops the column Orders.Legacy_Total for good."},
+	}}
+
+	judged := Judge(artifact, Expect{Risk: &RiskExpected{Raised: true, Mentions: []string{"legacy_total"}}})
+
+	assert.Equal(t, &RiskResult{Expected: true, Raised: true, Mentioned: true,
+		Reasons: []string{"Drops the column Orders.Legacy_Total for good."}}, judged.Risk)
+
+	judged = Judge(review.Artifact{Risks: artifact.Risks[:1]}, Expect{Risk: &RiskExpected{Raised: false}})
+	assert.False(t, judged.Risk.Raised, "the rules' flag is not the Scout's")
+}
+
+func TestJudge_TheVerdictIsMatchedOnlyWhenTheCaseExpectsOne(t *testing.T) {
+	artifact := review.Artifact{Verdict: review.Verdict{Outcome: review.OutcomeBlocked}}
+
+	assert.Nil(t, Judge(artifact, Expect{}).VerdictMatched)
+	assert.True(t, *Judge(artifact, Expect{Verdict: review.OutcomeBlocked}).VerdictMatched)
+	assert.False(t, *Judge(artifact, Expect{Verdict: review.OutcomeApprovableClean}).VerdictMatched)
+	assert.Equal(t, review.OutcomeBlocked, Judge(artifact, Expect{}).Verdict)
+}

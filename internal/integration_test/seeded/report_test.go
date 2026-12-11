@@ -1,0 +1,38 @@
+package seeded
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/one-harsh/panel/internal/review"
+)
+
+func TestRefusals_CountsEachFieldOverItsLimit(t *testing.T) {
+	transcript := []byte(`{"text":"the plan is not accepted:\n- intent has 77 words, and the most is 60\n- partition 1's question 3 has 38 words, and the most is 35"}` + "\n")
+
+	assert.Equal(t, 2, Refusals(transcript))
+	assert.Zero(t, Refusals([]byte(`{"text":"Accepted."}`)))
+}
+
+func TestSummary_OneLinePerCaseThenTheTotal(t *testing.T) {
+	cost := 0.25
+	found := Judged{Planted: []PlantedResult{{ID: "queue", Found: true, SeverityMatched: true}}, Extras: []Extra{{ID: "x"}}}
+	missed := Judged{Planted: []PlantedResult{{ID: "queue"}}}
+	flagged, matched := true, true
+	migration := Judged{Risk: &RiskResult{Expected: true, Raised: true, Mentioned: true}, VerdictMatched: &matched}
+	unflagged := Judged{Risk: &RiskResult{Expected: true}, VerdictMatched: &flagged}
+	usage := []review.PersonaUsage{{Persona: "scout", EstimatedCost: &cost}}
+
+	summary := Summary(Report{Runs: []Run{
+		{Case: "queue", Repetition: 1, Judged: &found, Usage: usage, Refusals: 1},
+		{Case: "queue", Repetition: 2, Judged: &missed, Usage: usage},
+		{Case: "queue", Repetition: 3, Error: "the Scout did not plan the review", Usage: usage},
+		{Case: "migration", Repetition: 1, Judged: &migration, Usage: []review.PersonaUsage{{Persona: "scout"}}},
+		{Case: "migration", Repetition: 2, Judged: &unflagged},
+	}})
+
+	assert.Equal(t, "queue: queue found 1/2 · rated right 1/2 · extras 1 · length refusals 1 · cost $0.75 · FAILED 1/3\n"+
+		"migration: extras 0 · flag as expected 1/2, named 1 · verdict matched 2/2 · length refusals 0 · cost unknown\n"+
+		"all: 5 runs, cost unknown", summary)
+}

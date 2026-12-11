@@ -95,7 +95,8 @@ Every routine action is a task, so that a local run and CI do the same thing:
 | `task ci` | The full pipeline: tests, lint, build |
 | `task test` | Unit tests, then integration scenarios |
 | `task test:cover` | Unit tests with coverage, held to 85% |
-| `task test:conformance` | Runs against a real model. Needs settings and a credential, and every run costs money |
+| `task test:conformance` | Checks that Panel works against a real model. Needs settings and a credential, and every run costs money; CI runs it on every merge to `main` |
+| `task test:seeded` | Measures how good reviews are, on small changes with planted issues, against the production model. `CASE=<name>` runs one case, `RUNS=<n>` repeats each; the report goes to `tmp/seeded/`. Every run costs money |
 | `task lint` | `gofmt`, `go vet` and `golangci-lint` |
 | `task generate:mocks` | Regenerate the mocks after changing an interface |
 | `task build` | Compile-check the module and build `bin/panel` |
