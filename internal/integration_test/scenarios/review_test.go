@@ -1,15 +1,12 @@
 package scenarios
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/convener"
@@ -24,12 +21,6 @@ import (
 )
 
 const (
-	scoutTask       = `<assignment role="scout"/>`
-	synthesizerTask = `<assignment role="synthesizer"/>`
-	correctness     = `<assignment lens="correctness" partition="p1"/>`
-	security        = `<assignment lens="security" partition="p1"/>`
-	intent          = `<assignment lens="intent_and_scope" partition="p2"/>`
-
 	// Git lists a change's files by path, so the Scout is shown app/orders.py
 	// as h1, the marked gen/x_pb2.py as h2, proto/x.proto as h3 and the test
 	// as h4.
@@ -41,6 +32,31 @@ const (
 		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`
 	merge = `{"merges":[{"findings":["p1-correctness-1","p1-security-1"],"lead":"p1-correctness-1"}],"summary":"One unrounded amount."}`
 )
+
+// The orders change, planned in two partitions, with correctness and security
+// each reporting the same unrounded amount.
+func ordersScript() integration_test.Script {
+	return integration_test.Script{
+		Scout: func(integration_test.Turn) inference.Response { return integration_test.Call("submit_plan", plan) },
+		Lens: func(lens review.Lens, partition review.PartitionID, _ integration_test.Turn) inference.Response {
+			switch {
+			case partition == "p1" && lens == review.LensCorrectness:
+				return found("advisory", "app/orders.py", 1, 3)
+			case partition == "p1" && lens == review.LensSecurity:
+				return found("blocking", "app/orders.py", 1, 3)
+			}
+			return integration_test.Call("finish", `{}`)
+		},
+		Synthesizer: func(integration_test.Turn) inference.Response { return integration_test.Call("submit_review", merge) },
+	}
+}
+
+func found(severity, path string, start, end int) inference.Response {
+	return integration_test.Calls(
+		integration_test.ToolCall("f", "record_finding", finding(severity, path, start, end)),
+		integration_test.ToolCall("d", "finish", `{}`),
+	)
+}
 
 func finding(severity, path string, start, end int) string {
 	encoded, _ := json.Marshal(map[string]any{
@@ -69,57 +85,6 @@ func ordersChange(t *testing.T) (*integration_test.Repository, review.Standing) 
 	return fixture, review.Standing{Head: head, MergeBase: base, Target: "main"}
 }
 
-func call(name, input string) inference.Response {
-	return inference.Response{
-		Content: []inference.Block{{Kind: inference.BlockToolCall, ToolCall: inference.ToolCall{ID: name, Name: name, Input: json.RawMessage(input)}}},
-		Stop:    inference.StopToolCalls,
-		Usage:   inference.Usage{InputTokens: 100, OutputTokens: 10},
-	}
-}
-
-func calls(blocks ...inference.Block) inference.Response {
-	return inference.Response{Content: blocks, Stop: inference.StopToolCalls, Usage: inference.Usage{InputTokens: 100, OutputTokens: 10}}
-}
-
-func toolCall(id, name, input string) inference.Block {
-	return inference.Block{Kind: inference.BlockToolCall, ToolCall: inference.ToolCall{ID: id, Name: name, Input: json.RawMessage(input)}}
-}
-
-// The model provider answers each persona by its assignment, the first
-// message it is sent, and keeps every request for the test to look at.
-type model struct {
-	mu       sync.Mutex
-	answers  map[string]func(turn int) inference.Response
-	requests map[string][]inference.Request
-}
-
-func newModel(t *testing.T, answers map[string]func(turn int) inference.Response) (*inference.MockProvider, *model) {
-	m := &model{answers: answers, requests: map[string][]inference.Request{}}
-	provider := inference.NewMockProvider(t)
-	provider.EXPECT().Complete(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, request inference.Request) (inference.Response, error) {
-		task := request.Messages[0].Content[0].Text
-		turn := 1
-		for _, message := range request.Messages {
-			if message.Role == inference.RoleAssistant {
-				turn++
-			}
-		}
-		m.mu.Lock()
-		m.requests[task] = append(m.requests[task], request)
-		answer, ok := m.answers[task]
-		m.mu.Unlock()
-		require.True(t, ok, "no answer for %s", task)
-		return answer(turn), nil
-	}).Maybe()
-	return provider, m
-}
-
-func (m *model) seen(task string) []inference.Request {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return slices.Clone(m.requests[task])
-}
-
 func runReview(t *testing.T, provider inference.Provider, fixture *integration_test.Repository, standing review.Standing) review.Artifact {
 	t.Helper()
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
@@ -134,19 +99,9 @@ func runReview(t *testing.T, provider inference.Provider, fixture *integration_t
 
 func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 	fixture, standing := ordersChange(t)
-	provider, m := newModel(t, map[string]func(int) inference.Response{
-		scoutTask: func(int) inference.Response { return call("submit_plan", plan) },
-		correctness: func(int) inference.Response {
-			return calls(toolCall("f", "record_finding", finding("advisory", "app/orders.py", 1, 3)), toolCall("d", "finish", `{}`))
-		},
-		security: func(int) inference.Response {
-			return calls(toolCall("f", "record_finding", finding("blocking", "app/orders.py", 1, 3)), toolCall("d", "finish", `{}`))
-		},
-		intent:          func(int) inference.Response { return call("finish", `{}`) },
-		synthesizerTask: func(int) inference.Response { return call("submit_review", merge) },
-	})
+	m := integration_test.NewModel(t, ordersScript())
 
-	artifact := runReview(t, provider, fixture, standing)
+	artifact := runReview(t, m.Provider, fixture, standing)
 
 	require.Len(t, artifact.Findings, 1)
 	merged := artifact.Findings[0]
@@ -172,7 +127,7 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 		assert.Nil(t, used.EstimatedCost, "with no prices set, cost is unknown, not zero")
 	}
 
-	partition := m.seen(security)[0].Opening[1].Text
+	partition := m.Requests(integration_test.LensTask(review.LensSecurity, "p1"))[0].Opening[1].Text
 	assert.Contains(t, partition, "+    amount = price * quantity")
 	assert.Contains(t, partition, "+def test_total():")
 	assert.NotContains(t, partition, "message Y", "a lens sees only its partition's blocks")
@@ -183,22 +138,21 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 func TestReview_WhatFallsShortIsListedAndWhatWasFoundIsKept(t *testing.T) {
 	fixture, standing := ordersChange(t)
 	silent := inference.Response{Content: []inference.Block{{Kind: inference.BlockText, Text: "Done."}}, Stop: inference.StopFinished}
-	provider, _ := newModel(t, map[string]func(int) inference.Response{
-		scoutTask: func(int) inference.Response { return call("submit_plan", plan) },
-		correctness: func(int) inference.Response {
-			return calls(toolCall("f", "record_finding", finding("advisory", "app/orders.py", 1, 3)), toolCall("d", "finish", `{}`))
-		},
-		security: func(turn int) inference.Response {
-			if turn == 1 {
-				return call("record_finding", finding("blocking", "gen/x_pb2.py", 1, 2))
-			}
-			return call("finish", `{}`)
-		},
-		intent:          func(int) inference.Response { return silent },
-		synthesizerTask: func(int) inference.Response { return silent },
-	})
+	script := ordersScript()
+	script.Lens = func(lens review.Lens, partition review.PartitionID, turn integration_test.Turn) inference.Response {
+		switch {
+		case partition == "p1" && lens == review.LensCorrectness:
+			return found("advisory", "app/orders.py", 1, 3)
+		case partition == "p1" && lens == review.LensSecurity && turn.Number == 1:
+			return integration_test.Call("record_finding", finding("blocking", "gen/x_pb2.py", 1, 2))
+		case partition == "p1" && lens == review.LensSecurity:
+			return integration_test.Call("finish", `{}`)
+		}
+		return silent
+	}
+	script.Synthesizer = func(integration_test.Turn) inference.Response { return silent }
 
-	artifact := runReview(t, provider, fixture, standing)
+	artifact := runReview(t, integration_test.NewModel(t, script).Provider, fixture, standing)
 
 	require.Len(t, artifact.Findings, 1)
 	assert.Equal(t, review.FindingID("p1-correctness-1"), artifact.Findings[0].ID)
@@ -217,12 +171,26 @@ func TestReview_AChangeTooLargeToReadWholeIsNotReviewed(t *testing.T) {
 	fixture, standing := ordersChange(t)
 	fixture.Write("data/big.txt", strings.Repeat("a line of data that is not code\n", 10_000))
 	standing.Head = review.Revision(fixture.Commit("Add a large file"))
-	provider, m := newModel(t, map[string]func(int) inference.Response{})
+	m := integration_test.NewModel(t, integration_test.Script{})
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	c := convener.New(persona.NewRunner(provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, 1_000_000, logging.Nop())
+	c := convener.New(persona.NewRunner(m.Provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, 1_000_000, logging.Nop())
 
 	_, err := c.Review(t.Context(), convener.Request{Change: review.Change{Standing: standing}})
 
 	assert.ErrorContains(t, err, "too large to read whole")
-	assert.Empty(t, m.seen(scoutTask))
+	assert.Empty(t, m.Requests(integration_test.ScoutTask))
+}
+
+// With nothing scripted, any change is reviewed clean, so a scenario writes
+// only the personas it is about.
+func TestModel_WithNothingScriptedAChangeIsReviewedClean(t *testing.T) {
+	fixture, standing := ordersChange(t)
+
+	artifact := runReview(t, integration_test.NewModel(t, integration_test.Script{}).Provider, fixture, standing)
+
+	assert.Equal(t, review.OutcomeApprovableClean, artifact.Verdict.Outcome)
+	require.Len(t, artifact.Plan.Partitions, 1)
+	assert.Len(t, artifact.Plan.Partitions[0].Hunks, 4, "every block, the marked file's included")
+	assert.Empty(t, artifact.Risks, "a marked file the Scout reviews raises no flag")
+	assert.Len(t, artifact.Usage, 5, "the Scout and four lenses; nothing to synthesize")
 }

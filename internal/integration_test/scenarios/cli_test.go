@@ -55,18 +55,7 @@ func operatorSettings(t *testing.T) (string, string) {
 }
 
 func answering(t *testing.T) inference.Provider {
-	provider, _ := newModel(t, map[string]func(int) inference.Response{
-		scoutTask: func(int) inference.Response { return call("submit_plan", plan) },
-		correctness: func(int) inference.Response {
-			return calls(toolCall("f", "record_finding", finding("advisory", "app/orders.py", 1, 3)), toolCall("d", "finish", `{}`))
-		},
-		security: func(int) inference.Response {
-			return calls(toolCall("f", "record_finding", finding("blocking", "app/orders.py", 1, 3)), toolCall("d", "finish", `{}`))
-		},
-		intent:          func(int) inference.Response { return call("finish", `{}`) },
-		synthesizerTask: func(int) inference.Response { return call("submit_review", merge) },
-	})
-	return provider
+	return integration_test.NewModel(t, ordersScript()).Provider
 }
 
 // The command builds whatever it is handed in place of the operator's
