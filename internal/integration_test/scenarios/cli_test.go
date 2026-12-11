@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -197,4 +198,63 @@ func TestCommand_OutsideACheckoutNothingIsReviewed(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "panel: the checkout's top level")
+}
+
+// Nothing is silently lost: a review the Convener could not do exits 1,
+// publishes nothing and leaves no artifact that reads as a finished review.
+func TestCommand_AReviewThatCouldNotBeDoneExitsOneAndLeavesNothingBehind(t *testing.T) {
+	fixture := featureBranch(t)
+	settingsPath, _ := operatorSettings(t)
+	artifactPath := filepath.Join(t.TempDir(), "review.json")
+	provider := inference.NewMockProvider(t)
+	provider.EXPECT().Complete(mock.Anything, mock.Anything).Return(inference.Response{}, errors.New("the model is unreachable"))
+	t.Chdir(fixture.Dir)
+	var stdout, stderr bytes.Buffer
+
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath}, &stdout, &stderr,
+		wired(provider, surface.NewMockSurface(t)))
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr.String(), "panel: convener: the Scout did not plan the review: its model request failed: the model is unreachable")
+	assert.NoFileExists(t, artifactPath)
+	assert.Empty(t, stdout.String())
+}
+
+func TestCommand_ReviewsWithTranscriptsOffAsTheyAreByDefault(t *testing.T) {
+	fixture := featureBranch(t)
+	path := filepath.Join(t.TempDir(), "panel.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("providers: {main: {api: messages, credential_env: PANEL_SCENARIO_KEY}}\n"+
+		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n"), 0o600))
+	t.Setenv("PANEL_SCENARIO_KEY", "unused")
+	s, _ := publishedTo(t)
+	t.Chdir(fixture.Dir)
+	var stdout, stderr bytes.Buffer
+
+	code := cli.RunWith("v1", []string{"review", "--settings", path}, &stdout, &stderr, wired(answering(t), s))
+
+	require.Equal(t, 0, code, stderr.String())
+	assert.NotContains(t, stdout.String(), "Transcript:")
+}
+
+func TestCommand_SettingsThatAreMissingOrDoNotLoadAreMisuse(t *testing.T) {
+	broken := filepath.Join(t.TempDir(), "panel.yaml")
+	require.NoError(t, os.WriteFile(broken, []byte("model: ["), 0o600))
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"none given":         {[]string{"review"}, "panel: no settings file"},
+		"a file that is bad": {[]string{"review", "--settings", broken}, "panel: settings " + broken},
+		"a log level":        {[]string{"review", "--log-level", "chatty"}, "chatty"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(settings.PathEnv, "")
+			var stderr bytes.Buffer
+
+			code := cli.Run("v1", tc.args, &bytes.Buffer{}, &stderr)
+
+			assert.Equal(t, 2, code)
+			assert.Contains(t, stderr.String(), tc.want)
+		})
+	}
 }

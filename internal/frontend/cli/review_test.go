@@ -85,6 +85,31 @@ func TestPrepare_StagedWorkIsReviewedAsACommitOnTheHead(t *testing.T) {
 	assert.Equal(t, "panel: changes that are not staged are not reviewed\n", warned.String())
 }
 
+func TestPrepare_StagedWorkOnAnyCommitButTheCheckedOutOneIsMisuse(t *testing.T) {
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().Resolve(mock.Anything, "other").Return("0th3r", nil)
+	reader.EXPECT().Resolve(mock.Anything, "HEAD").Return(head, nil)
+	o := committed()
+	o.head, o.staged = "other", true
+
+	_, err := prepare(t.Context(), reader, repository.NewMockWorktree(t), "/work/orders", o, &bytes.Buffer{})
+
+	require.ErrorAs(t, err, &misuse{})
+	assert.ErrorContains(t, err, `--staged reviews what is staged on the checked-out commit, and "other" is not it`)
+}
+
+func TestPrepare_AHeadThatIsNotThereIsMisuseNamingIt(t *testing.T) {
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().Resolve(mock.Anything, "featur").Return("", repository.ErrUnknownRef)
+	o := committed()
+	o.head = "featur"
+
+	_, err := prepare(t.Context(), reader, repository.NewMockWorktree(t), "/work/orders", o, &bytes.Buffer{})
+
+	require.ErrorAs(t, err, &misuse{})
+	assert.ErrorContains(t, err, `there is no "featur" to review`)
+}
+
 func TestPrepare_NothingStagedReviewsNothing(t *testing.T) {
 	reader, worktree := reading(t, repository.Status{})
 	worktree.EXPECT().Staged(mock.Anything, head).Return("", repository.ErrNothingStaged).Once()
@@ -213,13 +238,26 @@ func TestFinish_APublisherThatFailsIsAnError(t *testing.T) {
 	assert.ErrorContains(t, err, "the terminal is gone")
 }
 
-func TestFinish_AnArtifactThatCannotBeWrittenIsAnError(t *testing.T) {
+func TestFinish_AnArtifactThatCannotBeWrittenIsAnErrorAndNothingIsPublished(t *testing.T) {
 	o := committed()
 	o.artifact = filepath.Join(t.TempDir(), "missing", "review.json")
 
-	err := finish(t.Context(), repository.NewMockReader(t), publishing(t), artifact, prepared{head: head}, o, "", &bytes.Buffer{})
+	err := finish(t.Context(), repository.NewMockReader(t), NewMockPublisher(t), artifact, prepared{head: head}, o, "", &bytes.Buffer{})
 
 	assert.ErrorContains(t, err, "the artifact")
+}
+
+func TestFinish_TheArtifactIsItsOwnersAlone(t *testing.T) {
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().Resolve(mock.Anything, "HEAD").Return(head, nil)
+	o := committed()
+	o.artifact = filepath.Join(t.TempDir(), "review.json")
+
+	require.NoError(t, finish(t.Context(), reader, publishing(t), artifact, prepared{head: head}, o, "", &bytes.Buffer{}))
+
+	info, err := os.Stat(o.artifact)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
 
 func TestTranscriptName_SortsByTimeAndNamesTheCommit(t *testing.T) {

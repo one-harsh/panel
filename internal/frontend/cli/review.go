@@ -44,8 +44,22 @@ func (m misuse) Unwrap() error { return m.err }
 
 func prepare(ctx context.Context, reader repository.Reader, worktree repository.Worktree, dir string, o options, warn io.Writer) (prepared, error) {
 	head, err := reader.Resolve(ctx, o.head)
+	if errors.Is(err, repository.ErrUnknownRef) {
+		return prepared{}, misuse{fmt.Errorf("there is no %q to review", o.head)}
+	}
 	if err != nil {
 		return prepared{}, err
+	}
+	// What is staged sits on the commit that is checked out; laid on any
+	// other, it would be reviewed as a mix of two branches.
+	if o.staged {
+		checkedOut, err := reader.Resolve(ctx, "HEAD")
+		if err != nil {
+			return prepared{}, err
+		}
+		if checkedOut != head {
+			return prepared{}, misuse{fmt.Errorf("--staged reviews what is staged on the checked-out commit, and %q is not it", o.head)}
+		}
 	}
 	target, err := reader.Resolve(ctx, o.target)
 	if errors.Is(err, repository.ErrUnknownRef) {
@@ -109,18 +123,22 @@ func describe(ctx context.Context, reader repository.Reader, mergeBase, head rev
 	return strings.Join(messages, "\n\n"), nil
 }
 
+// The artifact is written before anything is published, so a file that
+// cannot be written leaves nothing behind that reads as a finished review.
+// It quotes the change and what was found in it, so like the transcript it is
+// its owner's alone.
 func finish(ctx context.Context, reader repository.Reader, publisher Publisher, artifact review.Artifact, p prepared, o options, transcript string, out io.Writer) error {
-	if err := publisher.Publish(ctx, artifact); err != nil {
-		return err
-	}
 	if o.artifact != "" {
 		encoded, err := json.MarshalIndent(artifact, "", "  ")
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(o.artifact, append(encoded, '\n'), 0o644); err != nil {
+		if err := os.WriteFile(o.artifact, append(encoded, '\n'), 0o600); err != nil {
 			return fmt.Errorf("the artifact: %w", err)
 		}
+	}
+	if err := publisher.Publish(ctx, artifact); err != nil {
+		return err
 	}
 	// A review of a commit since left behind is still a correct review of
 	// that commit; it says which one, rather than being thrown away.

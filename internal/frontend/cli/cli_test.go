@@ -3,12 +3,9 @@ package cli
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-
-	"github.com/one-harsh/panel/internal/rules/settings"
 )
 
 func TestRun_TheVersionOrAMistakenCommand(t *testing.T) {
@@ -35,36 +32,6 @@ func TestRun_TheVersionOrAMistakenCommand(t *testing.T) {
 			assert.Contains(t, stderr.String(), tc.stderr)
 		})
 	}
-}
-
-func TestRun_ReviewWithoutSettingsIsMisuse(t *testing.T) {
-	t.Setenv(settings.PathEnv, "")
-	var stdout, stderr bytes.Buffer
-
-	code := Run("v1.2.3", []string{"review"}, &stdout, &stderr)
-
-	assert.Equal(t, exitMisuse, code)
-	assert.Contains(t, stderr.String(), "panel: no settings file")
-}
-
-func TestRun_SettingsThatDoNotLoadAreMisuse(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "panel.yaml")
-	assert.NoError(t, os.WriteFile(path, []byte("model: ["), 0o600))
-	var stderr bytes.Buffer
-
-	code := Run("v1.2.3", []string{"review", "--settings", path}, &bytes.Buffer{}, &stderr)
-
-	assert.Equal(t, exitMisuse, code)
-	assert.Contains(t, stderr.String(), "panel: settings "+path)
-}
-
-func TestRun_AnUnknownLogLevelIsMisuse(t *testing.T) {
-	var stderr bytes.Buffer
-
-	code := Run("v1.2.3", []string{"review", "--log-level", "chatty"}, &bytes.Buffer{}, &stderr)
-
-	assert.Equal(t, exitMisuse, code)
-	assert.Contains(t, stderr.String(), "panel: ")
 }
 
 func TestIsTerminal_ABufferIsNotOne(t *testing.T) {

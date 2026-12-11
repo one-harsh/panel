@@ -27,9 +27,6 @@ type Status struct {
 // What only a local checkout has: work that is not committed. Kept apart from
 // Reader, which reads committed revisions and nothing else.
 type Worktree interface {
-	// Git reads a path it is given relative to where it runs, so everything
-	// else runs from here, wherever in the checkout a review was started.
-	Toplevel(ctx context.Context) (string, error)
 	Status(ctx context.Context) (Status, error)
 	// A commit of what is staged, on top of onto, made without touching the
 	// branch, the index or the working tree. Nothing points at it.
@@ -43,13 +40,15 @@ var snapshotIdentity = []string{
 	"GIT_COMMITTER_NAME=Panel", "GIT_COMMITTER_EMAIL=panel@localhost", "GIT_COMMITTER_DATE=1970-01-01T00:00:00Z",
 }
 
+// Git reads a path it is given relative to where it runs, so a caller runs
+// everything from here, wherever in the checkout a review was started.
 func (g *Git) Toplevel(ctx context.Context) (string, error) {
 	log := g.logger.WithContext(ctx)
 	out, err := g.run(ctx, log, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", fmt.Errorf("the checkout's top level: %w", err)
 	}
-	return strings.TrimSpace(string(out)), nil
+	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
 func (g *Git) Status(ctx context.Context) (Status, error) {
