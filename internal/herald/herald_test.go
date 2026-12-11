@@ -118,12 +118,33 @@ func TestPublish_EachFindingHasItsThreadBlockingFirstNamingOnlySecurity(t *testi
 
 	require.Len(t, threads, 2)
 	assert.Equal(t, review.FindingID("p1-correctness-1"), threads[0].Finding)
+	assert.Equal(t, review.SeverityBlocking, threads[0].Severity)
 	assert.Equal(t, merged.Anchor, threads[0].Anchor)
 	assert.Equal(t, "**Blocking** · Security\n\n"+
 		"**Problem.** The amount is not rounded\\.\n\n**Impact.** Totals drift\\.\n\n**Remedy.** Round it\\.\n\n"+
 		"```\namount = round(price * quantity, 2)\n```", threads[0].Body)
 	assert.Equal(t, review.FindingID("p2-tests-1"), threads[1].Finding)
+	assert.Equal(t, review.SeverityAdvisory, threads[1].Severity)
 	assert.True(t, strings.HasPrefix(threads[1].Body, "**Advisory**\n\n"))
+}
+
+func TestPublish_AFindingSeveralSecurityLensesRaisedIsLabelledSecurityOnce(t *testing.T) {
+	a := artifact()
+	a.Findings[1].Lens = review.LensSecurity
+	a.Findings[1].MergedFrom = append(a.Findings[1].MergedFrom, review.Origin{ID: "p3-security-1", Lens: review.LensSecurity})
+
+	threads := published(t, a).Threads
+
+	assert.True(t, strings.HasPrefix(threads[0].Body, "**Blocking** · Security\n\n"), threads[0].Body)
+}
+
+func TestPublish_AThreadIsLabelledAsItIsGrouped(t *testing.T) {
+	a := artifact()
+	a.Findings[0].Severity = "unheard-of"
+
+	threads := published(t, a).Threads
+
+	assert.True(t, strings.HasPrefix(threads[1].Body, "**Advisory**\n\n"), threads[1].Body)
 }
 
 func TestPublish_AdvisoriesAreCountedAndOnlySecurityOnesNamedByFile(t *testing.T) {
