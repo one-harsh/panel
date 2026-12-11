@@ -94,7 +94,7 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				"it, placing its blocks, or exclude it, naming the changed file it is generated from. On every partition, " +
 				"assign each lens or skip it with the reason it does not apply there.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
-				`"intent":{"type":"string","description":"What the change sets out to do, as you read it."},` +
+				`"intent":{"type":"string","description":"What the change sets out to do, as you read it, in a sentence or two."},` +
 				`"partitions":{"type":"array","items":{"type":"object","properties":{` +
 				`"hunks":{"type":"array","items":{"type":"string"},"description":"Numbers of the blocks this partition holds, such as h3."},` +
 				`"orientation":{"type":"array","items":{"type":"object","properties":{` +
@@ -102,11 +102,12 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				`"at":{"type":"string","enum":["head","merge_base"],"description":"The side the lines are on; the head when left out."}},` +
 				`"required":["path","start_line","end_line"],"additionalProperties":false},` +
 				`"description":"Code beyond the diff that this partition depends on."},` +
-				`"connections":{"type":"string","description":"How this partition connects to the rest of the change and the code around it."},` +
-				`"questions":{"type":"array","items":{"type":"string"},"description":"What to examine, as questions, never as conclusions."},` +
+				`"connections":{"type":"string","description":"How this partition connects to the rest of the change and the code around it, in a sentence or two."},` +
+				`"questions":{"type":"array","items":{"type":"string"},"description":"What to examine, one sentence each, as questions, never as conclusions."},` +
 				`"lenses":{"type":"array","items":{"type":"string","enum":["correctness","security","intent_and_scope","tests"]}},` +
 				`"skips":{"type":"array","items":{"type":"object","properties":{` +
-				`"lens":{"type":"string","enum":["correctness","security","intent_and_scope","tests"]},"reason":{"type":"string"}},` +
+				`"lens":{"type":"string","enum":["correctness","security","intent_and_scope","tests"]},` +
+				`"reason":{"type":"string","description":"Why the lens does not apply here, in one sentence."}},` +
 				`"required":["lens","reason"],"additionalProperties":false}}},` +
 				`"required":["hunks","questions","lenses"],"additionalProperties":false}},` +
 				`"generated":{"type":"array","items":{"type":"object","properties":{` +
@@ -114,7 +115,7 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				`"source":{"type":"string","description":"For exclude: the changed file it is generated from."}},` +
 				`"required":["path","decision"],"additionalProperties":false}},` +
 				`"risks":{"type":"array","items":{"type":"object","properties":{` +
-				`"reason":{"type":"string","description":"What the change does, and to what, that a person must decide even if it is written correctly."}},` +
+				`"reason":{"type":"string","description":"What the change does, and to what, that a person must decide even if it is written correctly, in one sentence."}},` +
 				`"required":["reason"],"additionalProperties":false}}},` +
 				`"required":["intent","partitions"],"additionalProperties":false}`),
 		},
@@ -155,6 +156,7 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 	if strings.TrimSpace(submitted.Intent) == "" {
 		fail("intent is empty")
 	}
+	problems = append(problems, overLimits(prose{"intent", submitted.Intent, sentenceOrTwoWords})...)
 	if len(submitted.Partitions) == 0 {
 		fail("there are no partitions")
 	}
@@ -188,11 +190,17 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 				accepted.Hunks = append(accepted.Hunks, within...)
 			}
 		}
-		for _, question := range partition.Questions {
+		lengths := []prose{{where + "'s connections", partition.Connections, sentenceOrTwoWords}}
+		for q, question := range partition.Questions {
 			if strings.TrimSpace(question) != "" {
 				accepted.Assessment.Questions = append(accepted.Assessment.Questions, question)
 			}
+			lengths = append(lengths, prose{fmt.Sprintf("%s's question %d", where, q+1), question, oneSentenceWords})
 		}
+		for _, skip := range partition.Skips {
+			lengths = append(lengths, prose{fmt.Sprintf("%s's reason for skipping %s", where, skip.Lens), skip.Reason, oneSentenceWords})
+		}
+		problems = append(problems, overLimits(lengths...)...)
 		if len(accepted.Assessment.Questions) == 0 {
 			fail("%s asks no question", where)
 		}
@@ -229,11 +237,12 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 		}
 	}
 	var risks []review.RiskFlag
-	for _, risk := range submitted.Risks {
+	for i, risk := range submitted.Risks {
 		if strings.TrimSpace(risk.Reason) == "" {
 			fail("a risk has no reason")
 			continue
 		}
+		problems = append(problems, overLimits(prose{fmt.Sprintf("risk %d's reason", i+1), risk.Reason, oneSentenceWords})...)
 		risks = append(risks, review.RiskFlag{Source: review.RiskFromScout, Reason: risk.Reason})
 	}
 	return Planned{Plan: plan, Risks: risks, Finished: true}, problems

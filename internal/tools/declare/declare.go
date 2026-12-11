@@ -79,9 +79,9 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				`"kind":{"type":"string","enum":["lines","file","change"]},` +
 				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},` +
 				`"required":["kind"],"additionalProperties":false},` +
-				`"problem":{"type":"string","description":"What is wrong."},` +
-				`"impact":{"type":"string","description":"Why it matters."},` +
-				`"remedy":{"type":"string","description":"How to fix it."},` +
+				`"problem":{"type":"string","description":"What is wrong, in a sentence or two."},` +
+				`"impact":{"type":"string","description":"Why it matters, in a sentence or two."},` +
+				`"remedy":{"type":"string","description":"How to fix it, in a sentence or two."},` +
 				`"proposal":{"type":"string","description":"Optionally, the concrete change that fixes it."},` +
 				`"citations":{"type":"array","items":{"type":"object","properties":{` +
 				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},` +
@@ -110,6 +110,16 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			}
 			if err := validFinding(args.Severity, args.Anchor, args.Problem, args.Impact, args.Remedy, args.Citations, args.Quotes); err != nil {
 				return "", err
+			}
+			// Like a quote copied wrongly, this is a slip in writing, not a
+			// claim without evidence, so it is answered and not kept.
+			if over := overLimits(
+				prose{"problem", args.Problem, sentenceOrTwoWords},
+				prose{"impact", args.Impact, sentenceOrTwoWords},
+				prose{"remedy", args.Remedy, sentenceOrTwoWords},
+			); len(over) > 0 {
+				s.logger.WithContext(ctx).Info("finding refused: too long", logging.Problems(len(over)))
+				return "", fmt.Errorf("not recorded: %s. Say it more briefly, then record the finding again", strings.Join(over, "; "))
 			}
 			// A mismatch is a slip in copying text the persona has in front of
 			// it, not a claim without evidence, so it is not kept as a refused

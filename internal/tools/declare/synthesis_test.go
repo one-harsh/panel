@@ -142,6 +142,15 @@ func TestSubmitReview_RefusesAReviewItCannotAcceptAndSaysWhy(t *testing.T) {
 	}
 }
 
+func TestSubmitReview_RefusesALongSummary(t *testing.T) {
+	s := newSynthesis()
+
+	_, err := submitReview(t, s, submittedReview{Summary: words(151)})
+
+	require.ErrorContains(t, err, "- summary has 151 words, and the most is 150")
+	assert.False(t, s.Finished())
+}
+
 func TestSubmitReview_RefusesAFindingHeldByTwoMergesAndAnEmptySummaryAtOnce(t *testing.T) {
 	s := newSynthesis()
 

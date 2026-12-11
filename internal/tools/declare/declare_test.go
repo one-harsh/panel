@@ -154,6 +154,27 @@ func TestRecordFinding_AQuoteMatchesDespiteSpacingCaseAndTypography(t *testing.T
 	assert.Len(t, s.Declared().Findings, 1)
 }
 
+func TestRecordFinding_RefusesProseOverItsLimitNamingEveryFieldAndKeepsNothing(t *testing.T) {
+	s := newToolset()
+	input := func(problem, remedy string) string {
+		encoded, err := json.Marshal(map[string]any{
+			"severity": "advisory", "anchor": map[string]string{"kind": "change"},
+			"problem": problem, "impact": "i", "remedy": remedy,
+			"citations": []map[string]any{{"path": "a.go", "start_line": 1, "end_line": 2}},
+		})
+		require.NoError(t, err)
+		return string(encoded)
+	}
+
+	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), input(words(61), words(62)))
+
+	require.ErrorContains(t, err, "not recorded: problem has 61 words, and the most is 60; remedy has 62 words, and the most is 60.")
+	assert.Equal(t, Declared{}, s.Declared())
+
+	_, err = run(t, s.RecordFinding(review.LensCorrectness, "p1"), input(words(60), words(60)))
+	assert.NoError(t, err)
+}
+
 func TestRecordFinding_AQuoteNotInTheChangesRecordIsAnsweredNotKept(t *testing.T) {
 	for name, quotes := range map[string]string{
 		"words the description lacks": `[{"source":"description","text":"eleven or more"}]`,

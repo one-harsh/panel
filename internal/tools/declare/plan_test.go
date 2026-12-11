@@ -29,6 +29,10 @@ var (
 	standing    = review.Standing{Head: "head", MergeBase: "base"}
 )
 
+func words(n int) string {
+	return strings.TrimSpace(strings.Repeat("word ", n))
+}
+
 func newPlanning(t *testing.T) (*Planning, *repository.MockReader) {
 	reader := repository.NewMockReader(t)
 	return NewPlanning(reader, standing, map[string][]review.Hunk{
@@ -184,6 +188,14 @@ func TestSubmitPlan_RefusesAPlanItCannotAcceptAndSaysWhy(t *testing.T) {
 			p.Generated[0] = generatedDecision{Path: "x_pb2.py", Decision: "review"}
 		}, "no partition places h3"},
 		"a risk with no reason": {func(p *submittedPlan) { p.Risks[0].Reason = " " }, "a risk has no reason"},
+		"a long intent":         {func(p *submittedPlan) { p.Intent = words(61) }, "intent has 61 words, and the most is 60"},
+		"long connections": {func(p *submittedPlan) { p.Partitions[1].Connections = words(61) },
+			"partition 2's connections has 61 words, and the most is 60"},
+		"a long question": {func(p *submittedPlan) { p.Partitions[0].Questions = append(p.Partitions[0].Questions, words(36)) },
+			"partition 1's question 3 has 36 words, and the most is 35"},
+		"a long skip reason": {func(p *submittedPlan) { p.Partitions[0].Skips[0].Reason = words(36) },
+			"partition 1's reason for skipping tests has 36 words, and the most is 35"},
+		"a long risk reason": {func(p *submittedPlan) { p.Risks[0].Reason = words(36) }, "risk 1's reason has 36 words, and the most is 35"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			planning, reader := newPlanning(t)

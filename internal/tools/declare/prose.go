@@ -1,0 +1,35 @@
+package declare
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Each limit sits a little above the shape it is named for, which is what the
+// charters ask for, so a persona writing to the shape is never refused. The
+// numbers appear only in a refusal, so no persona writes up to them, and text
+// over a limit is refused rather than cut, since cutting would change what
+// was said.
+const (
+	oneSentenceWords    = 35
+	sentenceOrTwoWords  = 60
+	shortParagraphWords = 150
+)
+
+type prose struct {
+	field string
+	text  string
+	most  int
+}
+
+// Words are runs of characters between spaces, which fits the English the
+// charters are written in and personas write.
+func overLimits(of ...prose) []string {
+	var over []string
+	for _, p := range of {
+		if words := len(strings.Fields(p.text)); words > p.most {
+			over = append(over, fmt.Sprintf("%s has %d words, and the most is %d", p.field, words, p.most))
+		}
+	}
+	return over
+}

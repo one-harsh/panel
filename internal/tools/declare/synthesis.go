@@ -70,7 +70,7 @@ func (s *Synthesis) SubmitReview() tools.Tool {
 				`"findings":{"type":"array","items":{"type":"string"},"description":"IDs of the findings that are one issue."},` +
 				`"lead":{"type":"string","description":"The one among them whose wording states the issue best."}},` +
 				`"required":["findings","lead"],"additionalProperties":false}},` +
-				`"summary":{"type":"string","description":"What matters most among the findings, and how they relate."}},` +
+				`"summary":{"type":"string","description":"What matters most among the findings, and how they relate, in a short paragraph."}},` +
 				`"required":["summary"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -111,6 +111,7 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 	if strings.TrimSpace(submitted.Summary) == "" {
 		fail("summary is empty")
 	}
+	problems = append(problems, overLimits(prose{"summary", submitted.Summary, shortParagraphWords})...)
 	byID := map[review.FindingID]review.Finding{}
 	for _, finding := range s.findings {
 		byID[finding.ID] = finding
