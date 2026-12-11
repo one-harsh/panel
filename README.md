@@ -119,6 +119,7 @@ model:
   name: <the model every persona uses>
   provider: <one of the names above>
   prices: <optional; per million tokens: {fresh: …, stored: …, reused: …, output: …}>
+  effort: <optional; how long the model reasons before it answers: low, medium or high>
 budget:
   token_cap: <the most one review may spend>
 transcripts:
@@ -129,7 +130,7 @@ transcripts:
 
 The credential itself is never written in the file. There are no defaults: a missing or malformed setting is an error.
 
-Two sections are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone.
+Three settings are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone.
 
 ## Contributing
 

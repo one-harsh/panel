@@ -176,6 +176,7 @@ func (c *Convener) plan(ctx context.Context, standing review.Standing, surveyed 
 		Opening:         surveyed.Opening(),
 		Task:            surveyed.Assignment(),
 		MaxOutputTokens: scoutOutputTokens,
+		Effort:          c.model.Effort,
 		Budget:          persona.Budget{Tokens: min(scoutTokens, c.tokenCap-synthesizerTokens), Turns: scoutTurns},
 	}, scout.Box)
 	if err != nil {

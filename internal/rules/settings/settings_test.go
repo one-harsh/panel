@@ -21,6 +21,7 @@ model:
   name: some-model
   provider: main
   prices: {fresh: 3, stored: 3.75, reused: 0.3, output: 15}
+  effort: medium
 budget:
   token_cap: 400000
 transcripts:
@@ -73,7 +74,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	loaded, err := Load("panel.yaml", source)
 
 	require.NoError(t, err)
-	assert.Equal(t, Model{Name: "some-model", Provider: "main", Prices: &Prices{Fresh: 3, Stored: 3.75, Reused: 0.3, Output: 15}}, loaded.Model)
+	assert.Equal(t, Model{Name: "some-model", Provider: "main", Prices: &Prices{Fresh: 3, Stored: 3.75, Reused: 0.3, Output: 15}, Effort: "medium"}, loaded.Model)
 	assert.Equal(t, 400000, loaded.Budget.TokenCap)
 	assert.Equal(t, &Transcripts{Directory: "/var/lib/panel/transcripts"}, loaded.Transcripts)
 	provider := loaded.Providers["main"]
@@ -150,6 +151,7 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 			oneProvider + "model: {name: m, provider: elsewhere}\n" + aBudget, `"elsewhere"`,
 		},
 		"a negative price":               {oneProvider + "model: {name: m, provider: main, prices: {output: -1}}\n" + aBudget, "model.prices cannot be negative"},
+		"an effort it does not know":     {oneProvider + "model: {name: m, provider: main, effort: lots}\n" + aBudget, `model.effort is low, medium or high, not "lots"`},
 		"no budget cap":                  {oneProvider + itsModel, "budget.token_cap"},
 		"transcripts with nowhere to go": {oneProvider + itsModel + aBudget + "transcripts: {directory: \" \"}\n", "transcripts.directory is required"},
 		"a negative cap":                 {oneProvider + itsModel + "budget: {token_cap: -5}\n", "budget.token_cap"},

@@ -119,7 +119,8 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 	scout := kit.NewScout(reader, standing, surveyed.Hunks(), found.Excluded, found.MarkedByChange, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:         "scout",
-		Model:           model,
+		Model:           model.Name,
+		Effort:          model.Effort,
 		Charter:         charter.Scout(),
 		Opening:         surveyed.Opening(),
 		Task:            surveyed.Assignment(),

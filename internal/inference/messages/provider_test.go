@@ -475,3 +475,29 @@ func TestComplete_ARequestCancelledByItsCallerIsNotAProviderFailure(t *testing.T
 	assert.False(t, errors.As(err, &failed))
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+func TestComplete_AsksForTheEffortItIsGivenAndLeavesItToTheProviderOtherwise(t *testing.T) {
+	request := inference.Request{
+		Model:           "some-model",
+		Instructions:    instructions,
+		MaxOutputTokens: 4096,
+		Effort:          "medium",
+		Messages:        []inference.Message{{Role: inference.RoleUser, Content: []inference.Block{{Kind: inference.BlockText, Text: "begin"}}}},
+	}
+
+	_, sent := complete(t, request, message(t, answered))
+
+	assert.JSONEq(t, wire(t, sdk.MessageNewParams{
+		Model:        "some-model",
+		MaxTokens:    4096,
+		Thinking:     adaptive(),
+		OutputConfig: sdk.OutputConfigParam{Effort: sdk.OutputConfigEffortMedium},
+		System:       system(),
+		Messages:     []sdk.MessageParam{sdk.NewUserMessage(sdk.NewTextBlock("begin"))},
+	}), wire(t, sent))
+
+	request.Effort = ""
+	_, sent = complete(t, request, message(t, answered))
+
+	assert.NotContains(t, wire(t, sent), "output_config")
+}

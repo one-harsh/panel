@@ -55,6 +55,10 @@ type Model struct {
 	// Optional, unlike every other setting: without prices a review still
 	// runs, and its artifact says its costs are unknown rather than zero.
 	Prices *Prices `yaml:"prices"`
+	// Optional: left out, the model reasons as long as its provider sets by
+	// default, which a model given to long reasoning can spend a persona's
+	// whole budget on.
+	Effort string `yaml:"effort"`
 }
 
 // Per million tokens, in whatever currency the operator pays in.
@@ -154,6 +158,11 @@ func check(loaded Settings) error {
 	}
 	if prices := loaded.Model.Prices; prices != nil && (prices.Fresh < 0 || prices.Stored < 0 || prices.Reused < 0 || prices.Output < 0) {
 		return errors.New("model.prices cannot be negative")
+	}
+	switch loaded.Model.Effort {
+	case "", "low", "medium", "high":
+	default:
+		return fmt.Errorf("model.effort is low, medium or high, not %q", loaded.Model.Effort)
 	}
 	if loaded.Transcripts != nil && strings.TrimSpace(loaded.Transcripts.Directory) == "" {
 		return errors.New("transcripts.directory is required when transcripts are on")
