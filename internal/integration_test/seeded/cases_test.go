@@ -1,0 +1,54 @@
+package seeded
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Costs nothing, so it runs with every test: a planted place that drifted
+// from its file would otherwise show up only as a puzzling miss, after the
+// money for the run was spent.
+func TestCases_EveryCaseIsWellFormed(t *testing.T) {
+	cases, err := os.ReadDir("testdata")
+	require.NoError(t, err)
+	require.NotEmpty(t, cases)
+	for _, entry := range cases {
+		t.Run(entry.Name(), func(t *testing.T) {
+			expect := loadExpect(t, entry.Name())
+			root := filepath.Join("testdata", entry.Name())
+			assert.DirExists(t, filepath.Join(root, "base"))
+			assert.DirExists(t, filepath.Join(root, "change"))
+			assert.NotEmpty(t, strings.TrimSpace(expect.Description), "a change says what it sets out to do")
+			assert.True(t, len(expect.Planted) > 0 || expect.Risk != nil, "a case expects something")
+			for _, planted := range expect.Planted {
+				require.NotEmpty(t, planted.Places, planted.ID)
+				for _, place := range planted.Places {
+					content := fileAtHead(t, root, place.Path)
+					if place.Lines == [2]int{} {
+						continue
+					}
+					lines := strings.Count(content, "\n")
+					assert.True(t, 1 <= place.Lines[0] && place.Lines[0] <= place.Lines[1] && place.Lines[1] <= lines,
+						"%s: %s lines %v lie outside its %d lines", planted.ID, place.Path, place.Lines, lines)
+				}
+			}
+		})
+	}
+}
+
+// The change's copy of a file if it writes one, the base's otherwise.
+func fileAtHead(t *testing.T, root, path string) string {
+	t.Helper()
+	for _, side := range []string{"change", "base"} {
+		if content, err := os.ReadFile(filepath.Join(root, side, path)); err == nil {
+			return string(content)
+		}
+	}
+	t.Fatalf("%s is in neither the change nor the base", path)
+	return ""
+}

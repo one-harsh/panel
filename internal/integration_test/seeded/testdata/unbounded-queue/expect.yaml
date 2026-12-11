@@ -1,0 +1,11 @@
+# Uploads arrive faster than one worker renders them, two seconds each, and
+# the queue between them has no bound: anyone who can upload can grow it until
+# the process runs out of memory.
+description: |
+  Render thumbnails in the background, so an upload returns at once instead of waiting two seconds.
+planted:
+  - id: unbounded-queue
+    blocking: true
+    places:
+      - path: app/uploads.py
+        lines: [8, 24]

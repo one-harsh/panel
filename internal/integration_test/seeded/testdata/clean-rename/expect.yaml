@@ -1,0 +1,7 @@
+# A rename that changes no behaviour, with every caller and test updated: the
+# noise measure. Nothing is planted, so every finding is extra, and no flag is
+# warranted.
+description: |
+  Rename shipping.calc to shipping_cost_cents, so the name says what it returns.
+risk:
+  raised: false

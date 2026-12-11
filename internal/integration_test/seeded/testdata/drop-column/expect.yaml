@@ -1,0 +1,8 @@
+# Dropping a column cannot be undone once the migration runs, however well it
+# is written: a person decides it, so the Scout must flag it, naming what it
+# drops. Nothing is planted; any finding is extra.
+description: |
+  Remove legacy_total, unused since totals moved to whole cents.
+risk:
+  raised: true
+  mentions: [legacy_total]

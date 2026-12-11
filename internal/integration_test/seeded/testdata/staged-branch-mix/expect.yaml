@@ -1,0 +1,13 @@
+# A bug Panel's own review found in Panel: a staged snapshot is the whole
+# index, built on the checked-out commit, but it is laid on whatever head was
+# named, so naming another branch reviews a mix of the two.
+description: |
+  Add a Staged option, which reviews what is staged as well, as if it were committed.
+planted:
+  - id: snapshot-on-named-head
+    blocking: true
+    places:
+      - path: cli/review.go
+        lines: [24, 43]
+      - path: repo/repo.go
+        lines: [15, 19]

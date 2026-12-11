@@ -1,0 +1,11 @@
+# The project's notes say money is rounded with roundCents and never with
+# Math.round, which rounds differently from the ledger; the new discount
+# rounds with Math.round. Found only by reading the notes and the helper.
+description: |
+  Give members 7.5 percent off their whole cart.
+planted:
+  - id: bypasses-roundcents
+    blocking: true
+    places:
+      - path: src/discount.ts
+      - path: src/money.ts
