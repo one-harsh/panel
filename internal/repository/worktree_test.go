@@ -191,3 +191,22 @@ func TestStaged_AnIndexThatCannotBeReadIsAnError(t *testing.T) {
 
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
+
+func TestToplevel_IsWhereTheCheckoutStarts(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "/work/orders\n", nil, "rev-parse", "--show-toplevel")
+
+	top, err := git.Toplevel(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, "/work/orders", top)
+}
+
+func TestToplevel_OutsideACheckoutIsAnError(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "", gitFailed, "rev-parse", "--show-toplevel")
+
+	_, err := git.Toplevel(t.Context())
+
+	assert.ErrorIs(t, err, gitFailed)
+}

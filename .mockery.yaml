@@ -33,3 +33,6 @@ packages:
     interfaces:
       Runner:
       Gate:
+  github.com/one-harsh/panel/internal/frontend/cli:
+    interfaces:
+      Publisher:
