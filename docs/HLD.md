@@ -155,7 +155,7 @@ A change is identified by its repository, its head revision, its target and thei
 
 ## 4.2 Plan and partitions
 
-The Scout's plan states the change's intent as the Scout reads it, its risks, its partitions, and which Specialists examine each partition. For each partition it also carries orientation — the code beyond the diff that the partition depends on — and the Scout's assessment: how the change connects and what to examine, posed as questions, never as conclusions about correctness or safety. Every changed hunk in the plan's scope belongs to a partition, except hunks the rules exclude — generated, vendored or otherwise named by repository or operator rules (7.2). Every mandatory lens (7.2) is assigned to every partition unless the Scout records why it does not apply there; each such skip is listed in the artifact, and rules may forbid skipping on named paths. The plan's scope is the whole change, or on a re-review what 8.1 narrows it to.
+The Scout's plan states the change's intent as the Scout reads it, its risks, its partitions, and which Specialists examine each partition. For each partition it also carries orientation — the code beyond the diff that the partition depends on — and the Scout's assessment: how the change connects and what to examine, posed as questions, never as conclusions about correctness or safety. Every changed hunk in the plan's scope belongs to a partition, except hunks the rules exclude — generated, vendored or otherwise named by repository or operator rules (7.2). A file the change itself marks as generated is not excluded by its mark, since a mark the change writes is a rule it writes for itself (2.3). The Scout may leave it out as the output of a source the change edits and the review examines; each such exclusion raises a risk flag (4.5). Every mandatory lens (7.2) is assigned to every partition unless the Scout records why it does not apply there; each such skip is listed in the artifact, and rules may forbid skipping on named paths. The plan's scope is the whole change, or on a re-review what 8.1 narrows it to.
 
 ## 4.3 Findings
 
@@ -191,11 +191,11 @@ When the author resolves their own thread, the finding stays open; the next revi
 
 ## 4.5 Risk
 
-A risk flag marks a change as needing a person's approval whatever its findings. It carries its reason and its source: a category in the rules — built in, any change to repository rules (2.3) or to Panel's operator configuration where it lives in the repository, and an accepted blocking finding Panel does not concur with (4.4); operator and repository may add more — or the Scout. Every review works out its flags afresh over the whole change, whatever its scope (8.1): the rules mechanically, the Scout as it plans. None is carried between reviews: a rule's flag goes when its cause does, and the Scout's stands only while the Scout raises it. No other persona raises one, and none removes one.
+A risk flag marks a change as needing a person's approval whatever its findings. It carries its reason and its source: a category in the rules — built in, any change to repository rules (2.3) or to Panel's operator configuration where it lives in the repository, an accepted blocking finding Panel does not concur with (4.4), and a file the Scout left out as generated (4.2); operator and repository may add more — or the Scout. Every review works out its flags afresh over the whole change, whatever its scope (8.1): the rules mechanically, the Scout as it plans. None is carried between reviews: a rule's flag goes when its cause does, and the Scout's stands only while the Scout raises it. No other persona raises one, and none removes one.
 
 ## 4.6 Coverage
 
-Coverage is complete when every planned assignment finished within budget, every changed hunk in the plan's scope (4.2) was read by at least one Specialist assigned to it, every mandatory lens examined each partition or was skipped there with a recorded reason, and no claim was refused as a finding (4.3). Whatever falls short is listed with its reason. Hunks excluded by rule are outside coverage, not short of it.
+Coverage is complete when every planned assignment finished within budget, every changed hunk in the plan's scope (4.2) was read by at least one Specialist assigned to it, every mandatory lens examined each partition or was skipped there with a recorded reason, and no claim was refused as a finding (4.3). Whatever falls short is listed with its reason. Excluded hunks (4.2) are outside coverage, not short of it.
 
 ## 4.7 Verdict
 
