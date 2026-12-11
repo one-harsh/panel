@@ -321,7 +321,7 @@ Who may converse with Panel is an operator setting per repository: anyone, repos
 
 ## 9.1 What a review shows
 
-The Herald publishes a review's summary, each finding on a thread of its own, and the actions the verdict calls for that are enabled for the repository (7.4). A finding anchored to lines or a file has its thread there; a finding about the change as a whole, or one the surface cannot anchor, has its thread beside the summary, which lists the findings and never holds the only copy of one. Everything a review shows is rendered by code from its artifact.
+The Herald publishes a review's summary, each finding on a thread of its own, and the actions the verdict calls for that are enabled for the repository (7.4). A finding anchored to lines or a file has its thread there; a finding about the change as a whole, or one the surface cannot anchor, has its thread beside the summary, which never holds the only copy of one. Everything a review shows is rendered by code from its artifact.
 
 ## 9.2 Surfaces declare what they support
 

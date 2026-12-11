@@ -49,8 +49,8 @@ var outcomes = map[review.Outcome]string{
 // Everything shown is rendered from the artifact, for the people reading the
 // review rather than as a copy of it: identifiers, every lens's own wording of
 // a merged finding and usage per persona stay in the artifact. The summary
-// names every finding but never holds the only copy of one: each also has its
-// thread.
+// accounts for every finding but never holds the only copy of one: each also
+// has its thread.
 // What Panel reads is data, so every word a model or a file wrote is shown as
 // text and can never become the report's own structure, such as a verdict.
 func compose(artifact review.Artifact) surface.Publication {
@@ -127,9 +127,9 @@ func tagged(label string) string {
 	return " · " + label
 }
 
-// What blocks is said in full, with where it is. The rest are counted, since
-// each has its thread, and only those a reader triages apart are named, by
-// file: a reader looking for what matters is not made to read every place.
+// A reader looking for what blocks is not made to read every place: an
+// advisory finding is counted, since its thread says the rest, and named only
+// when it is triaged apart, as security is.
 func listFindings(b *strings.Builder, findings []review.Finding) {
 	b.WriteString("## Findings\n\n")
 	if len(findings) == 0 {
@@ -137,7 +137,8 @@ func listFindings(b *strings.Builder, findings []review.Finding) {
 		return
 	}
 	advisories := 0
-	var named []string
+	var files []string
+	wholeChange := false
 	for _, finding := range findings {
 		if finding.Severity == review.SeverityBlocking {
 			fmt.Fprintf(b, "- **Blocking**%s · %s: %s\n", tagged(labelsOf(finding)),
@@ -145,10 +146,12 @@ func listFindings(b *strings.Builder, findings []review.Finding) {
 			continue
 		}
 		advisories++
-		if labelsOf(finding) != "" {
-			if file := fileOf(finding.Anchor); !slices.Contains(named, file) {
-				named = append(named, file)
-			}
+		switch {
+		case labelsOf(finding) == "":
+		case finding.Anchor.Path == "":
+			wholeChange = true
+		case !slices.Contains(files, surface.Code(finding.Anchor.Path)):
+			files = append(files, surface.Code(finding.Anchor.Path))
 		}
 	}
 	if advisories == 0 {
@@ -163,17 +166,17 @@ func listFindings(b *strings.Builder, findings []review.Finding) {
 	} else {
 		fmt.Fprintf(b, "%d advisory findings, each in its own thread.", advisories)
 	}
-	if len(named) > 0 {
-		fmt.Fprintf(b, " Security among them: %s.", strings.Join(named, ", "))
+	var where []string
+	if len(files) > 0 {
+		where = append(where, "in "+strings.Join(files, ", "))
+	}
+	if wholeChange {
+		where = append(where, "on the change as a whole")
+	}
+	if len(where) > 0 {
+		fmt.Fprintf(b, " Security among them: %s.", strings.Join(where, ", and "))
 	}
 	b.WriteString("\n\n")
-}
-
-func fileOf(anchor review.Anchor) string {
-	if anchor.Path == "" {
-		return surface.Place(anchor)
-	}
-	return surface.Code(anchor.Path)
 }
 
 func listRisks(b *strings.Builder, risks []review.RiskFlag) {
@@ -193,8 +196,7 @@ func listRisks(b *strings.Builder, risks []review.RiskFlag) {
 }
 
 // Said as what was not examined rather than which persona fell short: a
-// reader needs to know where problems could still be. Files short for the
-// same reason are named together.
+// reader needs to know where problems could still be.
 func listShortfalls(b *strings.Builder, shortfalls []review.Shortfall) {
 	b.WriteString("## Coverage\n\n")
 	if len(shortfalls) == 0 {
@@ -204,20 +206,28 @@ func listShortfalls(b *strings.Builder, shortfalls []review.Shortfall) {
 	var reasons, others []string
 	files := map[string][]string{}
 	for _, shortfall := range shortfalls {
+		// A shortfall can carry whatever a persona declared, nothing included,
+		// and a gap in coverage is never shown without saying why.
+		reason := strings.TrimSpace(shortfall.Reason)
 		switch {
 		case shortfall.Claim != "":
 			others = append(others, fmt.Sprintf("A finding was set aside, as it cited code that was not read: “%s”", surface.Inline(shortfall.Claim)))
 		case len(shortfall.Hunks) > 0:
-			if !slices.Contains(reasons, shortfall.Reason) {
-				reasons = append(reasons, shortfall.Reason)
+			if reason == "" {
+				reason = "it did not finish"
+			}
+			if !slices.Contains(reasons, reason) {
+				reasons = append(reasons, reason)
 			}
 			for _, hunk := range shortfall.Hunks {
-				if file := surface.Code(hunk.Path); !slices.Contains(files[shortfall.Reason], file) {
-					files[shortfall.Reason] = append(files[shortfall.Reason], file)
+				if file := surface.Code(hunk.Path); !slices.Contains(files[reason], file) {
+					files[reason] = append(files[reason], file)
 				}
 			}
+		case reason == "":
+			others = append(others, "Part of the review did not finish")
 		default:
-			others = append(others, surface.Inline(capitalized(shortfall.Reason)))
+			others = append(others, surface.Inline(capitalized(reason)))
 		}
 	}
 	for _, reason := range reasons {
@@ -230,9 +240,6 @@ func listShortfalls(b *strings.Builder, shortfalls []review.Shortfall) {
 }
 
 func capitalized(text string) string {
-	if text == "" {
-		return text
-	}
 	first, size := utf8.DecodeRuneInString(text)
 	return string(unicode.ToUpper(first)) + text[size:]
 }

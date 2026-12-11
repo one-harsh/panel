@@ -35,9 +35,8 @@ func (m *Markdown) Publish(_ context.Context, publication surface.Publication) e
 func Document(publication surface.Publication) string {
 	var b strings.Builder
 	b.WriteString(publication.Summary)
-	// Laid out in one document, what blocks comes first under its own heading,
-	// so it is never found among the advisories. Anything not blocking is
-	// advisory, so no thread is left out of both.
+	// In one document, what blocks is never found among the advisories.
+	// Nothing is silently lost: a thread that is not blocking is advisory.
 	var blocking, advisory []surface.Thread
 	for _, thread := range publication.Threads {
 		if thread.Severity == review.SeverityBlocking {

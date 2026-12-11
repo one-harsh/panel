@@ -21,15 +21,23 @@ var publication = surface.Publication{
 	},
 }
 
-// Whatever order the threads come in, what blocks is first under its own
-// heading, and a thread of no known severity is still shown, as advisory.
-func TestDocument_TheSummaryThenEachThreadUnderItsPlaceWhatBlocksFirst(t *testing.T) {
+func TestDocument_TheSummaryThenEachThreadUnderItsPlaceWhatBlocksFirstAndNoneLeftOut(t *testing.T) {
 	assert.Equal(t, "# Blocked\n\nOne unrounded amount.\n\n## Blocking (1)\n"+
 		"\n### `app/orders.py:2–3`\n\n**Problem.** Not rounded.\n"+
 		"\n\n## Advisory (2)\n"+
 		"\n### `the change as a whole`\n\n**Problem.** Y is untested.\n"+
 		"\n### `app/x.py`\n\n**Problem.** Z is untested.\n\n", Document(publication))
 	assert.Equal(t, "# Approvable\n", Document(surface.Publication{Summary: "# Approvable"}))
+}
+
+func TestDocument_AGroupWithNoThreadsHasNoHeading(t *testing.T) {
+	blocking, advisory := publication.Threads[1], publication.Threads[0]
+
+	onlyBlocking := Document(surface.Publication{Summary: "# Blocked", Threads: []surface.Thread{blocking}})
+	onlyAdvisory := Document(surface.Publication{Summary: "# Approvable, with advisories", Threads: []surface.Thread{advisory}})
+
+	assert.Equal(t, "# Blocked\n\n## Blocking (1)\n\n### `app/orders.py:2–3`\n\n**Problem.** Not rounded.\n\n", onlyBlocking)
+	assert.Equal(t, "# Approvable, with advisories\n\n## Advisory (1)\n\n### `the change as a whole`\n\n**Problem.** Y is untested.\n\n", onlyAdvisory)
 }
 
 func TestDocument_NothingInItCanDriveAReadersTerminal(t *testing.T) {

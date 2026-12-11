@@ -113,8 +113,6 @@ func TestPublish_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
 	assert.True(t, strings.HasSuffix(published(t, a).Summary, "Reviewed in 7.2 minutes, at an estimated cost of 0.01."))
 }
 
-// Security is named wherever a security lens raised the finding, even one
-// merged under another lens; no other lens is named.
 func TestPublish_EachFindingHasItsThreadBlockingFirstNamingOnlySecurity(t *testing.T) {
 	threads := published(t, artifact()).Threads
 
@@ -128,7 +126,6 @@ func TestPublish_EachFindingHasItsThreadBlockingFirstNamingOnlySecurity(t *testi
 	assert.True(t, strings.HasPrefix(threads[1].Body, "**Advisory**\n\n"))
 }
 
-// Advisories are counted; only security ones are named, by file alone.
 func TestPublish_AdvisoriesAreCountedAndOnlySecurityOnesNamedByFile(t *testing.T) {
 	a := artifact()
 	leak := review.Finding{
@@ -136,13 +133,46 @@ func TestPublish_AdvisoriesAreCountedAndOnlySecurityOnesNamedByFile(t *testing.T
 		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/auth.py", StartLine: 4, EndLine: 6},
 		Substance: review.Substance{Problem: "The token is logged.", Impact: "Logs hold it.", Remedy: "Drop it."},
 	}
-	a.Findings = append(a.Findings, leak, leak)
+	elsewhere := leak
+	elsewhere.Anchor = review.Anchor{Kind: review.AnchorFile, Path: "app/session.py"}
+	everywhere := leak
+	everywhere.Anchor = review.Anchor{Kind: review.AnchorChange}
+	a.Findings = append(a.Findings, leak, leak, elsewhere, everywhere)
 
 	summary := published(t, a).Summary
 
-	assert.Contains(t, summary, "3 advisory findings, each in its own thread. Security among them: `app/auth.py`.\n")
+	assert.Contains(t, summary, "5 advisory findings, each in its own thread. "+
+		"Security among them: in `app/auth.py`, `app/session.py`, and on the change as a whole.\n")
 	assert.NotContains(t, summary, "app/auth.py:4")
 	assert.NotContains(t, summary, "The token is logged")
+}
+
+func TestPublish_AReviewWithOnlyOneSeverityStillReadsAsSections(t *testing.T) {
+	for name, tc := range map[string]struct {
+		findings []review.Finding
+		section  string
+	}{
+		"only blocking": {[]review.Finding{merged}, "## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n## Risks"},
+		"only advisory": {[]review.Finding{advisory}, "## Findings\n\n1 advisory finding, in its own thread.\n\n## Risks"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := artifact()
+			a.Findings = tc.findings
+
+			assert.Contains(t, published(t, a).Summary, tc.section)
+		})
+	}
+}
+
+func TestPublish_AGapInCoverageAlwaysSaysWhy(t *testing.T) {
+	a := artifact()
+	a.Coverage.Shortfalls = []review.Shortfall{
+		{Partition: "p1", Lens: review.LensCorrectness, Hunks: []review.Hunk{{Path: "app/orders.py", NewStart: 1, NewLines: 3}}},
+		{Reason: "  "},
+	}
+
+	assert.Contains(t, published(t, a).Summary,
+		"## Coverage\n\n- Not fully examined, as it did not finish: `app/orders.py`\n- Part of the review did not finish\n\n")
 }
 
 func TestPublish_ACleanReviewSaysSo(t *testing.T) {
