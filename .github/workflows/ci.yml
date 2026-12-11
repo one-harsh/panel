@@ -23,9 +23,20 @@ jobs:
           # A pull request's HEAD is GitHub's merge of it, so its deepest
           # commit sits one below its commit count; a push is bounded at 50.
           fetch-depth: ${{ github.event_name == 'pull_request' && github.event.pull_request.commits || 50 }}
+      # The checkout keeps no credential, so this one fetch is given the job's
+      # read-only token through git's environment: never on a command line,
+      # and never in the configuration later steps read. GitHub masks the
+      # token in logs but not a value made from it, so the header is masked
+      # before anything can print it.
       - name: Make the pull request's base available
         if: github.event_name == 'pull_request'
-        run: git fetch --deepen=1
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$header"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$header" \
+            git fetch --deepen=1
       - uses: arduino/setup-task@v2
         with:
           version: 3.x
