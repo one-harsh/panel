@@ -13,17 +13,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  dco:
+    name: dco
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # A pull request's HEAD is GitHub's merge of it, so its deepest
+          # commit sits one below its commit count; a push is bounded at 50.
+          fetch-depth: ${{ github.event_name == 'pull_request' && github.event.pull_request.commits || 50 }}
+      - name: Make the pull request's base available
+        if: github.event_name == 'pull_request'
+        run: git fetch --deepen=1
+      - uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: task dco:check
+        env:
+          DCO_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          DCO_EXEMPT_WEBFLOW: ${{ github.event_name == 'push' && '1' || '' }}
+        run: task dco:check
+
   test:
     name: test
     if: ${{ always() }}
-    needs: [unit-test, integration-test]
+    needs: [dco, unit-test, integration-test]
     runs-on: ubuntu-latest
     steps:
       - name: Require all test lanes to pass
         env:
+          DCO_RESULT: ${{ needs.dco.result }}
           UNIT_RESULT: ${{ needs.unit-test.result }}
           INTEGRATION_RESULT: ${{ needs.integration-test.result }}
         run: |
+          test "$DCO_RESULT" = success
           test "$UNIT_RESULT" = success
           test "$INTEGRATION_RESULT" = success
 

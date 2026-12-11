@@ -12,7 +12,7 @@ Whether a change may be approved is decided by rules over the findings, never by
 
 ## Status
 
-Early. Panel reviews a branch in a local checkout and prints the review in the terminal. It does not yet read a repository's own review rules, review a change again, or publish to a code host.
+Early. Panel reviews a branch in a local checkout and prints the review in the terminal. It does not yet read a repository's own review rules, review a change again, or publish to a code host. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
 
 | Piece | State |
 |---|---|
@@ -128,3 +128,11 @@ transcripts:
 The credential itself is never written in the file. There are no defaults: a missing or malformed setting is an error.
 
 Two sections are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone.
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Licence
+
+[Apache License 2.0](LICENSE).
