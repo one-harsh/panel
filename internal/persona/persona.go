@@ -59,6 +59,9 @@ type Assignment struct {
 	Task            string
 	MaxOutputTokens int
 	Budget          Budget
+	// Called once, when the first answer arrives: by then the opening is
+	// stored, so personas sharing it can start and reuse it.
+	Answered func()
 }
 
 func (a Assignment) check() error {
@@ -197,6 +200,9 @@ func (r *run) loop(ctx context.Context) (Result, error) {
 			return r.shortfall("its model request failed: " + err.Error()), nil
 		}
 		r.charge(response.Usage)
+		if r.result.Turns == 1 && r.assignment.Answered != nil {
+			r.assignment.Answered()
+		}
 		r.record(Entry{Event: EventReceived, Turn: turn, Blocks: blocksOf(response.Content), Stop: response.Stop, Usage: usageOf(response.Usage)})
 
 		switch response.Stop {

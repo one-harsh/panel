@@ -20,6 +20,7 @@ providers:
 model:
   name: some-model
   provider: main
+  prices: {fresh: 3, stored: 3.75, reused: 0.3, output: 15}
 budget:
   token_cap: 400000
 `
@@ -70,7 +71,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	loaded, err := Load("panel.yaml", source)
 
 	require.NoError(t, err)
-	assert.Equal(t, Model{Name: "some-model", Provider: "main"}, loaded.Model)
+	assert.Equal(t, Model{Name: "some-model", Provider: "main", Prices: &Prices{Fresh: 3, Stored: 3.75, Reused: 0.3, Output: 15}}, loaded.Model)
 	assert.Equal(t, 400000, loaded.Budget.TokenCap)
 	provider := loaded.Providers["main"]
 	assert.Equal(t, APIMessages, provider.API)
@@ -144,8 +145,9 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"a model on a provider nobody declared": {
 			oneProvider + "model: {name: m, provider: elsewhere}\n" + aBudget, `"elsewhere"`,
 		},
-		"no budget cap":  {oneProvider + itsModel, "budget.token_cap"},
-		"a negative cap": {oneProvider + itsModel + "budget: {token_cap: -5}\n", "budget.token_cap"},
+		"a negative price": {oneProvider + "model: {name: m, provider: main, prices: {output: -1}}\n" + aBudget, "model.prices cannot be negative"},
+		"no budget cap":    {oneProvider + itsModel, "budget.token_cap"},
+		"a negative cap":   {oneProvider + itsModel + "budget: {token_cap: -5}\n", "budget.token_cap"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

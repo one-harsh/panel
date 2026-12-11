@@ -78,7 +78,7 @@ func TestDecide_EveryCombination(t *testing.T) {
 				coverage.Shortfalls = append(coverage.Shortfalls, aShortfall)
 			}
 
-			verdict := Decide(findings, risks, coverage)
+			verdict := Gate{}.Decide(findings, risks, coverage)
 
 			assert.Equal(t, tc.want.outcome, verdict.Outcome)
 			assert.Equal(t, tc.want.holds, verdict.Holds)
@@ -96,7 +96,7 @@ func TestDecide_ClosedFindingsDoNotCount(t *testing.T) {
 	for _, severity := range []review.Severity{review.SeverityBlocking, review.SeverityAdvisory} {
 		for _, cause := range causes {
 			t.Run(fmt.Sprintf("%s/%s", severity, cause), func(t *testing.T) {
-				verdict := Decide([]review.Finding{closed(severity, cause)}, nil, review.Coverage{})
+				verdict := Gate{}.Decide([]review.Finding{closed(severity, cause)}, nil, review.Coverage{})
 
 				assert.Equal(t, review.OutcomeApprovableClean, verdict.Outcome)
 				assert.Equal(t, []review.Outcome{review.OutcomeApprovableClean}, verdict.Holds)
@@ -111,7 +111,7 @@ func TestDecide_ClosedBlockingBesideOpenAdvisoryIsApprovable(t *testing.T) {
 		open(review.SeverityAdvisory),
 	}
 
-	verdict := Decide(findings, nil, review.Coverage{})
+	verdict := Gate{}.Decide(findings, nil, review.Coverage{})
 
 	assert.Equal(t, review.OutcomeApprovableWithAdvisories, verdict.Outcome)
 }
@@ -132,7 +132,7 @@ func TestDecide_OutcomeLeadsAndShortfallIsNeverApprovable(t *testing.T) {
 					risks = append(risks, aRisk)
 				}
 
-				verdict := Decide(findings, risks, review.Coverage{Shortfalls: []review.Shortfall{aShortfall}})
+				verdict := Gate{}.Decide(findings, risks, review.Coverage{Shortfalls: []review.Shortfall{aShortfall}})
 
 				assert.Equal(t, verdict.Holds[0], verdict.Outcome)
 				assert.Contains(t, verdict.Holds, review.OutcomeIncomplete)

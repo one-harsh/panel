@@ -52,6 +52,17 @@ type Provider struct {
 type Model struct {
 	Name     string `yaml:"name"`
 	Provider string `yaml:"provider"`
+	// Optional, unlike every other setting: without prices a review still
+	// runs, and its artifact says its costs are unknown rather than zero.
+	Prices *Prices `yaml:"prices"`
+}
+
+// Per million tokens, in whatever currency the operator pays in.
+type Prices struct {
+	Fresh  float64 `yaml:"fresh"`
+	Stored float64 `yaml:"stored"`
+	Reused float64 `yaml:"reused"`
+	Output float64 `yaml:"output"`
 }
 
 type Budget struct {
@@ -133,6 +144,9 @@ func check(loaded Settings) error {
 	}
 	if _, declared := loaded.Providers[loaded.Model.Provider]; !declared {
 		return fmt.Errorf("model.provider names %q, which providers does not declare", loaded.Model.Provider)
+	}
+	if prices := loaded.Model.Prices; prices != nil && (prices.Fresh < 0 || prices.Stored < 0 || prices.Reused < 0 || prices.Output < 0) {
+		return errors.New("model.prices cannot be negative")
 	}
 	if loaded.Budget.TokenCap <= 0 {
 		return errors.New("budget.token_cap must be greater than zero")

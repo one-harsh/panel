@@ -2,7 +2,11 @@ package gate
 
 import "github.com/one-harsh/panel/internal/review"
 
-func Decide(findings []review.Finding, risks []review.RiskFlag, coverage review.Coverage) review.Verdict {
+// A type, so the Convener depends on what decides a verdict, not on this
+// package, and its own tests can stand in for it.
+type Gate struct{}
+
+func (Gate) Decide(findings []review.Finding, risks []review.RiskFlag, coverage review.Coverage) review.Verdict {
 	openBlocking, openAny := false, false
 	for _, finding := range findings {
 		if finding.Closure != nil {

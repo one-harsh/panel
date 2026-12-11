@@ -132,6 +132,7 @@ func TestSubmitPlan_AcceptsAPlanThatPlacesEveryBlockAndNumbersItsPartitions(t *t
 			},
 		},
 		Risks:    []review.RiskFlag{{Source: review.RiskFromScout, Reason: "It drops the orders table."}},
+		LeftOut:  []LeftOut{{Path: "x_pb2.py", Source: "proto/x.proto"}},
 		Finished: true,
 	}, planning.Planned())
 }
@@ -148,6 +149,7 @@ func TestSubmitPlan_AReviewedGeneratedFileIsPlacedLikeAnyOther(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []review.Hunk{newB, newClient}, planning.Planned().Plan.Partitions[1].Hunks)
 	assert.Equal(t, []review.Exclusion{trusted}, planning.Planned().Plan.Excluded)
+	assert.Empty(t, planning.Planned().LeftOut)
 }
 
 func TestSubmitPlan_RefusesAPlanItCannotAcceptAndSaysWhy(t *testing.T) {

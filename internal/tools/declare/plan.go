@@ -20,9 +20,17 @@ import (
 var lenses = []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}
 
 type Planned struct {
-	Plan     review.Plan
-	Risks    []review.RiskFlag
+	Plan  review.Plan
+	Risks []review.RiskFlag
+	// Kept apart from the exclusions, so the rules can flag each one: the
+	// Scout's judgement alone never takes code out of review.
+	LeftOut  []LeftOut
 	Finished bool
+}
+
+type LeftOut struct {
+	Path   string
+	Source string
 }
 
 type Planning struct {
@@ -50,6 +58,7 @@ func (p *Planning) Planned() Planned {
 	planned.Plan.Partitions = slices.Clone(planned.Plan.Partitions)
 	planned.Plan.Excluded = slices.Clone(planned.Plan.Excluded)
 	planned.Risks = slices.Clone(planned.Risks)
+	planned.LeftOut = slices.Clone(planned.LeftOut)
 	return planned
 }
 
@@ -228,12 +237,18 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 		fail("no partition places %s", strings.Join(unplaced, ", "))
 	}
 
+	var leftOut []LeftOut
 	for _, exclusion := range p.marked {
-		if source := excludedBy[exclusion.Hunk.Path]; source != "" {
-			plan.Excluded = append(plan.Excluded, review.Exclusion{
-				Hunk:   exclusion.Hunk,
-				Reason: exclusion.Reason + "; generated from " + source + ", per the Scout",
-			})
+		source := excludedBy[exclusion.Hunk.Path]
+		if source == "" {
+			continue
+		}
+		plan.Excluded = append(plan.Excluded, review.Exclusion{
+			Hunk:   exclusion.Hunk,
+			Reason: exclusion.Reason + "; generated from " + source + ", per the Scout",
+		})
+		if !slices.ContainsFunc(leftOut, func(l LeftOut) bool { return l.Path == exclusion.Hunk.Path }) {
+			leftOut = append(leftOut, LeftOut{Path: exclusion.Hunk.Path, Source: source})
 		}
 	}
 	var risks []review.RiskFlag
@@ -245,7 +260,7 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 		problems = append(problems, overLimits(prose{fmt.Sprintf("risk %d's reason", i+1), risk.Reason, oneSentenceWords})...)
 		risks = append(risks, review.RiskFlag{Source: review.RiskFromScout, Reason: risk.Reason})
 	}
-	return Planned{Plan: plan, Risks: risks, Finished: true}, problems
+	return Planned{Plan: plan, Risks: risks, LeftOut: leftOut, Finished: true}, problems
 }
 
 // Excluding a file the change marked itself needs the source it is generated

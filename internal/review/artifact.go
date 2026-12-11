@@ -14,7 +14,9 @@ type PersonaUsage struct {
 	CachedTokens     int         `json:"cached_tokens"`
 	CacheWriteTokens int         `json:"cache_write_tokens"`
 	OutputTokens     int         `json:"output_tokens"`
-	EstimatedCost    float64     `json:"estimated_cost"`
+	// Absent without the operator's prices, so an unknown cost never reads
+	// as free.
+	EstimatedCost *float64 `json:"estimated_cost,omitempty"`
 	// Milliseconds keep the contract free of any language's duration encoding.
 	DurationMillis int64 `json:"duration_ms"`
 }

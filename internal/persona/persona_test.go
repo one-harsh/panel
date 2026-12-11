@@ -177,6 +177,20 @@ func TestRun_AnswersEachCallAndEndsWhenThePersonaFinishes(t *testing.T) {
 	}, f.requests[1].Messages)
 }
 
+func TestRun_SaysOnceWhenItsFirstAnswerHasArrived(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("a.go contents", nil).Once()
+	f.finishes()
+	f.replies(reply(100, call("c1", "read_file", `{"path":"a.go"}`)), reply(100, call("c2", "finish", `{}`)))
+	answered := 0
+	a := assignment()
+	a.Answered = func() { answered++ }
+
+	f.run(t, a, nil)
+
+	assert.Equal(t, 1, answered)
+}
+
 func TestRun_DeclarationsRunAfterTheReadsOfTheSameReply(t *testing.T) {
 	f := newFixture(t)
 	var mu sync.Mutex

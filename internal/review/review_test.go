@@ -72,3 +72,14 @@ func TestFinding_AMergeCarriesEachMemberWholeOnTheWire(t *testing.T) {
 	assert.JSONEq(t, `{"id":"p1-correctness-1","lens":"correctness","severity":"advisory",`+
 		`"anchor":{"kind":"file","path":"a.py"},"substance":{"problem":"p","impact":"i","remedy":"r"}}`, string(decoded.MergedFrom[0]))
 }
+
+func TestPersonaUsage_AnUnknownCostIsAbsentAndAFreeOneIsZero(t *testing.T) {
+	free := 0.0
+	unknown, err := json.Marshal(PersonaUsage{Persona: "scout"})
+	require.NoError(t, err)
+	zero, err := json.Marshal(PersonaUsage{Persona: "scout", EstimatedCost: &free})
+	require.NoError(t, err)
+
+	assert.NotContains(t, string(unknown), "estimated_cost")
+	assert.Contains(t, string(zero), `"estimated_cost":0`)
+}
