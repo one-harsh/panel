@@ -105,6 +105,10 @@ func changePatch() repository.Patch {
 }
 
 func newReader(t *testing.T, tree map[review.Revision]map[string]string, patch repository.Patch) *repository.MockReader {
+	return newReaderOf(t, tree, patch, []review.Hunk{editOrders, addY, newClient, newTest})
+}
+
+func newReaderOf(t *testing.T, tree map[review.Revision]map[string]string, patch repository.Patch, hunks []review.Hunk) *repository.MockReader {
 	reader := repository.NewMockReader(t)
 	reader.EXPECT().File(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, at review.Revision, path string) ([]byte, error) {
 		if content, ok := tree[at][path]; ok {
@@ -142,7 +146,7 @@ func newReader(t *testing.T, tree map[review.Revision]map[string]string, patch r
 		return entries, nil
 	}).Maybe()
 	reader.EXPECT().Attribute(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(map[string]string{}, nil).Maybe()
-	reader.EXPECT().Hunks(mock.Anything, base, head).Return([]review.Hunk{editOrders, addY, newClient, newTest}, nil).Maybe()
+	reader.EXPECT().Hunks(mock.Anything, base, head).Return(hunks, nil).Maybe()
 	reader.EXPECT().Diff(mock.Anything, base, head, mock.Anything, repository.DiffContext{Lines: tools.ContextLines}).Return(patch, nil).Maybe()
 	return reader
 }

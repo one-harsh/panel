@@ -35,7 +35,10 @@ const (
 	maxAtOnce = 8
 )
 
-var ErrNotPlanned = errors.New("convener: the Scout did not plan the review")
+var (
+	ErrNothingToReview = errors.New("convener: nothing to review")
+	ErrNotPlanned      = errors.New("convener: the Scout did not plan the review")
+)
 
 type Runner interface {
 	Run(ctx context.Context, assignment persona.Assignment, box persona.Toolbox) (persona.Result, error)
@@ -81,6 +84,12 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	if err != nil {
 		return review.Artifact{}, fmt.Errorf("convener: %w", err)
 	}
+	// A head that adds nothing to its target has no change to review, and a
+	// review of nothing would read as a clean one.
+	if len(hunks) == 0 {
+		c.logger.WithContext(ctx).Warn("review not run: the change is empty")
+		return review.Artifact{}, fmt.Errorf("%w: %s adds nothing to %s", ErrNothingToReview, short(standing.Head), standing.Target)
+	}
 	diff, err := c.reader.Diff(ctx, standing.MergeBase, standing.Head, nil, repository.DiffContext{Lines: tools.ContextLines})
 	if err != nil {
 		return review.Artifact{}, fmt.Errorf("convener: %w", err)
@@ -109,11 +118,22 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 		return review.Artifact{}, fmt.Errorf("convener: %w", err)
 	}
 
-	planned, usage, err := c.plan(ctx, standing, surveyed, found)
-	if err != nil {
-		return review.Artifact{}, err
+	// A plan must place a block, so with every hunk excluded by rule there is
+	// no plan for the Scout to make.
+	planned := declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, Excluded: found.Excluded}, Finished: true}
+	var used []spent
+	if len(surveyed.Hunks()) > 0 {
+		var scout spent
+		if planned, scout, err = c.plan(ctx, standing, surveyed, found); err != nil {
+			return review.Artifact{}, err
+		}
+		used = append(used, scout)
 	}
-	left := c.tokenCap - synthesizerTokens - charged(usage.result)
+	charges := 0
+	for _, s := range used {
+		charges += charged(s.result)
+	}
+	left := c.tokenCap - synthesizerTokens - charges
 	examined, err := c.examine(ctx, change, gathered, planned.Plan, left)
 	if err != nil {
 		return review.Artifact{}, err
@@ -138,7 +158,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 		Coverage:     coverage,
 		Verdict:      verdict,
 		Summary:      composed.summary,
-		Usage:        c.priced(append(append([]spent{usage}, examined.usage...), composed.usage...)),
+		Usage:        c.priced(append(append(used, examined.usage...), composed.usage...)),
 		StartedAt:    started,
 		FinishedAt:   finished,
 	}, nil
@@ -222,4 +242,11 @@ func cost(prices *settings.Prices, usage inference.Usage) *float64 {
 	total := (float64(usage.InputTokens)*prices.Fresh + float64(usage.CacheWriteTokens)*prices.Stored +
 		float64(usage.CachedTokens)*prices.Reused + float64(usage.OutputTokens)*prices.Output) / 1e6
 	return &total
+}
+
+func short(revision review.Revision) string {
+	if len(revision) > 12 {
+		return string(revision[:12])
+	}
+	return string(revision)
 }

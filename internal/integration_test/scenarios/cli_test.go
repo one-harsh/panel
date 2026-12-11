@@ -258,3 +258,18 @@ func TestCommand_SettingsThatAreMissingOrDoNotLoadAreMisuse(t *testing.T) {
 		})
 	}
 }
+
+// The first thing a new user tries: a review on the target itself.
+func TestCommand_ABranchWithNothingAheadOfItsTargetIsNotReviewed(t *testing.T) {
+	fixture := featureBranch(t)
+	fixture.Git("checkout", "--quiet", "main")
+	settingsPath, _ := operatorSettings(t)
+	t.Chdir(fixture.Dir)
+	var stderr bytes.Buffer
+
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath}, &bytes.Buffer{}, &stderr,
+		wired(inference.NewMockProvider(t), surface.NewMockSurface(t)))
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr.String(), "panel: convener: nothing to review: "+fixture.Git("rev-parse", "main")[:12]+" adds nothing to main")
+}
