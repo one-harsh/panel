@@ -104,6 +104,10 @@ func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *t
 	assert.Equal(t, fixture.Git("rev-parse", "main"), string(artifact.Change.Standing.MergeBase))
 	assert.Equal(t, "Name the amount\n\nSo the total reads plainly.", artifact.Change.Description)
 	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
+	require.NotEmpty(t, artifact.Findings)
+	for _, finding := range artifact.Findings {
+		assert.NotContains(t, report, string(finding.ID), "an identifier is Panel's bookkeeping, not the reader's")
+	}
 
 	entries, err := os.ReadDir(transcripts)
 	require.NoError(t, err)

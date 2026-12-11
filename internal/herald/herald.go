@@ -33,11 +33,6 @@ func (h *Herald) Publish(ctx context.Context, artifact review.Artifact) error {
 	return nil
 }
 
-var severities = map[review.Severity]string{
-	review.SeverityBlocking: "Blocking",
-	review.SeverityAdvisory: "Advisory",
-}
-
 var outcomes = map[review.Outcome]string{
 	review.OutcomeBlocked:                  "Blocked",
 	review.OutcomeNeedsPerson:              "Needs a person",
@@ -118,6 +113,16 @@ func labelsOf(finding review.Finding) string {
 		}
 	}
 	return strings.Join(labels, ", ")
+}
+
+// The same rule the summary counts by and the layout groups by: whatever is
+// not blocking is advisory, so a thread is never labelled one way and counted
+// another.
+func severityOf(finding review.Finding) string {
+	if finding.Severity == review.SeverityBlocking {
+		return "Blocking"
+	}
+	return "Advisory"
 }
 
 func tagged(label string) string {
@@ -286,7 +291,7 @@ func duration(d time.Duration) string {
 
 func thread(finding review.Finding) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**%s**%s\n\n", severities[finding.Severity], tagged(labelsOf(finding)))
+	fmt.Fprintf(&b, "**%s**%s\n\n", severityOf(finding), tagged(labelsOf(finding)))
 	fmt.Fprintf(&b, "**Problem.** %s\n\n**Impact.** %s\n\n**Remedy.** %s\n", surface.Inline(finding.Substance.Problem),
 		surface.Inline(finding.Substance.Impact), surface.Inline(finding.Substance.Remedy))
 	if proposal := strings.TrimRight(surface.Literal(finding.Substance.Proposal), "\n"); proposal != "" {
