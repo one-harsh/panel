@@ -47,6 +47,21 @@ func NewScout(reader repository.Reader, standing review.Standing, hunks map[stri
 	}
 }
 
+type Synthesizer struct {
+	Box       *tools.Box
+	Synthesis *declare.Synthesis
+}
+
+// The Synthesizer reads no code: it works from the findings alone, so it can
+// only compose what the Specialists found, never add to it.
+func NewSynthesizer(findings []review.Finding, logger *logging.Logger) Synthesizer {
+	synthesis := declare.NewSynthesis(findings, logger)
+	return Synthesizer{
+		Box:       tools.NewBox([]tools.Tool{synthesis.SubmitReview()}, synthesis.Finished),
+		Synthesis: synthesis,
+	}
+}
+
 // Every lens on a partition shares one opening, and tool definitions are sent
 // ahead of it, so every lens is given the same list, in the same order.
 func NewSpecialist(reader repository.Reader, change review.Change, lens review.Lens, partition review.PartitionID, logger *logging.Logger) Specialist {

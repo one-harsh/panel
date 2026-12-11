@@ -83,3 +83,19 @@ func TestScout_ReadsWithTheLensesToolsAndDeclaresOnlyAPlan(t *testing.T) {
 	assert.True(t, scout.Box.Finished())
 	assert.Len(t, scout.Planning.Planned().Plan.Partitions, 1)
 }
+
+func TestSynthesizer_HasOnlyItsDeclarationAndSubmittingEndsIt(t *testing.T) {
+	synthesizer := NewSynthesizer([]review.Finding{{ID: "p1-tests-1", Lens: review.LensTests, Anchor: review.Anchor{Kind: review.AnchorChange}}}, logging.Nop())
+
+	var names []string
+	for _, definition := range synthesizer.Box.Definitions() {
+		names = append(names, definition.Name)
+	}
+	assert.Equal(t, []string{"submit_review"}, names)
+
+	assert.False(t, synthesizer.Box.Finished())
+	_, err := synthesizer.Box.Run(t.Context(), "submit_review", json.RawMessage(`{"summary":"One test gap."}`))
+	require.NoError(t, err)
+	assert.True(t, synthesizer.Box.Finished())
+	assert.Len(t, synthesizer.Synthesis.Reviewed().Findings, 1)
+}

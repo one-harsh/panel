@@ -35,6 +35,14 @@ func TestScout_FramesTheRoleThenGivesTheScouts(t *testing.T) {
 	assert.NotContains(t, text, "## Your role: a Specialist")
 }
 
+func TestSynthesizer_FramesTheRoleThenGivesTheSynthesizers(t *testing.T) {
+	text := Synthesizer().String()
+
+	assert.Zero(t, strings.Index(text, "# Panel"))
+	assert.Positive(t, strings.Index(text, "## Your role: the Synthesizer"))
+	assert.NotContains(t, text, "## Your role: the Scout")
+}
+
 func TestMust_AMissingCharterStopsPanel(t *testing.T) {
 	assert.Panics(t, func() { must(instruction.Embedded(embed.FS{}, "missing.md")) })
 }
