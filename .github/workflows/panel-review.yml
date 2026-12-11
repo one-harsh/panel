@@ -1,0 +1,128 @@
+# Panel reviews its own pull requests.
+#
+# Nothing from the pull request is ever built, run or tested here. This
+# workflow, its settings and the Panel binary all come from the default branch,
+# with the model's credential in reach; the pull request's commits are fetched
+# only as git objects for Panel to read. That keeps a change from altering its
+# own review, and the credential out of reach of code nobody has reviewed.
+#
+# HLD-Deviation (a code host is reached only through its adapter): until there
+# is a GitHub adapter, this workflow reads the pull request and posts its
+# review with gh, and posts without checking that the change still stands.
+name: panel review
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    name: review
+    # On its own for a pull request out of draft by the repository's owner, a
+    # member or a collaborator; otherwise only when one of them comments /panel
+    # alone on the comment's first line, so opening pull requests never spends
+    # the model budget.
+    if: >-
+      (github.event_name == 'pull_request_target'
+        && !github.event.pull_request.draft
+        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association))
+      || (github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+        && (github.event.comment.body == '/panel'
+          || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\n"')))
+          || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\r\n"')))))
+    # On the job, not the workflow: every comment starts a run, and a run that
+    # joined the group before its condition skipped it would cancel a review.
+    # Asking again cancels the review it replaces.
+    concurrency:
+      group: panel-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          # The merge base can lie anywhere in the target's history.
+          fetch-depth: 0
+
+      - name: Fetch the pull request as objects to read
+        run: |
+          git fetch --no-tags origin "+refs/pull/$NUMBER/head:refs/panel/head"
+          # Panel reads the repository without the token that fetched it.
+          git config --local --unset-all http.https://github.com/.extraheader || true
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build Panel from the default branch
+        run: go build -o "$RUNNER_TEMP/panel" ./cmd/panel
+
+      # The token that writes to pull requests reaches only the steps that call
+      # gh, never Panel, which reads what the pull request holds.
+      - name: Read the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body,baseRefName > "$RUNNER_TEMP/pull-request.json"
+          jq -r '.title + "\n\n" + .body' "$RUNNER_TEMP/pull-request.json" > "$RUNNER_TEMP/description.md"
+
+      - name: Review
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          "$RUNNER_TEMP/panel" review "$(git rev-parse refs/panel/head)" \
+            --target "origin/$(jq -r .baseRefName "$RUNNER_TEMP/pull-request.json")" \
+            --description "$RUNNER_TEMP/description.md" \
+            --settings .github/panel.yaml \
+            --artifact "$RUNNER_TEMP/review.json" \
+            --report "$RUNNER_TEMP/review.md"
+
+      # Kept before posting, so a review that cannot be posted is not lost.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panel-review
+          path: |
+            ${{ runner.temp }}/review.json
+            ${{ runner.temp }}/review.md
+
+      # The comment names the commit reviewed, since the pull request may have
+      # moved on while it ran. A review longer than a comment can hold keeps
+      # its verdict and points to the run that holds it whole. Asking again
+      # updates the review's own comment, found by its marker among this
+      # workflow's comments; a failure to read them fails the step rather than
+      # posting a second.
+      - name: Post the review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          marker='<!-- panel review -->'
+          if [ "$(jq -Rs length "$RUNNER_TEMP/review.md")" -le 60000 ]; then
+            cp "$RUNNER_TEMP/review.md" "$RUNNER_TEMP/comment.md"
+          else
+            { head -n 1 "$RUNNER_TEMP/review.md"
+              printf '\nThe review is too long for a comment. It is attached to [its run](%s).\n' \
+                "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            } > "$RUNNER_TEMP/comment.md"
+          fi
+          printf '\nReviewed at %s.\n%s\n' "$(git rev-parse refs/panel/head)" "$marker" >> "$RUNNER_TEMP/comment.md"
+          jq -n --rawfile body "$RUNNER_TEMP/comment.md" '{body: $body}' > "$RUNNER_TEMP/comment.json"
+          comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
+          existing=$(printf '%s\n' "$comments" | tail -n 1)
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" --input "$RUNNER_TEMP/comment.json" > /dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --input "$RUNNER_TEMP/comment.json" > /dev/null
+          fi

@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/glamour"
 
 	"github.com/one-harsh/panel/internal/surface"
+	"github.com/one-harsh/panel/internal/surface/markdown"
 )
 
 const wrapAt = 100
@@ -31,15 +32,6 @@ func (t *Terminal) Capabilities() surface.Capabilities {
 }
 
 func (t *Terminal) Publish(_ context.Context, publication surface.Publication) error {
-	var b strings.Builder
-	b.WriteString(publication.Summary)
-	if len(publication.Threads) > 0 {
-		b.WriteString("\n\n## Threads\n")
-	}
-	for _, thread := range publication.Threads {
-		fmt.Fprintf(&b, "\n### %s\n\n%s\n", surface.Code(surface.Place(thread.Anchor)), thread.Body)
-	}
-
 	style := glamour.WithStandardStyle("notty")
 	if t.styled {
 		style = glamour.WithAutoStyle()
@@ -48,10 +40,10 @@ func (t *Terminal) Publish(_ context.Context, publication surface.Publication) e
 	if err != nil {
 		return fmt.Errorf("terminal: %w", err)
 	}
-	// Whatever reaches it, a terminal is never driven by the text of a review:
-	// no control character, and no numeric reference a renderer would decode
-	// into one.
-	rendered, err := renderer.Render(strings.ReplaceAll(surface.Literal(b.String()), "&#", "&amp;#"))
+	// A terminal renderer decodes numeric references, even in code, so one
+	// would otherwise hand the terminal a control character. Elsewhere a
+	// proposal's code is shown as written.
+	rendered, err := renderer.Render(strings.ReplaceAll(markdown.Document(publication), "&#", "&amp;#"))
 	if err != nil {
 		return fmt.Errorf("terminal: %w", err)
 	}

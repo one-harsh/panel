@@ -1,0 +1,61 @@
+package markdown
+
+import (
+	"bytes"
+	"os"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/surface"
+)
+
+var publication = surface.Publication{
+	Summary: "# Blocked\n\nOne unrounded amount.",
+	Threads: []surface.Thread{
+		{Finding: "p1-correctness-1", Anchor: review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3}, Body: "**Problem.** Not rounded."},
+		{Finding: "p2-tests-1", Anchor: review.Anchor{Kind: review.AnchorChange}, Body: "**Problem.** Y is untested."},
+	},
+}
+
+func TestDocument_TheSummaryThenEachThreadUnderItsPlace(t *testing.T) {
+	assert.Equal(t, "# Blocked\n\nOne unrounded amount.\n\n## Threads\n"+
+		"\n### `app/orders.py:2–3`\n\n**Problem.** Not rounded.\n"+
+		"\n### `the change as a whole`\n\n**Problem.** Y is untested.\n\n", Document(publication))
+	assert.Equal(t, "# Approvable\n", Document(surface.Publication{Summary: "# Approvable"}))
+}
+
+func TestDocument_NothingInItCanDriveAReadersTerminal(t *testing.T) {
+	document := Document(surface.Publication{Summary: "# Blocked\n\nx\x1b[2J \u009b31m\x07 y"})
+
+	assert.NotContains(t, document, "\x1b")
+	assert.NotContains(t, document, "\x07")
+	assert.NotContains(t, document, "\u009b")
+}
+
+func TestDocument_AProposalsCodeIsKeptAsWritten(t *testing.T) {
+	proposal := "```html\n<p>Fish &#38; chips</p>\n```"
+
+	document := Document(surface.Publication{Summary: "# Blocked", Threads: []surface.Thread{{Anchor: review.Anchor{Kind: review.AnchorChange}, Body: proposal}}})
+
+	assert.Contains(t, document, proposal)
+}
+
+func TestPublish_WritesTheDocument(t *testing.T) {
+	var out bytes.Buffer
+
+	require.NoError(t, New(&out).Publish(t.Context(), publication))
+
+	assert.Equal(t, Document(publication), out.String())
+	assert.Equal(t, surface.Capabilities{}, New(&out).Capabilities())
+}
+
+func TestPublish_AWriterThatFailsIsAnError(t *testing.T) {
+	closed, err := os.CreateTemp(t.TempDir(), "report")
+	require.NoError(t, err)
+	require.NoError(t, closed.Close())
+
+	assert.ErrorIs(t, New(closed).Publish(t.Context(), publication), os.ErrClosed)
+}

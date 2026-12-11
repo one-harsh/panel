@@ -26,6 +26,7 @@ type options struct {
 	staged      bool
 	description string
 	artifact    string
+	report      string
 }
 
 // A review from the command line is of the commit its head names when it
@@ -126,8 +127,8 @@ func describe(ctx context.Context, reader repository.Reader, mergeBase, head rev
 // The artifact is written before anything is published, so a file that
 // cannot be written leaves nothing behind that reads as a finished review.
 // It quotes the change and what was found in it, so like the transcript it is
-// its owner's alone.
-func finish(ctx context.Context, reader repository.Reader, publisher Publisher, artifact review.Artifact, p prepared, o options, transcript string, out io.Writer) error {
+// created readable by its owner alone.
+func finish(ctx context.Context, reader repository.Reader, publishers []Publisher, artifact review.Artifact, p prepared, o options, transcript string, out io.Writer) error {
 	if o.artifact != "" {
 		encoded, err := json.MarshalIndent(artifact, "", "  ")
 		if err != nil {
@@ -137,8 +138,10 @@ func finish(ctx context.Context, reader repository.Reader, publisher Publisher, 
 			return fmt.Errorf("the artifact: %w", err)
 		}
 	}
-	if err := publisher.Publish(ctx, artifact); err != nil {
-		return err
+	for _, publisher := range publishers {
+		if err := publisher.Publish(ctx, artifact); err != nil {
+			return err
+		}
 	}
 	// A review of a commit since left behind is still a correct review of
 	// that commit; it says which one, rather than being thrown away.
@@ -160,4 +163,16 @@ func short(revision review.Revision) string {
 
 func transcriptName(started time.Time, head review.Revision) string {
 	return started.UTC().Format("20060102T150405Z") + "-" + short(head) + ".jsonl"
+}
+
+// Written only once there is a review to write, so a review that could not be
+// done leaves no report behind; like the artifact, it is created readable by
+// its owner alone.
+type reportFile struct{ path string }
+
+func (r reportFile) Write(document []byte) (int, error) {
+	if err := os.WriteFile(r.path, document, 0o600); err != nil {
+		return 0, fmt.Errorf("the report: %w", err)
+	}
+	return len(document), nil
 }

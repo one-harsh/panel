@@ -80,15 +80,19 @@ func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *t
 	fixture := featureBranch(t)
 	settingsPath, transcripts := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
+	reportPath := filepath.Join(t.TempDir(), "review.md")
 	s, publication := publishedTo(t)
 	t.Chdir(fixture.Dir)
 	var stdout, stderr bytes.Buffer
 
-	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath}, &stdout, &stderr,
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath, "--report", reportPath}, &stdout, &stderr,
 		wired(answering(t), s))
 
 	require.Equal(t, 0, code, stderr.String())
 	assert.Empty(t, stderr.String(), "a clean branch warns of nothing")
+	report := read(t, filepath.Dir(reportPath), "review.md")
+	assert.True(t, strings.HasPrefix(report, "# Blocked"))
+	assert.Contains(t, report, "## Threads\n\n### `app/orders.py:2–3`")
 	assert.True(t, strings.HasPrefix(publication.Summary, "# Blocked"))
 	require.Len(t, publication.Threads, 1)
 
@@ -200,10 +204,13 @@ func TestCommand_AReviewThatCouldNotBeDoneExitsOneAndLeavesNothingBehind(t *test
 	t.Chdir(fixture.Dir)
 	var stdout, stderr bytes.Buffer
 
-	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath}, &stdout, &stderr,
+	reportPath := filepath.Join(t.TempDir(), "review.md")
+
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath, "--report", reportPath}, &stdout, &stderr,
 		wired(provider, surface.NewMockSurface(t)))
 
 	assert.Equal(t, 1, code)
+	assert.NoFileExists(t, reportPath)
 	assert.Contains(t, stderr.String(), "panel: convener: the Scout did not plan the review: its model request failed: the model is unreachable")
 	assert.NoFileExists(t, artifactPath)
 	assert.Empty(t, stdout.String())

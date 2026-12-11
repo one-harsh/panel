@@ -7,6 +7,10 @@ Panel is early. Its design is written in [`docs/HLD.md`](docs/HLD.md), and much 
 - **Open an issue first** for anything that changes behaviour, the design or a contract: the artifact, the settings, the command. A fix for a clear bug, with a test that fails without it, can go straight to a pull request.
 - **Read [`CLAUDE.md`](CLAUDE.md).** It holds the rules every change to this repository follows: the invariants, what belongs in the design and what does not, comments, logging, and tests.
 
+## Panel reviews pull requests to itself
+
+A workflow reviews pull requests with the Panel on `main` and posts the review as a comment: on its own when the author is the repository's owner, a member or a collaborator and the pull request is out of draft, and otherwise when one of them comments `/panel` alone on a comment's first line, which also asks again after a push. Its findings are advice to weigh; a person decides what to change.
+
 ## What every change does
 
 - **`task ci` passes:** tests, lint, an 85% coverage gate, and the build.

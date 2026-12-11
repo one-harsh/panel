@@ -207,7 +207,7 @@ func TestFinish_PublishesWritesTheArtifactAndSaysWhereTheTranscriptIs(t *testing
 	o.artifact = filepath.Join(t.TempDir(), "review.json")
 	var out bytes.Buffer
 
-	err := finish(t.Context(), reader, publishing(t), artifact, prepared{head: head}, o, "/var/lib/panel/t.jsonl", &out)
+	err := finish(t.Context(), reader, []Publisher{publishing(t)}, artifact, prepared{head: head}, o, "/var/lib/panel/t.jsonl", &out)
 
 	require.NoError(t, err)
 	assert.Equal(t, "\nTranscript: /var/lib/panel/t.jsonl\n", out.String())
@@ -223,7 +223,7 @@ func TestFinish_SaysWhichCommitTheReviewIsOfWhenTheHeadHasMoved(t *testing.T) {
 	reader.EXPECT().Resolve(mock.Anything, "HEAD").Return("1a2b3c4d5e6f7a8b", nil)
 	var out bytes.Buffer
 
-	err := finish(t.Context(), reader, publishing(t), artifact, prepared{head: head}, committed(), "", &out)
+	err := finish(t.Context(), reader, []Publisher{publishing(t)}, artifact, prepared{head: head}, committed(), "", &out)
 
 	require.NoError(t, err)
 	assert.Equal(t, "\nHEAD has moved to 1a2b3c4d5e6f since; this review is of a4d73d6e1f2b.\n", out.String())
@@ -233,7 +233,7 @@ func TestFinish_APublisherThatFailsIsAnError(t *testing.T) {
 	publisher := NewMockPublisher(t)
 	publisher.EXPECT().Publish(mock.Anything, artifact).Return(errors.New("the terminal is gone")).Once()
 
-	err := finish(t.Context(), repository.NewMockReader(t), publisher, artifact, prepared{head: head}, committed(), "", &bytes.Buffer{})
+	err := finish(t.Context(), repository.NewMockReader(t), []Publisher{publisher}, artifact, prepared{head: head}, committed(), "", &bytes.Buffer{})
 
 	assert.ErrorContains(t, err, "the terminal is gone")
 }
@@ -242,7 +242,7 @@ func TestFinish_AnArtifactThatCannotBeWrittenIsAnErrorAndNothingIsPublished(t *t
 	o := committed()
 	o.artifact = filepath.Join(t.TempDir(), "missing", "review.json")
 
-	err := finish(t.Context(), repository.NewMockReader(t), NewMockPublisher(t), artifact, prepared{head: head}, o, "", &bytes.Buffer{})
+	err := finish(t.Context(), repository.NewMockReader(t), []Publisher{NewMockPublisher(t)}, artifact, prepared{head: head}, o, "", &bytes.Buffer{})
 
 	assert.ErrorContains(t, err, "the artifact")
 }
@@ -253,7 +253,7 @@ func TestFinish_TheArtifactIsItsOwnersAlone(t *testing.T) {
 	o := committed()
 	o.artifact = filepath.Join(t.TempDir(), "review.json")
 
-	require.NoError(t, finish(t.Context(), reader, publishing(t), artifact, prepared{head: head}, o, "", &bytes.Buffer{}))
+	require.NoError(t, finish(t.Context(), reader, []Publisher{publishing(t)}, artifact, prepared{head: head}, o, "", &bytes.Buffer{}))
 
 	info, err := os.Stat(o.artifact)
 	require.NoError(t, err)
@@ -265,4 +265,31 @@ func TestTranscriptName_SortsByTimeAndNamesTheCommit(t *testing.T) {
 
 	assert.Equal(t, "20261211T030412Z-a4d73d6e1f2b.jsonl", transcriptName(started, head))
 	assert.Equal(t, "20261211T030412Z-short.jsonl", transcriptName(started, "short"))
+}
+
+func TestFinish_PublishesToEachInTurnAndStopsAtOneThatFails(t *testing.T) {
+	report, terminal := NewMockPublisher(t), NewMockPublisher(t)
+	report.EXPECT().Publish(mock.Anything, artifact).Return(errors.New("the disk is full")).Once()
+
+	err := finish(t.Context(), repository.NewMockReader(t), []Publisher{report, terminal}, artifact, prepared{head: head}, committed(), "", &bytes.Buffer{})
+
+	assert.ErrorContains(t, err, "the disk is full")
+}
+
+func TestReportFile_IsWrittenWholeAndItsOwnersAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "review.md")
+
+	written, err := reportFile{path}.Write([]byte("# Blocked\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, 10, written)
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "# Blocked\n", string(content))
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	_, err = reportFile{filepath.Join(t.TempDir(), "missing", "review.md")}.Write([]byte("x"))
+	assert.ErrorContains(t, err, "the report")
 }

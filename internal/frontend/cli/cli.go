@@ -25,6 +25,7 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules/settings"
 	"github.com/one-harsh/panel/internal/surface"
+	"github.com/one-harsh/panel/internal/surface/markdown"
 	"github.com/one-harsh/panel/internal/surface/terminal"
 )
 
@@ -90,6 +91,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	flags.BoolVar(&o.staged, "staged", false, "review what is staged too, as if it were committed")
 	flags.StringVar(&o.description, "description", "", "a file describing the change; the branch's commit messages otherwise")
 	flags.StringVar(&o.artifact, "artifact", "", "a file to write the review's artifact to, as JSON")
+	flags.StringVar(&o.report, "report", "", "a file to write the review to, as Markdown")
 	settingsPath := flags.String("settings", "", "the operator's settings file; "+settings.PathEnv+" otherwise")
 	level := flags.String("log-level", "warn", "the least severe log line written to stderr")
 	if err := flags.Parse(args); err != nil {
@@ -158,7 +160,12 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if err != nil {
 		return fail(exitNotDone, err)
 	}
-	if err := finish(ctx, git, herald.New(publishTo, logger), artifact, p, o, path, stdout); err != nil {
+	var publishers []Publisher
+	if o.report != "" {
+		publishers = append(publishers, herald.New(markdown.New(reportFile{o.report}), logger))
+	}
+	publishers = append(publishers, herald.New(publishTo, logger))
+	if err := finish(ctx, git, publishers, artifact, p, o, path, stdout); err != nil {
 		return fail(exitNotDone, err)
 	}
 	return exitReviewed

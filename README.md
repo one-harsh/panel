@@ -12,7 +12,7 @@ Whether a change may be approved is decided by rules over the findings, never by
 
 ## Status
 
-Early. Panel reviews a branch in a local checkout and prints the review in the terminal. It does not yet read a repository's own review rules, review a change again, or publish to a code host. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
+Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It does not yet read a repository's own review rules, review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
 
 | Piece | State |
 |---|---|
@@ -23,7 +23,8 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | The Convener, which runs a review and records its artifact | Built |
 | The Herald and the terminal surface | Built |
 | `panel review`, for a branch in a local checkout | Built |
-| Repository rules, re-reviews, code hosts | Not started |
+| Panel reviewing its own pull requests, through a workflow | Built |
+| Repository rules, re-reviews, code-host adapters | Not started |
 
 ## Reviewing a branch
 
@@ -42,6 +43,7 @@ It reviews the commits on the checked-out branch that `main` does not have, prin
 | `--staged` | Review what is staged too, as a commit on the checked-out one, without touching the branch, the index or the working tree |
 | `--description <file>` | What the change sets out to do; the branch's commit messages otherwise |
 | `--artifact <file>` | Also write the review's artifact as JSON, readable by its owner alone |
+| `--report <file>` | Also write the review as Markdown, readable by its owner alone |
 | `--settings <file>` | The operator's settings; `PANEL_SETTINGS` otherwise |
 | `--log-level <level>` | The least severe log line written to stderr; `warn` when left out |
 
@@ -78,10 +80,10 @@ The six invariants, in short:
 | `internal/tools` | What a persona may call. The package holds what every tool shares; `files` reads a tree at a revision, `history` how revisions relate, `declare` records what a persona declares, and `kit` assembles each persona's tools |
 | `internal/inference` | The seam to a model provider |
 | `internal/repository` | Reading the repository under review at a revision |
-| `internal/surface` | The seam to wherever reviews are published; `terminal` shows a review as one report |
+| `internal/surface` | The seam to wherever reviews are published; `markdown` keeps a review as one document, and `terminal` renders that document |
 | `internal/rules` | The three layers of rules, and operator settings in `settings` |
 | `internal/logging` | Panel's log field keys and its one entry point to logging |
-| `internal/integration_test` | The harness and scenarios that drive a review end to end |
+| `internal/integration_test` | The harness and scenarios that drive a review end to end; `conformance` checks Panel against a real model, and `seeded` measures how good its reviews are |
 
 ## Developing
 
