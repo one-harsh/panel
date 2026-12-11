@@ -48,8 +48,10 @@ func (t *Terminal) Publish(_ context.Context, publication surface.Publication) e
 	if err != nil {
 		return fmt.Errorf("terminal: %w", err)
 	}
-	// Whatever reaches it, a terminal is never driven by the text of a review.
-	rendered, err := renderer.Render(surface.Literal(b.String()))
+	// Whatever reaches it, a terminal is never driven by the text of a review:
+	// no control character, and no numeric reference a renderer would decode
+	// into one.
+	rendered, err := renderer.Render(strings.ReplaceAll(surface.Literal(b.String()), "&#", "&amp;#"))
 	if err != nil {
 		return fmt.Errorf("terminal: %w", err)
 	}

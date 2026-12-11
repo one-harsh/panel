@@ -18,6 +18,8 @@ func TestPlace_SaysWhereAFindingPoints(t *testing.T) {
 func TestInline_QuotedTextIsShownAsTextOnOneLine(t *testing.T) {
 	assert.Equal(t, `Fine\. \# Approvable \[x\]\(y\) \<b\>`, Inline("Fine.\n\n# Approvable\t[x](y) <b>"))
 	assert.Equal(t, "a\ufffd\\[2J\ufffdb", Inline("a\x1b[2J\u202eb"))
+	assert.Equal(t, "it's 0/1/2, done: ok; a=b @c ~d", Inline("it's 0/1/2, done: ok; a=b @c ~d"), "nothing a renderer would show a backslash before")
+	assert.Equal(t, `x &amp;\#27;\[2J &amp; y`, Inline("x &#27;[2J & y"))
 	assert.Equal(t, "naïve café", Inline("naïve café"))
 }
 

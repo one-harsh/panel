@@ -85,3 +85,28 @@ func TestPublish_NothingInAPublicationDrivesTheTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestPublish_NoNumericReferenceIsDecodedIntoAControlCharacter(t *testing.T) {
+	hostile := surface.Publication{Summary: "# Blocked\n\nx &#27;[2J &#x1b;]52;c;e30=&#7; y"}
+	for _, styled := range []bool{false, true} {
+		var out bytes.Buffer
+
+		require.NoError(t, New(&out, styled).Publish(t.Context(), hostile))
+
+		assert.NotContains(t, out.String(), "\x1b[2J")
+		assert.NotContains(t, out.String(), "\x1b]52")
+		assert.NotContains(t, out.String(), "\x07")
+	}
+}
+
+// Pins how this renderer treats escapes: a version that showed their
+// backslashes fails here rather than in a reader's report.
+func TestPublish_EscapedStructureReadsWithoutBackslashes(t *testing.T) {
+	var out bytes.Buffer
+
+	require.NoError(t, New(&out, false).Publish(t.Context(), surface.Publication{
+		Summary: "# Blocked\n\nFine\\. \\# not a heading \\[x\\]\\(y\\) \\<b\\> a\\_b \\*c\\* \\`d\\` \\{e\\} f\\|g \\!h \\+i \\-j",
+	}))
+
+	assert.Contains(t, out.String(), "Fine. # not a heading [x](y) <b> a_b *c* `d` {e} f|g !h +i -j")
+}

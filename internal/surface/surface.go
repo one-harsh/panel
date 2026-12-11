@@ -48,9 +48,15 @@ func Place(anchor review.Anchor) string {
 	return "the change as a whole"
 }
 
+// Only what can start Markdown structure is escaped, so a renderer shows the
+// text as it was written, without backslashes.
+const structural = "!#()*+-.<>[\\]_`{|}"
+
 // Text a review quotes, whether a model wrote it or a file holds it, is shown
 // as text: nothing in it can start a heading, a list, a link or markup, break
-// a line, or drive a terminal.
+// a line, or drive a terminal. An ampersand becomes a reference to itself,
+// because a numeric character reference such as &#27; is decoded by every
+// renderer, into a terminal's escape character among others.
 func Inline(text string) string {
 	var b strings.Builder
 	spaced := false
@@ -64,7 +70,9 @@ func Inline(text string) string {
 			continue
 		case hidden(r):
 			b.WriteRune(unicode.ReplacementChar)
-		case r < unicode.MaxASCII && (unicode.IsPunct(r) || unicode.IsSymbol(r)):
+		case r == '&':
+			b.WriteString("&amp;")
+		case strings.ContainsRune(structural, r):
 			b.WriteByte('\\')
 			b.WriteRune(r)
 		default:

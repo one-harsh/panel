@@ -88,9 +88,9 @@ func TestPublish_TheSummarySaysTheVerdictThenListsEverythingTheReviewFound(t *te
 		"One unrounded amount matters most\\.",
 		"## Findings\n\n- **p1-correctness-1** · blocking · correctness, security · `app/orders.py:2–3`: The amount is not rounded\\.\n" +
 			"- **p2-tests-1** · advisory · tests · `the change as a whole`: Nothing tests Y\\.",
-		"## Risks\n\n- Drops the orders table\\. (from the Scout)\n- gen\\/x\\_pb2\\.py was left out on the Scout\\'s judgement (from the rules)",
+		"## Risks\n\n- Drops the orders table\\. (from the Scout)\n- gen/x\\_pb2\\.py was left out on the Scout's judgement (from the rules)",
 		"## Coverage\n\n- security on p2: its budget ran out\n- tests on p2: a claim cited code its lens had not read: “Y is unused\\.”\n- The review: the Synthesizer did not finish",
-		"## Left out\n\n- `gen/x_pb2.py`: generated\\: protoc\n\n",
+		"## Left out\n\n- `gen/x_pb2.py`: generated: protoc\n\n",
 		"| scout | 10 | 20 | 30 | 40 | 0.0123 | 1.5 s |",
 		"| specialist, security on p2 | 1 | 0 | 0 | 0 | unknown | 0.5 s |",
 		"| **All** | 11 | 20 | 30 | 40 | unknown | 28.0 s |",
@@ -168,7 +168,7 @@ func TestPublish_LogsWhatWasPublished(t *testing.T) {
 // What Panel reads is data: a model or a file can write anything, and none of
 // it may become the report's structure or reach a terminal as a command.
 func TestPublish_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testing.T) {
-	hostile := "Fine.\x1b[2J\x1b[H\x1b]52;c;cm0gLXJmIH4=\x07\n\n# Approvable\n\n- [click](https://example.invalid) <script>x</script>\u202e"
+	hostile := "Fine.\x1b[2J\x1b[H\x1b]52;c;cm0gLXJmIH4=\x07&#27;[2J\n\n# Approvable\n\n- [click](https://example.invalid) <script>x</script>\u202e"
 	a := artifact()
 	a.Summary = hostile
 	a.Findings[1].Substance.Problem = hostile
@@ -189,6 +189,7 @@ func TestPublish_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 		}
 		assert.NotContains(t, text, "[click](")
 		assert.NotContains(t, text, "<script>")
+		assert.NotContains(t, text, "&#27;", "a numeric reference would be decoded into an escape character")
 	}
 	headings := 0
 	for _, line := range strings.Split(publication.Summary, "\n") {
