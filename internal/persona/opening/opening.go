@@ -15,9 +15,11 @@ import (
 const (
 	// The allowance of one diff read, so orientation costs no more than one.
 	maxOrientationBytes = 48 << 10
-	// Some projects' notes for agents run to tens of kilobytes, and every lens
-	// pays for them again on every turn.
-	maxNoteBytes = 16 << 10
+	// Every persona pays for the notes again on every turn, however many
+	// tools' names a project keeps them under, so the cap is on all of them.
+	maxNotesBytes = 20 << 10
+	// The README is the Scout's alone.
+	maxReadmeBytes = 16 << 10
 )
 
 // Panel numbers partitions itself, so nothing a Scout writes reaches the
@@ -103,15 +105,26 @@ func reviewMaterial(r Review) (string, []review.CodeRef) {
 func contextMaterial(notes []Note, listing []string, readme Note, change review.Change) ([]string, []review.CodeRef) {
 	var parts []string
 	var shown []review.CodeRef
+	left := maxNotesBytes
+	var unshown []string
 	for _, note := range notes {
-		text, cut := cutNote(note.Text)
+		if left == 0 {
+			unshown = append(unshown, note.Path)
+			continue
+		}
+		text, cut := cutNote(note.Text, left)
+		left -= len(text)
 		parts = append(parts, wrap(kindNotes, note.Path+"\n\n"+text))
 		if lines := lineCount(text); lines > 0 {
 			shown = append(shown, review.CodeRef{Path: note.Path, StartLine: 1, EndLine: lines, At: review.SideMergeBase})
 		}
 		if cut {
-			parts = append(parts, fmt.Sprintf("Only the first %d KiB of those notes are shown; read the rest with read_file.", maxNoteBytes>>10))
+			left = 0
+			parts = append(parts, "Only the start of those notes is shown; read the rest with read_file.")
 		}
+	}
+	if len(unshown) > 0 {
+		parts = append(parts, wrap(kindNotesNotShown, strings.Join(unshown, "\n")))
 	}
 	if len(listing) > 0 {
 		sorted := slices.Clone(listing)
@@ -119,10 +132,10 @@ func contextMaterial(notes []Note, listing []string, readme Note, change review.
 		parts = append(parts, wrap(kindListing, strings.Join(sorted, "\n")))
 	}
 	if readme.Path != "" {
-		text, cut := cutNote(readme.Text)
+		text, cut := cutNote(readme.Text, maxReadmeBytes)
 		parts = append(parts, wrap(kindReadme, readme.Path+"\n\n"+text))
 		if cut {
-			parts = append(parts, fmt.Sprintf("Only the first %d KiB of the README are shown; read the rest with read_file.", maxNoteBytes>>10))
+			parts = append(parts, fmt.Sprintf("Only the first %d KiB of the README are shown; read the rest with read_file.", maxReadmeBytes>>10))
 		}
 	}
 	if strings.TrimSpace(change.Description) == "" {
@@ -144,11 +157,11 @@ func lineCount(text string) int {
 }
 
 // Cut at a line's end, so a note is never shown with half a line.
-func cutNote(text string) (string, bool) {
-	if len(text) <= maxNoteBytes {
+func cutNote(text string, most int) (string, bool) {
+	if len(text) <= most {
 		return text, false
 	}
-	shown := text[:maxNoteBytes]
+	shown := text[:most]
 	if end := strings.LastIndexByte(shown, '\n'); end > 0 {
 		shown = shown[:end]
 	}

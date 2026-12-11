@@ -17,9 +17,6 @@ import (
 // its diff, so no plan rests on code its Scout never saw.
 const maxSurveyBytes = 256 << 10
 
-// HLD-Deviation (the Scout plans every review, from a map above a size
-// threshold): nothing plans from a map, so a change too large to read whole
-// is not reviewed.
 var ErrTooLarge = errors.New("opening: the change is too large to read whole")
 
 // Notes, Listing and Readme come from the merge base, so a change cannot
@@ -107,24 +104,18 @@ func paths(of []review.Exclusion) map[string]bool {
 	return set
 }
 
-// Each hunk joins the block of the same file that starts at or before it, on
-// the side where it has lines: a hunk that only adds has no old lines to
-// place it by.
+// Every block the Scout is shown must hold a changed hunk, or it would be
+// given a number that places nothing.
 func group(blocks, hunks []review.Hunk, excluded map[string]bool) (map[int][]review.Hunk, error) {
-	byPath := map[string][]int{}
-	for i, block := range blocks {
-		byPath[block.Path] = append(byPath[block.Path], i)
-	}
-	grouped := map[int][]review.Hunk{}
+	var kept []review.Hunk
 	for _, hunk := range hunks {
-		if excluded[hunk.Path] {
-			continue
+		if !excluded[hunk.Path] {
+			kept = append(kept, hunk)
 		}
-		i, ok := blockOf(hunk, blocks, byPath[hunk.Path])
-		if !ok {
-			return nil, fmt.Errorf("opening: the diff shows no block holding %s", describeHunk(hunk))
-		}
-		grouped[i] = append(grouped[i], hunk)
+	}
+	grouped, err := place(blocks, kept)
+	if err != nil {
+		return nil, err
 	}
 	for i, block := range blocks {
 		if _, ok := grouped[i]; !ok && !excluded[block.Path] {
@@ -132,6 +123,25 @@ func group(blocks, hunks []review.Hunk, excluded map[string]bool) (map[int][]rev
 		}
 	}
 	return grouped, nil
+}
+
+// Each hunk joins the block of the same file that starts at or before it, on
+// the side where it has lines: a hunk that only adds has no old lines to
+// place it by.
+func place(blocks, hunks []review.Hunk) (map[int][]review.Hunk, error) {
+	byPath := map[string][]int{}
+	for i, block := range blocks {
+		byPath[block.Path] = append(byPath[block.Path], i)
+	}
+	placed := map[int][]review.Hunk{}
+	for _, hunk := range hunks {
+		i, ok := blockOf(hunk, blocks, byPath[hunk.Path])
+		if !ok {
+			return nil, fmt.Errorf("opening: the diff shows no block holding %s", describeHunk(hunk))
+		}
+		placed[i] = append(placed[i], hunk)
+	}
+	return placed, nil
 }
 
 func blockOf(hunk review.Hunk, blocks []review.Hunk, candidates []int) (int, bool) {

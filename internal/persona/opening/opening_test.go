@@ -137,16 +137,35 @@ func TestPrepare_SaysSoWhenTheChangeHasNoDescription(t *testing.T) {
 func TestPrepare_LongNotesAreCutAtALineAndOnlyWhatIsShownCountsAsRead(t *testing.T) {
 	r, p := inputs()
 	line := strings.Repeat("x", 99) + "\n"
-	r.Notes[0].Text = strings.Repeat(line, 200)
+	r.Notes[0].Text = strings.Repeat(line, 300)
 
 	prepared := prepare(t, r, p)
 
 	text := prepared.Opening()[0].Text
 
-	shown := maxNoteBytes / len(line)
+	shown := maxNotesBytes / len(line)
 	assert.Equal(t, shown, strings.Count(text, line))
-	assert.Contains(t, text, "Only the first 16 KiB of those notes are shown; read the rest with read_file.")
+	assert.Contains(t, text, "Only the start of those notes is shown; read the rest with read_file.")
 	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "AGENTS.md", StartLine: 1, EndLine: shown, At: review.SideMergeBase})
+}
+
+func TestPrepare_NotesShareOneCapAndThosePastItAreListedByPath(t *testing.T) {
+	r, p := inputs()
+	line := strings.Repeat("x", 99) + "\n"
+	r.Notes = []Note{
+		{Path: "AGENTS.md", Text: strings.Repeat(line, 150)},
+		{Path: "CLAUDE.md", Text: strings.Repeat(line, 150)},
+		{Path: ".cursorrules", Text: "Prefer small functions.\n"},
+	}
+
+	prepared := prepare(t, r, p)
+
+	text := prepared.Opening()[0].Text
+	assert.Equal(t, maxNotesBytes/len(line), strings.Count(text, line))
+	assert.Contains(t, text, `<material kind="project_notes">`+"\nCLAUDE.md\n")
+	assert.Contains(t, text, `<material kind="project_notes_not_shown">`+"\n.cursorrules\n</material>")
+	assert.NotContains(t, text, "Prefer small functions.")
+	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "CLAUDE.md", StartLine: 1, EndLine: maxNotesBytes/len(line) - 150, At: review.SideMergeBase})
 }
 
 func TestPrepare_OrientationPastTheAllowanceOrUnreadableIsListedNotShown(t *testing.T) {
