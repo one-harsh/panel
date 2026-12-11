@@ -27,3 +27,17 @@
 **Costs.** An edited index can force a whole-change review, which is paid for in tokens. Someone who can both delete Panel's thread for a finding and remove it from the index makes it vanish from a narrowed re-review.
 
 **Revisit if** anything comes to depend on the index's content rather than on what it locates — a closure, a severity, a verdict.
+
+## DL-003: Panel's edges are programs of their own (2026-12-11)
+
+**Context.** Panel meets the outside world at a few edges: code hosts, each needing its own adapter, client and credential, and multiplying across public, self-hosted and private hosts; and a sandbox, where the code under review runs and must hold nothing worth stealing.
+
+**Options.** Build each edge into Panel; load it into Panel's own process at run time; run it as a program of its own that Panel starts and speaks to through a versioned protocol.
+
+**Decision.** Programs of their own, each behind a versioned protocol and given only the authority its work needs. One that needs no outside authority, such as the terminal's adapter, may be built in. The model provider stays a seam inside Panel.
+
+**Why.** It makes Panel open at its edges without changing Panel. Anyone can add a code host or a sandbox, in any language, and release it on its own schedule, without Panel being rebuilt or carrying that host's client. The rule that only adapters know a host is held by a process boundary rather than by review, and authority is held the same way: a host's credential reaches only its adapter, and a sandbox receives none. Loading an edge into Panel's own process would tie it to Panel's exact build and to the platforms that support it, and keep every credential within reach of everything else. The model provider differs: one wire protocol already reaches many providers, and a review's many calls to it, each reusing what earlier ones stored, are where its time goes, so a process boundary there costs most and gains least.
+
+**Costs.** Each protocol is another public contract, versioned like the artifact, and breaking one breaks everything built on it. Panel starts, watches and times out extension processes, and treats one that fails or does not answer as a failure of what it asked. An operator installs extensions beside Panel. Each call crosses a process boundary, which costs little at the few calls a review makes to a host or a sandbox.
+
+**Revisit if** an edge's needs cannot be met without breaking its protocol again and again; installing extensions proves a barrier that shipping them alongside Panel does not remove; or the model provider comes to need what only a process boundary gives, such as a credential the rest of Panel must not hold.

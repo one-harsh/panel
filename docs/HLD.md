@@ -115,7 +115,7 @@ Four parts, kept apart because they change for different reasons:
   - **Gate** — applies the rules to findings, coverage and risk, and produces the verdict (2.1).
   - **Herald** — publishes an artifact, or a composed reply, to its surface.
 - **Persona execution** runs one persona: inference through the model provider, and tools that read the repository at the change's revisions and the surface's record of the change, and run code in the sandbox when one is provided.
-- **Surface adapters** are the only part that knows a particular code host. They read a change's description, discussion, linked issues, checks and the previous review's index, and they publish. Everything else speaks Panel's terms, never a host's.
+- **Surface adapters** are the only part that knows a particular code host. They read a change's description, discussion, linked issues, checks and the previous review's index, and they publish. Everything else speaks Panel's terms, never a host's. Each is an extension (3.5); one that knows no code host, such as the terminal's, may be built in.
 
 ```
 Front ends ─▶ Convener ─▶ Scout · Specialists · Synthesizer ─▶ Model provider
@@ -134,7 +134,7 @@ Personas and the Convener read surfaces; only the Herald writes to them. A revie
 
 - **Model provider** — reached through a provider-neutral seam.
 - **Code host** — reached only through its surface adapter.
-- **Sandbox** — optional and operator-provided; runs the code under review with no credential inside it.
+- **Sandbox** — optional and operator-provided, as an extension (3.5); runs the code under review with no credential inside it.
 
 ## 3.4 Where state lives
 
@@ -144,6 +144,10 @@ Panel keeps nothing durable of its own.
 - **The repository** holds the change and its repository rules (7.3).
 - **The operator** holds configuration, and optionally a transcript sink and a store for review history and analytics. Correctness never depends on either.
 - **Memory** holds a running review. A review lost to cancellation or failure is not resumed; the next trigger reviews afresh. A lost run publishes nothing: its caller's own record — a failed job, the operator's logs — is what shows it.
+
+## 3.5 Extensions
+
+Panel meets what lies outside it — a code host, a sandbox — through extensions: programs of their own, each behind a versioned protocol that is a public contract like the artifact (4.8). An extension is given only the authority its work needs, such as a code host's credential for that host's adapter and none at all for a sandbox, and the rest of Panel never holds it. What an extension returns is material (2.2), and one that fails or does not answer has failed at what it was asked (10.1). The model provider is the exception: a seam inside Panel (3.3), because one wire protocol reaches many providers and a review's many calls to it are where its time is spent (DL-003).
 
 ---
 
