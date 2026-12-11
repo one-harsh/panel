@@ -52,7 +52,10 @@ func artifact() review.Artifact {
 			{Source: review.RiskFromRules, Reason: "gen/x_pb2.py was left out on the Scout's judgement"},
 		},
 		Coverage: review.Coverage{Shortfalls: []review.Shortfall{
-			{Partition: "p2", Lens: review.LensSecurity, Reason: "its budget ran out"},
+			{Partition: "p2", Lens: review.LensSecurity, Reason: "its budget ran out", Hunks: []review.Hunk{
+				{Path: "app/orders.py", NewStart: 1, NewLines: 3}, {Path: "app/orders.py", NewStart: 9, NewLines: 2}, {Path: "app/discount.py", NewStart: 1, NewLines: 4},
+			}},
+			{Partition: "p2", Lens: review.LensTests, Reason: "its budget ran out", Hunks: []review.Hunk{{Path: "tests/test_orders.py", NewStart: 1, NewLines: 5}}},
 			{Partition: "p2", Lens: review.LensTests, Reason: "a claim cited code its lens had not read", Claim: "Y is unused."},
 			{Reason: "the Synthesizer did not finish"},
 		}},
@@ -79,39 +82,97 @@ func published(t *testing.T, a review.Artifact) surface.Publication {
 	return got
 }
 
-func TestPublish_TheSummarySaysTheVerdictThenListsEverythingTheReviewFound(t *testing.T) {
+func TestPublish_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t *testing.T) {
 	summary := published(t, artifact()).Summary
 
 	at := -1
 	for _, part := range []string{
 		"# Blocked\n\nAlso needs a person, incomplete.",
 		"One unrounded amount matters most\\.",
-		"## Findings\n\n- **p1-correctness-1** · blocking · correctness, security · `app/orders.py:2–3`: The amount is not rounded\\.\n" +
-			"- **p2-tests-1** · advisory · tests · `the change as a whole`: Nothing tests Y\\.",
-		"## Risks\n\n- Drops the orders table\\. (from the Scout)\n- gen/x\\_pb2\\.py was left out on the Scout's judgement (from the rules)",
-		"## Coverage\n\n- security on p2: its budget ran out\n- tests on p2: a claim cited code its lens had not read: “Y is unused\\.”\n- The review: the Synthesizer did not finish",
+		"## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n" +
+			"1 advisory finding, in its own thread.\n\n",
+		"## Risks\n\n- Drops the orders table\\. *— raised by the Scout*\n- gen/x\\_pb2\\.py was left out on the Scout's judgement *— raised by Panel's rules*",
+		"## Coverage\n\n- Not fully examined, as its budget ran out: `app/orders.py`, `app/discount.py`, `tests/test_orders.py`\n" +
+			"- A finding was set aside, as it cited code that was not read: “Y is unused\\.”\n- The Synthesizer did not finish",
 		"## Left out\n\n- `gen/x_pb2.py`: generated: protoc\n\n",
-		"| scout | 10 | 20 | 30 | 40 | 0.0123 | 1.5 s |",
-		"| specialist, security on p2 | 1 | 0 | 0 | 0 | unknown | 0.5 s |",
-		"| **All** | 11 | 20 | 30 | 40 | unknown | 28.0 s |",
+		"Reviewed in 28 seconds, at a cost not known.",
 	} {
 		next := strings.Index(summary, part)
 		require.Greater(t, next, at, part)
 		at = next
 	}
+	assert.NotContains(t, summary, "p1-correctness-1", "an identifier is Panel's bookkeeping, not the reader's")
+	assert.NotContains(t, summary, "Nothing tests Y", "an advisory finding's thread says what it is")
 }
 
-func TestPublish_EachFindingHasItsThreadBlockingFirstWithEveryLensWording(t *testing.T) {
+func TestPublish_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
+	a := artifact()
+	a.Usage = a.Usage[:1]
+	a.FinishedAt = started.Add(7*time.Minute + 12*time.Second)
+
+	assert.True(t, strings.HasSuffix(published(t, a).Summary, "Reviewed in 7.2 minutes, at an estimated cost of 0.01."))
+}
+
+func TestPublish_EachFindingHasItsThreadBlockingFirstNamingOnlySecurity(t *testing.T) {
 	threads := published(t, artifact()).Threads
 
 	require.Len(t, threads, 2)
 	assert.Equal(t, review.FindingID("p1-correctness-1"), threads[0].Finding)
 	assert.Equal(t, merged.Anchor, threads[0].Anchor)
-	assert.Equal(t, "**p1-correctness-1** · blocking · correctness, security\n\n"+
+	assert.Equal(t, "**Blocking** · Security\n\n"+
 		"**Problem.** The amount is not rounded\\.\n\n**Impact.** Totals drift\\.\n\n**Remedy.** Round it\\.\n\n"+
-		"```\namount = round(price * quantity, 2)\n```\n\n"+
-		"**Also from security** (p1-security-1, blocking). A buyer can be credited\\. Money moves the wrong way\\.", threads[0].Body)
+		"```\namount = round(price * quantity, 2)\n```", threads[0].Body)
 	assert.Equal(t, review.FindingID("p2-tests-1"), threads[1].Finding)
+	assert.True(t, strings.HasPrefix(threads[1].Body, "**Advisory**\n\n"))
+}
+
+func TestPublish_AdvisoriesAreCountedAndOnlySecurityOnesNamedByFile(t *testing.T) {
+	a := artifact()
+	leak := review.Finding{
+		ID: "p3-security-1", Lens: review.LensSecurity, Severity: review.SeverityAdvisory,
+		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/auth.py", StartLine: 4, EndLine: 6},
+		Substance: review.Substance{Problem: "The token is logged.", Impact: "Logs hold it.", Remedy: "Drop it."},
+	}
+	elsewhere := leak
+	elsewhere.Anchor = review.Anchor{Kind: review.AnchorFile, Path: "app/session.py"}
+	everywhere := leak
+	everywhere.Anchor = review.Anchor{Kind: review.AnchorChange}
+	a.Findings = append(a.Findings, leak, leak, elsewhere, everywhere)
+
+	summary := published(t, a).Summary
+
+	assert.Contains(t, summary, "5 advisory findings, each in its own thread. "+
+		"Security among them: in `app/auth.py`, `app/session.py`, and on the change as a whole.\n")
+	assert.NotContains(t, summary, "app/auth.py:4")
+	assert.NotContains(t, summary, "The token is logged")
+}
+
+func TestPublish_AReviewWithOnlyOneSeverityStillReadsAsSections(t *testing.T) {
+	for name, tc := range map[string]struct {
+		findings []review.Finding
+		section  string
+	}{
+		"only blocking": {[]review.Finding{merged}, "## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n## Risks"},
+		"only advisory": {[]review.Finding{advisory}, "## Findings\n\n1 advisory finding, in its own thread.\n\n## Risks"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := artifact()
+			a.Findings = tc.findings
+
+			assert.Contains(t, published(t, a).Summary, tc.section)
+		})
+	}
+}
+
+func TestPublish_AGapInCoverageAlwaysSaysWhy(t *testing.T) {
+	a := artifact()
+	a.Coverage.Shortfalls = []review.Shortfall{
+		{Partition: "p1", Lens: review.LensCorrectness, Hunks: []review.Hunk{{Path: "app/orders.py", NewStart: 1, NewLines: 3}}},
+		{Reason: "  "},
+	}
+
+	assert.Contains(t, published(t, a).Summary,
+		"## Coverage\n\n- Not fully examined, as it did not finish: `app/orders.py`\n- Part of the review did not finish\n\n")
 }
 
 func TestPublish_ACleanReviewSaysSo(t *testing.T) {
@@ -127,7 +188,7 @@ func TestPublish_ACleanReviewSaysSo(t *testing.T) {
 	assert.Contains(t, publication.Summary, "Every planned examination finished.")
 	assert.NotContains(t, publication.Summary, "## Risks")
 	assert.NotContains(t, publication.Summary, "## Left out")
-	assert.Contains(t, publication.Summary, "| **All** | 0 | 0 | 0 | 0 | 0.0123 |")
+	assert.Contains(t, publication.Summary, "Reviewed in 0 seconds, at an estimated cost of 0.01.")
 	assert.Empty(t, publication.Threads)
 }
 

@@ -19,9 +19,10 @@ type Capabilities struct {
 }
 
 type Thread struct {
-	Finding review.FindingID
-	Anchor  review.Anchor
-	Body    string
+	Finding  review.FindingID
+	Severity review.Severity
+	Anchor   review.Anchor
+	Body     string
 }
 
 type Publication struct {

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/review"
@@ -31,6 +33,11 @@ func (h *Herald) Publish(ctx context.Context, artifact review.Artifact) error {
 	return nil
 }
 
+var severities = map[review.Severity]string{
+	review.SeverityBlocking: "Blocking",
+	review.SeverityAdvisory: "Advisory",
+}
+
 var outcomes = map[review.Outcome]string{
 	review.OutcomeBlocked:                  "Blocked",
 	review.OutcomeNeedsPerson:              "Needs a person",
@@ -39,8 +46,11 @@ var outcomes = map[review.Outcome]string{
 	review.OutcomeApprovableClean:          "Approvable",
 }
 
-// Everything shown is rendered from the artifact, and the summary lists every
-// finding but never holds the only copy of one: each also has its thread.
+// Everything shown is rendered from the artifact, for the people reading the
+// review rather than as a copy of it: identifiers, every lens's own wording of
+// a merged finding and usage per persona stay in the artifact. The summary
+// accounts for every finding but never holds the only copy of one: each also
+// has its thread.
 // What Panel reads is data, so every word a model or a file wrote is shown as
 // text and can never become the report's own structure, such as a verdict.
 func compose(artifact review.Artifact) surface.Publication {
@@ -62,7 +72,7 @@ func compose(artifact review.Artifact) surface.Publication {
 
 	publication := surface.Publication{Summary: strings.TrimSpace(b.String())}
 	for _, finding := range findings {
-		publication.Threads = append(publication.Threads, surface.Thread{Finding: finding.ID, Anchor: finding.Anchor, Body: thread(finding)})
+		publication.Threads = append(publication.Threads, surface.Thread{Finding: finding.ID, Severity: finding.Severity, Anchor: finding.Anchor, Body: thread(finding)})
 	}
 	return publication
 }
@@ -87,29 +97,86 @@ func verdict(b *strings.Builder, v review.Verdict) {
 	}
 }
 
-// A merge is said to come from every lens that raised it, since each re-checks
-// its own part.
-func lensesOf(finding review.Finding) string {
-	lenses := []string{string(finding.Lens)}
-	for _, origin := range finding.MergedFrom {
-		if !slices.Contains(lenses, string(origin.Lens)) {
-			lenses = append(lenses, string(origin.Lens))
-		}
-	}
-	return strings.Join(lenses, ", ")
+// A lens is named to the reader only where it changes how they act on a
+// finding, as a security finding is triaged apart from the rest; which lens
+// raised any other is Panel's own concern, kept in the artifact.
+var shown = map[review.Lens]string{
+	review.LensSecurity: "Security",
 }
 
+// A merged finding takes the label of every lens that raised it, so security
+// is named even when another lens wrote the merge.
+func labelsOf(finding review.Finding) string {
+	lenses := []review.Lens{finding.Lens}
+	for _, origin := range finding.MergedFrom {
+		lenses = append(lenses, origin.Lens)
+	}
+	var labels []string
+	for _, lens := range lenses {
+		if label, ok := shown[lens]; ok && !slices.Contains(labels, label) {
+			labels = append(labels, label)
+		}
+	}
+	return strings.Join(labels, ", ")
+}
+
+func tagged(label string) string {
+	if label == "" {
+		return ""
+	}
+	return " · " + label
+}
+
+// A reader looking for what blocks is not made to read every place: an
+// advisory finding is counted, since its thread says the rest, and named only
+// when it is triaged apart, as security is.
 func listFindings(b *strings.Builder, findings []review.Finding) {
 	b.WriteString("## Findings\n\n")
 	if len(findings) == 0 {
 		b.WriteString("No findings.\n\n")
 		return
 	}
+	advisories := 0
+	var files []string
+	wholeChange := false
 	for _, finding := range findings {
-		fmt.Fprintf(b, "- **%s** · %s · %s · %s: %s\n", finding.ID, finding.Severity, lensesOf(finding),
-			surface.Code(surface.Place(finding.Anchor)), surface.Inline(finding.Substance.Problem))
+		if finding.Severity == review.SeverityBlocking {
+			fmt.Fprintf(b, "- **Blocking**%s · %s: %s\n", tagged(labelsOf(finding)),
+				surface.Code(surface.Place(finding.Anchor)), surface.Inline(finding.Substance.Problem))
+			continue
+		}
+		advisories++
+		switch {
+		case labelsOf(finding) == "":
+		case finding.Anchor.Path == "":
+			wholeChange = true
+		case !slices.Contains(files, surface.Code(finding.Anchor.Path)):
+			files = append(files, surface.Code(finding.Anchor.Path))
+		}
 	}
-	b.WriteString("\n")
+	if advisories == 0 {
+		b.WriteString("\n")
+		return
+	}
+	if advisories < len(findings) {
+		b.WriteString("\n")
+	}
+	if advisories == 1 {
+		b.WriteString("1 advisory finding, in its own thread.")
+	} else {
+		fmt.Fprintf(b, "%d advisory findings, each in its own thread.", advisories)
+	}
+	var where []string
+	if len(files) > 0 {
+		where = append(where, "in "+strings.Join(files, ", "))
+	}
+	if wholeChange {
+		where = append(where, "on the change as a whole")
+	}
+	if len(where) > 0 {
+		fmt.Fprintf(b, " Security among them: %s.", strings.Join(where, ", and "))
+	}
+	b.WriteString("\n\n")
 }
 
 func listRisks(b *strings.Builder, risks []review.RiskFlag) {
@@ -117,37 +184,64 @@ func listRisks(b *strings.Builder, risks []review.RiskFlag) {
 		return
 	}
 	b.WriteString("## Risks\n\n")
+	// Who raised a risk matters to some readers, so it is said, but after it.
 	for _, risk := range risks {
 		from := "the Scout"
 		if risk.Source == review.RiskFromRules {
-			from = "the rules"
+			from = "Panel's rules"
 		}
-		fmt.Fprintf(b, "- %s (from %s)\n", surface.Inline(risk.Reason), from)
+		fmt.Fprintf(b, "- %s *— raised by %s*\n", surface.Inline(risk.Reason), from)
 	}
 	b.WriteString("\n")
 }
 
+// Said as what was not examined rather than which persona fell short: a
+// reader needs to know where problems could still be.
 func listShortfalls(b *strings.Builder, shortfalls []review.Shortfall) {
 	b.WriteString("## Coverage\n\n")
 	if len(shortfalls) == 0 {
 		b.WriteString("Every planned examination finished.\n\n")
 		return
 	}
+	var reasons, others []string
+	files := map[string][]string{}
 	for _, shortfall := range shortfalls {
-		where := "The review"
+		// A shortfall can carry whatever a persona declared, nothing included,
+		// and a gap in coverage is never shown without saying why.
+		reason := strings.TrimSpace(shortfall.Reason)
 		switch {
-		case shortfall.Lens != "":
-			where = fmt.Sprintf("%s on %s", shortfall.Lens, shortfall.Partition)
-		case shortfall.Partition != "":
-			where = string(shortfall.Partition)
+		case shortfall.Claim != "":
+			others = append(others, fmt.Sprintf("A finding was set aside, as it cited code that was not read: “%s”", surface.Inline(shortfall.Claim)))
+		case len(shortfall.Hunks) > 0:
+			if reason == "" {
+				reason = "it did not finish"
+			}
+			if !slices.Contains(reasons, reason) {
+				reasons = append(reasons, reason)
+			}
+			for _, hunk := range shortfall.Hunks {
+				if file := surface.Code(hunk.Path); !slices.Contains(files[reason], file) {
+					files[reason] = append(files[reason], file)
+				}
+			}
+		case reason == "":
+			others = append(others, "Part of the review did not finish")
+		default:
+			others = append(others, surface.Inline(capitalized(reason)))
 		}
-		fmt.Fprintf(b, "- %s: %s", where, surface.Inline(shortfall.Reason))
-		if shortfall.Claim != "" {
-			fmt.Fprintf(b, ": “%s”", surface.Inline(shortfall.Claim))
-		}
-		b.WriteString("\n")
+	}
+	for _, reason := range reasons {
+		fmt.Fprintf(b, "- Not fully examined, as %s: %s\n", surface.Inline(reason), strings.Join(files[reason], ", "))
+	}
+	for _, other := range others {
+		fmt.Fprintf(b, "- %s\n", other)
 	}
 	b.WriteString("\n")
+}
+
+func capitalized(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(first)) + text[size:]
 }
 
 func listExcluded(b *strings.Builder, excluded []review.Exclusion) {
@@ -167,65 +261,37 @@ func listExcluded(b *strings.Builder, excluded []review.Exclusion) {
 }
 
 func listUsage(b *strings.Builder, artifact review.Artifact) {
-	b.WriteString("## Usage\n\n")
-	b.WriteString("| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---|---|---|---|---|---|\n")
-	var total review.PersonaUsage
-	var cost float64
-	priced := len(artifact.Usage) > 0
+	took := artifact.FinishedAt.Sub(artifact.StartedAt)
+	cost, priced := 0.0, len(artifact.Usage) > 0
 	for _, used := range artifact.Usage {
-		fmt.Fprintf(b, "| %s | %d | %d | %d | %d | %s | %s |\n", who(used), used.InputTokens, used.CacheWriteTokens,
-			used.CachedTokens, used.OutputTokens, costOf(used.EstimatedCost), seconds(time.Duration(used.DurationMillis)*time.Millisecond))
-		total.InputTokens += used.InputTokens
-		total.CacheWriteTokens += used.CacheWriteTokens
-		total.CachedTokens += used.CachedTokens
-		total.OutputTokens += used.OutputTokens
 		if used.EstimatedCost == nil {
 			priced = false
-		} else {
-			cost += *used.EstimatedCost
+			continue
 		}
+		cost += *used.EstimatedCost
 	}
-	totalCost := "unknown"
-	if priced {
-		totalCost = fmt.Sprintf("%.4f", cost)
+	if !priced {
+		fmt.Fprintf(b, "Reviewed in %s, at a cost not known.\n", duration(took))
+		return
 	}
-	fmt.Fprintf(b, "| **All** | %d | %d | %d | %d | %s | %s |\n", total.InputTokens, total.CacheWriteTokens,
-		total.CachedTokens, total.OutputTokens, totalCost, seconds(artifact.FinishedAt.Sub(artifact.StartedAt)))
+	fmt.Fprintf(b, "Reviewed in %s, at an estimated cost of %.2f.\n", duration(took), cost)
 }
 
-func who(used review.PersonaUsage) string {
-	if used.Lens == "" {
-		return used.Persona
+func duration(d time.Duration) string {
+	if d < 2*time.Minute {
+		return fmt.Sprintf("%.0f seconds", d.Seconds())
 	}
-	return fmt.Sprintf("%s, %s on %s", used.Persona, used.Lens, used.Partition)
-}
-
-func costOf(cost *float64) string {
-	if cost == nil {
-		return "unknown"
-	}
-	return fmt.Sprintf("%.4f", *cost)
-}
-
-func seconds(d time.Duration) string {
-	return fmt.Sprintf("%.1f s", d.Seconds())
+	return fmt.Sprintf("%.1f minutes", d.Minutes())
 }
 
 func thread(finding review.Finding) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**%s** · %s · %s\n\n", finding.ID, finding.Severity, lensesOf(finding))
+	fmt.Fprintf(&b, "**%s**%s\n\n", severities[finding.Severity], tagged(labelsOf(finding)))
 	fmt.Fprintf(&b, "**Problem.** %s\n\n**Impact.** %s\n\n**Remedy.** %s\n", surface.Inline(finding.Substance.Problem),
 		surface.Inline(finding.Substance.Impact), surface.Inline(finding.Substance.Remedy))
 	if proposal := strings.TrimRight(surface.Literal(finding.Substance.Proposal), "\n"); proposal != "" {
 		fence := fenceFor(proposal)
 		fmt.Fprintf(&b, "\n%s\n%s\n%s\n", fence, proposal, fence)
-	}
-	for _, origin := range finding.MergedFrom {
-		if origin.ID == finding.ID {
-			continue
-		}
-		fmt.Fprintf(&b, "\n**Also from %s** (%s, %s). %s %s\n", origin.Lens, origin.ID, origin.Severity,
-			surface.Inline(origin.Substance.Problem), surface.Inline(origin.Substance.Impact))
 	}
 	return strings.TrimSpace(b.String())
 }
