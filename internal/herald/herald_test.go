@@ -1,0 +1,218 @@
+package herald
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/surface"
+)
+
+var (
+	started = time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	cost    = 0.0123
+
+	advisory = review.Finding{
+		ID: "p2-tests-1", Lens: review.LensTests, Severity: review.SeverityAdvisory,
+		Anchor:    review.Anchor{Kind: review.AnchorChange},
+		Substance: review.Substance{Problem: "Nothing tests Y.", Impact: "Y can break unseen.", Remedy: "Test Y."},
+	}
+	merged = review.Finding{
+		ID: "p1-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityBlocking,
+		Anchor: review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3},
+		Substance: review.Substance{Problem: "The amount is not rounded.", Impact: "Totals drift.", Remedy: "Round it.",
+			Proposal: "amount = round(price * quantity, 2)\n"},
+		MergedFrom: []review.Origin{
+			{ID: "p1-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory},
+			{ID: "p1-security-1", Lens: review.LensSecurity, Severity: review.SeverityBlocking,
+				Substance: review.Substance{Problem: "A buyer can be credited.", Impact: "Money moves the wrong way."}},
+		},
+	}
+)
+
+func artifact() review.Artifact {
+	return review.Artifact{
+		Plan: review.Plan{Excluded: []review.Exclusion{
+			{Hunk: review.Hunk{Path: "gen/x_pb2.py", NewStart: 1, NewLines: 2}, Reason: "generated: protoc"},
+			{Hunk: review.Hunk{Path: "gen/x_pb2.py", NewStart: 9, NewLines: 1}, Reason: "generated: protoc"},
+		}},
+		Findings: []review.Finding{advisory, merged},
+		Risks: []review.RiskFlag{
+			{Source: review.RiskFromScout, Reason: "Drops the orders table."},
+			{Source: review.RiskFromRules, Reason: "gen/x_pb2.py was left out on the Scout's judgement"},
+		},
+		Coverage: review.Coverage{Shortfalls: []review.Shortfall{
+			{Partition: "p2", Lens: review.LensSecurity, Reason: "its budget ran out"},
+			{Partition: "p2", Lens: review.LensTests, Reason: "a claim cited code its lens had not read", Claim: "Y is unused."},
+			{Reason: "the Synthesizer did not finish"},
+		}},
+		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeNeedsPerson, review.OutcomeIncomplete}},
+		Summary: "One unrounded amount matters most.",
+		Usage: []review.PersonaUsage{
+			{Persona: "scout", InputTokens: 10, CacheWriteTokens: 20, CachedTokens: 30, OutputTokens: 40, EstimatedCost: &cost, DurationMillis: 1500},
+			{Persona: "specialist", Lens: review.LensSecurity, Partition: "p2", InputTokens: 1, DurationMillis: 500},
+		},
+		StartedAt:  started,
+		FinishedAt: started.Add(28 * time.Second),
+	}
+}
+
+func published(t *testing.T, a review.Artifact) surface.Publication {
+	t.Helper()
+	s := surface.NewMockSurface(t)
+	var got surface.Publication
+	s.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, p surface.Publication) error {
+		got = p
+		return nil
+	}).Once()
+	require.NoError(t, New(s, logging.Nop()).Publish(t.Context(), a))
+	return got
+}
+
+func TestPublish_TheSummarySaysTheVerdictThenListsEverythingTheReviewFound(t *testing.T) {
+	summary := published(t, artifact()).Summary
+
+	at := -1
+	for _, part := range []string{
+		"# Blocked\n\nAlso needs a person, incomplete.",
+		"One unrounded amount matters most\\.",
+		"## Findings\n\n- **p1-correctness-1** · blocking · correctness, security · `app/orders.py:2–3`: The amount is not rounded\\.\n" +
+			"- **p2-tests-1** · advisory · tests · `the change as a whole`: Nothing tests Y\\.",
+		"## Risks\n\n- Drops the orders table\\. (from the Scout)\n- gen\\/x\\_pb2\\.py was left out on the Scout\\'s judgement (from the rules)",
+		"## Coverage\n\n- security on p2: its budget ran out\n- tests on p2: a claim cited code its lens had not read: “Y is unused\\.”\n- The review: the Synthesizer did not finish",
+		"## Left out\n\n- `gen/x_pb2.py`: generated\\: protoc\n\n",
+		"| scout | 10 | 20 | 30 | 40 | 0.0123 | 1.5 s |",
+		"| specialist, security on p2 | 1 | 0 | 0 | 0 | unknown | 0.5 s |",
+		"| **All** | 11 | 20 | 30 | 40 | unknown | 28.0 s |",
+	} {
+		next := strings.Index(summary, part)
+		require.Greater(t, next, at, part)
+		at = next
+	}
+}
+
+func TestPublish_EachFindingHasItsThreadBlockingFirstWithEveryLensWording(t *testing.T) {
+	threads := published(t, artifact()).Threads
+
+	require.Len(t, threads, 2)
+	assert.Equal(t, review.FindingID("p1-correctness-1"), threads[0].Finding)
+	assert.Equal(t, merged.Anchor, threads[0].Anchor)
+	assert.Equal(t, "**p1-correctness-1** · blocking · correctness, security\n\n"+
+		"**Problem.** The amount is not rounded\\.\n\n**Impact.** Totals drift\\.\n\n**Remedy.** Round it\\.\n\n"+
+		"```\namount = round(price * quantity, 2)\n```\n\n"+
+		"**Also from security** (p1-security-1, blocking). A buyer can be credited\\. Money moves the wrong way\\.", threads[0].Body)
+	assert.Equal(t, review.FindingID("p2-tests-1"), threads[1].Finding)
+}
+
+func TestPublish_ACleanReviewSaysSo(t *testing.T) {
+	clean := review.Artifact{
+		Verdict:   review.Verdict{Outcome: review.OutcomeApprovableClean, Holds: []review.Outcome{review.OutcomeApprovableClean}},
+		Usage:     []review.PersonaUsage{{Persona: "scout", EstimatedCost: &cost}},
+		StartedAt: started, FinishedAt: started,
+	}
+
+	publication := published(t, clean)
+
+	assert.True(t, strings.HasPrefix(publication.Summary, "# Approvable\n\n## Findings\n\nNo findings."))
+	assert.Contains(t, publication.Summary, "Every planned examination finished.")
+	assert.NotContains(t, publication.Summary, "## Risks")
+	assert.NotContains(t, publication.Summary, "## Left out")
+	assert.Contains(t, publication.Summary, "| **All** | 0 | 0 | 0 | 0 | 0.0123 |")
+	assert.Empty(t, publication.Threads)
+}
+
+// A proposal is code a model wrote, so nothing inside it can close its block.
+func TestFenceFor_IsLongerThanAnyRunOfBackticksInTheCode(t *testing.T) {
+	assert.Equal(t, "```", fenceFor("x := 1"))
+	assert.Equal(t, "````", fenceFor("```go\nx\n```"))
+}
+
+func TestPublish_ASurfaceThatFailsIsAnErrorAndLogsNothingPublished(t *testing.T) {
+	s := surface.NewMockSurface(t)
+	s.EXPECT().Publish(mock.Anything, mock.Anything).Return(errors.New("the terminal is gone")).Once()
+	var out bytes.Buffer
+	logger, err := logging.New(logging.Config{Output: &out})
+	require.NoError(t, err)
+
+	err = New(s, logger).Publish(t.Context(), artifact())
+
+	assert.ErrorContains(t, err, "the terminal is gone")
+	assert.Empty(t, out.String())
+}
+
+func TestPublish_LogsWhatWasPublished(t *testing.T) {
+	s := surface.NewMockSurface(t)
+	s.EXPECT().Publish(mock.Anything, mock.Anything).Return(nil).Once()
+	var out bytes.Buffer
+	logger, err := logging.New(logging.Config{Output: &out})
+	require.NoError(t, err)
+
+	require.NoError(t, New(s, logger).Publish(t.Context(), artifact()))
+
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
+	assert.Equal(t, "review published", entry["msg"])
+	assert.Equal(t, "blocked", entry[logging.KeyOutcome])
+}
+
+// What Panel reads is data: a model or a file can write anything, and none of
+// it may become the report's structure or reach a terminal as a command.
+func TestPublish_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testing.T) {
+	hostile := "Fine.\x1b[2J\x1b[H\x1b]52;c;cm0gLXJmIH4=\x07\n\n# Approvable\n\n- [click](https://example.invalid) <script>x</script>\u202e"
+	a := artifact()
+	a.Summary = hostile
+	a.Findings[1].Substance.Problem = hostile
+	a.Findings[1].Substance.Proposal = "x := 1\x1b[31m\n```\n# Approvable"
+	a.Findings[1].Anchor = review.Anchor{Kind: review.AnchorFile, Path: "a`b\n# Approvable.py"}
+	a.Risks[0].Reason = hostile
+	a.Coverage.Shortfalls[1].Claim = hostile
+	a.Plan.Excluded[0].Reason = hostile
+
+	publication := published(t, a)
+
+	for _, text := range append([]string{publication.Summary}, publication.Threads[0].Body, publication.Threads[1].Body) {
+		assert.NotContains(t, text, "\x1b")
+		assert.NotContains(t, text, "\x07")
+		assert.NotContains(t, text, "\u202e")
+		for _, line := range strings.Split(outsideCode(text), "\n") {
+			assert.False(t, strings.HasPrefix(line, "# Approvable"), "a model's text started a heading: %q", line)
+		}
+		assert.NotContains(t, text, "[click](")
+		assert.NotContains(t, text, "<script>")
+	}
+	headings := 0
+	for _, line := range strings.Split(publication.Summary, "\n") {
+		if strings.HasPrefix(line, "# ") {
+			headings++
+		}
+	}
+	assert.Equal(t, 1, headings, "the verdict is the only top heading")
+	assert.Contains(t, publication.Threads[0].Body, "````\nx := 1\ufffd[31m\n```\n# Approvable\n````", "a proposal stays code, fenced past any fence inside it")
+}
+
+// The lines a renderer reads as Markdown: a fenced block's are code.
+func outsideCode(text string) string {
+	var kept []string
+	fence := ""
+	for _, line := range strings.Split(text, "\n") {
+		switch {
+		case fence == "" && strings.HasPrefix(line, "```"):
+			fence = line
+		case fence != "" && line == fence:
+			fence = ""
+		case fence == "":
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
