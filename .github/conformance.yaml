@@ -1,13 +1,19 @@
 # The conformance lane on every merge to main asks only whether Panel still
-# works against a real model, so it runs on one chosen for cost. How good a
-# review is, is the seeded set's question, on the production model.
-# The credential is read from the repository secret named by credential_env.
+# works against a real model, so it runs on one chosen for cost, through a
+# second provider that keeps the provider seam honest. How good a review is,
+# is the seeded set's question, on the production model. The credential is
+# read from the variable named by credential_env, which CI fills from a
+# repository secret.
 providers:
-  anthropic:
+  graphn:
     api: messages
-    credential_env: ANTHROPIC_API_KEY
+    base_url: https://model.graphn.ai
+    credential_env: CONFORMANCE_API_KEY
 model:
-  name: claude-sonnet-5-5
-  provider: anthropic
+  name: deepseek-v4.1-flash
+  provider: graphn
+  # Per million tokens, in USD, from GraphN's pricing. GraphN lists no
+  # separate price for a cache write, so a stored token is priced as fresh.
+  prices: {fresh: 0.30, stored: 0.30, reused: 0.03, output: 1.20}
 budget:
   token_cap: 400000

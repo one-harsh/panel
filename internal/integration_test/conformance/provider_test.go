@@ -77,7 +77,7 @@ func ask(t *testing.T, provider inference.Provider, model, opening, assignment s
 
 // Shared inputs, separate reasoning: two personas that share an opening pay
 // for it in full once.
-func TestConformance_AnOpeningSharedByTwoPersonasIsPaidForOnce(t *testing.T) {
+func TestConformanceReuse_AnOpeningSharedByTwoPersonasIsPaidForOnce(t *testing.T) {
 	provider, model := configuredProvider(t)
 	opening := sharedOpening()
 
@@ -94,7 +94,7 @@ func TestConformance_AnOpeningSharedByTwoPersonasIsPaidForOnce(t *testing.T) {
 
 // Nothing in the opening is marked shared, so whatever the second turn reuses
 // it owes to the mark at the end of the conversation.
-func TestConformance_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefore(t *testing.T) {
+func TestConformanceReuse_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefore(t *testing.T) {
 	provider, model := configuredProvider(t)
 	readFile := inference.Tool{
 		Name:        "read_file",

@@ -1,15 +1,17 @@
 # The operator's settings for Panel reviewing its own pull requests. The
 # workflow reads them from the default branch, so a pull request cannot change
-# the settings it is reviewed under. The credential is read from the
-# repository secret named by credential_env.
+# the settings it is reviewed under. The credential is read from the variable
+# named by credential_env, which the workflow fills from a repository secret.
 providers:
-  anthropic:
+  graphn:
     api: messages
-    credential_env: ANTHROPIC_API_KEY
+    base_url: https://model.graphn.ai
+    credential_env: REVIEW_API_KEY
 model:
-  name: claude-opus-5-5
-  provider: anthropic
-  # Per million tokens, in USD; stored is a 5-minute cache write.
-  prices: {fresh: 4, stored: 5, reused: 0.2, output: 20}
+  name: deepseek-v4.1-flash
+  provider: graphn
+  # Per million tokens, in USD, from GraphN's pricing. GraphN lists no
+  # separate price for a cache write, so a stored token is priced as fresh.
+  prices: {fresh: 0.30, stored: 0.30, reused: 0.03, output: 1.20}
 budget:
   token_cap: 400000

@@ -80,7 +80,7 @@ jobs:
 
       - name: Review
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          REVIEW_API_KEY: ${{ secrets.REVIEW_API_KEY }}
         run: |
           "$RUNNER_TEMP/panel" review "$(git rev-parse refs/panel/head)" \
             --target "origin/$(jq -r .baseRefName "$RUNNER_TEMP/pull-request.json")" \

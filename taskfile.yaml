@@ -166,7 +166,7 @@ tasks:
       - go test {{.GO_TEST_FLAGS}} -timeout 15m ./internal/integration_test/...
 
   test:conformance:
-    desc: Run the conformance lane against a real model (needs PANEL_SETTINGS; every run costs money)
+    desc: Run the conformance lane against a real model (needs PANEL_SETTINGS; every run costs money). RUN='^TestConformanceReuse_' runs the checks of Panel's cache marks, on a provider that honours them
     env:
       PANEL_CONFORMANCE: "1"
     cmds:
@@ -178,7 +178,7 @@ tasks:
           *) PANEL_SETTINGS="{{.USER_WORKING_DIR}}/$PANEL_SETTINGS" ;;
         esac
         export PANEL_SETTINGS
-        go test -count=1 -v -timeout 30m -run '^TestConformance_' ./internal/integration_test/conformance/...
+        go test -count=1 -v -timeout 30m -run '{{.RUN | default "^TestConformance_"}}' ./internal/integration_test/conformance/...
 
   test:seeded:
     desc: Measure how good reviews are on the seeded cases (needs PANEL_SETTINGS on the production model; every run costs money). CASE=<name> runs one case, RUNS=<n> repeats each

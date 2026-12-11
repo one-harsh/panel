@@ -146,5 +146,5 @@ jobs:
       - name: task test:conformance
         env:
           PANEL_SETTINGS: .github/conformance.yaml
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CONFORMANCE_API_KEY: ${{ secrets.CONFORMANCE_API_KEY }}
         run: task test:conformance

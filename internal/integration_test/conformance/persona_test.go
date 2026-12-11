@@ -49,7 +49,7 @@ func Total(price, quantity int) int {
 // Shared inputs, separate reasoning, measured: two lenses examine one
 // partition from one opening, each reads and declares through its tools, and
 // the second reuses the opening the first stored.
-func TestConformance_TwoLensesExamineAPartitionFromOneOpening(t *testing.T) {
+func TestConformanceReuse_TwoLensesExamineAPartitionFromOneOpening(t *testing.T) {
 	provider, model := configuredProvider(t)
 	ctx := t.Context()
 
