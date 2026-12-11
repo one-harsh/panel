@@ -92,7 +92,7 @@ func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *t
 	assert.Empty(t, stderr.String(), "a clean branch warns of nothing")
 	report := read(t, filepath.Dir(reportPath), "review.md")
 	assert.True(t, strings.HasPrefix(report, "# Blocked"))
-	assert.Contains(t, report, "## Threads\n\n### `app/orders.py:2–3`")
+	assert.Contains(t, report, "## Blocking (1)\n\n### `app/orders.py:2–3`")
 	assert.True(t, strings.HasPrefix(publication.Summary, "# Blocked"))
 	require.Len(t, publication.Threads, 1)
 

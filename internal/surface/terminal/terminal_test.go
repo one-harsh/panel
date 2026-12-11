@@ -14,9 +14,9 @@ import (
 )
 
 var publication = surface.Publication{
-	Summary: "# Blocked\n\nOne unrounded amount.\n\n## Findings\n\n- **p1-correctness-1** · blocking: The amount is not rounded.",
+	Summary: "# Blocked\n\nOne unrounded amount.\n\n## Findings\n\n- **Blocking** · `app/orders.py:2–3`: The amount is not rounded.",
 	Threads: []surface.Thread{
-		{Finding: "p1-correctness-1", Anchor: review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3}, Body: "**Problem.** The amount is not rounded."},
+		{Finding: "p1-correctness-1", Severity: review.SeverityBlocking, Anchor: review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3}, Body: "**Problem.** The amount is not rounded."},
 		{Finding: "p2-tests-1", Anchor: review.Anchor{Kind: review.AnchorChange}, Body: "**Problem.** Nothing tests Y."},
 	},
 }
@@ -28,7 +28,7 @@ func TestPublish_LaysOutTheSummaryThenEachThreadUnderItsPlace(t *testing.T) {
 
 	report := out.String()
 	at := -1
-	for _, part := range []string{"Blocked", "One unrounded amount.", "Findings", "Threads", "app/orders.py:2–3", "The amount is not rounded.", "the change as a whole", "Nothing tests Y."} {
+	for _, part := range []string{"Blocked", "One unrounded amount.", "Findings", "Blocking (1)", "app/orders.py:2–3", "The amount is not rounded.", "the change as a whole", "Nothing tests Y."} {
 		next := strings.Index(report[max(at, 0):], part)
 		require.GreaterOrEqual(t, next, 0, part)
 		at = max(at, 0) + next

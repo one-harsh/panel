@@ -15,15 +15,20 @@ import (
 var publication = surface.Publication{
 	Summary: "# Blocked\n\nOne unrounded amount.",
 	Threads: []surface.Thread{
-		{Finding: "p1-correctness-1", Anchor: review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3}, Body: "**Problem.** Not rounded."},
-		{Finding: "p2-tests-1", Anchor: review.Anchor{Kind: review.AnchorChange}, Body: "**Problem.** Y is untested."},
+		{Finding: "p2-tests-1", Severity: review.SeverityAdvisory, Anchor: review.Anchor{Kind: review.AnchorChange}, Body: "**Problem.** Y is untested."},
+		{Finding: "p1-correctness-1", Severity: review.SeverityBlocking, Anchor: review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3}, Body: "**Problem.** Not rounded."},
+		{Finding: "p3-tests-1", Anchor: review.Anchor{Kind: review.AnchorFile, Path: "app/x.py"}, Body: "**Problem.** Z is untested."},
 	},
 }
 
-func TestDocument_TheSummaryThenEachThreadUnderItsPlace(t *testing.T) {
-	assert.Equal(t, "# Blocked\n\nOne unrounded amount.\n\n## Threads\n"+
+// Whatever order the threads come in, what blocks is first under its own
+// heading, and a thread of no known severity is still shown, as advisory.
+func TestDocument_TheSummaryThenEachThreadUnderItsPlaceWhatBlocksFirst(t *testing.T) {
+	assert.Equal(t, "# Blocked\n\nOne unrounded amount.\n\n## Blocking (1)\n"+
 		"\n### `app/orders.py:2–3`\n\n**Problem.** Not rounded.\n"+
-		"\n### `the change as a whole`\n\n**Problem.** Y is untested.\n\n", Document(publication))
+		"\n\n## Advisory (2)\n"+
+		"\n### `the change as a whole`\n\n**Problem.** Y is untested.\n"+
+		"\n### `app/x.py`\n\n**Problem.** Z is untested.\n\n", Document(publication))
 	assert.Equal(t, "# Approvable\n", Document(surface.Publication{Summary: "# Approvable"}))
 }
 
