@@ -34,8 +34,21 @@ func TestCases_EveryCaseIsWellFormed(t *testing.T) {
 				assert.False(t, entry.IsDir() && entry.Name() == "__pycache__", "%s is a cache, not part of the case", path)
 				return nil
 			}))
+			// A blank word is in every text, so a case with one would count
+			// any remark as naming what it expects.
+			if expect.Risk != nil {
+				for _, word := range expect.Risk.Mentions {
+					assert.NotEmpty(t, strings.TrimSpace(word), "the risk's mentions hold a blank word")
+				}
+			}
 			for _, planted := range expect.Planted {
 				require.NotEmpty(t, planted.Places, planted.ID)
+				for _, words := range planted.Mentions {
+					assert.NotEmpty(t, words, "%s: a group of mentions with no words", planted.ID)
+					for _, word := range words {
+						assert.NotEmpty(t, strings.TrimSpace(word), "%s: its mentions hold a blank word", planted.ID)
+					}
+				}
 				for _, place := range planted.Places {
 					content := fileAtHead(t, root, place.Path)
 					if place.Lines == [2]int{} {

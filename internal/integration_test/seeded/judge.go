@@ -27,8 +27,10 @@ type Planted struct {
 	Blocking bool    `yaml:"blocking"`
 	Places   []Place `yaml:"places"`
 	// Where any remark about the place could land, such as a line a test
-	// does not reach, only a finding that says one of these is this issue.
-	Mentions []string `yaml:"mentions"`
+	// does not reach, only a finding that says a word from every group is
+	// this issue: one word can be said for another reason, as a file named
+	// for a different fault in it.
+	Mentions [][]string `yaml:"mentions"`
 }
 
 // Lines left out mean the whole file.
@@ -114,7 +116,10 @@ func Judge(artifact review.Artifact, expect Expect) Judged {
 		judged.VerdictMatched = &matched
 	}
 	if expect.NothingBlocks {
-		held := !slices.ContainsFunc(artifact.Findings, func(f review.Finding) bool { return f.Severity == review.SeverityBlocking })
+		// As the Gate decides it: a closed finding holds nothing up.
+		held := !slices.ContainsFunc(artifact.Findings, func(f review.Finding) bool {
+			return f.Closure == nil && f.Severity == review.SeverityBlocking
+		})
 		judged.NothingBlocked = &held
 	}
 	return judged
@@ -138,12 +143,14 @@ func judgeRisk(risks []review.RiskFlag, expected RiskExpected) *RiskResult {
 	return result
 }
 
-func mentions(finding review.Finding, words []string) bool {
-	if len(words) == 0 {
-		return true
-	}
+func mentions(finding review.Finding, groups [][]string) bool {
 	said := strings.ToLower(finding.Substance.Problem + " " + finding.Substance.Impact + " " + finding.Substance.Remedy)
-	return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(said, strings.ToLower(word)) })
+	for _, words := range groups {
+		if !slices.ContainsFunc(words, func(word string) bool { return strings.Contains(said, strings.ToLower(word)) }) {
+			return false
+		}
+	}
+	return true
 }
 
 type point struct {
