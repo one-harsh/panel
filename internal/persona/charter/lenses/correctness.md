@@ -6,4 +6,4 @@ Where work runs concurrently, look for state shared without protection, assumpti
 
 Where the code handles requests, queues or streams, or calls other services, ask what happens under sustained load and when a dependency is slow or down: queues or memory that grow without bound, calls with no timeout, retries with no limit or backoff, producers that can outrun their consumers.
 
-Blocking: wrong for an input the code can receive in use, judged by what it accepts rather than what today's callers happen to pass: a value its parameters and options allow, and nothing rejects, can arrive. Advisory: wrong only for an input the code itself rejects before it is used, or fragile in a way that has not broken yet.
+Blocking: wrong for an input the code can receive in use, judged by what it accepts rather than what today's callers happen to pass: a value its parameters and options allow, and neither a check nor a precondition it states excludes, can arrive. Advisory: wrong only for an input the code's own contract excludes, by a check or by a precondition it states, or fragile in a way that has not broken yet.
