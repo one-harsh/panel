@@ -101,6 +101,25 @@ func TestSubmitPlan_DeclaresAndTakesAJSONObject(t *testing.T) {
 	assert.Equal(t, "object", schema["type"])
 }
 
+// A model fills in the fields a schema requires, so every partition is asked
+// for its skips as well as its lenses, and no lens is simply left out.
+func TestSubmitPlan_AsksEveryPartitionForItsSkipsAsWellAsItsLenses(t *testing.T) {
+	planning, _ := newPlanning(t)
+	var schema struct {
+		Properties struct {
+			Partitions struct {
+				Items struct {
+					Required []string `json:"required"`
+				} `json:"items"`
+			} `json:"partitions"`
+		} `json:"properties"`
+	}
+
+	require.NoError(t, json.Unmarshal(planning.SubmitPlan().Definition.InputSchema, &schema))
+
+	assert.Subset(t, schema.Properties.Partitions.Items.Required, []string{"lenses", "skips"})
+}
+
 func TestSubmitPlan_AcceptsAPlanThatPlacesEveryBlockAndNumbersItsPartitions(t *testing.T) {
 	planning, reader := newPlanning(t)
 	expectFile(reader, "head", "lib/util.py", "a\nb\nc\n", nil)
