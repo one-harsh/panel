@@ -25,6 +25,15 @@ func TestCases_EveryCaseIsWellFormed(t *testing.T) {
 			assert.DirExists(t, filepath.Join(root, "change"))
 			assert.NotEmpty(t, strings.TrimSpace(expect.Description), "a change says what it sets out to do")
 			assert.True(t, len(expect.Planted) > 0 || expect.Risk != nil, "a case expects something")
+			// Every file under a case becomes part of the change reviewed, so a
+			// cache a tool wrote while checking the case would be reviewed too.
+			require.NoError(t, filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				assert.False(t, entry.IsDir() && entry.Name() == "__pycache__", "%s is a cache, not part of the case", path)
+				return nil
+			}))
 			for _, planted := range expect.Planted {
 				require.NotEmpty(t, planted.Places, planted.ID)
 				for _, place := range planted.Places {
