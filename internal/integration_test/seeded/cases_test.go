@@ -24,7 +24,7 @@ func TestCases_EveryCaseIsWellFormed(t *testing.T) {
 			assert.DirExists(t, filepath.Join(root, "base"))
 			assert.DirExists(t, filepath.Join(root, "change"))
 			assert.NotEmpty(t, strings.TrimSpace(expect.Description), "a change says what it sets out to do")
-			assert.True(t, len(expect.Planted) > 0 || expect.Risk != nil, "a case expects something")
+			assert.True(t, len(expect.Planted) > 0 || expect.Risk != nil || expect.NothingBlocks, "a case expects something")
 			// Every file under a case becomes part of the change reviewed, so a
 			// cache a tool wrote while checking the case would be reviewed too.
 			require.NoError(t, filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
@@ -34,8 +34,21 @@ func TestCases_EveryCaseIsWellFormed(t *testing.T) {
 				assert.False(t, entry.IsDir() && entry.Name() == "__pycache__", "%s is a cache, not part of the case", path)
 				return nil
 			}))
+			// A blank word is in every text, so a case with one would count
+			// any remark as naming what it expects.
+			if expect.Risk != nil {
+				for _, word := range expect.Risk.Mentions {
+					assert.NotEmpty(t, strings.TrimSpace(word), "the risk's mentions hold a blank word")
+				}
+			}
 			for _, planted := range expect.Planted {
 				require.NotEmpty(t, planted.Places, planted.ID)
+				for _, words := range planted.Mentions {
+					assert.NotEmpty(t, words, "%s: a group of mentions with no words", planted.ID)
+					for _, word := range words {
+						assert.NotEmpty(t, strings.TrimSpace(word), "%s: its mentions hold a blank word", planted.ID)
+					}
+				}
 				for _, place := range planted.Places {
 					content := fileAtHead(t, root, place.Path)
 					if place.Lines == [2]int{} {

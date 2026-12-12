@@ -56,7 +56,8 @@ func Summary(report Report) string {
 
 func summarize(name string, runs []Run) (string, float64, bool) {
 	var parts []string
-	found, rated, extras, blocking, raised, named, matched, verdicts, refusals, failed := map[string]int{}, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	found, rated, extras, blocked, raised, named, matched, verdicts, refusals, failed := map[string]int{}, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	expectedClear, clear := 0, 0
 	var planted []string
 	cost, priced := 0.0, true
 	judgedRuns, flagged := 0, false
@@ -86,9 +87,13 @@ func summarize(name string, runs []Run) (string, float64, bool) {
 			}
 		}
 		extras += len(run.Judged.Extras)
-		for _, extra := range run.Judged.Extras {
-			if extra.Severity == review.SeverityBlocking {
-				blocking++
+		if slices.ContainsFunc(run.Judged.Extras, func(e Extra) bool { return e.Severity == review.SeverityBlocking }) {
+			blocked++
+		}
+		if run.Judged.NothingBlocked != nil {
+			expectedClear++
+			if *run.Judged.NothingBlocked {
+				clear++
 			}
 		}
 		if risk := run.Judged.Risk; risk != nil {
@@ -114,11 +119,15 @@ func summarize(name string, runs []Run) (string, float64, bool) {
 		parts = append(parts, fmt.Sprintf("rated right %d/%d", rated, len(planted)*judgedRuns))
 	}
 	// An extra that blocks is a review held up by nothing the case planted,
-	// so it is counted apart from the extras that only advise.
-	if blocking > 0 {
-		parts = append(parts, fmt.Sprintf("extras %d, %d blocking", extras, blocking))
+	// so the runs it held up are counted, apart from the extras that only
+	// advise.
+	if blocked > 0 {
+		parts = append(parts, fmt.Sprintf("extras %d, blocking in %d of %d runs", extras, blocked, judgedRuns))
 	} else {
 		parts = append(parts, fmt.Sprintf("extras %d", extras))
+	}
+	if expectedClear > 0 {
+		parts = append(parts, fmt.Sprintf("nothing blocked %d/%d", clear, expectedClear))
 	}
 	if flagged {
 		parts = append(parts, fmt.Sprintf("flag as expected %d/%d, named %d", raised, judgedRuns, named))

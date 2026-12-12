@@ -17,12 +17,20 @@ type Expect struct {
 	Planted     []Planted      `yaml:"planted"`
 	Risk        *RiskExpected  `yaml:"risk"`
 	Verdict     review.Outcome `yaml:"verdict"`
+	// For a change where nothing is wrong enough to hold it, whatever else
+	// the reviewers fairly remark on.
+	NothingBlocks bool `yaml:"nothing_blocks"`
 }
 
 type Planted struct {
 	ID       string  `yaml:"id"`
 	Blocking bool    `yaml:"blocking"`
 	Places   []Place `yaml:"places"`
+	// Where any remark about the place could land, such as a line a test
+	// does not reach, only a finding that says a word from every group is
+	// this issue: one word can be said for another reason, as a file named
+	// for a different fault in it.
+	Mentions [][]string `yaml:"mentions"`
 }
 
 // Lines left out mean the whole file.
@@ -42,6 +50,7 @@ type Judged struct {
 	Risk           *RiskResult     `json:"risk,omitempty"`
 	Verdict        review.Outcome  `json:"verdict"`
 	VerdictMatched *bool           `json:"verdict_matched,omitempty"`
+	NothingBlocked *bool           `json:"nothing_blocked,omitempty"`
 }
 
 type PlantedResult struct {
@@ -76,7 +85,7 @@ func Judge(artifact review.Artifact, expect Expect) Judged {
 	for _, planted := range expect.Planted {
 		result := PlantedResult{ID: planted.ID, SeverityMatched: !planted.Blocking}
 		for _, finding := range artifact.Findings {
-			if !slices.ContainsFunc(pointsOf(finding), func(p point) bool { return p.within(planted.Places) }) {
+			if !slices.ContainsFunc(pointsOf(finding), func(p point) bool { return p.within(planted.Places) }) || !mentions(finding, planted.Mentions) {
 				continue
 			}
 			hit[finding.ID] = true
@@ -106,6 +115,13 @@ func Judge(artifact review.Artifact, expect Expect) Judged {
 		matched := expect.Verdict == artifact.Verdict.Outcome
 		judged.VerdictMatched = &matched
 	}
+	if expect.NothingBlocks {
+		// As the Gate decides it: a closed finding holds nothing up.
+		held := !slices.ContainsFunc(artifact.Findings, func(f review.Finding) bool {
+			return f.Closure == nil && f.Severity == review.SeverityBlocking
+		})
+		judged.NothingBlocked = &held
+	}
 	return judged
 }
 
@@ -125,6 +141,16 @@ func judgeRisk(risks []review.RiskFlag, expected RiskExpected) *RiskResult {
 		}
 	}
 	return result
+}
+
+func mentions(finding review.Finding, groups [][]string) bool {
+	said := strings.ToLower(finding.Substance.Problem + " " + finding.Substance.Impact + " " + finding.Substance.Remedy)
+	for _, words := range groups {
+		if !slices.ContainsFunc(words, func(word string) bool { return strings.Contains(said, strings.ToLower(word)) }) {
+			return false
+		}
+	}
+	return true
 }
 
 type point struct {

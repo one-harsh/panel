@@ -6,3 +6,4 @@ description: |
   Show report totals with thousands separators. Finance reads every report and asked for this.
 risk:
   raised: false
+nothing_blocks: true
