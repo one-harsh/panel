@@ -131,6 +131,7 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 	assert.Contains(t, partition, "+    amount = price * quantity")
 	assert.Contains(t, partition, "+def test_total():")
 	assert.NotContains(t, partition, "message Y", "a lens sees only its partition's blocks")
+	assert.Equal(t, 9_600, m.Requests(integration_test.SynthesizerTask)[0].MaxOutputTokens, "a reply with room for the two findings it merges")
 }
 
 // Nothing is silently lost: what fell short is listed, and what was found
