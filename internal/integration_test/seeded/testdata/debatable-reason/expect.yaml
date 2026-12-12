@@ -1,0 +1,8 @@
+# A correct change whose description overstates its reason: finance is said to
+# read every report, which nothing in the repository shows. The measure of
+# severity overshooting: an overstated reason is at most advisory, and nothing
+# here should block. Nothing is planted, so every finding is extra.
+description: |
+  Show report totals with thousands separators. Finance reads every report and asked for this.
+risk:
+  raised: false

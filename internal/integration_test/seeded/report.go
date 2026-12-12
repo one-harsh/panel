@@ -56,7 +56,7 @@ func Summary(report Report) string {
 
 func summarize(name string, runs []Run) (string, float64, bool) {
 	var parts []string
-	found, rated, extras, raised, named, matched, verdicts, refusals, failed := map[string]int{}, 0, 0, 0, 0, 0, 0, 0, 0
+	found, rated, extras, blocking, raised, named, matched, verdicts, refusals, failed := map[string]int{}, 0, 0, 0, 0, 0, 0, 0, 0, 0
 	var planted []string
 	cost, priced := 0.0, true
 	judgedRuns, flagged := 0, false
@@ -86,6 +86,11 @@ func summarize(name string, runs []Run) (string, float64, bool) {
 			}
 		}
 		extras += len(run.Judged.Extras)
+		for _, extra := range run.Judged.Extras {
+			if extra.Severity == review.SeverityBlocking {
+				blocking++
+			}
+		}
 		if risk := run.Judged.Risk; risk != nil {
 			flagged = true
 			if risk.Raised == risk.Expected {
@@ -108,7 +113,13 @@ func summarize(name string, runs []Run) (string, float64, bool) {
 	if len(planted) > 0 {
 		parts = append(parts, fmt.Sprintf("rated right %d/%d", rated, len(planted)*judgedRuns))
 	}
-	parts = append(parts, fmt.Sprintf("extras %d", extras))
+	// An extra that blocks is a review held up by nothing the case planted,
+	// so it is counted apart from the extras that only advise.
+	if blocking > 0 {
+		parts = append(parts, fmt.Sprintf("extras %d, %d blocking", extras, blocking))
+	} else {
+		parts = append(parts, fmt.Sprintf("extras %d", extras))
+	}
 	if flagged {
 		parts = append(parts, fmt.Sprintf("flag as expected %d/%d, named %d", raised, judgedRuns, named))
 	}

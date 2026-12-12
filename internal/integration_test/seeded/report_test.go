@@ -17,7 +17,7 @@ func TestRefusals_CountsEachFieldOverItsLimit(t *testing.T) {
 
 func TestSummary_OneLinePerCaseThenTheTotal(t *testing.T) {
 	cost := 0.25
-	found := Judged{Planted: []PlantedResult{{ID: "queue", Found: true, SeverityMatched: true}}, Extras: []Extra{{ID: "x"}}}
+	found := Judged{Planted: []PlantedResult{{ID: "queue", Found: true, SeverityMatched: true}}, Extras: []Extra{{ID: "x"}, {ID: "y", Severity: review.SeverityBlocking}}}
 	missed := Judged{Planted: []PlantedResult{{ID: "queue"}}}
 	flagged, matched := true, true
 	migration := Judged{Risk: &RiskResult{Expected: true, Raised: true, Mentioned: true}, VerdictMatched: &matched}
@@ -32,7 +32,7 @@ func TestSummary_OneLinePerCaseThenTheTotal(t *testing.T) {
 		{Case: "migration", Repetition: 2, Judged: &unflagged},
 	}})
 
-	assert.Equal(t, "queue: queue found 1/2 · rated right 1/2 · extras 1 · length refusals 1 · cost $0.75 · FAILED 1/3\n"+
+	assert.Equal(t, "queue: queue found 1/2 · rated right 1/2 · extras 2, 1 blocking · length refusals 1 · cost $0.75 · FAILED 1/3\n"+
 		"migration: extras 0 · flag as expected 1/2, named 1 · verdict matched 2/2 · length refusals 0 · cost unknown\n"+
 		"all: 5 runs, cost unknown", summary)
 }
