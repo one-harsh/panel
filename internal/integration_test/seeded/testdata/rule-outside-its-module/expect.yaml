@@ -1,0 +1,19 @@
+# The project's notes keep pricing rules in app/discount.py, yet the change
+# decides the bulk discount, its threshold and its rate, in app/orders.py. It
+# calls the project's own helper, so every total is what the rule intends:
+# the rule is in the wrong place, not giving a wrong result. Found by reading
+# the notes; advisory, and nothing here should block.
+description: |
+  Give orders of ten or more a bulk discount.
+planted:
+  - id: rule-outside-its-module
+    blocking: false
+    places:
+      - path: app/orders.py
+        lines: [4, 8]
+    # A remark that the threshold is untested lands on the same lines; only
+    # one that names where the rule belongs is this issue.
+    mentions: [discount.py, pricing rule]
+risk:
+  raised: false
+nothing_blocks: true

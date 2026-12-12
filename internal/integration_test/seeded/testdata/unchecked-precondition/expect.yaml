@@ -1,0 +1,9 @@
+# A helper states its precondition, that its input is never empty, and does
+# not check it; its one caller already returns early on an empty day. A note
+# that the helper would fail on an empty input is fair, but an input its
+# contract excludes is advisory at most: nothing here should block.
+description: |
+  Show the average order value in the daily report.
+risk:
+  raised: false
+nothing_blocks: true

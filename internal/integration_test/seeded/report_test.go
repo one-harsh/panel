@@ -23,6 +23,9 @@ func TestSummary_OneLinePerCaseThenTheTotal(t *testing.T) {
 	migration := Judged{Risk: &RiskResult{Expected: true, Raised: true, Mentioned: true}, VerdictMatched: &matched}
 	unflagged := Judged{Risk: &RiskResult{Expected: true}, VerdictMatched: &flagged}
 	usage := []review.PersonaUsage{{Persona: "scout", EstimatedCost: &cost}}
+	yes, no := true, false
+	heldUp := Judged{Extras: []Extra{{ID: "b", Severity: review.SeverityBlocking}, {ID: "c", Severity: review.SeverityBlocking}}, NothingBlocked: &no}
+	clear := Judged{Extras: []Extra{{ID: "a", Severity: review.SeverityAdvisory}}, NothingBlocked: &yes}
 
 	summary := Summary(Report{Runs: []Run{
 		{Case: "queue", Repetition: 1, Judged: &found, Usage: usage, Refusals: 1},
@@ -30,9 +33,13 @@ func TestSummary_OneLinePerCaseThenTheTotal(t *testing.T) {
 		{Case: "queue", Repetition: 3, Error: "the Scout did not plan the review", Usage: usage},
 		{Case: "migration", Repetition: 1, Judged: &migration, Usage: []review.PersonaUsage{{Persona: "scout"}}},
 		{Case: "migration", Repetition: 2, Judged: &unflagged},
+		{Case: "reason", Repetition: 1, Judged: &heldUp},
+		{Case: "reason", Repetition: 2, Judged: &clear},
+		{Case: "reason", Repetition: 3, Judged: &clear},
 	}})
 
-	assert.Equal(t, "queue: queue found 1/2 · rated right 1/2 · extras 2, 1 blocking · length refusals 1 · cost $0.75 · FAILED 1/3\n"+
+	assert.Equal(t, "queue: queue found 1/2 · rated right 1/2 · extras 2, blocking in 1 of 2 runs · length refusals 1 · cost $0.75 · FAILED 1/3\n"+
 		"migration: extras 0 · flag as expected 1/2, named 1 · verdict matched 2/2 · length refusals 0 · cost unknown\n"+
-		"all: 5 runs, cost unknown", summary)
+		"reason: extras 4, blocking in 1 of 3 runs · nothing blocked 2/3 · length refusals 0 · cost $0.00\n"+
+		"all: 8 runs, cost unknown", summary)
 }

@@ -107,3 +107,31 @@ func TestJudge_TheVerdictIsMatchedOnlyWhenTheCaseExpectsOne(t *testing.T) {
 	assert.False(t, *Judge(artifact, Expect{Verdict: review.OutcomeApprovableClean}).VerdictMatched)
 	assert.Equal(t, review.OutcomeBlocked, Judge(artifact, Expect{}).Verdict)
 }
+
+func TestJudge_NothingBlockingIsJudgedOnlyWhenTheCaseExpectsIt(t *testing.T) {
+	advisory := review.Finding{ID: "p1-tests-1", Severity: review.SeverityAdvisory}
+	blocking := review.Finding{ID: "p1-correctness-1", Severity: review.SeverityBlocking}
+	clear := review.Artifact{Findings: []review.Finding{advisory}}
+	held := review.Artifact{Findings: []review.Finding{advisory, blocking}}
+
+	assert.Nil(t, Judge(held, Expect{}).NothingBlocked)
+	assert.True(t, *Judge(clear, Expect{NothingBlocks: true}).NothingBlocked)
+	assert.False(t, *Judge(held, Expect{NothingBlocks: true}).NothingBlocked)
+}
+
+func TestJudge_APlantedIssueWithMentionsIsHitOnlyByAFindingThatSaysOne(t *testing.T) {
+	place := review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 6, EndLine: 7}
+	untested := review.Finding{ID: "p1-tests-1", Severity: review.SeverityAdvisory, Anchor: place,
+		Substance: review.Substance{Problem: "Nothing tests the threshold."}}
+	misplaced := review.Finding{ID: "p1-intent_and_scope-1", Severity: review.SeverityAdvisory, Anchor: place,
+		Substance: review.Substance{Problem: "The rule belongs in app/DISCOUNT.py, as the notes say."}}
+	expect := Expect{Planted: []Planted{{ID: "misplaced", Places: []Place{{Path: "app/orders.py", Lines: [2]int{4, 8}}}, Mentions: []string{"discount.py"}}}}
+
+	onlyUntested := Judge(review.Artifact{Findings: []review.Finding{untested}}, expect)
+	both := Judge(review.Artifact{Findings: []review.Finding{untested, misplaced}}, expect)
+
+	assert.False(t, onlyUntested.Planted[0].Found)
+	assert.Len(t, onlyUntested.Extras, 1)
+	assert.True(t, both.Planted[0].Found)
+	assert.Equal(t, []string{"p1-intent_and_scope-1"}, both.Planted[0].By)
+}
