@@ -79,7 +79,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				`"kind":{"type":"string","enum":["lines","file","change"]},` +
 				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},` +
 				`"required":["kind"],"additionalProperties":false},` +
-				`"problem":{"type":"string","description":"What is wrong, in a sentence or two."},` +
+				`"problem":{"type":"string","description":"What is wrong and where, in one sentence; the citations carry the code it rests on."},` +
 				`"impact":{"type":"string","description":"Why it matters, in a sentence or two."},` +
 				`"remedy":{"type":"string","description":"How to fix it, in a sentence or two."},` +
 				`"proposal":{"type":"string","description":"Optionally, the concrete change that fixes it."},` +

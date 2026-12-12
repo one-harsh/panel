@@ -52,8 +52,8 @@ type Provider struct {
 type Model struct {
 	Name     string `yaml:"name"`
 	Provider string `yaml:"provider"`
-	// Optional, unlike every other setting: without prices a review still
-	// runs, and its artifact says its costs are unknown rather than zero.
+	// Without prices a review still runs, and its artifact says its costs are
+	// unknown rather than zero.
 	Prices *Prices `yaml:"prices"`
 	// Optional: left out, the model reasons as long as its provider sets by
 	// default, which a model given to long reasoning can spend a persona's

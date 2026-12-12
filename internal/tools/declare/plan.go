@@ -112,13 +112,13 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				`"required":["path","start_line","end_line"],"additionalProperties":false},` +
 				`"description":"Code beyond the diff that this partition depends on."},` +
 				`"connections":{"type":"string","description":"How this partition connects to the rest of the change and the code around it, in a sentence or two."},` +
-				`"questions":{"type":"array","items":{"type":"string"},"description":"What to examine, one sentence each, as questions, never as conclusions."},` +
-				`"lenses":{"type":"array","items":{"type":"string","enum":["correctness","security","intent_and_scope","tests"]}},` +
-				`"skips":{"type":"array","items":{"type":"object","properties":{` +
+				`"questions":{"type":"array","items":{"type":"string"},"description":"What to examine, as questions, never as conclusions: each asks one thing, in one short sentence, with its background in connections."},` +
+				`"lenses":{"type":"array","items":{"type":"string","enum":["correctness","security","intent_and_scope","tests"]},"description":"The lenses that examine this partition. Every lens not listed here is listed in skips."},` +
+				`"skips":{"type":"array","description":"Every lens not in lenses, each with why it does not apply here; empty only when lenses lists all four.","items":{"type":"object","properties":{` +
 				`"lens":{"type":"string","enum":["correctness","security","intent_and_scope","tests"]},` +
 				`"reason":{"type":"string","description":"Why the lens does not apply here, in one sentence."}},` +
 				`"required":["lens","reason"],"additionalProperties":false}}},` +
-				`"required":["hunks","questions","lenses"],"additionalProperties":false}},` +
+				`"required":["hunks","questions","lenses","skips"],"additionalProperties":false}},` +
 				`"generated":{"type":"array","items":{"type":"object","properties":{` +
 				`"path":{"type":"string"},"decision":{"type":"string","enum":["review","exclude"]},` +
 				`"source":{"type":"string","description":"For exclude: the changed file it is generated from."}},` +
@@ -341,7 +341,7 @@ func (p *Planning) assignedLenses(where string, partition submittedPartition, fa
 		case assigned[lens]:
 			ordered = append(ordered, lens)
 		case !skipped[lens]:
-			fail("%s neither assigns nor skips %s", where, lens)
+			fail("%s neither assigns nor skips %s: list it in lenses, or in skips with why it does not apply", where, lens)
 		}
 	}
 	return ordered
