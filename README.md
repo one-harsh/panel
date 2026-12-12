@@ -130,7 +130,7 @@ transcripts:
 
 The credential itself is never written in the file. There are no defaults: a missing or malformed setting is an error.
 
-Three settings are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone.
+Besides each provider's `base_url`, three settings are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone.
 
 ## Contributing
 

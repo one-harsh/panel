@@ -70,7 +70,7 @@ func (s *Synthesis) SubmitReview() tools.Tool {
 				`"findings":{"type":"array","items":{"type":"string"},"description":"IDs of the findings that are one issue."},` +
 				`"lead":{"type":"string","description":"The one among them whose wording states the issue best."}},` +
 				`"required":["findings","lead"],"additionalProperties":false}},` +
-				`"summary":{"type":"string","description":"What matters most among the findings, and how they relate, in a short paragraph."}},` +
+				`"summary":{"type":"string","description":"What matters most among the findings, and how they relate, in three or four sentences; a finding is referred to by what it is about, never by its identifier."}},` +
 				`"required":["summary"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {

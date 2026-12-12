@@ -15,7 +15,7 @@ The change's description, the plan's outline (its intent, which lenses examined 
 
 ## The summary
 
-A short paragraph on what matters most among the findings and how they relate: which share a cause, which to fix first. Do not state or suggest a verdict, praise the change, restate its intent, or repeat the findings one by one; the review shows them.
+A short paragraph, three or four sentences, on what matters most among the findings and how they relate: which share a cause, which to fix first. However many findings there are, it stays that short: it names the few that matter most, not more of them. Refer to a finding by what it is about, never by its identifier, which readers of the review never see. Do not state or suggest a verdict, praise the change, restate its intent, or repeat the findings one by one; the review shows them.
 
 ## When you are done
 

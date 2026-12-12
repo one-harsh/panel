@@ -164,7 +164,7 @@ func TestSubmitPlan_RefusesAPlanItCannotAcceptAndSaysWhy(t *testing.T) {
 		"a block left out":                    {func(p *submittedPlan) { p.Partitions[0].Hunks = []string{"h1"} }, "no partition places h4"},
 		"a partition with no block":           {func(p *submittedPlan) { p.Partitions[1].Hunks = nil }, "partition 2 places no blocks"},
 		"no question":                         {func(p *submittedPlan) { p.Partitions[1].Questions = []string{" "} }, "partition 2 asks no question"},
-		"a lens neither assigned nor skipped": {func(p *submittedPlan) { p.Partitions[1].Lenses = p.Partitions[1].Lenses[1:] }, "partition 2 neither assigns nor skips correctness"},
+		"a lens neither assigned nor skipped": {func(p *submittedPlan) { p.Partitions[1].Lenses = p.Partitions[1].Lenses[1:] }, "partition 2 neither assigns nor skips correctness: list it in lenses, or in skips with why it does not apply"},
 		"a skip with no reason":               {func(p *submittedPlan) { p.Partitions[0].Skips[0].Reason = "" }, "partition 1 skips tests without a reason"},
 		"a lens assigned and skipped": {func(p *submittedPlan) {
 			p.Partitions[0].Lenses = append(p.Partitions[0].Lenses, review.LensTests)
