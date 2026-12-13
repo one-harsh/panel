@@ -65,6 +65,14 @@ func TestReview_ACapNoLargerThanWhatIsHeldBackReviewsNothing(t *testing.T) {
 	assert.ErrorContains(t, err, "leaves nothing past")
 }
 
+func TestReview_ARequestWithoutABaseRevisionReviewsNothing(t *testing.T) {
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
+
+	_, err := c.Review(t.Context(), Request{Change: change})
+
+	assert.ErrorContains(t, err, "needs the base revision")
+}
+
 func TestReview_AReaderThatFailsReviewsNothing(t *testing.T) {
 	reader := repository.NewMockReader(t)
 	reader.EXPECT().Hunks(mock.Anything, base, head).Return(nil, errors.New("git is gone"))

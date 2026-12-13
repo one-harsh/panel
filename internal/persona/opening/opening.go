@@ -124,7 +124,7 @@ func contextMaterial(notes []Note, listing []string, readme Note, change review.
 		}
 	}
 	if len(unshown) > 0 {
-		parts = append(parts, wrap(kindNotesNotShown, strings.Join(unshown, "\n")))
+		parts = append(parts, wrap(kindNotesNotShown, strings.Join(unshown, "\n")), "Those notes are not shown; read them with read_file at base.")
 	}
 	if len(listing) > 0 {
 		sorted := slices.Clone(listing)
@@ -133,9 +133,9 @@ func contextMaterial(notes []Note, listing []string, readme Note, change review.
 	}
 	if readme.Path != "" {
 		text, cut := cutNote(readme.Text, maxReadmeBytes)
-		parts = append(parts, wrap(kindReadme, readme.Path+"\n\n"+text))
+		parts = append(parts, wrap(kindReadme, readme.Path+", at the merge base\n\n"+text))
 		if cut {
-			parts = append(parts, fmt.Sprintf("Only the first %d KiB of the README are shown; read the rest with read_file.", maxReadmeBytes>>10))
+			parts = append(parts, fmt.Sprintf("Only the first %d KiB of the README are shown; read the rest with read_file at merge_base.", maxReadmeBytes>>10))
 		}
 	}
 	if strings.TrimSpace(change.Description) == "" {

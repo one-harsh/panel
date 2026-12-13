@@ -164,6 +164,7 @@ func TestPrepare_NotesShareOneCapAndThosePastItAreListedByPath(t *testing.T) {
 	assert.Equal(t, maxNotesBytes/len(line), strings.Count(text, line))
 	assert.Contains(t, text, `<material kind="project_notes">`+"\nCLAUDE.md, at the base revision\n")
 	assert.Contains(t, text, `<material kind="project_notes_not_shown">`+"\n.cursorrules\n</material>")
+	assert.Contains(t, text, "Those notes are not shown; read them with read_file at base.")
 	assert.NotContains(t, text, "Prefer small functions.")
 	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "CLAUDE.md", StartLine: 1, EndLine: maxNotesBytes/len(line) - 150, At: review.SideBase})
 }

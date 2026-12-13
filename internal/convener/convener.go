@@ -77,8 +77,9 @@ func New(runner Runner, gate Gate, reader repository.Reader, model settings.Mode
 	return &Convener{runner: runner, gate: gate, reader: reader, model: model, tokenCap: tokenCap, logger: logger, now: time.Now}
 }
 
-// Review returns an error only when nothing was reviewed: the change could
-// not be read, is too large to read whole, or was never planned, or the
+// Review returns an error only when nothing was reviewed: the request has no
+// base revision or its token cap leaves nothing for the review, the change
+// could not be read, is too large to read whole, or was never planned, or the
 // review was cancelled. Anything that falls short after the plan is recorded
 // in the artifact instead.
 func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact, error) {
