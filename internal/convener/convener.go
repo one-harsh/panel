@@ -30,6 +30,16 @@ const (
 	lensOutputTokens        = 16_000
 	synthesizerOutputTokens = 8_000
 
+	// The Synthesizer answers about every finding at once, and a fixed limit
+	// cut off its reply to 21 of them, so its reply and its budget grow with
+	// the findings: the reply by well over the most a model has written for
+	// one, the budget by enough for two full replies. The growth comes only
+	// from what the Scout and Specialists left of the cap.
+	synthesizerTokensPerFinding = 2_000
+	synthesizerOutputPerFinding = 800
+	// No more than a provider takes for one reply.
+	synthesizerOutputCeiling = 32_000
+
 	// Enough to keep a review moving without bursting past a provider's
 	// limits on requests at once.
 	maxAtOnce = 8
@@ -138,7 +148,10 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	if err != nil {
 		return review.Artifact{}, err
 	}
-	composed, err := c.compose(ctx, change, planned.Plan, examined.findings)
+	for _, s := range examined.usage {
+		charges += charged(s.result)
+	}
+	composed, err := c.compose(ctx, change, planned.Plan, examined.findings, max(0, c.tokenCap-synthesizerTokens-charges))
 	if err != nil {
 		return review.Artifact{}, err
 	}

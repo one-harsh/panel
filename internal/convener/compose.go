@@ -26,7 +26,7 @@ type composed struct {
 // the check, the findings are kept as the Specialists recorded them: only
 // the merging is in doubt, and the review is marked incomplete rather than
 // approved on a merge Panel cannot vouch for.
-func (c *Convener) compose(ctx context.Context, change review.Change, plan review.Plan, findings []review.Finding) (composed, error) {
+func (c *Convener) compose(ctx context.Context, change review.Change, plan review.Plan, findings []review.Finding, spare int) (composed, error) {
 	if len(findings) == 0 {
 		return composed{}, nil
 	}
@@ -46,9 +46,9 @@ func (c *Convener) compose(ctx context.Context, change review.Change, plan revie
 		Charter:         charter.Synthesizer(),
 		Opening:         synthesized.Opening(),
 		Task:            synthesized.Assignment(),
-		MaxOutputTokens: synthesizerOutputTokens,
+		MaxOutputTokens: min(synthesizerOutputTokens+synthesizerOutputPerFinding*len(findings), synthesizerOutputCeiling),
 		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: synthesizerTokens, Turns: synthesizerTurns},
+		Budget:          persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Turns: synthesizerTurns},
 	}, synthesizer.Box)
 	if err != nil {
 		return composed{}, fmt.Errorf("convener: %w", err)

@@ -2,6 +2,7 @@ package convener
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,7 @@ var (
 func TestCompose_WithNoFindingsTheSynthesizerIsNotRun(t *testing.T) {
 	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000)
 
-	got, err := c.compose(t.Context(), change, partitionPlan(), nil)
+	got, err := c.compose(t.Context(), change, partitionPlan(), nil, 500_000)
 
 	require.NoError(t, err)
 	assert.Equal(t, composed{}, got)
@@ -44,7 +45,7 @@ func TestCompose_ASynthesizerThatDoesNotFinishLeavesTheFindingsUnmerged(t *testi
 	c := newConvener(t, runner, repository.NewMockReader(t), 500_000)
 	findings := []review.Finding{advisory, blocking}
 
-	got, err := c.compose(t.Context(), change, partitionPlan(), findings)
+	got, err := c.compose(t.Context(), change, partitionPlan(), findings, 500_000)
 
 	require.NoError(t, err)
 	assert.Equal(t, "medium", given.Effort)
@@ -54,7 +55,42 @@ func TestCompose_ASynthesizerThatDoesNotFinishLeavesTheFindingsUnmerged(t *testi
 	require.Len(t, got.usage, 1)
 	assert.Equal(t, "synthesizer", got.usage[0].persona)
 	assert.Equal(t, `<assignment role="synthesizer"/>`, given.Task)
-	assert.Equal(t, persona.Budget{Tokens: synthesizerTokens, Turns: synthesizerTurns}, given.Budget)
+	assert.Equal(t, persona.Budget{Tokens: 44_000, Turns: synthesizerTurns}, given.Budget)
+	assert.Equal(t, 9_600, given.MaxOutputTokens)
+}
+
+func TestCompose_TheSynthesizersReplyAndBudgetGrowWithTheFindings(t *testing.T) {
+	for name, tc := range map[string]struct {
+		findings, spare, budget, reply int
+	}{
+		"one finding":                       {1, 500_000, 42_000, 8_800},
+		"twenty-one findings":               {21, 500_000, 82_000, 24_800},
+		"more than the ceiling allows":      {40, 500_000, 120_000, synthesizerOutputCeiling},
+		"no more than the Specialists left": {21, 5_000, 45_000, 24_800},
+		"nothing left past what is held":    {21, 0, synthesizerTokens, 24_800},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := NewMockRunner(t)
+			var given persona.Assignment
+			runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+				func(_ context.Context, a persona.Assignment, _ persona.Toolbox) (persona.Result, error) {
+					given = a
+					return persona.Result{Shortfall: "its model refused to continue"}, nil
+				}).Once()
+			c := newConvener(t, runner, repository.NewMockReader(t), 500_000)
+			findings := make([]review.Finding, tc.findings)
+			for i := range findings {
+				findings[i] = advisory
+				findings[i].ID = review.FindingID(fmt.Sprintf("p1-correctness-%d", i+1))
+			}
+
+			_, err := c.compose(t.Context(), change, partitionPlan(), findings, tc.spare)
+
+			require.NoError(t, err)
+			assert.Equal(t, persona.Budget{Tokens: tc.budget, Turns: synthesizerTurns}, given.Budget)
+			assert.Equal(t, tc.reply, given.MaxOutputTokens)
+		})
+	}
 }
 
 func TestCompose_ASynthesizerThatCannotRunIsAnError(t *testing.T) {
@@ -62,7 +98,7 @@ func TestCompose_ASynthesizerThatCannotRunIsAnError(t *testing.T) {
 	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{}, context.Canceled).Once()
 	c := newConvener(t, runner, repository.NewMockReader(t), 500_000)
 
-	_, err := c.compose(t.Context(), change, partitionPlan(), []review.Finding{advisory})
+	_, err := c.compose(t.Context(), change, partitionPlan(), []review.Finding{advisory}, 500_000)
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
