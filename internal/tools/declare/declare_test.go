@@ -76,24 +76,31 @@ func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
 	}}, s.Declared().Findings)
 }
 
-// Code read at the merge base supports a citation there and nowhere else, and
-// a citation on the head is written without its side.
+// Code read on one side supports a citation there and nowhere else, and a
+// citation on the head is written without its side.
 func TestRecordFinding_ACitationIsCheckedOnTheSideItNames(t *testing.T) {
 	s := newToolset()
 	s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 5, At: review.SideMergeBase})
+	s.reads.Mark(review.CodeRef{Path: "AGENTS.md", StartLine: 1, EndLine: 4, At: review.SideBase})
 	record := s.RecordFinding(review.LensCorrectness, "p1")
 
-	_, err := run(t, record, finding(`[{"path":"b.go","start_line":2,"end_line":3}]`))
+	_, err := run(t, record, finding(`[{"path":"AGENTS.md","start_line":2,"end_line":2,"at":"merge_base"}]`))
+	assert.ErrorContains(t, err, "you have not read AGENTS.md lines 2–2 at the merge base")
+	_, err = run(t, record, finding(`[{"path":"b.go","start_line":2,"end_line":3,"at":"base"}]`))
+	assert.ErrorContains(t, err, "you have not read b.go lines 2–3 at the base revision")
+
+	_, err = run(t, record, finding(`[{"path":"b.go","start_line":2,"end_line":3}]`))
 	assert.ErrorContains(t, err, "you have not read b.go lines 2–3. Read")
 
 	_, err = run(t, record, finding(`[{"path":"a.go","start_line":2,"end_line":3,"at":"merge_base"}]`))
 	assert.ErrorContains(t, err, "you have not read a.go lines 2–3 at the merge base")
 
-	_, err = run(t, record, finding(`[{"path":"b.go","start_line":2,"end_line":3,"at":"merge_base"},{"path":"a.go","start_line":1,"end_line":2,"at":"head"}]`))
+	_, err = run(t, record, finding(`[{"path":"b.go","start_line":2,"end_line":3,"at":"merge_base"},{"path":"a.go","start_line":1,"end_line":2,"at":"head"},{"path":"AGENTS.md","start_line":2,"end_line":2,"at":"base"}]`))
 	require.NoError(t, err)
 	assert.Equal(t, []review.CodeRef{
 		{Path: "b.go", StartLine: 2, EndLine: 3, At: review.SideMergeBase},
 		{Path: "a.go", StartLine: 1, EndLine: 2},
+		{Path: "AGENTS.md", StartLine: 2, EndLine: 2, At: review.SideBase},
 	}, s.Declared().Findings[0].Citations)
 }
 

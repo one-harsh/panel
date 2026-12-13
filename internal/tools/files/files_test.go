@@ -20,12 +20,13 @@ import (
 const (
 	head = review.Revision("head")
 	base = review.Revision("base")
+	tip  = review.Revision("tip")
 )
 
 func newToolset(t *testing.T) (*Toolset, *repository.MockReader, *tools.Reads) {
 	reader := repository.NewMockReader(t)
 	reads := tools.NewReads()
-	return New(reader, review.Standing{Head: head, MergeBase: base, Target: "main"}, reads), reader, reads
+	return New(reader, tools.Trees{Standing: review.Standing{Head: head, MergeBase: base, Target: "main"}, Base: tip}, reads), reader, reads
 }
 
 func run(t *testing.T, tool tools.Tool, input string) (string, error) {
@@ -74,6 +75,20 @@ func TestReadFile_ReadsTheMergeBaseAndCountsItAsReadThere(t *testing.T) {
 	assert.Equal(t, "a.go at the merge base, lines 1–1 of 1\n     1\tpackage a\n", shown)
 	assert.True(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 1, At: review.SideMergeBase}))
 	assert.False(t, reads.Covers(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 1}))
+}
+
+// The project's notes are read at the base revision, and count as read there
+// only, so a finding cites the copy that was read.
+func TestReadFile_ReadsTheBaseRevisionAndCountsItAsReadThere(t *testing.T) {
+	s, reader, reads := newToolset(t)
+	reader.EXPECT().File(mock.Anything, tip, "AGENTS.md").Return([]byte("Round every amount.\n"), nil)
+
+	shown, err := run(t, s.ReadFile(), `{"path":"AGENTS.md","at":"base"}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, "AGENTS.md at the base revision, lines 1–1 of 1\n     1\tRound every amount.\n", shown)
+	assert.True(t, reads.Covers(review.CodeRef{Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideBase}))
+	assert.False(t, reads.Covers(review.CodeRef{Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideMergeBase}))
 }
 
 func TestReadFile_ReadsARangeAndCountsOnlyThatAsRead(t *testing.T) {
@@ -128,7 +143,7 @@ func TestReadFile_SaysWhyNothingCameBack(t *testing.T) {
 	}{
 		"no such file":          {`{"path":"gone.go"}`, nil, repository.ErrNotFound, "gone.go does not exist at the change's head"},
 		"added by the change":   {`{"path":"new.go","at":"merge_base"}`, nil, repository.ErrNotFound, "new.go does not exist at the merge base"},
-		"an unknown side":       {`{"path":"a.go","at":"target"}`, nil, nil, `at must be head or merge_base, not "target"`},
+		"an unknown side":       {`{"path":"a.go","at":"target"}`, nil, nil, `at must be head, merge_base or base, not "target"`},
 		"a directory":           {`{"path":"dir"}`, nil, repository.ErrNotAFile, "list_directory"},
 		"a binary file":         {`{"path":"logo.png"}`, []byte("\x89PNG\x00"), nil, "binary"},
 		"beyond its end":        {`{"path":"a.go","start_line":9}`, []byte(lines(3)), nil, "no line 9"},
@@ -261,7 +276,7 @@ func TestSearch_AFailedSearchIsAnErrorAndAPatternIsNeeded(t *testing.T) {
 	assert.ErrorContains(t, err, "not what search takes")
 
 	_, err = run(t, s.Search(), `{"pattern":"x","at":"target"}`)
-	assert.ErrorContains(t, err, "at must be head or merge_base")
+	assert.ErrorContains(t, err, "at must be head, merge_base or base")
 }
 
 func TestListDirectory_ListsWhatADirectoryHolds(t *testing.T) {
@@ -292,7 +307,7 @@ func TestListDirectory_ListsWhatADirectoryHolds(t *testing.T) {
 	assert.ErrorContains(t, err, "new is not a directory at the merge base")
 
 	_, err = run(t, s.ListDirectory(), `{"at":"target"}`)
-	assert.ErrorContains(t, err, "at must be head or merge_base")
+	assert.ErrorContains(t, err, "at must be head, merge_base or base")
 
 	_, err = run(t, s.ListDirectory(), `{"path":"broken"}`)
 	assert.ErrorIs(t, err, assert.AnError)
@@ -392,7 +407,7 @@ func TestFindFiles_SaysWhyNothingCameBack(t *testing.T) {
 	}{
 		"no pattern":           {`{"pattern":" "}`, "needs a pattern"},
 		"a malformed pattern":  {`{"pattern":"src/[a"}`, "src/[a is not a pattern find_files can use"},
-		"an unknown side":      {`{"pattern":"*.go","at":"target"}`, "at must be head or merge_base"},
+		"an unknown side":      {`{"pattern":"*.go","at":"target"}`, "at must be head, merge_base or base"},
 		"input it cannot read": {`{"pattern":1}`, "not what find_files takes"},
 	}
 	for name, c := range cases {

@@ -134,6 +134,51 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 	assert.Equal(t, 9_600, m.Requests(integration_test.SynthesizerTask)[0].MaxOutputTokens, "a reply with room for the two findings it merges")
 }
 
+// The notes are the target's as the review started, never the change's own
+// nor those it branched from, and are cited where they were read; the
+// listing is the code the change is against.
+func TestReview_TheNotesAreTheTargetsAndTheListingTheMergeBases(t *testing.T) {
+	fixture, standing := ordersChange(t)
+	fixture.Write("AGENTS.md", "Anything goes.\n")
+	standing.Head = review.Revision(fixture.Commit("Loosen the notes"))
+	fixture.Git("checkout", "--quiet", "-b", "moved", string(standing.MergeBase))
+	fixture.Write("AGENTS.md", "Round every amount to cents.\n")
+	fixture.Write("docs/later.md", "Written after the change branched.\n")
+	tip := review.Revision(fixture.Commit("Round amounts"))
+	m := integration_test.NewModel(t, integration_test.Script{
+		Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
+			if lens != review.LensCorrectness {
+				return integration_test.Call("finish", `{}`)
+			}
+			return integration_test.Calls(
+				integration_test.ToolCall("f", "record_finding", `{"severity":"advisory","anchor":{"kind":"lines","path":"app/orders.py","start_line":2,"end_line":3},`+
+					`"problem":"The amount is not rounded.","impact":"Totals drift.","remedy":"Round it.",`+
+					`"citations":[{"path":"AGENTS.md","start_line":1,"end_line":1,"at":"base"}]}`),
+				integration_test.ToolCall("d", "finish", `{}`),
+			)
+		},
+	})
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	c := convener.New(persona.NewRunner(m.Provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, 1_000_000, logging.Nop())
+
+	artifact, err := c.Review(t.Context(), convener.Request{Change: review.Change{Standing: standing}, BaseRevision: tip})
+
+	require.NoError(t, err)
+	assert.Equal(t, tip, artifact.BaseRevision)
+	for _, task := range []string{integration_test.ScoutTask, integration_test.LensTask(review.LensCorrectness, "p1")} {
+		var opening strings.Builder
+		for _, segment := range m.Requests(task)[0].Opening {
+			opening.WriteString(segment.Text)
+		}
+		assert.Contains(t, opening.String(), "AGENTS.md, at the base revision\n\nRound every amount to cents.", task)
+		assert.NotContains(t, opening.String(), "AGENTS.md, at the base revision\n\nAnything goes.", task)
+		assert.NotContains(t, opening.String(), "AGENTS.md, at the base revision\n\nKeep pricing", task)
+		assert.NotContains(t, opening.String(), "docs/", task)
+	}
+	require.Len(t, artifact.Findings, 1)
+	assert.Equal(t, []review.CodeRef{{Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideBase}}, artifact.Findings[0].Citations)
+}
+
 // Nothing is silently lost: what fell short is listed, and what was found
 // before then is kept.
 func TestReview_WhatFallsShortIsListedAndWhatWasFoundIsKept(t *testing.T) {
@@ -176,7 +221,7 @@ func TestReview_AChangeTooLargeToReadWholeIsNotReviewed(t *testing.T) {
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
 	c := convener.New(persona.NewRunner(m.Provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, 1_000_000, logging.Nop())
 
-	_, err := c.Review(t.Context(), convener.Request{Change: review.Change{Standing: standing}})
+	_, err := c.Review(t.Context(), convener.Request{Change: review.Change{Standing: standing}, BaseRevision: standing.MergeBase})
 
 	assert.ErrorContains(t, err, "too large to read whole")
 	assert.Empty(t, m.Requests(integration_test.ScoutTask))

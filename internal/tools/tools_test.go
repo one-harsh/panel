@@ -107,17 +107,18 @@ func TestBox_OffersItsToolsInOrderAndRunsThemByName(t *testing.T) {
 	assert.True(t, box.Finished())
 }
 
-func TestResolveSide_TheHeadUnlessTheMergeBaseIsNamed(t *testing.T) {
-	standing := review.Standing{Head: "h1", MergeBase: "m1", Target: "main"}
-	for at, want := range map[review.Side]review.Revision{"": "h1", review.SideHead: "h1", review.SideMergeBase: "m1"} {
-		side, revision, err := ResolveSide(standing, at)
+func TestTrees_TheHeadUnlessAnotherSideIsNamed(t *testing.T) {
+	trees := Trees{Standing: review.Standing{Head: "h1", MergeBase: "m1", Target: "main"}, Base: "b1"}
+	for at, want := range map[review.Side]review.Revision{"": "h1", review.SideHead: "h1", review.SideMergeBase: "m1", review.SideBase: "b1"} {
+		side, revision, err := trees.Resolve(at)
 		require.NoError(t, err)
 		assert.Equal(t, want, revision, at)
 		assert.NotEmpty(t, side)
 	}
-	_, _, err := ResolveSide(standing, "target")
+	_, _, err := trees.Resolve("target")
 	assert.ErrorContains(t, err, `not "target"`)
 	assert.Equal(t, "the merge base", Where(review.SideMergeBase))
+	assert.Equal(t, "the base revision", Where(review.SideBase))
 	assert.Equal(t, "the change's head", Where(review.SideHead))
 }
 

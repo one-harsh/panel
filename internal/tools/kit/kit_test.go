@@ -10,11 +10,12 @@ import (
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools"
 )
 
 func specialist(t *testing.T, lens review.Lens) Specialist {
 	change := review.Change{Standing: review.Standing{Head: "head", MergeBase: "base", Target: "main"}}
-	return NewSpecialist(repository.NewMockReader(t), change, lens, "p1", logging.Nop())
+	return NewSpecialist(repository.NewMockReader(t), change, "tip", lens, "p1", logging.Nop())
 }
 
 // Shared inputs, separate reasoning: lenses on one partition share an opening,
@@ -62,7 +63,7 @@ func TestSpecialist_WhatItWasGivenCountsAsReadAndFinishingEndsIt(t *testing.T) {
 }
 
 func TestScout_ReadsWithTheLensesToolsAndDeclaresOnlyAPlan(t *testing.T) {
-	scout := NewScout(repository.NewMockReader(t), review.Standing{Head: "head", MergeBase: "base"},
+	scout := NewScout(repository.NewMockReader(t), tools.Trees{Standing: review.Standing{Head: "head", MergeBase: "base"}, Base: "tip"},
 		map[string][]review.Hunk{"h1": {{Path: "a.py", NewStart: 1, NewLines: 1}}}, nil, nil, logging.Nop())
 
 	var kinds []string

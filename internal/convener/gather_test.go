@@ -12,6 +12,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools"
 )
 
 func TestGather_ReadsTheNotesInTheirOrderOnceEachWithTheReadme(t *testing.T) {
@@ -26,7 +27,7 @@ func TestGather_ReadsTheNotesInTheirOrderOnceEachWithTheReadme(t *testing.T) {
 		"README.md":                       "# Markdown\n",
 	}}, changePatch())
 
-	got, err := gather(t.Context(), reader, base)
+	got, err := gather(t.Context(), reader, trees)
 
 	require.NoError(t, err)
 	assert.Equal(t, []opening.Note{
@@ -38,10 +39,30 @@ func TestGather_ReadsTheNotesInTheirOrderOnceEachWithTheReadme(t *testing.T) {
 	assert.ElementsMatch(t, []string{".clinerules/", "CLAUDE.md", "AGENTS.md", ".github/", "readme.txt", "README.md"}, got.listing)
 }
 
+// The notes act as rules, so they are the target's as the review started,
+// a review's own first; the listing and README describe the code the change
+// is against.
+func TestGather_ReadsTheNotesAtTheBaseRevisionAndTheRestAtTheMergeBase(t *testing.T) {
+	reader := newReader(t, map[review.Revision]map[string]string{
+		base: {"AGENTS.md": "Keep pricing in app/.\n", "README.md": "# Orders\n"},
+		tip:  {"AGENTS.md": "Round every amount.\n", "REVIEW.md": "Check rounding.\n", "README.md": "# Orders, later\n", "docs/later.md": "Later.\n"},
+	}, changePatch())
+
+	got, err := gather(t.Context(), reader, tools.Trees{Standing: standing, Base: tip})
+
+	require.NoError(t, err)
+	assert.Equal(t, []opening.Note{
+		{Path: "REVIEW.md", Text: "Check rounding.\n"},
+		{Path: "AGENTS.md", Text: "Round every amount.\n"},
+	}, got.notes)
+	assert.Equal(t, opening.Note{Path: "README.md", Text: "# Orders\n"}, got.readme)
+	assert.ElementsMatch(t, []string{"AGENTS.md", "README.md"}, got.listing)
+}
+
 func TestGather_AProjectWithNoNotesOrReadmeIsGatheredEmpty(t *testing.T) {
 	reader := newReader(t, map[review.Revision]map[string]string{base: {"main.py": "print(1)\n"}}, changePatch())
 
-	got, err := gather(t.Context(), reader, base)
+	got, err := gather(t.Context(), reader, trees)
 
 	require.NoError(t, err)
 	assert.Empty(t, got.notes)
@@ -51,7 +72,7 @@ func TestGather_AProjectWithNoNotesOrReadmeIsGatheredEmpty(t *testing.T) {
 func TestGather_AReadmeThatIsNotMarkdownIsReadWhenItIsTheOnlyOne(t *testing.T) {
 	reader := newReader(t, map[review.Revision]map[string]string{base: {"README.rst": "Orders\n", "README": "Bare\n"}}, changePatch())
 
-	got, err := gather(t.Context(), reader, base)
+	got, err := gather(t.Context(), reader, trees)
 
 	require.NoError(t, err)
 	assert.Equal(t, "README", got.readme.Path)
@@ -88,7 +109,7 @@ func TestGather_AReadThatFailsIsAnError(t *testing.T) {
 			setup(reader)
 			reader.EXPECT().File(mock.Anything, base, mock.Anything).Return(nil, repository.ErrNotFound).Maybe()
 
-			_, err := gather(t.Context(), reader, base)
+			_, err := gather(t.Context(), reader, trees)
 
 			assert.ErrorIs(t, err, broken)
 		})

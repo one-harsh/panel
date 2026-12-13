@@ -19,6 +19,8 @@ import (
 const (
 	base review.Revision = "base"
 	head review.Revision = "head"
+	// The target's tip, when it has moved since the change branched from it.
+	tip review.Revision = "tip"
 )
 
 const changeDiff = `diff --git a/app/orders.py b/app/orders.py
@@ -56,6 +58,9 @@ var (
 	change   = review.Change{Repository: "acme/orders", Standing: standing, Description: "Name the amount, and add message Y."}
 	fixed    = time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	prices   = &settings.Prices{Fresh: 3, Stored: 3.75, Reused: 0.3, Output: 15}
+
+	// The target has not moved since the change branched from it.
+	trees = tools.Trees{Standing: standing, Base: base}
 
 	editOrders = review.Hunk{Path: "app/orders.py", OldStart: 2, OldLines: 1, NewStart: 2, NewLines: 2}
 	addY       = review.Hunk{Path: "proto/x.proto", OldStart: 1, NewStart: 2, NewLines: 1}

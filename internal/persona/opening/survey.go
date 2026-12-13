@@ -19,8 +19,8 @@ const maxSurveyBytes = 256 << 10
 
 var ErrTooLarge = errors.New("opening: the change is too large to read whole")
 
-// Notes, Listing and Readme come from the merge base, so a change cannot
-// choose the context it is planned in.
+// Notes come from the base revision, and Listing and Readme from the merge
+// base, so a change cannot choose the context it is planned in.
 type Survey struct {
 	Notes          []Note
 	Listing        []string

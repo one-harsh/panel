@@ -127,13 +127,20 @@ func TestPrepareSurvey_RunsFromTheProjectToTheChangeToWhatIsLeftOut(t *testing.T
 	assert.Equal(t, `<assignment role="scout"/>`, surveyed.Assignment())
 }
 
+func TestPrepareSurvey_HeadsTheNotesAtTheBaseRevisionAndTheReadmeAtTheMergeBase(t *testing.T) {
+	_, text := prepareSurvey(t, survey())
+
+	assert.Contains(t, text, `kind="project_notes">`+"\nAGENTS.md, at the base revision\n")
+	assert.Contains(t, text, `kind="readme">`+"\nREADME.md, at the merge base\n\nA small library.")
+}
+
 func TestPrepareSurvey_CutsALongReadmeAtALine(t *testing.T) {
 	s := survey()
 	s.Readme.Text = strings.Repeat("A line of the README.\n", 1000)
 
 	_, text := prepareSurvey(t, s)
 
-	assert.Contains(t, text, "Only the first 16 KiB of the README are shown; read the rest with read_file.")
+	assert.Contains(t, text, "Only the first 16 KiB of the README are shown; read the rest with read_file at merge_base.")
 }
 
 func TestPrepareSurvey_SaysSoWhenOnlyListedFilesChanged(t *testing.T) {

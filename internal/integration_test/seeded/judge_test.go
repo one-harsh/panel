@@ -45,6 +45,8 @@ func TestJudge_AFindingElsewhereIsAnExtraAndTheIssueIsMissed(t *testing.T) {
 		finding("other-file", review.SeverityAdvisory, lines("app/worker.py", 10, 30)),
 		finding("before-the-change", review.SeverityAdvisory, review.Anchor{Kind: review.AnchorChange},
 			review.CodeRef{Path: "app/queue.py", StartLine: 12, EndLine: 12, At: review.SideMergeBase}),
+		finding("from-the-notes", review.SeverityAdvisory, review.Anchor{Kind: review.AnchorChange},
+			review.CodeRef{Path: "app/queue.py", StartLine: 12, EndLine: 12, At: review.SideBase}),
 	}
 
 	judged := Judge(review.Artifact{Findings: elsewhere}, Expect{Planted: []Planted{queue}})
@@ -55,6 +57,7 @@ func TestJudge_AFindingElsewhereIsAnExtraAndTheIssueIsMissed(t *testing.T) {
 		{ID: "other-lines", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Problem: "problem of other-lines"},
 		{ID: "other-file", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Problem: "problem of other-file"},
 		{ID: "before-the-change", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Problem: "problem of before-the-change"},
+		{ID: "from-the-notes", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Problem: "problem of from-the-notes"},
 	}, judged.Extras)
 }
 

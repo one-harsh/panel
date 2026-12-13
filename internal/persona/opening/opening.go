@@ -28,8 +28,8 @@ var partitionID = regexp.MustCompile(`^p[1-9][0-9]*$`)
 
 var lenses = []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}
 
-// Notes and Listing come from the merge base, so a change cannot choose the
-// context it is reviewed in.
+// Notes come from the base revision, and Listing from the merge base, so a
+// change cannot choose the context it is reviewed in.
 type Review struct {
 	Notes   []Note
 	Listing []string
@@ -114,17 +114,17 @@ func contextMaterial(notes []Note, listing []string, readme Note, change review.
 		}
 		text, cut := cutNote(note.Text, left)
 		left -= len(text)
-		parts = append(parts, wrap(kindNotes, note.Path+"\n\n"+text))
+		parts = append(parts, wrap(kindNotes, note.Path+", at the base revision\n\n"+text))
 		if lines := lineCount(text); lines > 0 {
-			shown = append(shown, review.CodeRef{Path: note.Path, StartLine: 1, EndLine: lines, At: review.SideMergeBase})
+			shown = append(shown, review.CodeRef{Path: note.Path, StartLine: 1, EndLine: lines, At: review.SideBase})
 		}
 		if cut {
 			left = 0
-			parts = append(parts, "Only the start of those notes is shown; read the rest with read_file.")
+			parts = append(parts, "Only the start of those notes is shown; read the rest with read_file at base.")
 		}
 	}
 	if len(unshown) > 0 {
-		parts = append(parts, wrap(kindNotesNotShown, strings.Join(unshown, "\n")))
+		parts = append(parts, wrap(kindNotesNotShown, strings.Join(unshown, "\n")), "Those notes are not shown; read them with read_file at base.")
 	}
 	if len(listing) > 0 {
 		sorted := slices.Clone(listing)
@@ -133,9 +133,9 @@ func contextMaterial(notes []Note, listing []string, readme Note, change review.
 	}
 	if readme.Path != "" {
 		text, cut := cutNote(readme.Text, maxReadmeBytes)
-		parts = append(parts, wrap(kindReadme, readme.Path+"\n\n"+text))
+		parts = append(parts, wrap(kindReadme, readme.Path+", at the merge base\n\n"+text))
 		if cut {
-			parts = append(parts, fmt.Sprintf("Only the first %d KiB of the README are shown; read the rest with read_file.", maxReadmeBytes>>10))
+			parts = append(parts, fmt.Sprintf("Only the first %d KiB of the README are shown; read the rest with read_file at merge_base.", maxReadmeBytes>>10))
 		}
 	}
 	if strings.TrimSpace(change.Description) == "" {

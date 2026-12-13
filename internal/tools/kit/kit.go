@@ -26,11 +26,11 @@ type Scout struct {
 // The Scout reads with the lenses' tools, to find what each part depends on,
 // and declares only a plan: it raises no findings, so a lens is given
 // questions to examine, never a conclusion to agree with.
-func NewScout(reader repository.Reader, standing review.Standing, hunks map[string][]review.Hunk, excluded, marked []review.Exclusion, logger *logging.Logger) Scout {
+func NewScout(reader repository.Reader, trees tools.Trees, hunks map[string][]review.Hunk, excluded, marked []review.Exclusion, logger *logging.Logger) Scout {
 	reads := tools.NewReads()
-	tree := files.New(reader, standing, reads)
-	past := history.New(reader, standing, reads)
-	planning := declare.NewPlanning(reader, standing, hunks, excluded, marked, logger)
+	tree := files.New(reader, trees, reads)
+	past := history.New(reader, trees, reads)
+	planning := declare.NewPlanning(reader, trees, hunks, excluded, marked, logger)
 	return Scout{
 		Box: tools.NewBox([]tools.Tool{
 			tree.ReadFile(),
@@ -64,10 +64,11 @@ func NewSynthesizer(findings []review.Finding, logger *logging.Logger) Synthesiz
 
 // Every lens on a partition shares one opening, and tool definitions are sent
 // ahead of it, so every lens is given the same list, in the same order.
-func NewSpecialist(reader repository.Reader, change review.Change, lens review.Lens, partition review.PartitionID, logger *logging.Logger) Specialist {
+func NewSpecialist(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, partition review.PartitionID, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
-	tree := files.New(reader, change.Standing, reads)
-	past := history.New(reader, change.Standing, reads)
+	trees := tools.Trees{Standing: change.Standing, Base: base}
+	tree := files.New(reader, trees, reads)
+	past := history.New(reader, trees, reads)
 	declarations := declare.New(reads, change, logger)
 	return Specialist{
 		Box: tools.NewBox([]tools.Tool{

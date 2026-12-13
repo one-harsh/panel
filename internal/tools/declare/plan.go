@@ -35,7 +35,7 @@ type LeftOut struct {
 
 type Planning struct {
 	reader   repository.Reader
-	standing review.Standing
+	trees    tools.Trees
 	hunks    map[string][]review.Hunk
 	excluded []review.Exclusion
 	marked   []review.Exclusion
@@ -47,8 +47,8 @@ type Planning struct {
 
 // The hunks are the numbers the Scout was shown, so a plan can only place
 // what Panel issued.
-func NewPlanning(reader repository.Reader, standing review.Standing, hunks map[string][]review.Hunk, excluded, marked []review.Exclusion, logger *logging.Logger) *Planning {
-	return &Planning{reader: reader, standing: standing, hunks: hunks, excluded: excluded, marked: marked, logger: logger}
+func NewPlanning(reader repository.Reader, trees tools.Trees, hunks map[string][]review.Hunk, excluded, marked []review.Exclusion, logger *logging.Logger) *Planning {
+	return &Planning{reader: reader, trees: trees, hunks: hunks, excluded: excluded, marked: marked, logger: logger}
 }
 
 func (p *Planning) Planned() Planned {
@@ -108,7 +108,7 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				`"hunks":{"type":"array","items":{"type":"string"},"description":"Numbers of the blocks this partition holds, such as h3."},` +
 				`"orientation":{"type":"array","items":{"type":"object","properties":{` +
 				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},` +
-				`"at":{"type":"string","enum":["head","merge_base"],"description":"The side the lines are on; the head when left out."}},` +
+				`"at":{"type":"string","enum":["head","merge_base","base"],"description":"The side the lines are on; the head when left out."}},` +
 				`"required":["path","start_line","end_line"],"additionalProperties":false},` +
 				`"description":"Code beyond the diff that this partition depends on."},` +
 				`"connections":{"type":"string","description":"How this partition connects to the rest of the change and the code around it, in a sentence or two."},` +
@@ -351,7 +351,7 @@ func (p *Planning) orientation(ctx context.Context, ref review.CodeRef) (review.
 	if ref.Path == "" || ref.StartLine < 1 || ref.EndLine < ref.StartLine {
 		return review.CodeRef{}, errors.New("needs a path and a start_line no later than its end_line")
 	}
-	side, revision, err := tools.ResolveSide(p.standing, ref.At)
+	side, revision, err := p.trees.Resolve(ref.At)
 	if err != nil {
 		return review.CodeRef{}, err
 	}
