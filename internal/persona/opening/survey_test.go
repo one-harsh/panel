@@ -143,6 +143,17 @@ func TestPrepareSurvey_CutsALongReadmeAtALine(t *testing.T) {
 	assert.Contains(t, text, "Only the first 16 KiB of the README are shown; read the rest with read_file at merge_base.")
 }
 
+func TestPrepareSurvey_AReadmeWhoseFirstLineDoesNotFitIsNotShown(t *testing.T) {
+	s := survey()
+	s.Readme.Text = strings.Repeat("x", 20<<10)
+
+	_, text := prepareSurvey(t, s)
+
+	assert.NotContains(t, text, `kind="readme"`)
+	assert.NotContains(t, text, "xxx")
+	assert.Contains(t, text, "README.md is not shown, as its first line runs past 16 KiB; read it with read_file at merge_base.")
+}
+
 func TestPrepareSurvey_SaysSoWhenOnlyListedFilesChanged(t *testing.T) {
 	s := survey()
 	s.Diff = repository.Patch{Text: "diff --git a/gen_pb2.py b/gen_pb2.py\n@@ -1,3 +1,3 @@\n-A = 1\n+A = 2\n", Hunks: s.Diff.Hunks[2:3]}
