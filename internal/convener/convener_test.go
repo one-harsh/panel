@@ -172,3 +172,53 @@ func TestReview_AChangeWhollyExcludedByRuleRunsNoPersona(t *testing.T) {
 	assert.Empty(t, artifact.Usage)
 	assert.Equal(t, clean, artifact.Verdict)
 }
+
+func TestReview_TheSynthesizerGrowsOnlyIntoWhatTheOtherPersonasLeftOfTheCap(t *testing.T) {
+	plan := `{"intent":"Name the amount, and add message Y.","partitions":[` +
+		`{"hunks":["h1","h4"],"questions":["Does total still return the product?"],"lenses":["correctness","security"],` +
+		`"skips":[{"lens":"intent_and_scope","reason":"Examined with the schema."},{"lens":"tests","reason":"The test is in this partition."}]},` +
+		`{"hunks":["h2"],"questions":["Is Y used?"],"lenses":["intent_and_scope"],` +
+		`"skips":[{"lens":"correctness","reason":"A schema only."},{"lens":"security","reason":"A schema only."},{"lens":"tests","reason":"A schema only."}]}],` +
+		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`
+	finding := `{"severity":"advisory","anchor":{"kind":"lines","path":"app/orders.py","start_line":2,"end_line":3},` +
+		`"problem":"The amount is not rounded.","impact":"Totals drift.","remedy":"Round it.",` +
+		`"citations":[{"path":"app/orders.py","start_line":1,"end_line":3}]}`
+	// The Scout charges 30,000 and each of the three lenses 10,000.
+	const othersCharge = 60_000
+	for name, tc := range map[string]struct {
+		tokenCap, budget int
+	}{
+		"room to grow":         {500_000, synthesizerTokens + synthesizerTokensPerFinding},
+		"room for only part":   {synthesizerTokens + othersCharge + 500, synthesizerTokens + 500},
+		"nothing past the cap": {synthesizerTokens + othersCharge - 5_000, synthesizerTokens},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var synthesizer persona.Assignment
+			runner := NewMockRunner(t)
+			runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+				func(ctx context.Context, a persona.Assignment, box persona.Toolbox) (persona.Result, error) {
+					switch {
+					case a.Persona == "scout":
+						_, err := box.Run(ctx, "submit_plan", []byte(plan))
+						return persona.Result{Usage: inference.Usage{InputTokens: 30_000}}, err
+					case a.Persona == "synthesizer":
+						synthesizer = a
+						return persona.Result{Shortfall: "its model refused to continue"}, nil
+					case a.Lens == review.LensCorrectness:
+						if _, err := box.Run(ctx, "record_finding", []byte(finding)); err != nil {
+							return persona.Result{}, err
+						}
+					}
+					_, err := box.Run(ctx, "finish", []byte(`{}`))
+					return persona.Result{Usage: inference.Usage{OutputTokens: 10_000}}, err
+				})
+			c := newConvener(t, runner, newReader(t, files(), changePatch()), tc.tokenCap)
+			c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{}).Once()
+
+			_, err := c.Review(t.Context(), Request{Change: change})
+
+			require.NoError(t, err)
+			assert.Equal(t, persona.Budget{Tokens: tc.budget, Turns: synthesizerTurns}, synthesizer.Budget)
+		})
+	}
+}

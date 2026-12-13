@@ -87,6 +87,7 @@ func TestConformance_TheSynthesizerMergesOnlyTheSameIssue(t *testing.T) {
 	t.Cleanup(func() { _ = transcript.Close() })
 	t.Logf("transcript: %s", transcriptPath)
 
+	// The reply limit and budget the Convener grants for four findings.
 	synthesizer := kit.NewSynthesizer(findings, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:         "synthesizer",
@@ -95,8 +96,8 @@ func TestConformance_TheSynthesizerMergesOnlyTheSameIssue(t *testing.T) {
 		Charter:         charter.Synthesizer(),
 		Opening:         synthesized.Opening(),
 		Task:            synthesized.Assignment(),
-		MaxOutputTokens: 8_000,
-		Budget:          persona.Budget{Tokens: 60_000, Turns: 4},
+		MaxOutputTokens: 11_200,
+		Budget:          persona.Budget{Tokens: 48_000, Turns: 4},
 	}, synthesizer.Box)
 	require.NoError(t, err)
 	require.NoError(t, transcript.Close())
