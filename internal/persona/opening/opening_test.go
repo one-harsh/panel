@@ -149,6 +149,28 @@ func TestPrepare_LongNotesAreCutAtALineAndOnlyWhatIsShownCountsAsRead(t *testing
 	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "AGENTS.md", StartLine: 1, EndLine: shown, At: review.SideBase})
 }
 
+func TestPrepare_ANoteWithNoWholeLineInWhatIsLeftIsListedNotShown(t *testing.T) {
+	for name, text := range map[string]string{
+		"one long line":              strings.Repeat("x", maxNotesBytes+1),
+		"a long line after an empty": "\n" + strings.Repeat("x", maxNotesBytes+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, p := inputs()
+			r.Notes = []Note{{Path: "AGENTS.md", Text: text}, {Path: "CLAUDE.md", Text: "Prefer small functions.\n"}}
+
+			prepared := prepare(t, r, p)
+
+			text := prepared.Opening()[0].Text
+			assert.NotContains(t, text, "xxx")
+			assert.NotContains(t, text, `<material kind="project_notes">`)
+			assert.Contains(t, text, `<material kind="project_notes_not_shown">`+"\nAGENTS.md\nCLAUDE.md\n</material>")
+			for _, ref := range prepared.Shown() {
+				assert.NotEqual(t, review.SideBase, ref.At, "a note counted as read: %v", ref)
+			}
+		})
+	}
+}
+
 func TestPrepare_NotesShareOneCapAndThosePastItAreListedByPath(t *testing.T) {
 	r, p := inputs()
 	line := strings.Repeat("x", 99) + "\n"

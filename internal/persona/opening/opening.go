@@ -17,6 +17,9 @@ const (
 	maxOrientationBytes = 48 << 10
 	// Every persona pays for the notes again on every turn, however many
 	// tools' names a project keeps them under, so the cap is on all of them.
+	// It and the README's cap measure only the text shown, never the headings
+	// and pointers around it, so what counts as read is exactly what was
+	// shown of the note.
 	maxNotesBytes = 20 << 10
 	// The README is the Scout's alone.
 	maxReadmeBytes = 16 << 10
@@ -113,6 +116,11 @@ func contextMaterial(notes []Note, listing []string, readme Note, change review.
 			continue
 		}
 		text, cut := cutNote(note.Text, left)
+		if text == "" && cut {
+			unshown = append(unshown, note.Path)
+			left = 0
+			continue
+		}
 		left -= len(text)
 		parts = append(parts, wrap(kindNotes, note.Path+", at the base revision\n\n"+text))
 		if lines := lineCount(text); lines > 0 {
@@ -133,9 +141,13 @@ func contextMaterial(notes []Note, listing []string, readme Note, change review.
 	}
 	if readme.Path != "" {
 		text, cut := cutNote(readme.Text, maxReadmeBytes)
-		parts = append(parts, wrap(kindReadme, readme.Path+", at the merge base\n\n"+text))
-		if cut {
-			parts = append(parts, fmt.Sprintf("Only the first %d KiB of the README are shown; read the rest with read_file at merge_base.", maxReadmeBytes>>10))
+		if text == "" && cut {
+			parts = append(parts, fmt.Sprintf("%s is not shown, as its first line runs past %d KiB; read it with read_file at merge_base.", readme.Path, maxReadmeBytes>>10))
+		} else {
+			parts = append(parts, wrap(kindReadme, readme.Path+", at the merge base\n\n"+text))
+			if cut {
+				parts = append(parts, fmt.Sprintf("Only the first %d KiB of the README are shown; read the rest with read_file at merge_base.", maxReadmeBytes>>10))
+			}
 		}
 	}
 	if strings.TrimSpace(change.Description) == "" {
@@ -156,16 +168,18 @@ func lineCount(text string) int {
 	return strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
 }
 
-// Cut at a line's end, so a note is never shown with half a line.
+// Cut at a line's end, so a note is never shown with half a line: what is
+// shown counts as read, and a finding could otherwise rest on the half no
+// persona saw. A note whose first line does not fit is not shown at all.
 func cutNote(text string, most int) (string, bool) {
 	if len(text) <= most {
 		return text, false
 	}
-	shown := text[:most]
-	if end := strings.LastIndexByte(shown, '\n'); end > 0 {
-		shown = shown[:end]
+	end := strings.LastIndexByte(text[:most], '\n')
+	if end < 0 {
+		return "", true
 	}
-	return strings.ToValidUTF8(shown, ""), true
+	return text[:end], true
 }
 
 func describePlan(p review.Plan) string {
