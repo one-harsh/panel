@@ -143,15 +143,22 @@ func TestPrepareSurvey_CutsALongReadmeAtALine(t *testing.T) {
 	assert.Contains(t, text, "Only the first 16 KiB of the README are shown; read the rest with read_file at merge_base.")
 }
 
-func TestPrepareSurvey_AReadmeWhoseFirstLineDoesNotFitIsNotShown(t *testing.T) {
-	s := survey()
-	s.Readme.Text = strings.Repeat("x", 20<<10)
+func TestPrepareSurvey_AReadmeWithNoWholeLineInItsCapIsNamedNotShown(t *testing.T) {
+	for name, readme := range map[string]string{
+		"one long line":              strings.Repeat("x", 20<<10),
+		"a long line after an empty": "\n" + strings.Repeat("x", 20<<10),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := survey()
+			s.Readme.Text = readme
 
-	_, text := prepareSurvey(t, s)
+			_, text := prepareSurvey(t, s)
 
-	assert.NotContains(t, text, `kind="readme"`)
-	assert.NotContains(t, text, "xxx")
-	assert.Contains(t, text, "README.md is not shown, as its first line runs past 16 KiB; read it with read_file at merge_base.")
+			assert.NotContains(t, text, "xxx")
+			assert.Contains(t, text, `kind="readme">`+"\nREADME.md, at the merge base\n</material>\n\n"+
+				"The README is not shown, as no line of it ends within its first 16 KiB; read it with read_file at merge_base.")
+		})
+	}
 }
 
 func TestPrepareSurvey_SaysSoWhenOnlyListedFilesChanged(t *testing.T) {
