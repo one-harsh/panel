@@ -115,9 +115,9 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			// Like a quote copied wrongly, this is a slip in writing, not a
 			// claim without evidence, so it is answered and not kept.
 			if over := overLimits(
-				prose{"problem", args.Problem, sentenceOrTwoWords},
-				prose{"impact", args.Impact, sentenceOrTwoWords},
-				prose{"remedy", args.Remedy, sentenceOrTwoWords},
+				prose{"problem", args.Problem, findingWords},
+				prose{"impact", args.Impact, findingWords},
+				prose{"remedy", args.Remedy, findingWords},
 			); len(over) > 0 {
 				s.logger.WithContext(ctx).Info("finding refused: too long", logging.Problems(len(over)))
 				return "", fmt.Errorf("not recorded: %s. Say it more briefly, then record the finding again", strings.Join(over, "; "))

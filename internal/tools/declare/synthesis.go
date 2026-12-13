@@ -111,7 +111,7 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 	if strings.TrimSpace(submitted.Summary) == "" {
 		fail("summary is empty")
 	}
-	problems = append(problems, overLimits(prose{"summary", submitted.Summary, shortParagraphWords})...)
+	problems = append(problems, overLimits(prose{"summary", submitted.Summary, summaryWords})...)
 	byID := map[review.FindingID]review.Finding{}
 	for _, finding := range s.findings {
 		byID[finding.ID] = finding

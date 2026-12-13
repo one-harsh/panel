@@ -209,13 +209,13 @@ func TestSubmitPlan_RefusesAPlanItCannotAcceptAndSaysWhy(t *testing.T) {
 			p.Generated[0] = generatedDecision{Path: "x_pb2.py", Decision: "review"}
 		}, "no partition places h3"},
 		"a risk with no reason": {func(p *submittedPlan) { p.Risks[0].Reason = " " }, "a risk has no reason"},
-		"a long intent":         {func(p *submittedPlan) { p.Intent = words(61) }, "intent has 61 words, and the most is 60"},
-		"long connections": {func(p *submittedPlan) { p.Partitions[1].Connections = words(61) },
-			"partition 2's connections has 61 words, and the most is 60"},
-		"a long question": {func(p *submittedPlan) { p.Partitions[0].Questions = append(p.Partitions[0].Questions, words(36)) },
-			"partition 1's question 3 has 36 words, and the most is 35"},
-		"a long skip reason": {func(p *submittedPlan) { p.Partitions[0].Skips[0].Reason = words(36) },
-			"partition 1's reason for skipping tests has 36 words, and the most is 35"},
+		"a long intent":         {func(p *submittedPlan) { p.Intent = words(301) }, "intent has 301 words, and the most is 300"},
+		"long connections": {func(p *submittedPlan) { p.Partitions[1].Connections = words(301) },
+			"partition 2's connections has 301 words, and the most is 300"},
+		"a long question": {func(p *submittedPlan) { p.Partitions[0].Questions = append(p.Partitions[0].Questions, words(301)) },
+			"partition 1's question 3 has 301 words, and the most is 300"},
+		"a long skip reason": {func(p *submittedPlan) { p.Partitions[0].Skips[0].Reason = words(301) },
+			"partition 1's reason for skipping tests has 301 words, and the most is 300"},
 		"a long risk reason": {func(p *submittedPlan) { p.Risks[0].Reason = words(36) }, "risk 1's reason has 36 words, and the most is 35"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -232,6 +232,20 @@ func TestSubmitPlan_RefusesAPlanItCannotAcceptAndSaysWhy(t *testing.T) {
 			assert.Equal(t, Planned{}, planning.Planned())
 		})
 	}
+}
+
+func TestSubmitPlan_ProseOnlyPersonasReadIsHeldOnlyToASanityCap(t *testing.T) {
+	planning, reader := newPlanning(t)
+	expectFile(reader, "head", "lib/util.py", "a\nb\nc\n", nil)
+	plan := validPlan()
+	plan.Intent = words(300)
+	plan.Partitions[0].Connections = words(300)
+	plan.Partitions[0].Questions = []string{words(300)}
+	plan.Partitions[0].Skips[0].Reason = words(300)
+
+	_, err := submit(t, planning, plan)
+
+	require.NoError(t, err)
 }
 
 func TestSubmitPlan_AnswersEveryReasonAtOnce(t *testing.T) {

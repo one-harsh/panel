@@ -142,7 +142,8 @@ func contextMaterial(notes []Note, listing []string, readme Note, change review.
 	if readme.Path != "" {
 		text, cut := cutNote(readme.Text, maxReadmeBytes)
 		if text == "" && cut {
-			parts = append(parts, fmt.Sprintf("%s is not shown, as its first line runs past %d KiB; read it with read_file at merge_base.", readme.Path, maxReadmeBytes>>10))
+			parts = append(parts, wrap(kindReadme, readme.Path+", at the merge base"),
+				fmt.Sprintf("The README is not shown, as no line of it ends within its first %d KiB; read it with read_file at merge_base.", maxReadmeBytes>>10))
 		} else {
 			parts = append(parts, wrap(kindReadme, readme.Path+", at the merge base\n\n"+text))
 			if cut {

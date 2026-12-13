@@ -165,7 +165,7 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 	if strings.TrimSpace(submitted.Intent) == "" {
 		fail("intent is empty")
 	}
-	problems = append(problems, overLimits(prose{"intent", submitted.Intent, sentenceOrTwoWords})...)
+	problems = append(problems, overLimits(prose{"intent", submitted.Intent, intentWords})...)
 	if len(submitted.Partitions) == 0 {
 		fail("there are no partitions")
 	}
@@ -199,15 +199,15 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 				accepted.Hunks = append(accepted.Hunks, within...)
 			}
 		}
-		lengths := []prose{{where + "'s connections", partition.Connections, sentenceOrTwoWords}}
+		lengths := []prose{{where + "'s connections", partition.Connections, connectionsWords}}
 		for q, question := range partition.Questions {
 			if strings.TrimSpace(question) != "" {
 				accepted.Assessment.Questions = append(accepted.Assessment.Questions, question)
 			}
-			lengths = append(lengths, prose{fmt.Sprintf("%s's question %d", where, q+1), question, oneSentenceWords})
+			lengths = append(lengths, prose{fmt.Sprintf("%s's question %d", where, q+1), question, questionWords})
 		}
 		for _, skip := range partition.Skips {
-			lengths = append(lengths, prose{fmt.Sprintf("%s's reason for skipping %s", where, skip.Lens), skip.Reason, oneSentenceWords})
+			lengths = append(lengths, prose{fmt.Sprintf("%s's reason for skipping %s", where, skip.Lens), skip.Reason, skipReasonWords})
 		}
 		problems = append(problems, overLimits(lengths...)...)
 		if len(accepted.Assessment.Questions) == 0 {
@@ -257,7 +257,7 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 			fail("a risk has no reason")
 			continue
 		}
-		problems = append(problems, overLimits(prose{fmt.Sprintf("risk %d's reason", i+1), risk.Reason, oneSentenceWords})...)
+		problems = append(problems, overLimits(prose{fmt.Sprintf("risk %d's reason", i+1), risk.Reason, riskReasonWords})...)
 		risks = append(risks, review.RiskFlag{Source: review.RiskFromScout, Reason: risk.Reason})
 	}
 	return Planned{Plan: plan, Risks: risks, LeftOut: leftOut, Finished: true}, problems

@@ -14,6 +14,23 @@ const (
 	oneSentenceWords    = 35
 	sentenceOrTwoWords  = 60
 	shortParagraphWords = 150
+	// Only a sanity cap: on prose no person reads, a refusal costs a whole
+	// rewrite to save a few cheap input tokens.
+	forPersonasWords = 300
+)
+
+// A limit protects its reader's attention, so who reads a field sets it:
+// prose a surface shows people keeps the shape's limit, and prose only other
+// personas read gets the sanity cap. A field a surface starts showing moves
+// to its reader's limit here.
+const (
+	intentWords      = forPersonasWords
+	connectionsWords = forPersonasWords
+	questionWords    = forPersonasWords
+	skipReasonWords  = forPersonasWords
+	riskReasonWords  = oneSentenceWords
+	findingWords     = sentenceOrTwoWords
+	summaryWords     = shortParagraphWords
 )
 
 type prose struct {
