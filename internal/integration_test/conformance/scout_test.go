@@ -116,7 +116,7 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 	t.Cleanup(func() { _ = transcript.Close() })
 	t.Logf("transcript: %s", transcriptPath)
 
-	scout := kit.NewScout(reader, standing, surveyed.Hunks(), found.Excluded, found.MarkedByChange, logging.Nop())
+	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), found.Excluded, found.MarkedByChange, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:         "scout",
 		Model:           model.Name,

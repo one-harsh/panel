@@ -26,13 +26,13 @@ const (
 
 type Toolset struct {
 	reader        repository.Reader
-	standing      review.Standing
+	trees         tools.Trees
 	reads         *tools.Reads
 	searchTimeout time.Duration
 }
 
-func New(reader repository.Reader, standing review.Standing, reads *tools.Reads) *Toolset {
-	return &Toolset{reader: reader, standing: standing, reads: reads, searchTimeout: searchTimeout}
+func New(reader repository.Reader, trees tools.Trees, reads *tools.Reads) *Toolset {
+	return &Toolset{reader: reader, trees: trees, reads: reads, searchTimeout: searchTimeout}
 }
 
 func (s *Toolset) ReadFile() tools.Tool {
@@ -40,7 +40,7 @@ func (s *Toolset) ReadFile() tools.Tool {
 		Kind: tools.KindRead,
 		Definition: inference.Tool{
 			Name: "read_file",
-			Description: fmt.Sprintf("Read a file at the change's head or at its merge base, with line numbers. At most %d lines come back at once; "+
+			Description: fmt.Sprintf("Read a file at the change's head, its merge base or the base revision, with line numbers. At most %d lines come back at once; "+
 				"ask for a range with start_line and end_line to read further.", maxLinesPerRead),
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"path":{"type":"string","description":"Path from the repository's root."},` +
@@ -58,7 +58,7 @@ func (s *Toolset) ReadFile() tools.Tool {
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what read_file takes: %w", err)
 			}
-			side, revision, err := tools.ResolveSide(s.standing, args.At)
+			side, revision, err := s.trees.Resolve(args.At)
 			if err != nil {
 				return "", err
 			}
@@ -111,7 +111,7 @@ func (s *Toolset) Search() tools.Tool {
 		Kind: tools.KindRead,
 		Definition: inference.Tool{
 			Name: "search",
-			Description: fmt.Sprintf("Search every text file at the change's head or at its merge base for lines matching an extended regular "+
+			Description: fmt.Sprintf("Search every text file at the change's head, its merge base or the base revision for lines matching an extended regular "+
 				"expression. At most %d matches come back; narrow the pattern to see others.", maxSearchMatches),
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"pattern":{"type":"string","description":"An extended regular expression, as grep -E takes."},` +
@@ -129,7 +129,7 @@ func (s *Toolset) Search() tools.Tool {
 			if args.Pattern == "" {
 				return "", errors.New("search needs a pattern")
 			}
-			side, revision, err := tools.ResolveSide(s.standing, args.At)
+			side, revision, err := s.trees.Resolve(args.At)
 			if err != nil {
 				return "", err
 			}
@@ -171,7 +171,7 @@ func (s *Toolset) ListDirectory() tools.Tool {
 		Kind: tools.KindRead,
 		Definition: inference.Tool{
 			Name:        "list_directory",
-			Description: "List what a directory holds at the change's head or at its merge base. Directories end with a slash.",
+			Description: "List what a directory holds at the change's head, its merge base or the base revision. Directories end with a slash.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"path":{"type":"string","description":"A directory from the repository's root; empty for the root."},` +
 				tools.AtProperty + `},` +
@@ -185,7 +185,7 @@ func (s *Toolset) ListDirectory() tools.Tool {
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what list_directory takes: %w", err)
 			}
-			side, revision, err := tools.ResolveSide(s.standing, args.At)
+			side, revision, err := s.trees.Resolve(args.At)
 			if err != nil {
 				return "", err
 			}
@@ -213,7 +213,7 @@ func (s *Toolset) FindFiles() tools.Tool {
 		Kind: tools.KindRead,
 		Definition: inference.Tool{
 			Name: "find_files",
-			Description: fmt.Sprintf("Find files at the change's head or at its merge base by name or by path. A pattern "+
+			Description: fmt.Sprintf("Find files at the change's head, its merge base or the base revision by name or by path. A pattern "+
 				"without a slash matches a file's name in any directory, as *_test.go does; a pattern with one matches "+
 				"the path from the repository's root, where * stays within a directory and ** spans any number of them, "+
 				"as internal/**/*.go does. At most %d files come back; narrow the pattern to see others.", maxFound),
@@ -234,7 +234,7 @@ func (s *Toolset) FindFiles() tools.Tool {
 			if err != nil {
 				return "", err
 			}
-			side, revision, err := tools.ResolveSide(s.standing, args.At)
+			side, revision, err := s.trees.Resolve(args.At)
 			if err != nil {
 				return "", err
 			}

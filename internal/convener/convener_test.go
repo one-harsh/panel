@@ -34,7 +34,7 @@ func TestReview_AScoutThatDoesNotPlanReviewsNothing(t *testing.T) {
 				}).Once()
 			c := newConvener(t, runner, newReader(t, files(), changePatch()), tc.tokenCap)
 
-			_, err := c.Review(t.Context(), Request{Change: change})
+			_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
 			require.ErrorIs(t, err, ErrNotPlanned)
 			assert.ErrorContains(t, err, "its model refused to continue")
@@ -52,7 +52,7 @@ func TestReview_AScoutThatCannotRunIsAnError(t *testing.T) {
 	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{}, context.Canceled).Once()
 	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
 
-	_, err := c.Review(t.Context(), Request{Change: change})
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -60,7 +60,7 @@ func TestReview_AScoutThatCannotRunIsAnError(t *testing.T) {
 func TestReview_ACapNoLargerThanWhatIsHeldBackReviewsNothing(t *testing.T) {
 	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), synthesizerTokens)
 
-	_, err := c.Review(t.Context(), Request{Change: change})
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
 	assert.ErrorContains(t, err, "leaves nothing past")
 }
@@ -70,7 +70,7 @@ func TestReview_AReaderThatFailsReviewsNothing(t *testing.T) {
 	reader.EXPECT().Hunks(mock.Anything, base, head).Return(nil, errors.New("git is gone"))
 	c := newConvener(t, NewMockRunner(t), reader, 500_000)
 
-	_, err := c.Review(t.Context(), Request{Change: change})
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
 	assert.ErrorContains(t, err, "git is gone")
 }
@@ -122,10 +122,10 @@ func TestExcerpt_OrientationThatCannotBeReadSaysWhy(t *testing.T) {
 	}{
 		"a file that is not there": {review.CodeRef{Path: "gone.py", StartLine: 1, EndLine: 1}, "gone.py does not exist at the change's head"},
 		"past the file's end":      {review.CodeRef{Path: "proto/x.proto", StartLine: 1, EndLine: 9, At: review.SideMergeBase}, "proto/x.proto has 1 lines at the merge base"},
-		"an unknown side":          {review.CodeRef{Path: "proto/x.proto", StartLine: 1, EndLine: 1, At: "tip"}, `at must be head or merge_base, not "tip"`},
+		"an unknown side":          {review.CodeRef{Path: "proto/x.proto", StartLine: 1, EndLine: 1, At: "tip"}, `at must be head, merge_base or base, not "tip"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := c.excerpt(t.Context(), standing, tc.ref)
+			got := c.excerpt(t.Context(), trees, tc.ref)
 
 			assert.Equal(t, tc.ref, got.Ref)
 			assert.Empty(t, got.Lines)
@@ -133,7 +133,7 @@ func TestExcerpt_OrientationThatCannotBeReadSaysWhy(t *testing.T) {
 		})
 	}
 
-	got := c.excerpt(t.Context(), standing, review.CodeRef{Path: "proto/x.proto", StartLine: 2, EndLine: 2})
+	got := c.excerpt(t.Context(), trees, review.CodeRef{Path: "proto/x.proto", StartLine: 2, EndLine: 2})
 	assert.Equal(t, []string{"message Y {}"}, got.Lines)
 	assert.Empty(t, got.Unread)
 }
@@ -141,7 +141,7 @@ func TestExcerpt_OrientationThatCannotBeReadSaysWhy(t *testing.T) {
 func TestReview_AnEmptyChangeIsNotReviewed(t *testing.T) {
 	c := newConvener(t, NewMockRunner(t), newReaderOf(t, files(), repository.Patch{}, nil), 500_000)
 
-	_, err := c.Review(t.Context(), Request{Change: change})
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
 	require.ErrorIs(t, err, ErrNothingToReview)
 	assert.ErrorContains(t, err, "head adds nothing to main")
@@ -163,7 +163,7 @@ func TestReview_AChangeWhollyExcludedByRuleRunsNoPersona(t *testing.T) {
 	clean := review.Verdict{Outcome: review.OutcomeApprovableClean, Holds: []review.Outcome{review.OutcomeApprovableClean}}
 	c.gate.(*MockGate).EXPECT().Decide([]review.Finding(nil), []review.RiskFlag(nil), review.Coverage{}).Return(clean).Once()
 
-	artifact, err := c.Review(t.Context(), Request{Change: change})
+	artifact, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
 	require.NoError(t, err)
 	assert.Empty(t, artifact.Plan.Partitions)
@@ -215,7 +215,7 @@ func TestReview_TheSynthesizerGrowsOnlyIntoWhatTheOtherPersonasLeftOfTheCap(t *t
 			c := newConvener(t, runner, newReader(t, files(), changePatch()), tc.tokenCap)
 			c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{}).Once()
 
-			_, err := c.Review(t.Context(), Request{Change: change})
+			_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
 			require.NoError(t, err)
 			assert.Equal(t, persona.Budget{Tokens: tc.budget, Turns: synthesizerTurns}, synthesizer.Budget)

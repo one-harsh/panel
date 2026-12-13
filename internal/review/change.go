@@ -38,6 +38,9 @@ type Side string
 const (
 	SideHead      Side = "head"
 	SideMergeBase Side = "merge_base"
+	// The base revision is not a tree of the change but the target's tip as
+	// the review started, where the project's notes are read.
+	SideBase Side = "base"
 )
 
 type CodeRef struct {

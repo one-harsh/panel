@@ -86,6 +86,9 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	standing := change.Standing
 	ctx = logging.Bind(ctx, logging.Review(change)...)
 	started := c.now()
+	if request.BaseRevision == "" {
+		return review.Artifact{}, errors.New("convener: a review needs the base revision its project's notes are read at")
+	}
 	if c.tokenCap <= synthesizerTokens {
 		return review.Artifact{}, fmt.Errorf("convener: a token cap of %d leaves nothing past the %d held back for the Synthesizer", c.tokenCap, synthesizerTokens)
 	}
@@ -108,7 +111,8 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	if err != nil {
 		return review.Artifact{}, fmt.Errorf("convener: %w", err)
 	}
-	gathered, err := gather(ctx, c.reader, standing.MergeBase)
+	trees := tools.Trees{Standing: standing, Base: request.BaseRevision}
+	gathered, err := gather(ctx, c.reader, trees)
 	if err != nil {
 		return review.Artifact{}, fmt.Errorf("convener: %w", err)
 	}
@@ -134,7 +138,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	var used []spent
 	if len(surveyed.Hunks()) > 0 {
 		var scout spent
-		if planned, scout, err = c.plan(ctx, standing, surveyed, found); err != nil {
+		if planned, scout, err = c.plan(ctx, trees, surveyed, found); err != nil {
 			return review.Artifact{}, err
 		}
 		used = append(used, scout)
@@ -144,7 +148,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 		charges += charged(s.result)
 	}
 	left := c.tokenCap - synthesizerTokens - charges
-	examined, err := c.examine(ctx, change, gathered, planned.Plan, left)
+	examined, err := c.examine(ctx, trees, change, gathered, planned.Plan, left)
 	if err != nil {
 		return review.Artifact{}, err
 	}
@@ -179,8 +183,8 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 
 // A Scout that does not finish fails the review: without a plan, nothing was
 // reviewed, and an artifact would claim otherwise.
-func (c *Convener) plan(ctx context.Context, standing review.Standing, surveyed opening.Surveyed, found exclusion.Found) (declare.Planned, spent, error) {
-	scout := kit.NewScout(c.reader, standing, surveyed.Hunks(), found.Excluded, found.MarkedByChange, c.logger)
+func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening.Surveyed, found exclusion.Found) (declare.Planned, spent, error) {
+	scout := kit.NewScout(c.reader, trees, surveyed.Hunks(), found.Excluded, found.MarkedByChange, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(ctx, persona.Assignment{
 		Persona:         "scout",

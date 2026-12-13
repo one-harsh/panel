@@ -71,7 +71,8 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			Description: "Record one finding, with the evidence it rests on: citations of code, quotes from the change's " +
 				"description or issues, or both, and at least one of either. Every citation must be code you have read in this " +
 				"review, through the material you were given or your read tools; a finding citing code you have not read is not " +
-				"recorded. Cite lines on the side you read them: code read at the merge base is cited with at merge_base. " +
+				"recorded. Cite lines on the side you read them: code read at the merge base is cited with at merge_base, and the " +
+				"project's notes, read at the base revision, with at base. " +
 				"Copy a quote's words exactly from the description or the issue it names.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"severity":{"type":"string","enum":["blocking","advisory"]},` +
@@ -85,7 +86,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				`"proposal":{"type":"string","description":"Optionally, the concrete change that fixes it."},` +
 				`"citations":{"type":"array","items":{"type":"object","properties":{` +
 				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},` +
-				`"at":{"type":"string","enum":["head","merge_base"],"description":"The side the lines are on; the head when left out."}},` +
+				`"at":{"type":"string","enum":["head","merge_base","base"],"description":"The side the lines are on; the head when left out."}},` +
 				`"required":["path","start_line","end_line"],"additionalProperties":false}},` +
 				`"quotes":{"type":"array","items":{"type":"object","properties":{` +
 				`"source":{"type":"string","enum":["description","issue"]},` +
@@ -209,9 +210,9 @@ func validFinding(severity review.Severity, anchor review.Anchor, problem, impac
 			return errors.New("each citation needs a path and a start_line no later than its end_line")
 		}
 		switch citation.At {
-		case "", review.SideHead, review.SideMergeBase:
+		case "", review.SideHead, review.SideMergeBase, review.SideBase:
 		default:
-			return fmt.Errorf("a citation's at must be head or merge_base, not %q", citation.At)
+			return fmt.Errorf("a citation's at must be head, merge_base or base, not %q", citation.At)
 		}
 	}
 	return nil
@@ -245,8 +246,8 @@ func describe(refs []review.CodeRef) string {
 	parts := make([]string, 0, len(refs))
 	for _, ref := range refs {
 		part := fmt.Sprintf("%s lines %d–%d", ref.Path, ref.StartLine, ref.EndLine)
-		if ref.At == review.SideMergeBase {
-			part += " at the merge base"
+		if ref.At == review.SideMergeBase || ref.At == review.SideBase {
+			part += " at " + tools.Where(ref.At)
 		}
 		parts = append(parts, part)
 	}

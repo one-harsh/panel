@@ -19,12 +19,13 @@ import (
 const (
 	head = review.Revision("head")
 	base = review.Revision("base")
+	tip  = review.Revision("tip")
 )
 
 func newToolset(t *testing.T) (*Toolset, *repository.MockReader, *tools.Reads) {
 	reader := repository.NewMockReader(t)
 	reads := tools.NewReads()
-	return New(reader, review.Standing{Head: head, MergeBase: base, Target: "main"}, reads), reader, reads
+	return New(reader, tools.Trees{Standing: review.Standing{Head: head, MergeBase: base, Target: "main"}, Base: tip}, reads), reader, reads
 }
 
 func run(t *testing.T, tool tools.Tool, input string) (string, error) {
@@ -230,7 +231,7 @@ func TestBlame_SaysWhyNothingCameBack(t *testing.T) {
 		want    string
 	}{
 		"input it cannot read": {input: `{"path":1}`, want: "not what blame takes"},
-		"an unknown side":      {input: `{"path":"a.go","at":"target"}`, want: "at must be head or merge_base"},
+		"an unknown side":      {input: `{"path":"a.go","at":"target"}`, want: "at must be head, merge_base or base"},
 		"no such file":         {input: `{"path":"a.go"}`, missing: repository.ErrNotFound, want: "a.go does not exist at the change's head"},
 		"beyond its end":       {input: `{"path":"a.go","start_line":5}`, content: []byte("x\n"), want: "no line 5"},
 		"a failed blame":       {input: `{"path":"a.go"}`, content: []byte("x\n"), failure: assert.AnError, want: assert.AnError.Error()},

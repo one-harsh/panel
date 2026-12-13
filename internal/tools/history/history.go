@@ -32,13 +32,13 @@ var commitHash = regexp.MustCompile(`^[0-9a-f]{4,64}$`)
 
 type Toolset struct {
 	reader       repository.Reader
-	standing     review.Standing
+	trees        tools.Trees
 	reads        *tools.Reads
 	blameTimeout time.Duration
 }
 
-func New(reader repository.Reader, standing review.Standing, reads *tools.Reads) *Toolset {
-	return &Toolset{reader: reader, standing: standing, reads: reads, blameTimeout: blameTimeout}
+func New(reader repository.Reader, trees tools.Trees, reads *tools.Reads) *Toolset {
+	return &Toolset{reader: reader, trees: trees, reads: reads, blameTimeout: blameTimeout}
 }
 
 func describe(commit repository.Commit) string {
@@ -69,7 +69,7 @@ func (s *Toolset) FileHistory() tools.Tool {
 			if limit <= 0 {
 				limit = defaultHistory
 			}
-			commits, err := s.reader.History(ctx, s.standing.Head, tools.CleanPath(args.Path), min(limit, maxHistory))
+			commits, err := s.reader.History(ctx, s.trees.Head, tools.CleanPath(args.Path), min(limit, maxHistory))
 			if err != nil {
 				return "", err
 			}
@@ -124,7 +124,7 @@ func (s *Toolset) Diff() tools.Tool {
 			}
 			paths := cleanPaths(args.Paths)
 
-			patch, err := s.reader.Diff(ctx, s.standing.MergeBase, s.standing.Head, paths, around)
+			patch, err := s.reader.Diff(ctx, s.trees.MergeBase, s.trees.Head, paths, around)
 			if err != nil {
 				return "", err
 			}
@@ -155,7 +155,7 @@ func (s *Toolset) Blame() tools.Tool {
 		Kind: tools.KindRead,
 		Definition: inference.Tool{
 			Name: "blame",
-			Description: fmt.Sprintf("Show a file's lines at the change's head or at its merge base, each under the commit that "+
+			Description: fmt.Sprintf("Show a file's lines at the change's head, its merge base or the base revision, each under the commit that "+
 				"last changed it, to learn why code is the way it is. At most %d lines come back at once; ask for a range "+
 				"with start_line and end_line. The lines count as read.", maxBlameLines),
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
@@ -177,7 +177,7 @@ func (s *Toolset) Blame() tools.Tool {
 			name := tools.CleanPath(args.Path)
 			// The file is read first, so a range past its end is answered as
 			// read_file answers it rather than with git's refusal.
-			side, revision, err := tools.ResolveSide(s.standing, args.At)
+			side, revision, err := s.trees.Resolve(args.At)
 			if err != nil {
 				return "", err
 			}
@@ -266,7 +266,7 @@ func (s *Toolset) ShowCommit() tools.Tool {
 			}
 			// What a persona examines is the change and how it came to be,
 			// so a commit on some other line of work is not shown.
-			inHistory, err := s.reader.IsAncestor(ctx, revision, s.standing.Head)
+			inHistory, err := s.reader.IsAncestor(ctx, revision, s.trees.Head)
 			if err != nil {
 				return "", err
 			}

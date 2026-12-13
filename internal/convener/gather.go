@@ -10,11 +10,15 @@ import (
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools"
 )
 
 // The names tools give a project's notes for agents, in the order they are
-// shown. A name ending in a slash is a directory of notes.
+// shown: a review's own notes first, since the room for notes is shared and
+// those say most about reviewing. A name ending in a slash is a directory of
+// notes.
 var noteNames = []string{
+	"REVIEW.md",
 	"AGENTS.md",
 	"CLAUDE.md",
 	"GEMINI.md",
@@ -31,18 +35,20 @@ type gathered struct {
 	readme  opening.Note
 }
 
-// Everything is read at the merge base, so a change cannot choose the
-// context it is reviewed in.
-func gather(ctx context.Context, reader repository.Reader, at review.Revision) (gathered, error) {
-	listing, err := reader.List(ctx, at, "")
+// The notes act as rules, so they are read at the base revision, which the
+// change cannot choose, as it could choose its merge base by branching from
+// before a rule; the listing and README describe the code the change is
+// against, so they are read at the merge base.
+func gather(ctx context.Context, reader repository.Reader, trees tools.Trees) (gathered, error) {
+	listing, err := reader.List(ctx, trees.MergeBase, "")
 	if err != nil {
 		return gathered{}, err
 	}
-	notes, err := readNotes(ctx, reader, at)
+	notes, err := readNotes(ctx, reader, trees.Base)
 	if err != nil {
 		return gathered{}, err
 	}
-	readme, err := readReadme(ctx, reader, at, listing)
+	readme, err := readReadme(ctx, reader, trees.MergeBase, listing)
 	if err != nil {
 		return gathered{}, err
 	}

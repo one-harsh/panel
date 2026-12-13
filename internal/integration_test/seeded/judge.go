@@ -171,8 +171,9 @@ func (p point) within(places []Place) bool {
 }
 
 // Where a finding points on the change's head: its anchor, its merged
-// members' anchors and its citations. A citation at the merge base is of the
-// code before the change, which no planted issue is in.
+// members' anchors and its citations there. A citation at the merge base is
+// of the code before the change, and one at the base revision of the
+// project's notes, neither of which a planted issue is in.
 func pointsOf(finding review.Finding) []point {
 	anchors := []review.Anchor{finding.Anchor}
 	for _, origin := range finding.MergedFrom {
@@ -188,7 +189,7 @@ func pointsOf(finding review.Finding) []point {
 		}
 	}
 	for _, citation := range finding.Citations {
-		if citation.At != review.SideMergeBase {
+		if citation.At == "" || citation.At == review.SideHead {
 			points = append(points, point{citation.Path, citation.StartLine, citation.EndLine})
 		}
 	}

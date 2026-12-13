@@ -96,7 +96,7 @@ func TestPrepare_RunsFromWhatTheReviewSharesToWhatThePartitionShares(t *testing.
 	assert.True(t, opening[0].Shared)
 	assert.True(t, opening[1].Shared)
 	inOrder(t, opening[0].Text,
-		`kind="project_notes">`+"\nAGENTS.md\n\nRun task ci",
+		`kind="project_notes">`+"\nAGENTS.md, at the base revision\n\nRun task ci",
 		`kind="root_listing">`+"\nREADME.md\ngo.mod\npricing\n",
 		`kind="description">`, `kind="issue">`+"\n#42: Bulk discount\n\nTen or more.",
 		`kind="plan">`, "Intent: Add an order total", "Scope: whole, because it changes a helper every caller shares", "p1, examined by correctness, security",
@@ -145,8 +145,8 @@ func TestPrepare_LongNotesAreCutAtALineAndOnlyWhatIsShownCountsAsRead(t *testing
 
 	shown := maxNotesBytes / len(line)
 	assert.Equal(t, shown, strings.Count(text, line))
-	assert.Contains(t, text, "Only the start of those notes is shown; read the rest with read_file.")
-	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "AGENTS.md", StartLine: 1, EndLine: shown, At: review.SideMergeBase})
+	assert.Contains(t, text, "Only the start of those notes is shown; read the rest with read_file at base.")
+	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "AGENTS.md", StartLine: 1, EndLine: shown, At: review.SideBase})
 }
 
 func TestPrepare_NotesShareOneCapAndThosePastItAreListedByPath(t *testing.T) {
@@ -162,10 +162,10 @@ func TestPrepare_NotesShareOneCapAndThosePastItAreListedByPath(t *testing.T) {
 
 	text := prepared.Opening()[0].Text
 	assert.Equal(t, maxNotesBytes/len(line), strings.Count(text, line))
-	assert.Contains(t, text, `<material kind="project_notes">`+"\nCLAUDE.md\n")
+	assert.Contains(t, text, `<material kind="project_notes">`+"\nCLAUDE.md, at the base revision\n")
 	assert.Contains(t, text, `<material kind="project_notes_not_shown">`+"\n.cursorrules\n</material>")
 	assert.NotContains(t, text, "Prefer small functions.")
-	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "CLAUDE.md", StartLine: 1, EndLine: maxNotesBytes/len(line) - 150, At: review.SideMergeBase})
+	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "CLAUDE.md", StartLine: 1, EndLine: maxNotesBytes/len(line) - 150, At: review.SideBase})
 }
 
 func TestPrepare_OrientationPastTheAllowanceOrUnreadableIsListedNotShown(t *testing.T) {
@@ -195,7 +195,7 @@ func TestPrepare_CountsAsReadWhatItShowsOnEachSide(t *testing.T) {
 	r, p := inputs()
 
 	assert.ElementsMatch(t, []review.CodeRef{
-		{Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideMergeBase},
+		{Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideBase},
 		{Path: "pricing/pricing.go", StartLine: 6, EndLine: 10},
 		{Path: "pricing/pricing.go", StartLine: 5, EndLine: 8, At: review.SideMergeBase},
 		{Path: "pricing/pricing.go", StartLine: 1, EndLine: 2},

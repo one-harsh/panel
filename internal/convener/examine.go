@@ -39,7 +39,7 @@ type lensOutcome struct {
 // first answer: by then the opening they share is stored, and they reuse it
 // rather than each storing it again. Every partition's first lens goes
 // first, so a review waits that one turn only once.
-func (c *Convener) examine(ctx context.Context, change review.Change, gathered gathered, plan review.Plan, left int) (examined, error) {
+func (c *Convener) examine(ctx context.Context, trees tools.Trees, change review.Change, gathered gathered, plan review.Plan, left int) (examined, error) {
 	var jobs [][]lensJob
 	count := 0
 	for _, partition := range plan.Partitions {
@@ -50,7 +50,7 @@ func (c *Convener) examine(ctx context.Context, change review.Change, gathered g
 		share = min(lensTokens, left/count)
 	}
 	for _, partition := range plan.Partitions {
-		prepared, err := c.preparePartition(ctx, change, gathered, plan, partition)
+		prepared, err := c.preparePartition(ctx, trees, change, gathered, plan, partition)
 		var unready string
 		switch {
 		case ctx.Err() != nil:
@@ -72,7 +72,7 @@ func (c *Convener) examine(ctx context.Context, change review.Change, gathered g
 	var wg sync.WaitGroup
 	run := func(p, i int, answered func()) {
 		defer func() { <-slots }()
-		outcomes[p][i] = c.runLens(ctx, change, jobs[p][i], share, answered)
+		outcomes[p][i] = c.runLens(ctx, trees.Base, change, jobs[p][i], share, answered)
 	}
 	stored := make([]chan struct{}, len(jobs))
 	for p := range jobs {
@@ -158,11 +158,11 @@ func shortfallsOf(job lensJob, outcome lensOutcome) []review.Shortfall {
 	return shortfalls
 }
 
-func (c *Convener) runLens(ctx context.Context, change review.Change, job lensJob, share int, answered func()) lensOutcome {
+func (c *Convener) runLens(ctx context.Context, base review.Revision, change review.Change, job lensJob, share int, answered func()) lensOutcome {
 	if job.unready != "" {
 		return lensOutcome{}
 	}
-	specialist := kit.NewSpecialist(c.reader, change, job.lens, job.partition.ID, c.logger)
+	specialist := kit.NewSpecialist(c.reader, change, base, job.lens, job.partition.ID, c.logger)
 	for _, ref := range job.prepared.Shown() {
 		specialist.Reads.Mark(ref)
 	}
@@ -193,15 +193,14 @@ func (c *Convener) runLens(ctx context.Context, change review.Change, job lensJo
 	}
 }
 
-func (c *Convener) preparePartition(ctx context.Context, change review.Change, gathered gathered, plan review.Plan, partition review.Partition) (opening.Prepared, error) {
-	standing := change.Standing
+func (c *Convener) preparePartition(ctx context.Context, trees tools.Trees, change review.Change, gathered gathered, plan review.Plan, partition review.Partition) (opening.Prepared, error) {
 	var paths []string
 	for _, hunk := range partition.Hunks {
 		if !slices.Contains(paths, hunk.Path) {
 			paths = append(paths, hunk.Path)
 		}
 	}
-	full, err := c.reader.Diff(ctx, standing.MergeBase, standing.Head, paths, repository.DiffContext{Lines: tools.ContextLines})
+	full, err := c.reader.Diff(ctx, trees.MergeBase, trees.Head, paths, repository.DiffContext{Lines: tools.ContextLines})
 	if err != nil {
 		return opening.Prepared{}, err
 	}
@@ -211,7 +210,7 @@ func (c *Convener) preparePartition(ctx context.Context, change review.Change, g
 	}
 	var excerpts []opening.Excerpt
 	for _, ref := range partition.Orientation {
-		excerpts = append(excerpts, c.excerpt(ctx, standing, ref))
+		excerpts = append(excerpts, c.excerpt(ctx, trees, ref))
 	}
 	return opening.Prepare(
 		opening.Review{Notes: gathered.notes, Listing: gathered.listing, Change: change, Plan: plan},
@@ -220,8 +219,8 @@ func (c *Convener) preparePartition(ctx context.Context, change review.Change, g
 }
 
 // Orientation that cannot be read is listed with the reason, never dropped.
-func (c *Convener) excerpt(ctx context.Context, standing review.Standing, ref review.CodeRef) opening.Excerpt {
-	side, revision, err := tools.ResolveSide(standing, ref.At)
+func (c *Convener) excerpt(ctx context.Context, trees tools.Trees, ref review.CodeRef) opening.Excerpt {
+	side, revision, err := trees.Resolve(ref.At)
 	if err != nil {
 		return opening.Excerpt{Ref: ref, Unread: err.Error()}
 	}
