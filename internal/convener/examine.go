@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/persona/charter"
@@ -30,16 +31,17 @@ type lensJob struct {
 }
 
 type lensOutcome struct {
-	declared declare.Declared
-	spent    spent
-	err      error
+	declared   declare.Declared
+	spent      spent
+	notStarted string
+	err        error
 }
 
 // Each partition's first lens starts ahead of the rest, which wait for its
 // first answer: by then the opening they share is stored, and they reuse it
 // rather than each storing it again. Every partition's first lens goes
 // first, so a review waits that one turn only once.
-func (c *Convener) examine(ctx context.Context, trees tools.Trees, change review.Change, gathered gathered, plan review.Plan, left int) (examined, error) {
+func (c *Convener) examine(ctx context.Context, trees tools.Trees, change review.Change, gathered gathered, plan review.Plan, left int, until time.Time) (examined, error) {
 	var jobs [][]lensJob
 	count := 0
 	for _, partition := range plan.Partitions {
@@ -72,7 +74,7 @@ func (c *Convener) examine(ctx context.Context, trees tools.Trees, change review
 	var wg sync.WaitGroup
 	run := func(p, i int, answered func()) {
 		defer func() { <-slots }()
-		outcomes[p][i] = c.runLens(ctx, trees.Base, change, jobs[p][i], share, answered)
+		outcomes[p][i] = c.runLens(ctx, trees.Base, change, jobs[p][i], share, until, answered)
 	}
 	stored := make([]chan struct{}, len(jobs))
 	for p := range jobs {
@@ -146,6 +148,8 @@ func shortfallsOf(job lensJob, outcome lensOutcome) []review.Shortfall {
 	switch {
 	case job.unready != "":
 		shortfalls = append(shortfalls, review.Shortfall{Partition: job.partition.ID, Lens: job.lens, Hunks: job.partition.Hunks, Reason: job.unready})
+	case outcome.notStarted != "":
+		shortfalls = append(shortfalls, review.Shortfall{Partition: job.partition.ID, Lens: job.lens, Hunks: job.partition.Hunks, Reason: outcome.notStarted})
 	case !outcome.declared.Finished:
 		shortfalls = append(shortfalls, review.Shortfall{Partition: job.partition.ID, Lens: job.lens, Hunks: job.partition.Hunks, Reason: outcome.spent.result.Shortfall})
 	}
@@ -158,9 +162,14 @@ func shortfallsOf(job lensJob, outcome lensOutcome) []review.Shortfall {
 	return shortfalls
 }
 
-func (c *Convener) runLens(ctx context.Context, base review.Revision, change review.Change, job lensJob, share int, answered func()) lensOutcome {
+func (c *Convener) runLens(ctx context.Context, base review.Revision, change review.Change, job lensJob, share int, until time.Time, answered func()) lensOutcome {
 	if job.unready != "" {
 		return lensOutcome{}
+	}
+	// A lens that would start past the review's time examines nothing, so it
+	// is not started at all.
+	if !until.IsZero() && !c.now().Before(until) {
+		return lensOutcome{notStarted: "the review ran out of time"}
 	}
 	specialist := kit.NewSpecialist(c.reader, change, base, job.lens, job.partition.ID, c.logger)
 	for _, ref := range job.prepared.Shown() {
@@ -181,7 +190,7 @@ func (c *Convener) runLens(ctx context.Context, base review.Revision, change rev
 		Task:            task,
 		MaxOutputTokens: lensOutputTokens,
 		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: share, Turns: lensTurns},
+		Budget:          persona.Budget{Tokens: share, Turns: lensTurns, Until: until},
 		Answered:        answered,
 	}, specialist.Box)
 	if err != nil {

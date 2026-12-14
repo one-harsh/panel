@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,6 +28,7 @@ model:
   effort: medium
 budget:
   token_cap: 400000
+  time_limit: 25m
 transcripts:
   directory: /var/lib/panel/transcripts
 rules:
@@ -84,6 +86,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Model{Name: "some-model", Provider: "main", Prices: &Prices{Fresh: 3, Stored: 3.75, Reused: 0.3, Output: 15}, Effort: "medium"}, loaded.Model)
 	assert.Equal(t, 400000, loaded.Budget.TokenCap)
+	assert.Equal(t, 25*time.Minute, loaded.Budget.TimeLimit)
 	assert.Equal(t, &Transcripts{Directory: "/var/lib/panel/transcripts"}, loaded.Transcripts)
 	provider := loaded.Providers["main"]
 	assert.Equal(t, APIMessages, provider.API)
@@ -138,11 +141,13 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		file string
 		want string
 	}{
-		"not YAML":           {"model: [", "panel.yaml"},
-		"an empty file":      {"", "empty"},
-		"a second document":  {oneProvider + itsModel + aBudget + "---\n" + aBudget, "more than one document"},
-		"an unknown setting": {oneProvider + "model: {name: m, provider: main, colour: blue}\n" + aBudget, "colour"},
-		"no providers":       {itsModel + aBudget, "providers"},
+		"not YAML":                    {"model: [", "panel.yaml"},
+		"an empty file":               {"", "empty"},
+		"a second document":           {oneProvider + itsModel + aBudget + "---\n" + aBudget, "more than one document"},
+		"an unknown setting":          {oneProvider + "model: {name: m, provider: main, colour: blue}\n" + aBudget, "colour"},
+		"a negative time limit":       {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: -1m}\n", "budget.time_limit cannot be negative"},
+		"a time limit not a duration": {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: soon}\n", "cannot unmarshal !!str `soon` into time.Duration"},
+		"no providers":                {itsModel + aBudget, "providers"},
 		"a provider with no api": {
 			"providers: {main: {credential_env: KEY}}\n" + itsModel + aBudget, "providers.main.api is required",
 		},

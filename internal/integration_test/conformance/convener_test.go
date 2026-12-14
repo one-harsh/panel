@@ -15,6 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules"
+	"github.com/one-harsh/panel/internal/rules/settings"
 )
 
 // A whole review of a real small change: planned, examined, composed and
@@ -30,7 +31,7 @@ func TestConformance_TheConvenerReviewsASmallChange(t *testing.T) {
 	t.Cleanup(func() { _ = transcript.Close() })
 	t.Logf("transcript: %s", transcriptPath)
 
-	c := convener.New(persona.NewRunner(provider, transcript, logging.Nop()), gate.Gate{}, reader, model, 1_000_000, rules.Operator{}, logging.Nop())
+	c := convener.New(persona.NewRunner(provider, transcript, logging.Nop()), gate.Gate{}, reader, model, settings.Budget{TokenCap: 1_000_000}, rules.Operator{}, logging.Nop())
 	artifact, err := c.Review(t.Context(), convener.Request{
 		Change: review.Change{
 			Repository:  "conformance/orders",

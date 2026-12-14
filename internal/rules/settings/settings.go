@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -73,6 +74,8 @@ type Prices struct {
 
 type Budget struct {
 	TokenCap int `yaml:"token_cap"`
+	// Zero for no limit, so a review run by hand is not cut short.
+	TimeLimit time.Duration `yaml:"time_limit"`
 }
 
 // A transcript holds the code under review, so only the operator turns it on
@@ -172,6 +175,9 @@ func check(loaded Settings) error {
 	}
 	if loaded.Budget.TokenCap <= 0 {
 		return errors.New("budget.token_cap must be greater than zero")
+	}
+	if loaded.Budget.TimeLimit < 0 {
+		return errors.New("budget.time_limit cannot be negative")
 	}
 	if err := loaded.Rules.Check(); err != nil {
 		return fmt.Errorf("rules.%w", err)

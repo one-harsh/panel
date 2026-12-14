@@ -46,7 +46,19 @@ const (
 	// Enough to keep a review moving without bursting past a provider's
 	// limits on requests at once.
 	maxAtOnce = 8
+
+	// Before the review's deadline, the Scout and Specialists stop examining
+	// early enough for a turn already sent and the closing turns after it,
+	// and the Synthesizer keeps a share of the time, as it does of tokens.
+	closingTime     = 3 * time.Minute
+	synthesizerTime = 2 * time.Minute
 )
+
+// When the Scout and Specialists stop examining, and when the Synthesizer
+// does; zero for a review with no time limit.
+type deadlines struct {
+	examining, synthesis time.Time
+}
 
 var (
 	ErrNothingToReview = errors.New("convener: nothing to review")
@@ -71,14 +83,14 @@ type Convener struct {
 	gate     Gate
 	reader   repository.Reader
 	model    settings.Model
-	tokenCap int
+	budget   settings.Budget
 	operator rules.Operator
 	logger   *logging.Logger
 	now      func() time.Time
 }
 
-func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, tokenCap int, operator rules.Operator, logger *logging.Logger) *Convener {
-	return &Convener{runner: runner, gate: gate, reader: reader, model: model, tokenCap: tokenCap, operator: operator, logger: logger, now: time.Now}
+func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, budget settings.Budget, operator rules.Operator, logger *logging.Logger) *Convener {
+	return &Convener{runner: runner, gate: gate, reader: reader, model: model, budget: budget, operator: operator, logger: logger, now: time.Now}
 }
 
 // Review returns an error only when nothing was reviewed: the request has no
@@ -94,8 +106,16 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	if request.BaseRevision == "" {
 		return review.Artifact{}, errors.New("convener: a review needs the base revision its project's notes are read at")
 	}
-	if c.tokenCap <= synthesizerTokens {
-		return review.Artifact{}, fmt.Errorf("convener: a token cap of %d leaves nothing past the %d held back for the Synthesizer", c.tokenCap, synthesizerTokens)
+	if c.budget.TokenCap <= synthesizerTokens {
+		return review.Artifact{}, fmt.Errorf("convener: a token cap of %d leaves nothing past the %d held back for the Synthesizer", c.budget.TokenCap, synthesizerTokens)
+	}
+	if limit := c.budget.TimeLimit; limit > 0 && limit <= closingTime+synthesizerTime {
+		return review.Artifact{}, fmt.Errorf("convener: a time limit of %s leaves nothing past the %s held back for closing and the Synthesizer", limit, closingTime+synthesizerTime)
+	}
+	var until deadlines
+	if limit := c.budget.TimeLimit; limit > 0 {
+		end := started.Add(limit)
+		until = deadlines{examining: end.Add(-synthesizerTime - closingTime), synthesis: end.Add(-closingTime)}
 	}
 
 	applied, err := c.rules(ctx, request.BaseRevision)
@@ -151,7 +171,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	var used []spent
 	if len(surveyed.Hunks()) > 0 {
 		var scout spent
-		if planned, scout, err = c.plan(ctx, trees, surveyed, found, applied); err != nil {
+		if planned, scout, err = c.plan(ctx, trees, surveyed, found, applied, until.examining); err != nil {
 			return review.Artifact{}, err
 		}
 		used = append(used, scout)
@@ -160,15 +180,15 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	for _, s := range used {
 		charges += charged(s.result)
 	}
-	left := c.tokenCap - synthesizerTokens - charges
-	examined, err := c.examine(ctx, trees, change, gathered, planned.Plan, left)
+	left := c.budget.TokenCap - synthesizerTokens - charges
+	examined, err := c.examine(ctx, trees, change, gathered, planned.Plan, left, until.examining)
 	if err != nil {
 		return review.Artifact{}, err
 	}
 	for _, s := range examined.usage {
 		charges += charged(s.result)
 	}
-	composed, err := c.compose(ctx, change, planned.Plan, examined.findings, max(0, c.tokenCap-synthesizerTokens-charges))
+	composed, err := c.compose(ctx, change, planned.Plan, examined.findings, max(0, c.budget.TokenCap-synthesizerTokens-charges), until.synthesis)
 	if err != nil {
 		return review.Artifact{}, err
 	}
@@ -197,7 +217,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 
 // A Scout that does not finish fails the review: without a plan, nothing was
 // reviewed, and an artifact would claim otherwise.
-func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening.Surveyed, found exclusion.Found, applied rules.Rules) (declare.Planned, spent, error) {
+func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening.Surveyed, found exclusion.Found, applied rules.Rules, until time.Time) (declare.Planned, spent, error) {
 	scout := kit.NewScout(c.reader, trees, surveyed.Hunks(), found.Excluded, found.MarkedByChange, applied, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(ctx, persona.Assignment{
@@ -208,7 +228,7 @@ func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening
 		Task:            surveyed.Assignment(),
 		MaxOutputTokens: scoutOutputTokens,
 		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: min(scoutTokens, c.tokenCap-synthesizerTokens), Turns: scoutTurns},
+		Budget:          persona.Budget{Tokens: min(scoutTokens, c.budget.TokenCap-synthesizerTokens), Turns: scoutTurns, Until: until},
 	}, scout.Box)
 	if err != nil {
 		return declare.Planned{}, spent{}, fmt.Errorf("convener: %w", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -28,7 +29,7 @@ var (
 func TestCompose_WithNoFindingsTheSynthesizerIsNotRun(t *testing.T) {
 	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000)
 
-	got, err := c.compose(t.Context(), change, partitionPlan(), nil, 500_000)
+	got, err := c.compose(t.Context(), change, partitionPlan(), nil, 500_000, time.Time{})
 
 	require.NoError(t, err)
 	assert.Equal(t, composed{}, got)
@@ -45,7 +46,7 @@ func TestCompose_ASynthesizerThatDoesNotFinishLeavesTheFindingsUnmerged(t *testi
 	c := newConvener(t, runner, repository.NewMockReader(t), 500_000)
 	findings := []review.Finding{advisory, blocking}
 
-	got, err := c.compose(t.Context(), change, partitionPlan(), findings, 500_000)
+	got, err := c.compose(t.Context(), change, partitionPlan(), findings, 500_000, fixed.Add(time.Minute))
 
 	require.NoError(t, err)
 	assert.Equal(t, "medium", given.Effort)
@@ -55,7 +56,7 @@ func TestCompose_ASynthesizerThatDoesNotFinishLeavesTheFindingsUnmerged(t *testi
 	require.Len(t, got.usage, 1)
 	assert.Equal(t, "synthesizer", got.usage[0].persona)
 	assert.Equal(t, `<assignment role="synthesizer"/>`, given.Task)
-	assert.Equal(t, persona.Budget{Tokens: 44_000, Turns: synthesizerTurns}, given.Budget)
+	assert.Equal(t, persona.Budget{Tokens: 44_000, Turns: synthesizerTurns, Until: fixed.Add(time.Minute)}, given.Budget)
 	assert.Equal(t, 9_600, given.MaxOutputTokens)
 }
 
@@ -84,7 +85,7 @@ func TestCompose_TheSynthesizersReplyAndBudgetGrowWithTheFindings(t *testing.T) 
 				findings[i].ID = review.FindingID(fmt.Sprintf("p1-correctness-%d", i+1))
 			}
 
-			_, err := c.compose(t.Context(), change, partitionPlan(), findings, tc.spare)
+			_, err := c.compose(t.Context(), change, partitionPlan(), findings, tc.spare, time.Time{})
 
 			require.NoError(t, err)
 			assert.Equal(t, persona.Budget{Tokens: tc.budget, Turns: synthesizerTurns}, given.Budget)
@@ -98,7 +99,7 @@ func TestCompose_ASynthesizerThatCannotRunIsAnError(t *testing.T) {
 	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{}, context.Canceled).Once()
 	c := newConvener(t, runner, repository.NewMockReader(t), 500_000)
 
-	_, err := c.compose(t.Context(), change, partitionPlan(), []review.Finding{advisory}, 500_000)
+	_, err := c.compose(t.Context(), change, partitionPlan(), []review.Finding{advisory}, 500_000, time.Time{})
 
 	assert.ErrorIs(t, err, context.Canceled)
 }

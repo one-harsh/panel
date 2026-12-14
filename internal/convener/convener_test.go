@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -63,6 +64,34 @@ func TestReview_ACapNoLargerThanWhatIsHeldBackReviewsNothing(t *testing.T) {
 	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
 	assert.ErrorContains(t, err, "leaves nothing past")
+}
+
+func TestReview_ATimeLimitNoLargerThanWhatIsHeldBackReviewsNothing(t *testing.T) {
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000)
+	c.budget.TimeLimit = closingTime + synthesizerTime
+
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
+
+	assert.ErrorContains(t, err, "a time limit of 5m0s leaves nothing past the 5m0s held back for closing and the Synthesizer")
+}
+
+// The Scout and Specialists stop early enough for a turn already sent, the
+// closing turns and the Synthesizer's share of the time.
+func TestReview_TheScoutStopsExaminingAheadOfTheReviewsTime(t *testing.T) {
+	runner := NewMockRunner(t)
+	var given persona.Assignment
+	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, a persona.Assignment, _ persona.Toolbox) (persona.Result, error) {
+			given = a
+			return persona.Result{Shortfall: "the review ran out of time"}, nil
+		}).Once()
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c.budget.TimeLimit = 25 * time.Minute
+
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
+
+	require.ErrorIs(t, err, ErrNotPlanned)
+	assert.Equal(t, fixed.Add(20*time.Minute), given.Budget.Until)
 }
 
 func TestReview_ARequestWithoutABaseRevisionReviewsNothing(t *testing.T) {
