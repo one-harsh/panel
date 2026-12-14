@@ -53,7 +53,7 @@ func TestReview_TheScoutPlansUnderTheRulesAtTheBaseRevision(t *testing.T) {
 	assert.Equal(t, `<assignment role="scout">
 This review's rules:
 - It examines with correctness, security and intent_and_scope; tests is turned off, so neither assign nor skip it.
-- Never skip security on a partition holding a file matching app/**: assign it there.
+- Never skip security on a partition holding a file matching "app/**": assign it there.
 </assignment>`, given.Task)
 }
 

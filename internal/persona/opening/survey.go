@@ -92,9 +92,9 @@ func (s Surveyed) Assignment() string {
 	return s.assignment
 }
 
-// The rules are Panel's and its operator's, never material, so they stand in
-// the assignment rather than among what the Scout evaluates; a review under
-// the default rules is given exactly the assignment it always was.
+// The rules stand in the assignment rather than among what the Scout
+// evaluates, since it must follow them; a review under the default rules is
+// given exactly the assignment it always was.
 func scoutAssignment(applied rules.Rules) string {
 	if applied.Default() {
 		return `<assignment role="scout"/>`
@@ -110,9 +110,19 @@ func scoutAssignment(applied rules.Rules) string {
 	}
 	for _, entry := range applied.NeverSkip {
 		lines = append(lines, fmt.Sprintf("- Never skip %s on a partition holding a file matching %s: assign it there.",
-			listed(entry.Lenses, "or"), strings.Join(entry.Paths, " or ")))
+			listed(entry.Lenses, "or"), quoted(entry.Paths)))
 	}
 	return `<assignment role="scout">` + "\n" + strings.Join(lines, "\n") + "\n</assignment>"
+}
+
+// A repository wrote its patterns, and what Panel reads is data: quoted, a
+// pattern holding words cannot read as part of Panel's instruction.
+func quoted(patterns []string) string {
+	each := make([]string, len(patterns))
+	for i, pattern := range patterns {
+		each[i] = strconv.Quote(pattern)
+	}
+	return strings.Join(each, " or ")
 }
 
 func listed(lenses []review.Lens, conjunction string) string {

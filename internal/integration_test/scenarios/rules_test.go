@@ -28,7 +28,7 @@ const (
 	ruledScoutTask = `<assignment role="scout">
 This review's rules:
 - It examines with correctness, security and tests; intent_and_scope is turned off, so neither assign nor skip it.
-- Never skip security on a partition holding a file matching app/**: assign it there.
+- Never skip security on a partition holding a file matching "app/**": assign it there.
 </assignment>`
 
 	// Git lists the branch's files by path: app/orders.py is h1, the marked
