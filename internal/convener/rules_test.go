@@ -2,6 +2,7 @@ package convener
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -91,6 +92,8 @@ func TestReview_RulesThatAreNotAFileReviewNothing(t *testing.T) {
 func TestReview_WhatTheRepositoryAskedForAndDidNotGetIsRecorded(t *testing.T) {
 	tree, patch := regeneratedOnly()
 	tree[base][".panel.yaml"] = "version: 1\nlenses: {off: [security]}\n"
+	tree[base]["REVIEW.md"] = strings.Repeat("Check every amount.\n", 2000)
+	tree[base]["gen/REVIEW.md"] = "Above only a file a rule excludes, so never read.\n"
 	c := newConvener(t, NewMockRunner(t), newReaderOf(t, tree, patch, []review.Hunk{regenerated}), 500_000)
 	c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{}).Once()
 
@@ -100,5 +103,8 @@ func TestReview_WhatTheRepositoryAskedForAndDidNotGetIsRecorded(t *testing.T) {
 	assert.Equal(t, []review.RuleNotApplied{{
 		File: ".panel.yaml", Rule: "lenses.off: security",
 		Reason: "the operator has not released the security lens, so it examines every change",
+	}, {
+		File: "REVIEW.md", Rule: "its guidance",
+		Reason: "not followed from the root down, as the guidance for this change holds 40 KiB and a review follows at most 20 KiB; shorten it",
 	}}, artifact.RulesNotApplied)
 }

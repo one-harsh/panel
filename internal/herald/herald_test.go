@@ -306,3 +306,19 @@ func outsideCode(text string) string {
 	}
 	return strings.Join(kept, "\n")
 }
+
+func TestPublish_FilesLeftOutForOneReasonAreSaidOnce(t *testing.T) {
+	a := artifact()
+	reason := "not followed from 1 directory deep, as the guidance for this change holds 34 KiB and a review follows at most 20 KiB; shorten it"
+	a.RulesNotApplied = append(a.RulesNotApplied,
+		review.RuleNotApplied{File: "api/REVIEW.md", Rule: "its guidance", Reason: reason},
+		review.RuleNotApplied{File: "billing/REVIEW.md", Rule: "its guidance", Reason: reason},
+		review.RuleNotApplied{File: "billing/tax/REVIEW.md", Rule: "its guidance", Reason: reason},
+	)
+
+	publication := published(t, a)
+
+	assert.Contains(t, publication.Summary, "## Rules not applied\n\n"+
+		"- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n"+
+		"- `api/REVIEW.md` and 2 more ask for `its guidance`: Not followed from 1 directory deep, as the guidance for this change holds 34 KiB and a review follows at most 20 KiB; shorten it.\n\n")
+}

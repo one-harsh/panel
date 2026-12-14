@@ -20,18 +20,20 @@ const maxSurveyBytes = 256 << 10
 
 var ErrTooLarge = errors.New("opening: the change is too large to read whole")
 
-// Notes come from the base revision, and Listing and Readme from the merge
-// base, so a change cannot choose the context it is planned in.
+// Guidance and Notes come from the base revision, and Listing and Readme from
+// the merge base, so a change cannot choose the context it is planned in.
 type Survey struct {
-	Notes          []Note
-	Listing        []string
-	Readme         Note
-	Change         review.Change
-	Diff           repository.Patch
-	Hunks          []review.Hunk
-	Excluded       []review.Exclusion
-	MarkedByChange []review.Exclusion
-	Rules          rules.Rules
+	OperatorGuidance string
+	Guidance         []Note
+	Notes            []Note
+	Listing          []string
+	Readme           Note
+	Change           review.Change
+	Diff             repository.Patch
+	Hunks            []review.Hunk
+	Excluded         []review.Exclusion
+	MarkedByChange   []review.Exclusion
+	Rules            rules.Rules
 }
 
 type Surveyed struct {
@@ -70,7 +72,7 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 		return Surveyed{}, fmt.Errorf("%w: %d KiB of diff, and the most is %d KiB", ErrTooLarge, len(diff)>>10, maxSurveyBytes>>10)
 	}
 
-	parts, _ := contextMaterial(s.Notes, s.Listing, s.Readme, s.Change)
+	parts, _ := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
 	if strings.TrimSpace(diff) == "" {
 		parts = append(parts, "The diff shows no lines outside the files listed below.")
 	} else {

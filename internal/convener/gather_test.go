@@ -3,6 +3,7 @@ package convener
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,7 @@ func TestGather_ReadsTheNotesInTheirOrderOnceEachWithTheReadme(t *testing.T) {
 		"README.md":                       "# Markdown\n",
 	}}, changePatch())
 
-	got, err := gather(t.Context(), reader, trees)
+	got, err := gather(t.Context(), reader, trees, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []opening.Note{
@@ -39,30 +40,98 @@ func TestGather_ReadsTheNotesInTheirOrderOnceEachWithTheReadme(t *testing.T) {
 	assert.ElementsMatch(t, []string{".clinerules/", "CLAUDE.md", "AGENTS.md", ".github/", "readme.txt", "README.md"}, got.listing)
 }
 
-// The notes act as rules, so they are the target's as the review started,
-// a review's own first; the listing and README describe the code the change
-// is against.
-func TestGather_ReadsTheNotesAtTheBaseRevisionAndTheRestAtTheMergeBase(t *testing.T) {
+// The guidance and notes act as rules, so they are the target's as the review
+// started; the listing and README describe the code the change is against.
+func TestGather_ReadsTheGuidanceAndNotesAtTheBaseRevisionAndTheRestAtTheMergeBase(t *testing.T) {
 	reader := newReader(t, map[review.Revision]map[string]string{
 		base: {"AGENTS.md": "Keep pricing in app/.\n", "README.md": "# Orders\n"},
 		tip:  {"AGENTS.md": "Round every amount.\n", "REVIEW.md": "Check rounding.\n", "README.md": "# Orders, later\n", "docs/later.md": "Later.\n"},
 	}, changePatch())
 
-	got, err := gather(t.Context(), reader, tools.Trees{Standing: standing, Base: tip})
+	got, err := gather(t.Context(), reader, tools.Trees{Standing: standing, Base: tip}, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, []opening.Note{{Path: "REVIEW.md", Text: "Check rounding.\n"}}, got.guidance)
+	assert.Equal(t, []opening.Note{{Path: "AGENTS.md", Text: "Round every amount.\n"}}, got.notes)
+	assert.Equal(t, opening.Note{Path: "README.md", Text: "# Orders\n"}, got.readme)
+	assert.ElementsMatch(t, []string{"AGENTS.md", "README.md"}, got.listing)
+}
+
+// A REVIEW.md is for the files under it, so only the root's and those above
+// a file the review examines can apply.
+func TestGather_ReadsTheGuidanceAboveEachExaminedFileFromTheRootDown(t *testing.T) {
+	reader := newReader(t, map[review.Revision]map[string]string{base: {
+		"billing/tax/REVIEW.md": "Round half to even.\n",
+		"billing/REVIEW.md":     "Amounts are integers of cents.\n",
+		"api/REVIEW.md":         "Every handler checks the caller.\n",
+		"REVIEW.md":             "Prefer small changes.\n",
+		"docs/REVIEW.md":        "Not above an examined file.\n",
+		"app/REVIEW.md":         " \n",
+	}}, changePatch())
+
+	got, err := gather(t.Context(), reader, trees, []string{"billing/tax/rates.py", "api/v2/handler.py", "app/orders.py"})
 
 	require.NoError(t, err)
 	assert.Equal(t, []opening.Note{
-		{Path: "REVIEW.md", Text: "Check rounding.\n"},
-		{Path: "AGENTS.md", Text: "Round every amount.\n"},
-	}, got.notes)
-	assert.Equal(t, opening.Note{Path: "README.md", Text: "# Orders\n"}, got.readme)
-	assert.ElementsMatch(t, []string{"AGENTS.md", "README.md"}, got.listing)
+		{Path: "REVIEW.md", Text: "Prefer small changes.\n"},
+		{Path: "api/REVIEW.md", Text: "Every handler checks the caller.\n"},
+		{Path: "billing/REVIEW.md", Text: "Amounts are integers of cents.\n"},
+		{Path: "billing/tax/REVIEW.md", Text: "Round half to even.\n"},
+	}, got.guidance)
+	assert.Empty(t, got.notApplied)
+}
+
+// Nothing is silently lost: guidance past the cap is left out a whole level
+// of directories at a time, from the deepest up, and said in the review.
+func TestGather_GuidancePastTheCapIsLeftOutALevelAtATimeFromTheDeepest(t *testing.T) {
+	half := strings.Repeat("x", maxGuidanceBytes/2) + "\n"
+	examined := []string{"billing/tax/rates.py", "api/handler.py"}
+	for name, tc := range map[string]struct {
+		tree             map[string]string
+		kept, notApplied []string
+		from             string
+	}{
+		"the deepest level": {
+			tree:       map[string]string{"REVIEW.md": "Short.\n", "billing/REVIEW.md": half, "api/REVIEW.md": "Short.\n", "billing/tax/REVIEW.md": half},
+			kept:       []string{"REVIEW.md", "api/REVIEW.md", "billing/REVIEW.md"},
+			notApplied: []string{"billing/tax/REVIEW.md"},
+			from:       "2 directories deep",
+		},
+		"a level whose files fit only in part": {
+			tree:       map[string]string{"REVIEW.md": half, "api/REVIEW.md": "Short.\n", "billing/REVIEW.md": half, "billing/tax/REVIEW.md": "Short.\n"},
+			kept:       []string{"REVIEW.md"},
+			notApplied: []string{"api/REVIEW.md", "billing/REVIEW.md", "billing/tax/REVIEW.md"},
+			from:       "1 directory deep",
+		},
+		"the root": {
+			tree:       map[string]string{"REVIEW.md": half + half},
+			notApplied: []string{"REVIEW.md"},
+			from:       "the root down",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := gather(t.Context(), newReader(t, map[review.Revision]map[string]string{base: tc.tree}, changePatch()), trees, examined)
+
+			require.NoError(t, err)
+			var kept, notApplied []string
+			for _, note := range got.guidance {
+				kept = append(kept, note.Path)
+			}
+			for _, rule := range got.notApplied {
+				notApplied = append(notApplied, rule.File)
+				assert.Equal(t, "its guidance", rule.Rule)
+				assert.Contains(t, rule.Reason, "not followed from "+tc.from+", as the guidance for this change holds 21 KiB and a review follows at most 20 KiB")
+			}
+			assert.Equal(t, tc.kept, kept)
+			assert.Equal(t, tc.notApplied, notApplied)
+		})
+	}
 }
 
 func TestGather_AProjectWithNoNotesOrReadmeIsGatheredEmpty(t *testing.T) {
 	reader := newReader(t, map[review.Revision]map[string]string{base: {"main.py": "print(1)\n"}}, changePatch())
 
-	got, err := gather(t.Context(), reader, trees)
+	got, err := gather(t.Context(), reader, trees, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, got.notes)
@@ -72,7 +141,7 @@ func TestGather_AProjectWithNoNotesOrReadmeIsGatheredEmpty(t *testing.T) {
 func TestGather_AReadmeThatIsNotMarkdownIsReadWhenItIsTheOnlyOne(t *testing.T) {
 	reader := newReader(t, map[review.Revision]map[string]string{base: {"README.rst": "Orders\n", "README": "Bare\n"}}, changePatch())
 
-	got, err := gather(t.Context(), reader, trees)
+	got, err := gather(t.Context(), reader, trees, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "README", got.readme.Path)
@@ -83,6 +152,9 @@ func TestGather_AReadThatFailsIsAnError(t *testing.T) {
 	for name, setup := range map[string]func(*repository.MockReader){
 		"the listing": func(r *repository.MockReader) {
 			r.EXPECT().List(mock.Anything, base, "").Return(nil, broken)
+		},
+		"a guidance file": func(r *repository.MockReader) {
+			r.EXPECT().File(mock.Anything, base, "REVIEW.md").Return(nil, broken)
 		},
 		"a note": func(r *repository.MockReader) {
 			r.EXPECT().List(mock.Anything, base, "").Return([]string{"AGENTS.md"}, nil)
@@ -109,7 +181,7 @@ func TestGather_AReadThatFailsIsAnError(t *testing.T) {
 			setup(reader)
 			reader.EXPECT().File(mock.Anything, base, mock.Anything).Return(nil, repository.ErrNotFound).Maybe()
 
-			_, err := gather(t.Context(), reader, trees)
+			_, err := gather(t.Context(), reader, trees, nil)
 
 			assert.ErrorIs(t, err, broken)
 		})

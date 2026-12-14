@@ -273,8 +273,25 @@ func listNotApplied(b *strings.Builder, notApplied []review.RuleNotApplied) {
 		return
 	}
 	b.WriteString("## Rules not applied\n\n")
+	// Files left out for one reason, such as guidance past what a review
+	// follows, are said once, so the section stays a line per reason.
+	var said []review.RuleNotApplied
 	for _, rule := range notApplied {
-		fmt.Fprintf(b, "- %s asks for %s: %s.\n", surface.Code(rule.File), surface.Code(rule.Rule), surface.Inline(capitalized(rule.Reason)))
+		if slices.ContainsFunc(said, func(s review.RuleNotApplied) bool { return s.Rule == rule.Rule && s.Reason == rule.Reason }) {
+			continue
+		}
+		said = append(said, rule)
+		more := 0
+		for _, other := range notApplied {
+			if other.Rule == rule.Rule && other.Reason == rule.Reason && other != rule {
+				more++
+			}
+		}
+		asks := surface.Code(rule.File) + " asks"
+		if more > 0 {
+			asks = fmt.Sprintf("%s and %d more ask", surface.Code(rule.File), more)
+		}
+		fmt.Fprintf(b, "- %s for %s: %s.\n", asks, surface.Code(rule.Rule), surface.Inline(capitalized(rule.Reason)))
 	}
 	b.WriteString("\n")
 }

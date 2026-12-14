@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/one-harsh/panel/internal/inference"
@@ -120,13 +121,16 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 		return review.Artifact{}, fmt.Errorf("convener: %w", err)
 	}
 	trees := tools.Trees{Standing: standing, Base: request.BaseRevision}
-	gathered, err := gather(ctx, c.reader, trees)
+	gathered, err := gather(ctx, c.reader, trees, examinable(hunks, found.Excluded))
 	if err != nil {
 		return review.Artifact{}, fmt.Errorf("convener: %w", err)
 	}
+	if len(gathered.notApplied) > 0 {
+		c.logger.WithContext(ctx).Warn("repository guidance not applied: past what a review follows", logging.Problems(len(gathered.notApplied)))
+	}
 
 	surveyed, err := opening.PrepareSurvey(opening.Survey{
-		Notes: gathered.notes, Listing: gathered.listing, Readme: gathered.readme, Change: change,
+		OperatorGuidance: c.operator.Guidance, Guidance: gathered.guidance, Notes: gathered.notes, Listing: gathered.listing, Readme: gathered.readme, Change: change,
 		Diff: diff, Hunks: hunks, Excluded: found.Excluded, MarkedByChange: found.MarkedByChange, Rules: applied,
 	})
 	if errors.Is(err, opening.ErrTooLarge) {
@@ -180,7 +184,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 		Plan:            planned.Plan,
 		Findings:        composed.findings,
 		Risks:           risks,
-		RulesNotApplied: applied.NotApplied,
+		RulesNotApplied: append(applied.NotApplied, gathered.notApplied...),
 		Coverage:        coverage,
 		Verdict:         verdict,
 		Summary:         composed.summary,
@@ -237,6 +241,18 @@ func (c *Convener) rules(ctx context.Context, base review.Revision) (rules.Rules
 		c.logger.WithContext(ctx).Warn("repository rules not applied: the operator's rules do not admit them", logging.Problems(len(applied.NotApplied)))
 	}
 	return applied, nil
+}
+
+// A file a rule excludes is examined by no persona, so guidance for it would
+// only take room; one the change marks as generated is the Scout's to decide.
+func examinable(hunks []review.Hunk, excluded []review.Exclusion) []string {
+	var paths []string
+	for _, hunk := range hunks {
+		if !slices.ContainsFunc(excluded, func(e review.Exclusion) bool { return e.Hunk.Path == hunk.Path }) && !slices.Contains(paths, hunk.Path) {
+			paths = append(paths, hunk.Path)
+		}
+	}
+	return paths
 }
 
 // Rules decide that a person approves a change whose own generated files

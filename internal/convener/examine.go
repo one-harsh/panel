@@ -213,7 +213,7 @@ func (c *Convener) preparePartition(ctx context.Context, trees tools.Trees, chan
 		excerpts = append(excerpts, c.excerpt(ctx, trees, ref))
 	}
 	return opening.Prepare(
-		opening.Review{Notes: gathered.notes, Listing: gathered.listing, Change: change, Plan: plan},
+		opening.Review{OperatorGuidance: c.operator.Guidance, Guidance: gathered.guidance, Notes: gathered.notes, Listing: gathered.listing, Change: change, Plan: plan},
 		opening.Partition{Plan: partition, Diff: diff, Orientation: excerpts},
 	)
 }
