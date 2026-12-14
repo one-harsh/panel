@@ -52,3 +52,9 @@ type Plan struct {
 	Partitions  []Partition `json:"partitions"`
 	Excluded    []Exclusion `json:"excluded,omitempty"`
 }
+
+type RuleNotApplied struct {
+	File   string `json:"file"`
+	Rule   string `json:"rule"`
+	Reason string `json:"reason"`
+}
