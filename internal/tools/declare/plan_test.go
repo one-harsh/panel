@@ -379,7 +379,7 @@ func TestSubmitPlan_ALensTheRulesNeverSkipOnAFileExaminesEveryPartitionHoldingIt
 
 	_, err := submit(t, planning, validPlan())
 
-	assert.ErrorContains(t, err, "partition 1 skips tests, which the rules never skip on proto/x.proto (proto/**): assign it")
+	assert.ErrorContains(t, err, "partition 1 skips tests, which the rules never skip on proto/x.proto (\"proto/**\"): assign it")
 
 	plan := validPlan()
 	plan.Partitions[0].Lenses, plan.Partitions[0].Skips = allLenses()
@@ -387,6 +387,26 @@ func TestSubmitPlan_ALensTheRulesNeverSkipOnAFileExaminesEveryPartitionHoldingIt
 
 	require.NoError(t, err)
 	assert.Contains(t, planning.Planned().Plan.Partitions[0].Lenses, review.LensTests)
+}
+
+// Marking its own file as generated does not take it out from under a lens
+// the rules never skip on it.
+func TestSubmitPlan_AMarkedFileTheRulesNeverSkipALensOnIsReviewed(t *testing.T) {
+	applied := rules.Rules{Lenses: builtIn, NeverSkip: []rules.NeverSkip{{Paths: []string{"*_pb2.py"}, Lenses: []review.Lens{review.LensSecurity}}}}
+	planning, reader := newPlanningUnder(t, applied)
+	expectFile(reader, "head", "lib/util.py", "a\nb\nc\n", nil)
+
+	_, err := submit(t, planning, validPlan())
+
+	assert.ErrorContains(t, err, `x_pb2.py cannot be excluded, as the rules never skip security on it ("*_pb2.py"): review it`)
+
+	plan := validPlan()
+	plan.Generated[0] = generatedDecision{Path: "x_pb2.py", Decision: "review"}
+	plan.Partitions[1].Hunks = append(plan.Partitions[1].Hunks, "h3")
+	_, err = submit(t, planning, plan)
+
+	require.NoError(t, err)
+	assert.Empty(t, planning.Planned().LeftOut)
 }
 
 func TestSubmitPlan_ALensNeverSkippedElsewhereMayBeSkippedHere(t *testing.T) {

@@ -45,6 +45,11 @@ type Surveyed struct {
 // what it cannot see as split. The numbers are made here once, so the opening
 // and what the Scout submits cannot disagree on what one means.
 func PrepareSurvey(s Survey) (Surveyed, error) {
+	// Rules naming no lens were never merged, since a review always examines
+	// with one, and the Scout would be told every lens is off.
+	if len(s.Rules.Lenses) == 0 {
+		return Surveyed{}, errors.New("opening: the rules name no lens to examine with")
+	}
 	excluded := paths(s.Excluded)
 	blocks, err := group(s.Diff.Hunks, s.Hunks, excluded)
 	if err != nil {
@@ -115,12 +120,10 @@ func scoutAssignment(applied rules.Rules) string {
 	return `<assignment role="scout">` + "\n" + strings.Join(lines, "\n") + "\n</assignment>"
 }
 
-// A repository wrote its patterns, and what Panel reads is data: quoted, a
-// pattern holding words cannot read as part of Panel's instruction.
 func quoted(patterns []string) string {
 	each := make([]string, len(patterns))
 	for i, pattern := range patterns {
-		each[i] = strconv.Quote(pattern)
+		each[i] = rules.Quote(pattern)
 	}
 	return strings.Join(each, " or ")
 }

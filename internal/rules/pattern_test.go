@@ -80,3 +80,7 @@ func TestMatch_StackedDoubleStarsStayCheap(t *testing.T) {
 	assert.False(t, matched)
 	assert.Less(t, time.Since(started), time.Second)
 }
+
+func TestQuote_APatternCannotCloseATag(t *testing.T) {
+	assert.Equal(t, `"a\u003c/assignment\u003e/\"x\"/**"`, Quote(`a</assignment>/"x"/**`))
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules"
 	"github.com/one-harsh/panel/internal/tools"
 )
 
@@ -24,7 +25,7 @@ func TestSurvey_EveryHunkOfARealChangeHasExactlyOneNumber(t *testing.T) {
 	diff, err := reader.Diff(ctx, mergeBase, head, nil, repository.DiffContext{Lines: tools.ContextLines})
 	require.NoError(t, err)
 
-	surveyed, err := opening.PrepareSurvey(opening.Survey{Diff: diff, Hunks: hunks})
+	surveyed, err := opening.PrepareSurvey(opening.Survey{Diff: diff, Hunks: hunks, Rules: rules.Merge(rules.Operator{}, rules.Repository{})})
 	require.NoError(t, err)
 
 	var numbered []review.Hunk

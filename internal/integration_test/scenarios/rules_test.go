@@ -81,7 +81,7 @@ func TestCommand_TheRepositorysRulesShapeTheReviewWithinWhatTheOperatorAdmits(t 
 	require.Equal(t, 0, code, stderr.String())
 	scout := m.Requests(ruledScoutTask)
 	require.Len(t, scout, 2, "the Scout is told the rules, and its plan skipping a lens they never skip is refused once")
-	assert.Contains(t, lastToolResult(scout[1]), "partition 1 skips security, which the rules never skip on app/orders.py (app/**): assign it")
+	assert.Contains(t, lastToolResult(scout[1]), "partition 1 skips security, which the rules never skip on app/orders.py (\"app/**\"): assign it")
 
 	written, err := os.ReadFile(artifactPath)
 	require.NoError(t, err)

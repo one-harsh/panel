@@ -296,6 +296,12 @@ func (p *Planning) generatedDecisions(decisions []generatedDecision, fail func(s
 		switch decision.Decision {
 		case "review":
 		case "exclude":
+			// A change cannot take its own file out from under a lens the
+			// rules never skip on it by marking the file as generated.
+			if lens, pattern, forbidden := p.neverSkipped(path); forbidden {
+				fail("%s cannot be excluded, as the rules never skip %s on it (%s): review it", path, lens, rules.Quote(pattern))
+				continue
+			}
 			source := tools.CleanPath(decision.Source)
 			if strings.TrimSpace(decision.Source) == "" || !shown[source] {
 				fail("excluding %s needs as its source a file the change edits and the review examines, not %q", path, decision.Source)
@@ -313,6 +319,15 @@ func (p *Planning) generatedDecisions(decisions []generatedDecision, fail func(s
 		}
 	}
 	return excludedBy
+}
+
+func (p *Planning) neverSkipped(path string) (review.Lens, string, bool) {
+	for _, lens := range p.rules.Lenses {
+		if pattern, forbidden := p.rules.ForbidsSkip(lens, path); forbidden {
+			return lens, pattern, true
+		}
+	}
+	return "", "", false
 }
 
 // Nothing is silently lost: a lens that does not examine a partition says
@@ -343,7 +358,7 @@ func (p *Planning) assignedLenses(where string, partition submittedPartition, hu
 		default:
 			for _, hunk := range hunks {
 				if pattern, forbidden := p.rules.ForbidsSkip(skip.Lens, hunk.Path); forbidden {
-					fail("%s skips %s, which the rules never skip on %s (%s): assign it", where, skip.Lens, hunk.Path, pattern)
+					fail("%s skips %s, which the rules never skip on %s (%s): assign it", where, skip.Lens, hunk.Path, rules.Quote(pattern))
 					break
 				}
 			}
