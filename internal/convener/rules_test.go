@@ -107,4 +107,8 @@ func TestReview_WhatTheRepositoryAskedForAndDidNotGetIsRecorded(t *testing.T) {
 		File: "REVIEW.md", Rule: "its guidance",
 		Reason: "not followed from the root down, as the guidance for this change holds 40 KiB and a review follows at most 20 KiB; shorten it",
 	}}, artifact.RulesNotApplied)
+	assert.Contains(t, artifact.Risks, review.RiskFlag{
+		Source: review.RiskFromRules, Category: "guidance_left_out",
+		Reason: "the guidance in REVIEW.md was left out, past what a review follows; which guidance counts depends on the files the change touches",
+	}, "a person decides whether the review stands without it")
 }

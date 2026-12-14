@@ -276,14 +276,14 @@ func listNotApplied(b *strings.Builder, notApplied []review.RuleNotApplied) {
 	// Files left out for one reason, such as guidance past what a review
 	// follows, are said once, so the section stays a line per reason.
 	var said []review.RuleNotApplied
-	for _, rule := range notApplied {
+	for i, rule := range notApplied {
 		if slices.ContainsFunc(said, func(s review.RuleNotApplied) bool { return s.Rule == rule.Rule && s.Reason == rule.Reason }) {
 			continue
 		}
 		said = append(said, rule)
 		more := 0
-		for _, other := range notApplied {
-			if other.Rule == rule.Rule && other.Reason == rule.Reason && other != rule {
+		for j, other := range notApplied {
+			if j != i && other.Rule == rule.Rule && other.Reason == rule.Reason {
 				more++
 			}
 		}

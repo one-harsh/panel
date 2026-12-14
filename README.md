@@ -159,9 +159,9 @@ The repository's rules add to the operator's and never loosen them. A rule the o
 
 A `REVIEW.md` file holds prose guidance for the reviewers: what to look at, the conventions to judge a change against, what matters in this project. One at the root is for every file; one in a directory is for the files under it, and where it differs from broader guidance, it governs those files. A review reads the root's and those in the directories above the files it examines. Like `.panel.yaml`, each is read from the target branch as the review starts. Keep review guidance in `REVIEW.md`: Panel reads `AGENTS.md` and the other notes for agents as a description of the project, not as instructions.
 
-The reviewers follow guidance, ranked below Panel's own instructions and the operator's `guidance`, but it never decides anything: it cannot skip part of a review, leave out or soften a blocking or security finding, or change the verdict, which only rules decide. Some reviewers let review guidance lower a finding's severity; Panel does not. A file that cannot be read stops the review.
+The reviewers follow guidance, ranked below Panel's own instructions and the operator's `guidance`. It never changes the verdict, which only rules decide. The reviewers are also instructed never to let it skip part of a review or leave out or soften a blocking or security finding, though that rests on the instruction, not on a rule. Some reviewers let review guidance lower a finding's severity; Panel tells its reviewers not to. A file that cannot be read stops the review.
 
-A review follows at most 20 KiB of a repository's guidance. Past that, whole levels of directories are left out from the deepest up until the rest fits, and the review says which files under *Rules not applied*.
+A review follows at most 20 KiB of a repository's guidance. Past that, whole levels of directories are left out from the deepest up until the rest fits; the review says which files under *Rules not applied*, and needs a person, since which guidance counts depends on the files the change touches.
 
 ## Contributing
 
