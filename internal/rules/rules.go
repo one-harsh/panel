@@ -154,20 +154,20 @@ func checkNeverSkip(entries []NeverSkip, off []review.Lens) error {
 // repository's owner learns of it from the review rather than not at all.
 func Merge(operator Operator, repository Repository) Rules {
 	var notApplied []review.RuleNotApplied
+	// An ask written twice is still one ask, so the review says it once.
 	refuse := func(rule, reason string) {
-		notApplied = append(notApplied, review.RuleNotApplied{File: File, Rule: rule, Reason: reason})
+		refusal := review.RuleNotApplied{File: File, Rule: rule, Reason: reason}
+		if !slices.Contains(notApplied, refusal) {
+			notApplied = append(notApplied, refusal)
+		}
 	}
 
 	off := slices.Clone(operator.Lenses.Off)
-	var asked, turnedOff []review.Lens
+	var turnedOff []review.Lens
 	for _, lens := range repository.Lenses.Off {
-		if slices.Contains(asked, lens) {
-			continue
-		}
-		asked = append(asked, lens)
 		rule := "lenses.off: " + string(lens)
 		switch {
-		case slices.Contains(off, lens):
+		case slices.Contains(off, lens) || slices.Contains(turnedOff, lens):
 		case !slices.Contains(operator.Lenses.Released, lens):
 			refuse(rule, fmt.Sprintf("the operator has not released the %s lens, so it examines every change", lens))
 		case len(patternsFor(operator.NeverSkip, lens)) > 0:

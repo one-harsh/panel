@@ -13,6 +13,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules"
 	"github.com/one-harsh/panel/internal/rules/exclusion"
 	"github.com/one-harsh/panel/internal/rules/settings"
 	"github.com/one-harsh/panel/internal/tools"
@@ -69,19 +70,20 @@ type Convener struct {
 	reader   repository.Reader
 	model    settings.Model
 	tokenCap int
+	operator rules.Operator
 	logger   *logging.Logger
 	now      func() time.Time
 }
 
-func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, tokenCap int, logger *logging.Logger) *Convener {
-	return &Convener{runner: runner, gate: gate, reader: reader, model: model, tokenCap: tokenCap, logger: logger, now: time.Now}
+func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, tokenCap int, operator rules.Operator, logger *logging.Logger) *Convener {
+	return &Convener{runner: runner, gate: gate, reader: reader, model: model, tokenCap: tokenCap, operator: operator, logger: logger, now: time.Now}
 }
 
 // Review returns an error only when nothing was reviewed: the request has no
-// base revision or its token cap leaves nothing for the review, the change
-// could not be read, is too large to read whole, or was never planned, or the
-// review was cancelled. Anything that falls short after the plan is recorded
-// in the artifact instead.
+// base revision or its token cap leaves nothing for the review, the
+// repository's rules or the change could not be read, the change is too large
+// to read whole or was never planned, or the review was cancelled. Anything
+// that falls short after the plan is recorded in the artifact instead.
 func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact, error) {
 	change := request.Change
 	standing := change.Standing
@@ -92,6 +94,11 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	}
 	if c.tokenCap <= synthesizerTokens {
 		return review.Artifact{}, fmt.Errorf("convener: a token cap of %d leaves nothing past the %d held back for the Synthesizer", c.tokenCap, synthesizerTokens)
+	}
+
+	applied, err := c.rules(ctx, request.BaseRevision)
+	if err != nil {
+		return review.Artifact{}, err
 	}
 
 	hunks, err := c.reader.Hunks(ctx, standing.MergeBase, standing.Head)
@@ -120,7 +127,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 
 	surveyed, err := opening.PrepareSurvey(opening.Survey{
 		Notes: gathered.notes, Listing: gathered.listing, Readme: gathered.readme, Change: change,
-		Diff: diff, Hunks: hunks, Excluded: found.Excluded, MarkedByChange: found.MarkedByChange,
+		Diff: diff, Hunks: hunks, Excluded: found.Excluded, MarkedByChange: found.MarkedByChange, Rules: applied,
 	})
 	if errors.Is(err, opening.ErrTooLarge) {
 		// HLD-Deviation (the Scout plans every review, from a map above a
@@ -139,7 +146,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	var used []spent
 	if len(surveyed.Hunks()) > 0 {
 		var scout spent
-		if planned, scout, err = c.plan(ctx, trees, surveyed, found); err != nil {
+		if planned, scout, err = c.plan(ctx, trees, surveyed, found, applied); err != nil {
 			return review.Artifact{}, err
 		}
 		used = append(used, scout)
@@ -167,25 +174,26 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	finished := c.now()
 	c.logger.WithContext(ctx).Info("review recorded", logging.Outcome(verdict.Outcome), logging.Duration(finished.Sub(started)))
 	return review.Artifact{
-		Version:      review.ArtifactVersion,
-		Change:       change,
-		BaseRevision: request.BaseRevision,
-		Plan:         planned.Plan,
-		Findings:     composed.findings,
-		Risks:        risks,
-		Coverage:     coverage,
-		Verdict:      verdict,
-		Summary:      composed.summary,
-		Usage:        c.priced(append(append(used, examined.usage...), composed.usage...)),
-		StartedAt:    started,
-		FinishedAt:   finished,
+		Version:         review.ArtifactVersion,
+		Change:          change,
+		BaseRevision:    request.BaseRevision,
+		Plan:            planned.Plan,
+		Findings:        composed.findings,
+		Risks:           risks,
+		RulesNotApplied: applied.NotApplied,
+		Coverage:        coverage,
+		Verdict:         verdict,
+		Summary:         composed.summary,
+		Usage:           c.priced(append(append(used, examined.usage...), composed.usage...)),
+		StartedAt:       started,
+		FinishedAt:      finished,
 	}, nil
 }
 
 // A Scout that does not finish fails the review: without a plan, nothing was
 // reviewed, and an artifact would claim otherwise.
-func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening.Surveyed, found exclusion.Found) (declare.Planned, spent, error) {
-	scout := kit.NewScout(c.reader, trees, surveyed.Hunks(), found.Excluded, found.MarkedByChange, c.logger)
+func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening.Surveyed, found exclusion.Found, applied rules.Rules) (declare.Planned, spent, error) {
+	scout := kit.NewScout(c.reader, trees, surveyed.Hunks(), found.Excluded, found.MarkedByChange, applied, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(ctx, persona.Assignment{
 		Persona:         "scout",
@@ -206,6 +214,29 @@ func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening
 		return declare.Planned{}, spent{}, fmt.Errorf("%w: %s", ErrNotPlanned, result.Shortfall)
 	}
 	return planned, spent{persona: "scout", result: result, took: c.now().Sub(started)}, nil
+}
+
+// A change cannot rewrite the rules it is reviewed under, so the repository's
+// are read at the base revision; what cannot be read fails the review rather
+// than letting it run as though the repository had no rules.
+func (c *Convener) rules(ctx context.Context, base review.Revision) (rules.Rules, error) {
+	content, err := c.reader.File(ctx, base, rules.File)
+	var repositoryRules rules.Repository
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+	case err != nil:
+		return rules.Rules{}, fmt.Errorf("convener: %s at the base revision: %w", rules.File, err)
+	default:
+		if repositoryRules, err = rules.Parse(content); err != nil {
+			c.logger.WithContext(ctx).Warn("review not run: the repository's rules cannot be read", logging.Error(err))
+			return rules.Rules{}, fmt.Errorf("convener: %s at the base revision: %w", rules.File, err)
+		}
+	}
+	applied := rules.Merge(c.operator, repositoryRules)
+	if len(applied.NotApplied) > 0 {
+		c.logger.WithContext(ctx).Warn("repository rules not applied: the operator's rules do not admit them", logging.Problems(len(applied.NotApplied)))
+	}
+	return applied, nil
 }
 
 // Rules decide that a person approves a change whose own generated files

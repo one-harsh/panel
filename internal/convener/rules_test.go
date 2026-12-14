@@ -1,0 +1,104 @@
+package convener
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/persona"
+	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules"
+)
+
+// A tree whose target has moved to tip since the change branched, with the
+// repository's rules at tip and a looser copy written by the change itself.
+func withRules(atTip, atHead string) map[review.Revision]map[string]string {
+	tree := files()
+	tree[tip] = map[string]string{}
+	for path, content := range tree[base] {
+		tree[tip][path] = content
+	}
+	if atTip != "" {
+		tree[tip][".panel.yaml"] = atTip
+	}
+	if atHead != "" {
+		tree[head][".panel.yaml"] = atHead
+	}
+	return tree
+}
+
+// A change cannot rewrite the rules it is reviewed under: the Scout plans
+// under the rules at the base revision, not the ones the change writes.
+func TestReview_TheScoutPlansUnderTheRulesAtTheBaseRevision(t *testing.T) {
+	tree := withRules(
+		"version: 1\nlenses: {off: [tests]}\nnever_skip: [{paths: [\"app/**\"], lenses: [security]}]\n",
+		"version: 1\nlenses: {off: [tests, security]}\n",
+	)
+	runner := NewMockRunner(t)
+	var given persona.Assignment
+	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, a persona.Assignment, _ persona.Toolbox) (persona.Result, error) {
+			given = a
+			return persona.Result{Shortfall: "stopped here"}, nil
+		}).Once()
+	operator := rules.Operator{Lenses: rules.OperatorLenses{Released: []review.Lens{review.LensTests, review.LensSecurity}}}
+	c := newConvenerUnder(t, runner, newReader(t, tree, changePatch()), 500_000, operator)
+
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: tip})
+
+	require.ErrorIs(t, err, ErrNotPlanned)
+	assert.Equal(t, `<assignment role="scout">
+This review's rules:
+- It examines with correctness, security and intent_and_scope; tests is turned off, so neither assign nor skip it.
+- Never skip security on a partition holding a file matching app/**: assign it there.
+</assignment>`, given.Task)
+}
+
+// What Panel cannot read is never taken as absent.
+func TestReview_RulesThatCannotBeReadReviewNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		atTip, says string
+	}{
+		"malformed":         {"version: 1\nlenses: {of: [tests]}\n", "field of not found"},
+		"a version unknown": {"version: 7\n", "version 7 is not one this Panel reads"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newConvener(t, NewMockRunner(t), newReader(t, withRules(tc.atTip, ""), changePatch()), 500_000)
+
+			_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: tip})
+
+			assert.ErrorContains(t, err, ".panel.yaml at the base revision")
+			assert.ErrorContains(t, err, tc.says)
+		})
+	}
+}
+
+func TestReview_RulesThatAreNotAFileReviewNothing(t *testing.T) {
+	tree := withRules("", "")
+	tree[tip][".panel.yaml/rules"] = "version: 1\n"
+	c := newConvener(t, NewMockRunner(t), newReader(t, tree, changePatch()), 500_000)
+
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: tip})
+
+	assert.ErrorContains(t, err, ".panel.yaml at the base revision")
+}
+
+// A repository never loosens a mandatory rule, and what it asked for and did
+// not get is recorded rather than dropped.
+func TestReview_WhatTheRepositoryAskedForAndDidNotGetIsRecorded(t *testing.T) {
+	tree, patch := regeneratedOnly()
+	tree[base][".panel.yaml"] = "version: 1\nlenses: {off: [security]}\n"
+	c := newConvener(t, NewMockRunner(t), newReaderOf(t, tree, patch, []review.Hunk{regenerated}), 500_000)
+	c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{}).Once()
+
+	artifact, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
+
+	require.NoError(t, err)
+	assert.Equal(t, []review.RuleNotApplied{{
+		File: ".panel.yaml", Rule: "lenses.off: security",
+		Reason: "the operator has not released the security lens, so it examines every change",
+	}}, artifact.RulesNotApplied)
+}

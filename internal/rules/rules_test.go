@@ -258,6 +258,20 @@ func TestMerge_ARepositoryCannotKeepOnALensTheOperatorTurnedOff(t *testing.T) {
 	}, merged.NotApplied)
 }
 
+func TestMerge_AnAskWrittenTwiceIsRefusedOnce(t *testing.T) {
+	operator := Operator{Lenses: OperatorLenses{Off: []review.Lens{tests}}}
+	repository := Repository{NeverSkip: []NeverSkip{
+		{Paths: []string{"jobs/**"}, Lenses: []review.Lens{tests, tests}},
+		{Paths: []string{"jobs/**"}, Lenses: []review.Lens{tests}},
+	}}
+
+	merged := Merge(operator, repository)
+
+	assert.Equal(t, []review.RuleNotApplied{
+		notApplied("never_skip: tests on jobs/**", "the operator's rules turn the tests lens off"),
+	}, merged.NotApplied)
+}
+
 func TestForbidsSkip(t *testing.T) {
 	rules := Rules{NeverSkip: []NeverSkip{
 		{Paths: []string{"auth/**"}, Lenses: []review.Lens{security}},

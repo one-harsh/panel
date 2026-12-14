@@ -27,7 +27,16 @@ import (
 // A branch off main, as a person reviewing their own work would have one.
 func featureBranch(t *testing.T) *integration_test.Repository {
 	t.Helper()
+	return featureBranchOff(t, nil)
+}
+
+// The same branch, off a main that also holds the files given.
+func featureBranchOff(t *testing.T, onMain map[string]string) *integration_test.Repository {
+	t.Helper()
 	fixture := integration_test.NewRepository(t)
+	for path, content := range onMain {
+		fixture.Write(path, content)
+	}
 	fixture.Write("AGENTS.md", "Keep pricing in app/.\n")
 	fixture.Write("app/orders.py", "def total(price, quantity):\n    return price * quantity\n")
 	fixture.Write("proto/x.proto", "message X {}\n")
@@ -45,11 +54,17 @@ func featureBranch(t *testing.T) *integration_test.Repository {
 // never reached, since the scenario brings its own.
 func operatorSettings(t *testing.T) (string, string) {
 	t.Helper()
+	return operatorSettingsWith(t, "")
+}
+
+// The same settings, with more of them appended.
+func operatorSettingsWith(t *testing.T, more string) (string, string) {
+	t.Helper()
 	dir := t.TempDir()
 	transcripts := filepath.Join(dir, "transcripts")
 	path := filepath.Join(dir, "panel.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("providers: {main: {api: messages, credential_env: PANEL_SCENARIO_KEY}}\n"+
-		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\ntranscripts: {directory: "+transcripts+"}\n"), 0o600))
+		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\ntranscripts: {directory: "+transcripts+"}\n"+more), 0o600))
 	t.Setenv("PANEL_SCENARIO_KEY", "unused")
 	return path, transcripts
 }

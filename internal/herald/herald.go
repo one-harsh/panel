@@ -63,6 +63,7 @@ func compose(artifact review.Artifact) surface.Publication {
 	listRisks(&b, artifact.Risks)
 	listShortfalls(&b, artifact.Coverage.Shortfalls)
 	listExcluded(&b, artifact.Plan.Excluded)
+	listNotApplied(&b, artifact.RulesNotApplied)
 	listUsage(&b, artifact)
 
 	publication := surface.Publication{Summary: strings.TrimSpace(b.String())}
@@ -261,6 +262,19 @@ func listExcluded(b *strings.Builder, excluded []review.Exclusion) {
 		}
 		seen = append(seen, exclusion.Hunk.Path)
 		fmt.Fprintf(b, "- %s: %s\n", surface.Code(exclusion.Hunk.Path), surface.Inline(exclusion.Reason))
+	}
+	b.WriteString("\n")
+}
+
+// A repository's owner learns here that a rule they wrote did not apply: the
+// review shows it, so it is not left to a log nobody in CI reads.
+func listNotApplied(b *strings.Builder, notApplied []review.RuleNotApplied) {
+	if len(notApplied) == 0 {
+		return
+	}
+	b.WriteString("## Rules not applied\n\n")
+	for _, rule := range notApplied {
+		fmt.Fprintf(b, "- %s asks for %s: %s.\n", surface.Code(rule.File), surface.Code(rule.Rule), surface.Inline(capitalized(rule.Reason)))
 	}
 	b.WriteString("\n")
 }

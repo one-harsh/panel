@@ -15,6 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules"
 	"github.com/one-harsh/panel/internal/rules/exclusion"
 	"github.com/one-harsh/panel/internal/tools"
 	"github.com/one-harsh/panel/internal/tools/kit"
@@ -95,6 +96,7 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 	readme, err := reader.File(ctx, base, "README.md")
 	require.NoError(t, err)
 
+	defaults := rules.Merge(rules.Operator{}, rules.Repository{})
 	surveyed, err := opening.PrepareSurvey(opening.Survey{
 		Notes:   []opening.Note{{Path: "AGENTS.md", Text: string(notes)}},
 		Listing: listing,
@@ -107,6 +109,7 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 		Hunks:          hunks,
 		Excluded:       found.Excluded,
 		MarkedByChange: found.MarkedByChange,
+		Rules:          defaults,
 	})
 	require.NoError(t, err)
 
@@ -116,7 +119,7 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 	t.Cleanup(func() { _ = transcript.Close() })
 	t.Logf("transcript: %s", transcriptPath)
 
-	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), found.Excluded, found.MarkedByChange, logging.Nop())
+	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), found.Excluded, found.MarkedByChange, defaults, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:         "scout",
 		Model:           model.Name,

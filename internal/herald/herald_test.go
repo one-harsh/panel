@@ -59,6 +59,9 @@ func artifact() review.Artifact {
 			{Partition: "p2", Lens: review.LensTests, Reason: "a claim cited code its lens had not read", Claim: "Y is unused."},
 			{Reason: "the Synthesizer did not finish"},
 		}},
+		RulesNotApplied: []review.RuleNotApplied{{
+			File: ".panel.yaml", Rule: "lenses.off: security", Reason: "the operator has not released the security lens, so it examines every change",
+		}},
 		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeNeedsPerson, review.OutcomeIncomplete}},
 		Summary: "One unrounded amount matters most.",
 		Usage: []review.PersonaUsage{
@@ -95,6 +98,7 @@ func TestPublish_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 		"## Coverage\n\n- Not fully examined, as its budget ran out: `app/orders.py`, `app/discount.py`, `tests/test_orders.py`\n" +
 			"- A finding was set aside, as it cited code that was not read: “Y is unused\\.”\n- The Synthesizer did not finish",
 		"## Left out\n\n- `gen/x_pb2.py`: generated: protoc\n\n",
+		"## Rules not applied\n\n- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n\n",
 		"Reviewed in 28 seconds, at a cost not known.",
 	} {
 		next := strings.Index(summary, part)
@@ -209,6 +213,7 @@ func TestPublish_ACleanReviewSaysSo(t *testing.T) {
 	assert.Contains(t, publication.Summary, "Every planned examination finished.")
 	assert.NotContains(t, publication.Summary, "## Risks")
 	assert.NotContains(t, publication.Summary, "## Left out")
+	assert.NotContains(t, publication.Summary, "## Rules not applied")
 	assert.Contains(t, publication.Summary, "Reviewed in 0 seconds, at an estimated cost of 0.01.")
 	assert.Empty(t, publication.Threads)
 }
@@ -259,6 +264,8 @@ func TestPublish_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 	a.Risks[0].Reason = hostile
 	a.Coverage.Shortfalls[1].Claim = hostile
 	a.Plan.Excluded[0].Reason = hostile
+	a.RulesNotApplied[0].Rule = "never_skip: security on a`b\n# Approvable/**"
+	a.RulesNotApplied[0].Reason = hostile
 
 	publication := published(t, a)
 

@@ -71,10 +71,13 @@ func NewModel(t *testing.T, script Script) *Model {
 		m.seen[task] = append(m.seen[task], request)
 		m.mu.Unlock()
 
+		// The Scout's assignment carries the review's rules when they are
+		// not the defaults, so it is known by its role alone.
+		scout := strings.HasPrefix(task, `<assignment role="scout"`)
 		switch matched := lensAssignment.FindStringSubmatch(task); {
-		case task == ScoutTask && script.Scout != nil:
+		case scout && script.Scout != nil:
 			return script.Scout(turn), nil
-		case task == ScoutTask:
+		case scout:
 			return Call("submit_plan", cleanPlan(request)), nil
 		case task == SynthesizerTask && script.Synthesizer != nil:
 			return script.Synthesizer(turn), nil
