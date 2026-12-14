@@ -215,8 +215,6 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 	}, nil
 }
 
-// A Scout that does not finish fails the review: without a plan, nothing was
-// reviewed, and an artifact would claim otherwise.
 func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening.Surveyed, found exclusion.Found, applied rules.Rules, until time.Time) (declare.Planned, spent, error) {
 	scout := kit.NewScout(c.reader, trees, surveyed.Hunks(), found.Excluded, found.MarkedByChange, applied, c.logger)
 	started := c.now()
@@ -235,6 +233,12 @@ func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening
 	}
 	planned := scout.Planning.Planned()
 	if !planned.Finished {
+		// HLD-Deviation (a review that exhausts its budget still publishes what
+		// it found): a Scout that does not finish, out of tokens, turns or
+		// time, fails the review with nothing published, where it should be
+		// recorded and published as incomplete.
+		// TODO: record an unplanned review as incomplete, every changed hunk
+		// listed as not examined with the Scout's reason.
 		c.logger.WithContext(ctx).Warn("review not run: the Scout did not plan it")
 		return declare.Planned{}, spent{}, fmt.Errorf("%w: %s", ErrNotPlanned, result.Shortfall)
 	}
