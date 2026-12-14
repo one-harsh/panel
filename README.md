@@ -12,7 +12,7 @@ Whether a change may be approved is decided by rules over the findings, never by
 
 ## Status
 
-Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It does not yet read a repository's own review rules, review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
+Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads the part of a repository's own rules that says which lenses examine a change, but not yet its exclusions, risk categories or `REVIEW.md` guidance; it does not yet review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
 
 | Piece | State |
 |---|---|
@@ -24,7 +24,9 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | The Herald and the terminal surface | Built |
 | `panel review`, for a branch in a local checkout | Built |
 | Panel reviewing its own pull requests, through a workflow | Built |
-| Repository rules, re-reviews, code-host adapters | Not started |
+| Repository rules: lenses turned off, and paths a lens is never skipped on | Built |
+| Repository rules: exclusions, risk categories, `REVIEW.md` guidance | Not started |
+| Re-reviews, code-host adapters | Not started |
 
 ## Reviewing a branch
 
@@ -124,13 +126,33 @@ budget:
   token_cap: <the most one review may spend>
 transcripts:
   directory: <optional; where each review's transcript is written>
+rules:
+  lenses:
+    off: <optional; lenses no review examines with>
+    released: <optional; lenses a repository may turn off>
+  never_skip: <optional; a list of {paths: […], lenses: […]}: lenses the Scout may never skip on a partition holding a matching file>
 ```
 
 `api` names the wire protocol an endpoint speaks, not a vendor. `messages` is the only one Panel speaks so far.
 
 The credential itself is never written in the file. There are no defaults: a missing or malformed setting is an error.
 
-Besides each provider's `base_url`, three settings are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone.
+Besides each provider's `base_url`, four settings are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone. Without `rules`, every lens examines every change and no repository may turn one off.
+
+The lenses are `correctness`, `security`, `intent_and_scope` and `tests`. A lens the operator does not release is mandatory: a repository's rules cannot turn it off. Paths are patterns anchored at the repository's root. Within a directory, a segment matches as a glob does, with `*`, `?` and character classes, and `**` matches across any number of directories, so `app/**` is everything under `app/` and `**/*.sql` is every SQL file. A pattern cannot be negated with a leading `!`, and a backslash escapes nothing, so one is refused.
+
+## Repository rules
+
+A repository keeps its own rules in `.panel.yaml` at its root. Panel reads the file from the target branch as the review starts, never from the change, so a change cannot alter the rules it is reviewed under.
+
+```yaml
+version: 1
+lenses:
+  off: <optional; lenses this repository's reviews do without, among those the operator released>
+never_skip: <optional; a list of {paths: […], lenses: […]}, as in the operator's settings>
+```
+
+The repository's rules add to the operator's and never loosen them. A rule the operator's do not admit, such as turning off a lens the operator did not release, is not applied, and the review says so under *Rules not applied*. A file that cannot be read, holds a field Panel does not know, or names a version it does not read stops the review: nothing is reviewed until it is put right.
 
 ## Contributing
 

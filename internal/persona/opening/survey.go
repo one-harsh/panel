@@ -11,6 +11,7 @@ import (
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules"
 )
 
 // The most a Scout reads whole. A larger change is never planned from part of
@@ -30,11 +31,13 @@ type Survey struct {
 	Hunks          []review.Hunk
 	Excluded       []review.Exclusion
 	MarkedByChange []review.Exclusion
+	Rules          rules.Rules
 }
 
 type Surveyed struct {
-	opening []inference.Segment
-	hunks   map[string][]review.Hunk
+	opening    []inference.Segment
+	assignment string
+	hunks      map[string][]review.Hunk
 }
 
 // The Scout places what it reads: each block of the diff it is shown gets a
@@ -42,6 +45,11 @@ type Surveyed struct {
 // what it cannot see as split. The numbers are made here once, so the opening
 // and what the Scout submits cannot disagree on what one means.
 func PrepareSurvey(s Survey) (Surveyed, error) {
+	// Rules naming no lens were never merged, since a review always examines
+	// with one, and the Scout would be told every lens is off.
+	if len(s.Rules.Lenses) == 0 {
+		return Surveyed{}, errors.New("opening: the rules name no lens to examine with")
+	}
 	excluded := paths(s.Excluded)
 	blocks, err := group(s.Diff.Hunks, s.Hunks, excluded)
 	if err != nil {
@@ -75,8 +83,9 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 		parts = append(parts, wrap(kindMarked, describeMarked(s.MarkedByChange, s.Diff.Hunks, numbers)))
 	}
 	return Surveyed{
-		opening: []inference.Segment{{Text: strings.Join(parts, "\n\n")}},
-		hunks:   hunks,
+		opening:    []inference.Segment{{Text: strings.Join(parts, "\n\n")}},
+		assignment: scoutAssignment(s.Rules),
+		hunks:      hunks,
 	}, nil
 }
 
@@ -85,7 +94,49 @@ func (s Surveyed) Opening() []inference.Segment {
 }
 
 func (s Surveyed) Assignment() string {
-	return `<assignment role="scout"/>`
+	return s.assignment
+}
+
+// The rules stand in the assignment rather than among what the Scout
+// evaluates, since it must follow them; a review under the default rules is
+// given exactly the assignment it always was.
+func scoutAssignment(applied rules.Rules) string {
+	if applied.Default() {
+		return `<assignment role="scout"/>`
+	}
+	lines := []string{"This review's rules:"}
+	if off := applied.Off(); len(off) > 0 {
+		verb, them := "is", "it"
+		if len(off) > 1 {
+			verb, them = "are", "them"
+		}
+		lines = append(lines, fmt.Sprintf("- It examines with %s; %s %s turned off, so neither assign nor skip %s.",
+			listed(applied.Lenses, "and"), listed(off, "and"), verb, them))
+	}
+	for _, entry := range applied.NeverSkip {
+		lines = append(lines, fmt.Sprintf("- Never skip %s on a partition holding a file matching %s: assign it there.",
+			listed(entry.Lenses, "or"), quoted(entry.Paths)))
+	}
+	return `<assignment role="scout">` + "\n" + strings.Join(lines, "\n") + "\n</assignment>"
+}
+
+func quoted(patterns []string) string {
+	each := make([]string, len(patterns))
+	for i, pattern := range patterns {
+		each[i] = rules.Quote(pattern)
+	}
+	return strings.Join(each, " or ")
+}
+
+func listed(lenses []review.Lens, conjunction string) string {
+	names := make([]string, len(lenses))
+	for i, lens := range lenses {
+		names[i] = string(lens)
+	}
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " " + conjunction + " " + names[len(names)-1]
 }
 
 func (s Surveyed) Hunks() map[string][]review.Hunk {

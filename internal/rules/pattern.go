@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"encoding/json"
 	"errors"
 	"path"
 	"strings"
@@ -68,4 +69,13 @@ func match(pattern, name string) bool {
 		reached = next
 	}
 	return reached[len(segments)]
+}
+
+// What Panel reads is data: a pattern a repository wrote is shown quoted, so
+// words in it cannot read as part of Panel's own text, and with < and >
+// escaped, a tag in it cannot close the text it stands in.
+func Quote(pattern string) string {
+	// A string always encodes, so there is no error to handle.
+	encoded, _ := json.Marshal(pattern)
+	return string(encoded)
 }

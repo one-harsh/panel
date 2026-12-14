@@ -26,15 +26,18 @@ type Artifact struct {
 	Change  Change `json:"change"`
 	// A change cannot rewrite the rules it is reviewed under: repository rules
 	// were read here, at the target's tip when the review started.
-	BaseRevision Revision       `json:"base_revision"`
-	Plan         Plan           `json:"plan"`
-	Findings     []Finding      `json:"findings"`
-	Lost         []FindingID    `json:"lost,omitempty"`
-	Risks        []RiskFlag     `json:"risks,omitempty"`
-	Coverage     Coverage       `json:"coverage"`
-	Verdict      Verdict        `json:"verdict"`
-	Summary      string         `json:"summary"`
-	Usage        []PersonaUsage `json:"usage"`
-	StartedAt    time.Time      `json:"started_at"`
-	FinishedAt   time.Time      `json:"finished_at"`
+	BaseRevision Revision    `json:"base_revision"`
+	Plan         Plan        `json:"plan"`
+	Findings     []Finding   `json:"findings"`
+	Lost         []FindingID `json:"lost,omitempty"`
+	Risks        []RiskFlag  `json:"risks,omitempty"`
+	// A repository never loosens a mandatory rule, and what it asked for and
+	// did not get is said rather than dropped in silence.
+	RulesNotApplied []RuleNotApplied `json:"rules_not_applied,omitempty"`
+	Coverage        Coverage         `json:"coverage"`
+	Verdict         Verdict          `json:"verdict"`
+	Summary         string           `json:"summary"`
+	Usage           []PersonaUsage   `json:"usage"`
+	StartedAt       time.Time        `json:"started_at"`
+	FinishedAt      time.Time        `json:"finished_at"`
 }
