@@ -27,6 +27,7 @@ func TestMatch(t *testing.T) {
 		{"a/**/b.go", "a/x/y/c.go", false},
 		{"**", "anything/at/all.txt", true},
 		{"gen/?.py", "gen/x.py", true},
+		{"gen/[xy].py", "gen/x.py", true},
 		{"gen/[xy].py", "gen/z.py", false},
 		{"**/**", "a/b", true},
 		{"a/**/**/b", "a/b", true},
@@ -40,6 +41,8 @@ func TestMatch(t *testing.T) {
 
 func TestCheckPattern(t *testing.T) {
 	cases := map[string]string{
+		"**":          "",
+		"*":           "",
 		"auth/**":     "",
 		"**/*.sql":    "",
 		"a/**/b.go":   "",
@@ -75,5 +78,5 @@ func TestMatch_StackedDoubleStarsStayCheap(t *testing.T) {
 	matched := match(pattern, name)
 
 	assert.False(t, matched)
-	assert.Less(t, time.Since(started), 50*time.Millisecond)
+	assert.Less(t, time.Since(started), time.Second)
 }

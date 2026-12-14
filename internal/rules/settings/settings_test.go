@@ -30,7 +30,7 @@ budget:
 transcripts:
   directory: /var/lib/panel/transcripts
 rules:
-  lenses: {released: [tests]}
+  lenses: {off: [intent_and_scope], released: [tests]}
   never_skip:
     - {paths: ["billing/**"], lenses: [correctness]}
 `
@@ -89,7 +89,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	assert.Equal(t, "https://models.example.com", provider.BaseURL)
 	assert.Equal(t, "s3cret", provider.Credential.Reveal())
 	assert.Equal(t, rules.Operator{
-		Lenses:    rules.OperatorLenses{Released: []review.Lens{review.LensTests}},
+		Lenses:    rules.OperatorLenses{Off: []review.Lens{review.LensIntentAndScope}, Released: []review.Lens{review.LensTests}},
 		NeverSkip: []rules.NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{review.LensCorrectness}}},
 	}, loaded.Rules)
 }
@@ -169,6 +169,10 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"a negative cap":                 {oneProvider + itsModel + "budget: {token_cap: -5}\n", "budget.token_cap"},
 		"rules that turn every lens off": {
 			oneProvider + itsModel + aBudget + "rules: {lenses: {off: [correctness, security, intent_and_scope, tests]}}\n", "rules.lenses.off turns off every lens",
+		},
+		"rules that never skip a lens they turn off": {
+			oneProvider + itsModel + aBudget + "rules: {lenses: {off: [tests]}, never_skip: [{paths: [a/**], lenses: [tests]}]}\n",
+			"rules.never_skip[0] names tests, which lenses.off turns off",
 		},
 		"an unknown rule": {oneProvider + itsModel + aBudget + "rules: {cross_check: false}\n", "cross_check"},
 	}

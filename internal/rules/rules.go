@@ -28,9 +28,25 @@ type NeverSkip struct {
 // operator decides, so a field only the operator may set is refused here as
 // unknown rather than read and ignored.
 type Repository struct {
-	Version   int              `yaml:"version"`
+	Version   schemaVersion    `yaml:"version"`
 	Lenses    RepositoryLenses `yaml:"lenses"`
 	NeverSkip []NeverSkip      `yaml:"never_skip"`
+}
+
+type schemaVersion int
+
+// Decoded as a plain int, a fractional version such as 1.2 is truncated to 1
+// and read as a schema it was never written for.
+func (v *schemaVersion) UnmarshalYAML(node *yaml.Node) error {
+	if node.ShortTag() != "!!int" {
+		return fmt.Errorf("version is %q, not a whole number; this Panel reads version: %d", node.Value, version)
+	}
+	var whole int
+	if err := node.Decode(&whole); err != nil {
+		return err
+	}
+	*v = schemaVersion(whole)
+	return nil
 }
 
 type RepositoryLenses struct {
@@ -143,11 +159,15 @@ func Merge(operator Operator, repository Repository) Rules {
 	}
 
 	off := slices.Clone(operator.Lenses.Off)
-	var turnedOff []review.Lens
+	var asked, turnedOff []review.Lens
 	for _, lens := range repository.Lenses.Off {
+		if slices.Contains(asked, lens) {
+			continue
+		}
+		asked = append(asked, lens)
 		rule := "lenses.off: " + string(lens)
 		switch {
-		case slices.Contains(off, lens) || slices.Contains(turnedOff, lens):
+		case slices.Contains(off, lens):
 		case !slices.Contains(operator.Lenses.Released, lens):
 			refuse(rule, fmt.Sprintf("the operator has not released the %s lens, so it examines every change", lens))
 		case len(patternsFor(operator.NeverSkip, lens)) > 0:

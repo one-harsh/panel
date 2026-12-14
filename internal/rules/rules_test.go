@@ -52,6 +52,9 @@ func TestParse_RefusesWhatItCannotReadExactly(t *testing.T) {
 		"only blank lines":         {"\n\n  \n", "the file holds no rules"},
 		"no version":               {"lenses: {off: [tests]}\n", "version is required"},
 		"a version it cannot read": {"version: 2\n", "version 2 is not one this Panel reads"},
+		"a fractional version":     {"version: 1.2\n", `version is "1.2", not a whole number`},
+		"a version written as 1.0": {"version: 1.0\n", `version is "1.0", not a whole number`},
+		"a version in quotes":      {"version: \"1\"\n", `version is "1", not a whole number`},
 		"a misspelt field":         {"version: 1\nnever_skips: []\n", "never_skips"},
 		"a field only the operator sets": {
 			"version: 1\nlenses: {released: [tests]}\n", "released",
@@ -63,6 +66,9 @@ func TestParse_RefusesWhatItCannotReadExactly(t *testing.T) {
 		},
 		"never_skip with no lenses": {
 			"version: 1\nnever_skip: [{paths: [a/**]}]\n", "never_skip[0] names no lenses",
+		},
+		"never_skip on an unknown lens": {
+			"version: 1\nnever_skip: [{paths: [a/**], lenses: [style]}]\n", `never_skip[0].lenses names "style"`,
 		},
 		"never_skip on a lens the file turns off": {
 			"version: 1\nlenses: {off: [tests]}\nnever_skip: [{paths: [a/**], lenses: [tests]}]\n", "which lenses.off turns off",
@@ -96,6 +102,9 @@ func TestOperatorCheck(t *testing.T) {
 		"an unknown lens released": {Operator{Lenses: OperatorLenses{Released: []review.Lens{"style"}}}, "lenses.released names \"style\""},
 		"every lens off": {
 			Operator{Lenses: OperatorLenses{Off: []review.Lens{correctness, security, intent, tests}}}, "turns off every lens",
+		},
+		"never_skip on an unknown lens": {
+			Operator{NeverSkip: []NeverSkip{{Paths: []string{"a/**"}, Lenses: []review.Lens{"style"}}}}, `never_skip[0].lenses names "style"`,
 		},
 		"never_skip on a lens it turns off": {
 			Operator{Lenses: OperatorLenses{Off: []review.Lens{tests}}, NeverSkip: []NeverSkip{{Paths: []string{"a/**"}, Lenses: []review.Lens{tests}}}},
@@ -195,6 +204,18 @@ func TestMerge_ARepositoryTurnsOffOnlyWhatTheOperatorReleased(t *testing.T) {
 			operator:   Operator{Lenses: OperatorLenses{Released: []review.Lens{tests}}},
 			repository: Repository{Lenses: RepositoryLenses{Off: []review.Lens{tests, tests}}},
 			lenses:     []review.Lens{correctness, security, intent},
+		},
+		"the repository names a refused lens twice": {
+			repository: Repository{Lenses: RepositoryLenses{Off: []review.Lens{security, security}}},
+			lenses:     []review.Lens{correctness, security, intent, tests},
+			notApplied: []review.RuleNotApplied{notApplied("lenses.off: security", "the operator has not released the security lens, so it examines every change")},
+		},
+		"the repository turns off a lens neither released nor skippable": {
+			operator:   Operator{NeverSkip: []NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{tests}}}},
+			repository: Repository{Lenses: RepositoryLenses{Off: []review.Lens{tests}}},
+			lenses:     []review.Lens{correctness, security, intent, tests},
+			neverSkip:  []NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{tests}}},
+			notApplied: []review.RuleNotApplied{notApplied("lenses.off: tests", "the operator has not released the tests lens, so it examines every change")},
 		},
 	}
 	for name, c := range cases {
