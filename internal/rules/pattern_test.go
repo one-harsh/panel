@@ -1,7 +1,9 @@
 package rules
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -26,6 +28,10 @@ func TestMatch(t *testing.T) {
 		{"**", "anything/at/all.txt", true},
 		{"gen/?.py", "gen/x.py", true},
 		{"gen/[xy].py", "gen/z.py", false},
+		{"**/**", "a/b", true},
+		{"a/**/**/b", "a/b", true},
+		{"**/x/**", "a/x", true},
+		{"**/x/**", "a/y", false},
 	}
 	for _, c := range cases {
 		assert.Equal(t, c.matches, match(c.pattern, c.path), "%s against %s", c.pattern, c.path)
@@ -46,6 +52,8 @@ func TestCheckPattern(t *testing.T) {
 		"a**/b":       "** stands alone",
 		"a/[b":        "not a valid pattern",
 		"a/b\nc":      "control character",
+		"ch*[0-9.md":  "not a valid pattern",
+		`docs\*.md`:   "escapes nothing",
 	}
 	for pattern, says := range cases {
 		err := checkPattern(pattern)
@@ -55,4 +63,17 @@ func TestCheckPattern(t *testing.T) {
 		}
 		assert.ErrorContains(t, err, says, pattern)
 	}
+}
+
+// A repository writes its patterns, so however many ** one stacks, matching
+// it against a deep path that it does not match stays cheap.
+func TestMatch_StackedDoubleStarsStayCheap(t *testing.T) {
+	pattern := strings.Repeat("**/", 40) + "x"
+	name := strings.Repeat("d/", 60) + "y"
+
+	started := time.Now()
+	matched := match(pattern, name)
+
+	assert.False(t, matched)
+	assert.Less(t, time.Since(started), 50*time.Millisecond)
 }

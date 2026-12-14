@@ -16,6 +16,13 @@ const (
 	tests       = review.LensTests
 )
 
+func TestParse_AVersionAloneIsAFileOfDefaultRules(t *testing.T) {
+	parsed, err := Parse([]byte("version: 1\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, Repository{Version: 1}, parsed)
+}
+
 func TestParse_ReadsWhatTheRepositoryWrote(t *testing.T) {
 	parsed, err := Parse([]byte(`version: 1
 lenses:
@@ -40,7 +47,9 @@ func TestParse_RefusesWhatItCannotReadExactly(t *testing.T) {
 		file string
 		says string
 	}{
-		"empty":                    {"", "the file is empty"},
+		"empty":                    {"", "the file holds no rules"},
+		"only comments":            {"# Panel's rules\n", "the file holds no rules"},
+		"only blank lines":         {"\n\n  \n", "the file holds no rules"},
 		"no version":               {"lenses: {off: [tests]}\n", "version is required"},
 		"a version it cannot read": {"version: 2\n", "version 2 is not one this Panel reads"},
 		"a misspelt field":         {"version: 1\nnever_skips: []\n", "never_skips"},
@@ -119,6 +128,7 @@ func TestMerge_ARepositoryTurnsOffOnlyWhatTheOperatorReleased(t *testing.T) {
 		operator   Operator
 		repository Repository
 		lenses     []review.Lens
+		neverSkip  []NeverSkip
 		notApplied []review.RuleNotApplied
 	}{
 		"neither says anything": {
@@ -132,6 +142,22 @@ func TestMerge_ARepositoryTurnsOffOnlyWhatTheOperatorReleased(t *testing.T) {
 			operator:   Operator{Lenses: OperatorLenses{Released: []review.Lens{tests}}},
 			repository: Repository{Lenses: RepositoryLenses{Off: []review.Lens{tests}}},
 			lenses:     []review.Lens{correctness, security, intent},
+		},
+		"the repository's ask is refused, and both sides never skip a lens": {
+			operator: Operator{
+				Lenses:    OperatorLenses{Released: []review.Lens{tests}},
+				NeverSkip: []NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{correctness}}},
+			},
+			repository: Repository{
+				Lenses:    RepositoryLenses{Off: []review.Lens{security}},
+				NeverSkip: []NeverSkip{{Paths: []string{"auth/**"}, Lenses: []review.Lens{tests}}},
+			},
+			lenses: []review.Lens{correctness, security, intent, tests},
+			neverSkip: []NeverSkip{
+				{Paths: []string{"billing/**"}, Lenses: []review.Lens{correctness}},
+				{Paths: []string{"auth/**"}, Lenses: []review.Lens{tests}},
+			},
+			notApplied: []review.RuleNotApplied{notApplied("lenses.off: security", "the operator has not released the security lens, so it examines every change")},
 		},
 		"the repository turns off a lens not released": {
 			operator:   Operator{Lenses: OperatorLenses{Released: []review.Lens{tests}}},
@@ -151,6 +177,7 @@ func TestMerge_ARepositoryTurnsOffOnlyWhatTheOperatorReleased(t *testing.T) {
 			},
 			repository: Repository{Lenses: RepositoryLenses{Off: []review.Lens{tests}}},
 			lenses:     []review.Lens{correctness, security, intent, tests},
+			neverSkip:  []NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{tests}}},
 			notApplied: []review.RuleNotApplied{notApplied("lenses.off: tests", "the operator's rules never skip tests on billing/**")},
 		},
 		"the repository would turn off the last lens": {
@@ -175,6 +202,7 @@ func TestMerge_ARepositoryTurnsOffOnlyWhatTheOperatorReleased(t *testing.T) {
 			merged := Merge(c.operator, c.repository)
 
 			assert.Equal(t, c.lenses, merged.Lenses)
+			assert.Equal(t, c.neverSkip, merged.NeverSkip)
 			assert.Equal(t, c.notApplied, merged.NotApplied)
 		})
 	}
@@ -238,6 +266,9 @@ func TestForbidsSkip(t *testing.T) {
 
 func TestDefault(t *testing.T) {
 	assert.True(t, Merge(Operator{}, Repository{}).Default())
+	refused := Merge(Operator{}, Repository{Lenses: RepositoryLenses{Off: []review.Lens{tests}}})
+	assert.True(t, refused.Default(), "a refused ask leaves the rules the operator's own")
+	assert.Empty(t, refused.Off())
 	assert.False(t, Merge(Operator{Lenses: OperatorLenses{Off: []review.Lens{tests}}}, Repository{}).Default())
 	assert.False(t, Merge(Operator{NeverSkip: []NeverSkip{{Paths: []string{"a/**"}, Lenses: []review.Lens{tests}}}}, Repository{}).Default())
 }

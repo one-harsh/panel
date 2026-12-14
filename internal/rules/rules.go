@@ -62,7 +62,7 @@ func Parse(data []byte) (Repository, error) {
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&parsed); err != nil {
 		if errors.Is(err, io.EOF) {
-			return Repository{}, fmt.Errorf("the file is empty; it needs at least version: %d", version)
+			return Repository{}, fmt.Errorf("the file holds no rules; it needs at least version: %d", version)
 		}
 		return Repository{}, err
 	}
