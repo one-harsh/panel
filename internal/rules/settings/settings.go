@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/one-harsh/panel/internal/rules"
 )
 
 const PathEnv = "PANEL_SETTINGS"
@@ -84,6 +86,7 @@ type Settings struct {
 	Model       Model               `yaml:"model"`
 	Budget      Budget              `yaml:"budget"`
 	Transcripts *Transcripts        `yaml:"transcripts"`
+	Rules       rules.Operator      `yaml:"rules"`
 }
 
 func Locate(given string, source Source) (string, error) {
@@ -169,6 +172,9 @@ func check(loaded Settings) error {
 	}
 	if loaded.Budget.TokenCap <= 0 {
 		return errors.New("budget.token_cap must be greater than zero")
+	}
+	if err := loaded.Rules.Check(); err != nil {
+		return fmt.Errorf("rules.%w", err)
 	}
 	return nil
 }

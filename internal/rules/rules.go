@@ -1,0 +1,239 @@
+package rules
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/one-harsh/panel/internal/review"
+)
+
+const File = ".panel.yaml"
+
+const version = 1
+
+var builtIn = []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}
+
+type NeverSkip struct {
+	Paths  []string      `yaml:"paths"`
+	Lenses []review.Lens `yaml:"lenses"`
+}
+
+// A repository's rules share the operator's schema, less what only the
+// operator decides, so a field only the operator may set is refused here as
+// unknown rather than read and ignored.
+type Repository struct {
+	Version   int              `yaml:"version"`
+	Lenses    RepositoryLenses `yaml:"lenses"`
+	NeverSkip []NeverSkip      `yaml:"never_skip"`
+}
+
+type RepositoryLenses struct {
+	Off []review.Lens `yaml:"off"`
+}
+
+type Operator struct {
+	Lenses    OperatorLenses `yaml:"lenses"`
+	NeverSkip []NeverSkip    `yaml:"never_skip"`
+}
+
+type OperatorLenses struct {
+	Off      []review.Lens `yaml:"off"`
+	Released []review.Lens `yaml:"released"`
+}
+
+type Rules struct {
+	Lenses     []review.Lens
+	NeverSkip  []NeverSkip
+	NotApplied []review.RuleNotApplied
+}
+
+// Parse refuses anything it cannot read exactly as written: rules that cannot
+// be read fail the review rather than letting it run as though there were
+// none, and a field misspelt would otherwise loosen the review in silence.
+func Parse(data []byte) (Repository, error) {
+	var parsed Repository
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&parsed); err != nil {
+		if errors.Is(err, io.EOF) {
+			return Repository{}, fmt.Errorf("the file is empty; it needs at least version: %d", version)
+		}
+		return Repository{}, err
+	}
+	if err := decoder.Decode(&Repository{}); !errors.Is(err, io.EOF) {
+		return Repository{}, errors.New("the file holds more than one document")
+	}
+	switch parsed.Version {
+	case version:
+	case 0:
+		return Repository{}, fmt.Errorf("version is required; this Panel reads version %d", version)
+	default:
+		return Repository{}, fmt.Errorf("version %d is not one this Panel reads; it reads version %d", parsed.Version, version)
+	}
+	if err := checkLenses("lenses.off", parsed.Lenses.Off); err != nil {
+		return Repository{}, err
+	}
+	if err := checkNeverSkip(parsed.NeverSkip, parsed.Lenses.Off); err != nil {
+		return Repository{}, err
+	}
+	return parsed, nil
+}
+
+func (o Operator) Check() error {
+	if err := checkLenses("lenses.off", o.Lenses.Off); err != nil {
+		return err
+	}
+	if err := checkLenses("lenses.released", o.Lenses.Released); err != nil {
+		return err
+	}
+	if len(remaining(o.Lenses.Off)) == 0 {
+		return errors.New("lenses.off turns off every lens, leaving nothing to examine a change")
+	}
+	return checkNeverSkip(o.NeverSkip, o.Lenses.Off)
+}
+
+func checkLenses(field string, lenses []review.Lens) error {
+	for _, lens := range lenses {
+		if !slices.Contains(builtIn, lens) {
+			return fmt.Errorf("%s names %q, which is not a lens; the lenses are %s", field, lens, joined(builtIn))
+		}
+	}
+	return nil
+}
+
+func checkNeverSkip(entries []NeverSkip, off []review.Lens) error {
+	for i, entry := range entries {
+		field := fmt.Sprintf("never_skip[%d]", i)
+		if len(entry.Paths) == 0 {
+			return fmt.Errorf("%s names no paths", field)
+		}
+		if len(entry.Lenses) == 0 {
+			return fmt.Errorf("%s names no lenses", field)
+		}
+		if err := checkLenses(field+".lenses", entry.Lenses); err != nil {
+			return err
+		}
+		for _, lens := range entry.Lenses {
+			if slices.Contains(off, lens) {
+				return fmt.Errorf("%s names %s, which lenses.off turns off", field, lens)
+			}
+		}
+		for _, pattern := range entry.Paths {
+			if err := checkPattern(pattern); err != nil {
+				return fmt.Errorf("%s.paths: %q %w", field, pattern, err)
+			}
+		}
+	}
+	return nil
+}
+
+// Merge never lets a repository loosen what the operator made mandatory. What
+// it asked for and did not get is kept with Panel's reason, so the
+// repository's owner learns of it from the review rather than not at all.
+func Merge(operator Operator, repository Repository) Rules {
+	var notApplied []review.RuleNotApplied
+	refuse := func(rule, reason string) {
+		notApplied = append(notApplied, review.RuleNotApplied{File: File, Rule: rule, Reason: reason})
+	}
+
+	off := slices.Clone(operator.Lenses.Off)
+	var turnedOff []review.Lens
+	for _, lens := range repository.Lenses.Off {
+		rule := "lenses.off: " + string(lens)
+		switch {
+		case slices.Contains(off, lens) || slices.Contains(turnedOff, lens):
+		case !slices.Contains(operator.Lenses.Released, lens):
+			refuse(rule, fmt.Sprintf("the operator has not released the %s lens, so it examines every change", lens))
+		case len(patternsFor(operator.NeverSkip, lens)) > 0:
+			refuse(rule, fmt.Sprintf("the operator's rules never skip %s on %s", lens, strings.Join(patternsFor(operator.NeverSkip, lens), ", ")))
+		default:
+			turnedOff = append(turnedOff, lens)
+		}
+	}
+	if len(remaining(append(slices.Clone(off), turnedOff...))) == 0 {
+		for _, lens := range turnedOff {
+			refuse("lenses.off: "+string(lens), "it would leave no lens to examine the change")
+		}
+		turnedOff = nil
+	}
+	off = append(off, turnedOff...)
+
+	neverSkip := slices.Clone(operator.NeverSkip)
+	for _, entry := range repository.NeverSkip {
+		var kept []review.Lens
+		for _, lens := range entry.Lenses {
+			if slices.Contains(off, lens) {
+				refuse(fmt.Sprintf("never_skip: %s on %s", lens, strings.Join(entry.Paths, ", ")),
+					fmt.Sprintf("the operator's rules turn the %s lens off", lens))
+				continue
+			}
+			kept = append(kept, lens)
+		}
+		if len(kept) > 0 {
+			neverSkip = append(neverSkip, NeverSkip{Paths: slices.Clone(entry.Paths), Lenses: kept})
+		}
+	}
+	return Rules{Lenses: remaining(off), NeverSkip: neverSkip, NotApplied: notApplied}
+}
+
+func (r Rules) ForbidsSkip(lens review.Lens, path string) (string, bool) {
+	for _, entry := range r.NeverSkip {
+		if !slices.Contains(entry.Lenses, lens) {
+			continue
+		}
+		for _, pattern := range entry.Paths {
+			if match(pattern, path) {
+				return pattern, true
+			}
+		}
+	}
+	return "", false
+}
+
+func (r Rules) Default() bool {
+	return slices.Equal(r.Lenses, builtIn) && len(r.NeverSkip) == 0
+}
+
+func (r Rules) Off() []review.Lens {
+	var off []review.Lens
+	for _, lens := range builtIn {
+		if !slices.Contains(r.Lenses, lens) {
+			off = append(off, lens)
+		}
+	}
+	return off
+}
+
+func remaining(off []review.Lens) []review.Lens {
+	var on []review.Lens
+	for _, lens := range builtIn {
+		if !slices.Contains(off, lens) {
+			on = append(on, lens)
+		}
+	}
+	return on
+}
+
+func patternsFor(entries []NeverSkip, lens review.Lens) []string {
+	var patterns []string
+	for _, entry := range entries {
+		if slices.Contains(entry.Lenses, lens) {
+			patterns = append(patterns, entry.Paths...)
+		}
+	}
+	return patterns
+}
+
+func joined(lenses []review.Lens) string {
+	names := make([]string, len(lenses))
+	for i, lens := range lenses {
+		names[i] = string(lens)
+	}
+	return strings.Join(names, ", ")
+}

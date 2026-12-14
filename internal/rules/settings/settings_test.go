@@ -9,6 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
+
+	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules"
 )
 
 const complete = `
@@ -26,6 +29,10 @@ budget:
   token_cap: 400000
 transcripts:
   directory: /var/lib/panel/transcripts
+rules:
+  lenses: {released: [tests]}
+  never_skip:
+    - {paths: ["billing/**"], lenses: [correctness]}
 `
 
 const (
@@ -81,6 +88,10 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	assert.Equal(t, APIMessages, provider.API)
 	assert.Equal(t, "https://models.example.com", provider.BaseURL)
 	assert.Equal(t, "s3cret", provider.Credential.Reveal())
+	assert.Equal(t, rules.Operator{
+		Lenses:    rules.OperatorLenses{Released: []review.Lens{review.LensTests}},
+		NeverSkip: []rules.NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{review.LensCorrectness}}},
+	}, loaded.Rules)
 }
 
 func TestLoad_TheBaseURLIsOptional(t *testing.T) {
@@ -93,6 +104,7 @@ func TestLoad_TheBaseURLIsOptional(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, loaded.Providers["main"].BaseURL)
 	assert.Nil(t, loaded.Transcripts, "transcripts are off unless the operator turns them on")
+	assert.Equal(t, rules.Operator{}, loaded.Rules, "without rules, every lens is mandatory and none is held to any path")
 }
 
 func TestLoad_OnlyTheProviderTheModelRunsOnNeedsItsCredential(t *testing.T) {
@@ -155,6 +167,10 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"no budget cap":                  {oneProvider + itsModel, "budget.token_cap"},
 		"transcripts with nowhere to go": {oneProvider + itsModel + aBudget + "transcripts: {directory: \" \"}\n", "transcripts.directory is required"},
 		"a negative cap":                 {oneProvider + itsModel + "budget: {token_cap: -5}\n", "budget.token_cap"},
+		"rules that turn every lens off": {
+			oneProvider + itsModel + aBudget + "rules: {lenses: {off: [correctness, security, intent_and_scope, tests]}}\n", "rules.lenses.off turns off every lens",
+		},
+		"an unknown rule": {oneProvider + itsModel + aBudget + "rules: {cross_check: false}\n", "cross_check"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
