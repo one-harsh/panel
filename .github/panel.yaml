@@ -19,4 +19,6 @@ model:
   # budget; medium leaves room to finish.
   effort: medium
 budget:
-  token_cap: 400000
+  # GLM reasons at length even at medium effort, and its reasoning is charged
+  # as output: at 400,000 a lens ran out in 3 of its first 11 reviews.
+  token_cap: 800000
