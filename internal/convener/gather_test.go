@@ -89,24 +89,27 @@ func TestGather_GuidancePastTheCapIsLeftOutALevelAtATimeFromTheDeepest(t *testin
 	for name, tc := range map[string]struct {
 		tree             map[string]string
 		kept, notApplied []string
-		from             string
+		from, remedy     string
 	}{
 		"the deepest level": {
 			tree:       map[string]string{"REVIEW.md": "Short.\n", "billing/REVIEW.md": half, "api/REVIEW.md": "Short.\n", "billing/tax/REVIEW.md": half},
 			kept:       []string{"REVIEW.md", "api/REVIEW.md", "billing/REVIEW.md"},
 			notApplied: []string{"billing/tax/REVIEW.md"},
 			from:       "2 directories deep",
+			remedy:     "move guidance up to where it applies more broadly, or shorten it",
 		},
 		"a level whose files fit only in part": {
 			tree:       map[string]string{"REVIEW.md": half, "api/REVIEW.md": "Short.\n", "billing/REVIEW.md": half, "billing/tax/REVIEW.md": "Short.\n"},
 			kept:       []string{"REVIEW.md"},
 			notApplied: []string{"api/REVIEW.md", "billing/REVIEW.md", "billing/tax/REVIEW.md"},
 			from:       "1 directory deep",
+			remedy:     "move guidance up to where it applies more broadly, or shorten it",
 		},
 		"the root": {
 			tree:       map[string]string{"REVIEW.md": half + half},
 			notApplied: []string{"REVIEW.md"},
 			from:       "the root down",
+			remedy:     "shorten it",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -120,7 +123,7 @@ func TestGather_GuidancePastTheCapIsLeftOutALevelAtATimeFromTheDeepest(t *testin
 			for _, rule := range got.notApplied {
 				notApplied = append(notApplied, rule.File)
 				assert.Equal(t, "its guidance", rule.Rule)
-				assert.Contains(t, rule.Reason, "not followed from "+tc.from+", as the guidance for this change holds 21 KiB and a review follows at most 20 KiB")
+				assert.Equal(t, "not followed from "+tc.from+", as the guidance for this change holds 21 KiB and a review follows at most 20 KiB; "+tc.remedy, rule.Reason)
 			}
 			assert.Equal(t, tc.kept, kept)
 			assert.Equal(t, tc.notApplied, notApplied)
