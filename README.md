@@ -12,7 +12,7 @@ Whether a change may be approved is decided by rules over the findings, never by
 
 ## Status
 
-Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads the part of a repository's own rules that says which lenses examine a change, but not yet its exclusions, risk categories or `REVIEW.md` guidance; it does not yet review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
+Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads the part of a repository's own rules that says which lenses examine a change, and its `REVIEW.md` guidance, but not yet its exclusions or risk categories; it does not yet review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
 
 | Piece | State |
 |---|---|
@@ -24,8 +24,8 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | The Herald and the terminal surface | Built |
 | `panel review`, for a branch in a local checkout | Built |
 | Panel reviewing its own pull requests, through a workflow | Built |
-| Repository rules: lenses turned off, and paths a lens is never skipped on | Built |
-| Repository rules: exclusions, risk categories, `REVIEW.md` guidance | Not started |
+| Repository rules: lenses turned off, paths a lens is never skipped on, and `REVIEW.md` guidance | Built |
+| Repository rules: exclusions, risk categories | Not started |
 | Re-reviews, code-host adapters | Not started |
 
 ## Reviewing a branch
@@ -131,6 +131,7 @@ rules:
     off: <optional; lenses no review examines with>
     released: <optional; lenses a repository may turn off>
   never_skip: <optional; a list of {paths: […], lenses: […]}: lenses the Scout may never skip on a partition holding a matching file>
+  guidance: <optional; prose every review's personas follow, such as what to look at in every repository>
 ```
 
 `api` names the wire protocol an endpoint speaks, not a vendor. `messages` is the only one Panel speaks so far.
@@ -153,6 +154,14 @@ never_skip: <optional; a list of {paths: […], lenses: […]}, as in the operat
 ```
 
 The repository's rules add to the operator's and never loosen them. A rule the operator's do not admit, such as turning off a lens the operator did not release, is not applied, and the review says so under *Rules not applied*. A file that cannot be read, holds a field Panel does not know, or names a version it does not read stops the review: nothing is reviewed until it is put right.
+
+### Guidance in `REVIEW.md`
+
+A `REVIEW.md` file holds prose guidance for the reviewers: what to look at, the conventions to judge a change against, what matters in this project. One at the root is for every file; one in a directory is for the files under it, and where it differs from broader guidance, it governs those files. A review reads the root's and those in the directories above the files it examines. Like `.panel.yaml`, each is read from the target branch as the review starts. Keep review guidance in `REVIEW.md`: Panel reads `AGENTS.md` and the other notes for agents as a description of the project, not as instructions.
+
+The reviewers follow guidance, ranked below Panel's own instructions and the operator's `guidance`. It never changes the verdict, which only rules decide. The reviewers are also instructed never to let it skip part of a review or leave out or soften a blocking or security finding, though that rests on the instruction, not on a rule. Some reviewers let review guidance lower a finding's severity; Panel tells its reviewers not to. A file that cannot be read stops the review.
+
+A review follows at most 20 KiB of a repository's guidance. Past that, whole levels of directories are left out from the deepest up until the rest fits; the review says which files under *Rules not applied*, and needs a person, since which guidance counts depends on the files the change touches.
 
 ## Contributing
 

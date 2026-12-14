@@ -33,6 +33,7 @@ rules:
   lenses: {off: [intent_and_scope], released: [tests]}
   never_skip:
     - {paths: ["billing/**"], lenses: [correctness]}
+  guidance: Flag any new dependency.
 `
 
 const (
@@ -91,6 +92,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	assert.Equal(t, rules.Operator{
 		Lenses:    rules.OperatorLenses{Off: []review.Lens{review.LensIntentAndScope}, Released: []review.Lens{review.LensTests}},
 		NeverSkip: []rules.NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{review.LensCorrectness}}},
+		Guidance:  "Flag any new dependency.",
 	}, loaded.Rules)
 }
 

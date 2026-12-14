@@ -10,7 +10,7 @@ import (
 )
 
 func closes(body, name string) bool {
-	for _, match := range closing.FindAllStringSubmatch(body, -1) {
+	for _, match := range closing[tag].FindAllStringSubmatch(body, -1) {
 		if strings.EqualFold(match[1], name) {
 			return true
 		}

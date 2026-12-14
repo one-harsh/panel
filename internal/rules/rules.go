@@ -56,6 +56,7 @@ type RepositoryLenses struct {
 type Operator struct {
 	Lenses    OperatorLenses `yaml:"lenses"`
 	NeverSkip []NeverSkip    `yaml:"never_skip"`
+	Guidance  string         `yaml:"guidance"`
 }
 
 type OperatorLenses struct {

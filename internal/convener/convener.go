@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/one-harsh/panel/internal/inference"
@@ -120,13 +122,16 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 		return review.Artifact{}, fmt.Errorf("convener: %w", err)
 	}
 	trees := tools.Trees{Standing: standing, Base: request.BaseRevision}
-	gathered, err := gather(ctx, c.reader, trees)
+	gathered, err := gather(ctx, c.reader, trees, examinable(hunks, found.Excluded))
 	if err != nil {
 		return review.Artifact{}, fmt.Errorf("convener: %w", err)
 	}
+	if len(gathered.notApplied) > 0 {
+		c.logger.WithContext(ctx).Warn("repository guidance not applied: past what a review follows", logging.Problems(len(gathered.notApplied)))
+	}
 
 	surveyed, err := opening.PrepareSurvey(opening.Survey{
-		Notes: gathered.notes, Listing: gathered.listing, Readme: gathered.readme, Change: change,
+		OperatorGuidance: c.operator.Guidance, Guidance: gathered.guidance, Notes: gathered.notes, Listing: gathered.listing, Readme: gathered.readme, Change: change,
 		Diff: diff, Hunks: hunks, Excluded: found.Excluded, MarkedByChange: found.MarkedByChange, Rules: applied,
 	})
 	if errors.Is(err, opening.ErrTooLarge) {
@@ -168,7 +173,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 		return review.Artifact{}, err
 	}
 
-	risks := append(planned.Risks, leftOutRisks(planned.LeftOut)...)
+	risks := append(append(planned.Risks, leftOutRisks(planned.LeftOut)...), guidanceRisks(gathered.notApplied)...)
 	coverage := review.Coverage{Shortfalls: append(examined.shortfalls, composed.shortfalls...)}
 	verdict := c.gate.Decide(composed.findings, risks, coverage)
 	finished := c.now()
@@ -180,7 +185,7 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 		Plan:            planned.Plan,
 		Findings:        composed.findings,
 		Risks:           risks,
-		RulesNotApplied: applied.NotApplied,
+		RulesNotApplied: append(applied.NotApplied, gathered.notApplied...),
 		Coverage:        coverage,
 		Verdict:         verdict,
 		Summary:         composed.summary,
@@ -237,6 +242,39 @@ func (c *Convener) rules(ctx context.Context, base review.Revision) (rules.Rules
 		c.logger.WithContext(ctx).Warn("repository rules not applied: the operator's rules do not admit them", logging.Problems(len(applied.NotApplied)))
 	}
 	return applied, nil
+}
+
+// Rules decide that a person approves a review that left out some of the
+// target's guidance: which guidance counts toward the cap depends on the files
+// the change touches, so its author could otherwise push guidance out.
+func guidanceRisks(notApplied []review.RuleNotApplied) []review.RiskFlag {
+	if len(notApplied) == 0 {
+		return nil
+	}
+	files := make([]string, len(notApplied))
+	for i, rule := range notApplied {
+		files[i] = rule.File
+	}
+	return []review.RiskFlag{{
+		Source:   review.RiskFromRules,
+		Category: "guidance_left_out",
+		Reason: fmt.Sprintf("the guidance in %s was left out, past what a review follows; which guidance counts depends on the files the change touches",
+			strings.Join(files, ", ")),
+	}}
+}
+
+// A file a rule excludes is examined by no persona, so guidance for it would
+// only take room; one the change marks as generated is the Scout's to decide.
+// TODO: count a renamed file's old path too, once a hunk carries it: a file
+// moved out of a guided directory, or out of a never-skip path, escapes both.
+func examinable(hunks []review.Hunk, excluded []review.Exclusion) []string {
+	var paths []string
+	for _, hunk := range hunks {
+		if !slices.ContainsFunc(excluded, func(e review.Exclusion) bool { return e.Hunk.Path == hunk.Path }) && !slices.Contains(paths, hunk.Path) {
+			paths = append(paths, hunk.Path)
+		}
+	}
+	return paths
 }
 
 // Rules decide that a person approves a change whose own generated files

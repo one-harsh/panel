@@ -185,6 +185,16 @@ func TestPrepareSurvey_RefusesRulesThatNameNoLens(t *testing.T) {
 	assert.ErrorContains(t, err, "opening: the rules name no lens to examine with")
 }
 
+func TestPrepareSurvey_TheScoutIsGivenTheGuidanceAheadOfTheMaterial(t *testing.T) {
+	s := survey()
+	s.OperatorGuidance = "Flag any new dependency."
+	s.Guidance = []Note{{Path: "REVIEW.md", Text: "Prefer small changes.\n"}}
+
+	_, text := prepareSurvey(t, s)
+
+	inOrder(t, text, `<guidance from="operator">`, `<guidance from="repository">`+"\nREVIEW.md, at the base revision, for every file", `kind="project_notes"`)
+}
+
 func TestPrepareSurvey_HeadsTheNotesAtTheBaseRevisionAndTheReadmeAtTheMergeBase(t *testing.T) {
 	_, text := prepareSurvey(t, survey())
 

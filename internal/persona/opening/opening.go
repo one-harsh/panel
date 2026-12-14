@@ -2,6 +2,7 @@ package opening
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,13 +32,15 @@ var partitionID = regexp.MustCompile(`^p[1-9][0-9]*$`)
 
 var lenses = []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}
 
-// Notes come from the base revision, and Listing from the merge base, so a
-// change cannot choose the context it is reviewed in.
+// Guidance and Notes come from the base revision, and Listing from the merge
+// base, so a change cannot choose the context it is reviewed in.
 type Review struct {
-	Notes   []Note
-	Listing []string
-	Change  review.Change
-	Plan    review.Plan
+	OperatorGuidance string
+	Guidance         []Note
+	Notes            []Note
+	Listing          []string
+	Change           review.Change
+	Plan             review.Plan
 }
 
 type Note struct {
@@ -100,14 +103,25 @@ func (p Prepared) Assignment(lens review.Lens) (string, error) {
 }
 
 func reviewMaterial(r Review) (string, []review.CodeRef) {
-	parts, shown := contextMaterial(r.Notes, r.Listing, Note{}, r.Change)
+	parts, shown := contextMaterial(r.OperatorGuidance, r.Guidance, r.Notes, r.Listing, Note{}, r.Change)
 	parts = append(parts, wrap(kindPlan, describePlan(r.Plan)))
 	return strings.Join(parts, "\n\n"), shown
 }
 
-func contextMaterial(notes []Note, listing []string, readme Note, change review.Change) ([]string, []review.CodeRef) {
+// Guidance is followed, never evaluated, so it stands apart from the material,
+// ahead of it: every persona is given the same, so it leads what they share.
+func contextMaterial(operatorGuidance string, guidance, notes []Note, listing []string, readme Note, change review.Change) ([]string, []review.CodeRef) {
 	var parts []string
 	var shown []review.CodeRef
+	if strings.TrimSpace(operatorGuidance) != "" {
+		parts = append(parts, element(guidanceTag, ` from="operator"`, operatorGuidance))
+	}
+	for _, file := range guidance {
+		parts = append(parts, element(guidanceTag, ` from="repository"`, file.Path+", at the base revision, for "+covers(file.Path)+"\n\n"+file.Text))
+		if lines := lineCount(file.Text); lines > 0 {
+			shown = append(shown, review.CodeRef{Path: file.Path, StartLine: 1, EndLine: lines, At: review.SideBase})
+		}
+	}
 	left := maxNotesBytes
 	var unshown []string
 	for _, note := range notes {
@@ -160,6 +174,14 @@ func contextMaterial(notes []Note, listing []string, readme Note, change review.
 		parts = append(parts, wrap(kindIssue, issue.Reference+": "+issue.Title+"\n\n"+issue.Body))
 	}
 	return parts, shown
+}
+
+// A repository's guidance file is for the files under its directory.
+func covers(file string) string {
+	if dir := path.Dir(file); dir != "." {
+		return "files under " + dir + "/"
+	}
+	return "every file"
 }
 
 func lineCount(text string) int {
