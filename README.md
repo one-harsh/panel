@@ -124,6 +124,7 @@ model:
   effort: <optional; how long the model reasons before it answers: low, medium or high>
 budget:
   token_cap: <the most one review may spend>
+  time_limit: <optional; the longest one review may take, such as 25m>
 transcripts:
   directory: <optional; where each review's transcript is written>
 rules:
@@ -138,7 +139,7 @@ rules:
 
 The credential itself is never written in the file. There are no defaults: a missing or malformed setting is an error.
 
-Besides each provider's `base_url`, four settings are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone. Without `rules`, every lens examines every change and no repository may turn one off.
+Besides each provider's `base_url`, five settings are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone. Without `rules`, every lens examines every change and no repository may turn one off. Without `time_limit`, a review takes as long as it takes. With it, the reviewers stop examining a few minutes before the limit, leaving room to declare what they found and for the summary; a review that runs out of time ends incomplete and still publishes. Set it below any limit the review runs under, such as a CI job's.
 
 The lenses are `correctness`, `security`, `intent_and_scope` and `tests`. A lens the operator does not release is mandatory: a repository's rules cannot turn it off. Paths are patterns anchored at the repository's root. Within a directory, a segment matches as a glob does, with `*`, `?` and character classes, and `**` matches across any number of directories, so `app/**` is everything under `app/` and `**/*.sql` is every SQL file. A pattern cannot be negated with a leading `!`, and a backslash escapes nothing, so one is refused.
 

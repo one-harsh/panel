@@ -372,6 +372,77 @@ func TestRun_APersonaThatNeverFinishesAfterItsBudgetFallsShort(t *testing.T) {
 	assert.Equal(t, 1+closingTurns, got.Turns)
 }
 
+func TestRun_IsToldWhereItsTimeStandsAsItRunsDown(t *testing.T) {
+	f := newFixture(t)
+	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := start
+	// Each read takes three minutes of the persona's ten.
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(func(context.Context, string, json.RawMessage) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(3 * time.Minute)
+		return "read", nil
+	})
+	f.finishes()
+	a := assignment()
+	a.Budget = Budget{Tokens: 1_000_000, Turns: 100, Until: start.Add(10 * time.Minute)}
+	read := func(id string) inference.Response { return reply(1, call(id, "read_file", `{}`)) }
+	f.replies(read("c1"), read("c2"), read("c3"), read("c4"), reply(1, call("c5", "finish", `{}`)))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	runner.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}
+
+	got, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	assert.True(t, got.Finished, "it finishes in a closing turn")
+	notices := func(i int) []string { return texts(lastUser(t, f.requests[i])) }
+	assert.Empty(t, notices(1), "7 of 10 minutes left: over half")
+	assert.Equal(t, []string{"Budget: about 999972 tokens, 98 turns and 4 minutes remain. When any runs out, nothing but record_finding and finish will run, " +
+		"so plan what is left of your work and declare as you go."}, notices(2), "past a half")
+	assert.Equal(t, []string{"Budget: about 999958 tokens, 97 turns and 1 minute remain. When any runs out, nothing but record_finding and finish will run, " +
+		"so plan what is left of your work and declare as you go."}, notices(3), "past seven eighths")
+	assert.Equal(t, []string{"Your time is spent: from now on, nothing but record_finding and finish will run. " +
+		"Declare what you have found, and end your work."}, notices(4))
+}
+
+// The review's time runs out as a budget does: the persona is told, may only
+// declare, and falls short for the review's time rather than its own budget.
+func TestRun_APersonaPastItsTimeClosesAndFallsShortForTheReviewsTime(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil)
+	a := assignment()
+	a.Budget.Until = time.Now().Add(-time.Second)
+	declare := func(id string) inference.Response {
+		return reply(1, call(id, "search", `{}`), call(id+"r", "record_finding", `{}`))
+	}
+	f.replies(declare("c1"), declare("c2"), declare("c3"))
+
+	got := f.run(t, a, nil)
+
+	assert.False(t, got.Finished)
+	assert.Equal(t, "the review ran out of time", got.Shortfall)
+	assert.Equal(t, closingTurns, got.Turns, "no turn examines past the review's time")
+	assert.Contains(t, lastUser(t, f.requests[0]), text("Your time is spent: from now on, nothing but record_finding and finish will run. "+
+		"Declare what you have found, and end your work."))
+	assert.Contains(t, lastUser(t, f.requests[1]),
+		result("c1", "not run: your time is spent, and nothing but record_finding and finish will run", true))
+}
+
+func TestRun_APersonaWithinItsTimeExaminesAsEver(t *testing.T) {
+	f := newFixture(t)
+	f.finishes()
+	a := assignment()
+	a.Budget.Until = time.Now().Add(time.Hour)
+	f.replies(reply(1, call("c1", "finish", `{}`)))
+
+	assert.True(t, f.run(t, a, nil).Finished)
+}
+
 func TestRun_AFailedRequestIsAShortfallCarryingTheUsageSoFar(t *testing.T) {
 	f := newFixture(t)
 	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil)

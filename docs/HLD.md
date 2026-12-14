@@ -268,7 +268,7 @@ Work is spent only where it is needed: the Scout reads the whole diff only for a
 
 ## 6.3 Budget
 
-Each review runs under a token budget that scales with the size of the change, up to a cap the operator sets. A share of it is reserved so that synthesis always completes: a review that exhausts its budget ends incomplete (4.6) and still publishes what it found.
+Each review runs under a budget of tokens and of time. Tokens scale with the size of the change, up to a cap the operator sets; time runs up to a limit the operator sets. A share of both is reserved for synthesis, and a review that exhausts either ends incomplete (4.6) and still publishes what it found.
 
 ---
 
@@ -276,7 +276,7 @@ Each review runs under a token budget that scales with the size of the change, u
 
 ## 7.1 Settings and rules
 
-- **Operator settings** — the budget cap, the model and its provider, the sandbox, how approval is enabled for each repository (7.4), who may converse with Panel (8.2), and where transcripts and history go. Only the operator sets them; nothing in a repository reaches them, and a change that edits them where they live in the repository, as a CI configuration does, is flagged (4.5).
+- **Operator settings** — the budget's token cap and time limit, the model and its provider, the sandbox, how approval is enabled for each repository (7.4), who may converse with Panel (8.2), and where transcripts and history go. Only the operator sets them; nothing in a repository reaches them, and a change that edits them where they live in the repository, as a CI configuration does, is flagged (4.5).
 - **Review rules** — what a review checks and how: lenses, exclusions, risk categories, the cross-check, requesting changes, and prose guidance for the personas.
 
 ## 7.2 Three layers of rules

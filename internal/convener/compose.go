@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
@@ -26,7 +27,7 @@ type composed struct {
 // the check, the findings are kept as the Specialists recorded them: only
 // the merging is in doubt, and the review is marked incomplete rather than
 // approved on a merge Panel cannot vouch for.
-func (c *Convener) compose(ctx context.Context, change review.Change, plan review.Plan, findings []review.Finding, spare int) (composed, error) {
+func (c *Convener) compose(ctx context.Context, change review.Change, plan review.Plan, findings []review.Finding, spare int, until time.Time) (composed, error) {
 	if len(findings) == 0 {
 		return composed{}, nil
 	}
@@ -48,7 +49,7 @@ func (c *Convener) compose(ctx context.Context, change review.Change, plan revie
 		Task:            synthesized.Assignment(),
 		MaxOutputTokens: min(synthesizerOutputTokens+synthesizerOutputPerFinding*len(findings), synthesizerOutputCeiling),
 		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Turns: synthesizerTurns},
+		Budget:          persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Turns: synthesizerTurns, Until: until},
 	}, synthesizer.Box)
 	if err != nil {
 		return composed{}, fmt.Errorf("convener: %w", err)

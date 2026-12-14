@@ -89,7 +89,7 @@ func ordersChange(t *testing.T) (*integration_test.Repository, review.Standing) 
 func runReview(t *testing.T, provider inference.Provider, fixture *integration_test.Repository, standing review.Standing) review.Artifact {
 	t.Helper()
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	c := convener.New(persona.NewRunner(provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, 1_000_000, rules.Operator{}, logging.Nop())
+	c := convener.New(persona.NewRunner(provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, settings.Budget{TokenCap: 1_000_000}, rules.Operator{}, logging.Nop())
 	artifact, err := c.Review(t.Context(), convener.Request{
 		Change:       review.Change{Repository: "acme/orders", Standing: standing, Description: "Name the amount, and add message Y."},
 		BaseRevision: standing.MergeBase,
@@ -160,7 +160,7 @@ func TestReview_TheNotesAreTheTargetsAndTheListingTheMergeBases(t *testing.T) {
 		},
 	})
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	c := convener.New(persona.NewRunner(m.Provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, 1_000_000, rules.Operator{}, logging.Nop())
+	c := convener.New(persona.NewRunner(m.Provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, settings.Budget{TokenCap: 1_000_000}, rules.Operator{}, logging.Nop())
 
 	artifact, err := c.Review(t.Context(), convener.Request{Change: review.Change{Standing: standing}, BaseRevision: tip})
 
@@ -220,7 +220,7 @@ func TestReview_AChangeTooLargeToReadWholeIsNotReviewed(t *testing.T) {
 	standing.Head = review.Revision(fixture.Commit("Add a large file"))
 	m := integration_test.NewModel(t, integration_test.Script{})
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	c := convener.New(persona.NewRunner(m.Provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, 1_000_000, rules.Operator{}, logging.Nop())
+	c := convener.New(persona.NewRunner(m.Provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, settings.Budget{TokenCap: 1_000_000}, rules.Operator{}, logging.Nop())
 
 	_, err := c.Review(t.Context(), convener.Request{Change: review.Change{Standing: standing}, BaseRevision: standing.MergeBase})
 

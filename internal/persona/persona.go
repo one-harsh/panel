@@ -44,6 +44,9 @@ type Budget struct {
 	Tokens int
 	// Turns spent examining; the closing turns come after them.
 	Turns int
+	// When the persona stops examining; zero for no limit. It is checked
+	// before each turn, as tokens are, so the closing turns come after it.
+	Until time.Time
 }
 
 type Assignment struct {
@@ -141,12 +144,16 @@ type run struct {
 	examining int
 	closing   int
 	closed    bool
-	silent    int
-	announced int
+	// What ran out, and the shortfall it makes, once the persona is closing.
+	spentWhat, spentShortfall string
+	silent                    int
+	announced                 int
+	started                   time.Time
 }
 
 func (r *run) execute(ctx context.Context) (Result, error) {
 	start := r.runner.now()
+	r.started = start
 	r.record(Entry{
 		Event: EventStart, Model: r.assignment.Model, Charter: r.assignment.Charter.String(),
 		Opening: openingText(r.assignment.Opening), Tools: r.toolNames(),
@@ -170,13 +177,15 @@ func (r *run) execute(ctx context.Context) (Result, error) {
 
 func (r *run) loop(ctx context.Context) (Result, error) {
 	for {
-		if !r.closed && r.spent() {
-			r.closed = true
-			r.say(fmt.Sprintf("Your budget is spent: from now on, nothing but %s will run. "+
-				"Declare what you have found, and end your work.", r.declareTools()))
+		if !r.closed {
+			if what, shortfall := r.spent(); what != "" {
+				r.closed, r.spentWhat, r.spentShortfall = true, what, shortfall
+				r.say(fmt.Sprintf("Your %s is spent: from now on, nothing but %s will run. "+
+					"Declare what you have found, and end your work.", what, r.declareTools()))
+			}
 		}
 		if r.closed && r.closing == closingTurns {
-			return r.shortfall("its budget ran out before it finished"), nil
+			return r.shortfall(r.spentShortfall), nil
 		}
 		if !r.closed {
 			r.announce()
@@ -256,20 +265,32 @@ func (r *run) charged() int {
 	return r.result.Usage.InputTokens + r.result.Usage.CacheWriteTokens + r.result.Usage.OutputTokens
 }
 
-func (r *run) spent() bool {
-	return r.charged() >= r.assignment.Budget.Tokens || r.examining >= r.assignment.Budget.Turns
+// The review's deadline is the operator's, so running out of time is its
+// own shortfall rather than one of this persona's budget.
+func (r *run) spent() (what, shortfall string) {
+	budget := r.assignment.Budget
+	switch {
+	case r.charged() >= budget.Tokens || r.examining >= budget.Turns:
+		return "budget", "its budget ran out before it finished"
+	case !budget.Until.IsZero() && !r.runner.now().Before(budget.Until):
+		return "time", "the review ran out of time"
+	}
+	return "", ""
 }
 
-// A persona is told where it stands each time whichever of tokens or turns is
-// scarcer passes another halving of what was left: past a half, three
-// quarters and seven eighths. That is a few times per persona, more often
-// near the end.
+// A persona is told where it stands each time whichever of tokens, turns or
+// time is scarcest passes another halving of what was left: past a half,
+// three quarters and seven eighths. That is a few times per persona, more
+// often near the end. Its time runs from its own start to the review's
+// deadline, so a lens started late is told sooner.
 func (r *run) announce() {
 	budget := r.assignment.Budget
 	tokensLeft, turnsLeft := budget.Tokens-r.charged(), budget.Turns-r.examining
+	timed := !budget.Until.IsZero()
+	span, timeLeft := budget.Until.Sub(r.started), budget.Until.Sub(r.runner.now())
 	band := 0
 	for share := 2; band < 3; share *= 2 {
-		if tokensLeft*share > budget.Tokens && turnsLeft*share > budget.Turns {
+		if tokensLeft*share > budget.Tokens && turnsLeft*share > budget.Turns && (!timed || timeLeft*time.Duration(share) > span) {
 			break
 		}
 		band++
@@ -278,8 +299,24 @@ func (r *run) announce() {
 		return
 	}
 	r.announced = band
-	r.say(fmt.Sprintf("Budget: about %d tokens and %d turns remain. When either runs out, nothing but %s will run, "+
-		"so plan what is left of your work and declare as you go.", tokensLeft, turnsLeft, r.declareTools()))
+	if !timed {
+		r.say(fmt.Sprintf("Budget: about %d tokens and %d turns remain. When either runs out, nothing but %s will run, "+
+			"so plan what is left of your work and declare as you go.", tokensLeft, turnsLeft, r.declareTools()))
+		return
+	}
+	r.say(fmt.Sprintf("Budget: about %d tokens, %d turns and %s remain. When any runs out, nothing but %s will run, "+
+		"so plan what is left of your work and declare as you go.", tokensLeft, turnsLeft, minutes(timeLeft), r.declareTools()))
+}
+
+func minutes(left time.Duration) string {
+	switch whole := int(left / time.Minute); {
+	case whole < 1:
+		return "less than a minute"
+	case whole == 1:
+		return "1 minute"
+	default:
+		return fmt.Sprintf("%d minutes", whole)
+	}
 }
 
 func (r *run) shortfall(reason string) Result {
@@ -315,7 +352,7 @@ func (r *run) runCalls(ctx context.Context, turn int, calls []inference.ToolCall
 		case !known:
 			results[i] = failed(call, fmt.Sprintf("there is no tool named %q", call.Name))
 		case kind == tools.KindRead && r.closed:
-			results[i] = failed(call, fmt.Sprintf("not run: your budget is spent, and nothing but %s will run", r.declareTools()))
+			results[i] = failed(call, fmt.Sprintf("not run: your %s is spent, and nothing but %s will run", r.spentWhat, r.declareTools()))
 		case kind == tools.KindRead:
 			reads = append(reads, i)
 		default:
