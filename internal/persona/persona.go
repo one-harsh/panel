@@ -136,31 +136,24 @@ type run struct {
 	definitions []inference.Tool
 	log         *logging.BoundLogger
 
-	messages []inference.Message
-	// What Panel has added since the last request, for the transcript.
-	unsent []inference.Block
-	result Result
-
-	examining int
-	closing   int
-	closed    bool
-	// What ran out, and the shortfall it makes, once the persona is closing.
-	spentWhat, spentShortfall string
-	silent                    int
-	announced                 int
-	started                   time.Time
+	talk      exchange
+	allowance *allowance
+	result    Result
+	// What ran out, once the persona is closing; empty while it examines.
+	spentWhat string
+	silent    int
 }
 
 func (r *run) execute(ctx context.Context) (Result, error) {
 	start := r.runner.now()
-	r.started = start
+	r.allowance = newAllowance(r.assignment.Budget, start)
 	r.record(Entry{
 		Event: EventStart, Model: r.assignment.Model, Charter: r.assignment.Charter.String(),
 		Opening: openingText(r.assignment.Opening), Tools: r.toolNames(),
 	})
-	r.say(r.assignment.Task)
+	r.talk.say(r.assignment.Task)
 
-	result, err := r.loop(ctx)
+	result, err := r.examine(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -175,85 +168,98 @@ func (r *run) execute(ctx context.Context) (Result, error) {
 	return result, nil
 }
 
-func (r *run) loop(ctx context.Context) (Result, error) {
+// A persona examines until it finishes, stops, or spends its allowance; then
+// it closes, declaring what it found.
+func (r *run) examine(ctx context.Context) (Result, error) {
 	for {
-		if !r.closed {
-			if what, shortfall := r.spent(); what != "" {
-				r.closed, r.spentWhat, r.spentShortfall = true, what, shortfall
-				r.say(fmt.Sprintf("Your %s is spent: from now on, nothing but %s will run. "+
-					"Declare what you have found, and end your work.", what, r.declareTools()))
-			}
+		if what, shortfall := r.allowance.spent(r.runner.now()); what != "" {
+			return r.close(ctx, what, shortfall)
 		}
-		if r.closed && r.closing == closingTurns {
-			return r.shortfall(r.spentShortfall), nil
+		if notice := r.allowance.notice(r.runner.now(), r.declareTools()); notice != "" {
+			r.talk.say(notice)
 		}
-		if !r.closed {
-			r.announce()
-		}
-
-		turn := r.result.Turns + 1
-		r.record(Entry{Event: EventSent, Turn: turn, Blocks: blocksOf(r.unsent)})
-		r.unsent = nil
-		response, err := r.runner.provider.Complete(ctx, inference.Request{
-			Model:           r.assignment.Model,
-			Instructions:    r.assignment.Charter,
-			Opening:         r.assignment.Opening,
-			Messages:        r.messages,
-			Tools:           r.definitions,
-			MaxOutputTokens: r.assignment.MaxOutputTokens,
-			Effort:          r.assignment.Effort,
-		})
-		if err != nil {
-			if ctx.Err() != nil {
-				return r.result, fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
-			}
-			r.log.Error("model request failed", logging.Turn(turn), logging.Error(err))
-			return r.shortfall("its model request failed: " + err.Error()), nil
-		}
-		r.charge(response.Usage)
-		if r.result.Turns == 1 && r.assignment.Answered != nil {
-			r.assignment.Answered()
-		}
-		r.record(Entry{Event: EventReceived, Turn: turn, Blocks: blocksOf(response.Content), Stop: response.Stop, Usage: usageOf(response.Usage)})
-
-		switch response.Stop {
-		case inference.StopRefused:
-			return r.shortfall("its model refused to continue"), nil
-		case inference.StopOutputLimit:
-			return r.shortfall(fmt.Sprintf("a reply ran past the output limit of %d tokens", r.assignment.MaxOutputTokens)), nil
-		}
-
-		// A provider rejects an assistant message with nothing in it.
-		if len(response.Content) > 0 {
-			r.messages = append(r.messages, inference.Message{Role: inference.RoleAssistant, Content: response.Content})
-		}
-		calls := toolCalls(response.Content)
-		if len(calls) == 0 {
-			r.silent++
-			if r.silent == silentTurns {
-				return r.shortfall("it twice ended a turn without calling a tool, and never finished"), nil
-			}
-			r.say(fmt.Sprintf("Your reply called no tool. Only what you declare through %s counts, and you have not finished. "+
-				"Declare what you have found, and end your work.", r.declareTools()))
-			continue
-		}
-
-		for _, result := range r.runCalls(ctx, turn, calls) {
-			r.add(result)
-		}
-		if r.box.Finished() {
-			r.result.Finished = true
-			return r.result, nil
+		if ended, err := r.turn(ctx); ended || err != nil {
+			return r.result, err
 		}
 	}
 }
 
+func (r *run) close(ctx context.Context, what, shortfall string) (Result, error) {
+	r.spentWhat = what
+	r.talk.say(fmt.Sprintf("Your %s is spent: from now on, nothing but %s will run. "+
+		"Declare what you have found, and end your work.", what, r.declareTools()))
+	for range closingTurns {
+		if ended, err := r.turn(ctx); ended || err != nil {
+			return r.result, err
+		}
+	}
+	return r.shortfall(shortfall), nil
+}
+
+// One request and what follows from its reply. It reports whether the
+// persona ended, finished or short.
+func (r *run) turn(ctx context.Context) (bool, error) {
+	turn := r.result.Turns + 1
+	r.record(Entry{Event: EventSent, Turn: turn, Blocks: blocksOf(r.talk.sent())})
+	response, err := r.runner.provider.Complete(ctx, inference.Request{
+		Model:           r.assignment.Model,
+		Instructions:    r.assignment.Charter,
+		Opening:         r.assignment.Opening,
+		Messages:        r.talk.messages,
+		Tools:           r.definitions,
+		MaxOutputTokens: r.assignment.MaxOutputTokens,
+		Effort:          r.assignment.Effort,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return true, fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
+		}
+		r.log.Error("model request failed", logging.Turn(turn), logging.Error(err))
+		r.shortfall("its model request failed: " + err.Error())
+		return true, nil
+	}
+	r.charge(response.Usage)
+	if r.result.Turns == 1 && r.assignment.Answered != nil {
+		r.assignment.Answered()
+	}
+	r.record(Entry{Event: EventReceived, Turn: turn, Blocks: blocksOf(response.Content), Stop: response.Stop, Usage: usageOf(response.Usage)})
+
+	switch response.Stop {
+	case inference.StopRefused:
+		r.shortfall("its model refused to continue")
+		return true, nil
+	case inference.StopOutputLimit:
+		r.shortfall(fmt.Sprintf("a reply ran past the output limit of %d tokens", r.assignment.MaxOutputTokens))
+		return true, nil
+	}
+
+	r.talk.reply(response.Content)
+	calls := toolCalls(response.Content)
+	if len(calls) == 0 {
+		r.silent++
+		if r.silent == silentTurns {
+			r.shortfall("it twice ended a turn without calling a tool, and never finished")
+			return true, nil
+		}
+		r.talk.say(fmt.Sprintf("Your reply called no tool. Only what you declare through %s counts, and you have not finished. "+
+			"Declare what you have found, and end your work.", r.declareTools()))
+		return false, nil
+	}
+
+	for _, result := range r.runCalls(ctx, turn, calls) {
+		r.talk.add(result)
+	}
+	if r.box.Finished() {
+		r.result.Finished = true
+		return true, nil
+	}
+	return false, nil
+}
+
 func (r *run) charge(usage inference.Usage) {
 	r.result.Turns++
-	if r.closed {
-		r.closing++
-	} else {
-		r.examining++
+	if r.spentWhat == "" {
+		r.allowance.charge(usage)
 	}
 	r.result.Usage.InputTokens += usage.InputTokens
 	r.result.Usage.CachedTokens += usage.CachedTokens
@@ -261,83 +267,9 @@ func (r *run) charge(usage inference.Usage) {
 	r.result.Usage.OutputTokens += usage.OutputTokens
 }
 
-func (r *run) charged() int {
-	return r.result.Usage.InputTokens + r.result.Usage.CacheWriteTokens + r.result.Usage.OutputTokens
-}
-
-// The review's deadline is the operator's, so running out of time is its
-// own shortfall rather than one of this persona's budget.
-func (r *run) spent() (what, shortfall string) {
-	budget := r.assignment.Budget
-	switch {
-	case r.charged() >= budget.Tokens || r.examining >= budget.Turns:
-		return "budget", "its budget ran out before it finished"
-	case !budget.Until.IsZero() && !r.runner.now().Before(budget.Until):
-		return "time", "the review ran out of time"
-	}
-	return "", ""
-}
-
-// A persona is told where it stands each time whichever of tokens, turns or
-// time is scarcest passes another halving of what was left: past a half,
-// three quarters and seven eighths. That is a few times per persona, more
-// often near the end. Its time runs from its own start to the review's
-// deadline, so a lens started late is told sooner.
-func (r *run) announce() {
-	budget := r.assignment.Budget
-	tokensLeft, turnsLeft := budget.Tokens-r.charged(), budget.Turns-r.examining
-	timed := !budget.Until.IsZero()
-	span, timeLeft := budget.Until.Sub(r.started), budget.Until.Sub(r.runner.now())
-	band := 0
-	for share := 2; band < 3; share *= 2 {
-		if tokensLeft*share > budget.Tokens && turnsLeft*share > budget.Turns && (!timed || timeLeft*time.Duration(share) > span) {
-			break
-		}
-		band++
-	}
-	if band <= r.announced {
-		return
-	}
-	r.announced = band
-	if !timed {
-		r.say(fmt.Sprintf("Budget: about %d tokens and %d turns remain. When either runs out, nothing but %s will run, "+
-			"so plan what is left of your work and declare as you go.", tokensLeft, turnsLeft, r.declareTools()))
-		return
-	}
-	r.say(fmt.Sprintf("Budget: about %d tokens, %d turns and %s remain. When any runs out, nothing but %s will run, "+
-		"so plan what is left of your work and declare as you go.", tokensLeft, turnsLeft, minutes(timeLeft), r.declareTools()))
-}
-
-func minutes(left time.Duration) string {
-	switch whole := int(left / time.Minute); {
-	case whole < 1:
-		return "less than a minute"
-	case whole == 1:
-		return "1 minute"
-	default:
-		return fmt.Sprintf("%d minutes", whole)
-	}
-}
-
 func (r *run) shortfall(reason string) Result {
 	r.result.Shortfall = reason
 	return r.result
-}
-
-// Harness text joins the newest user message, so turns keep alternating.
-// That message is unsent, and what earlier requests stored for reuse stays as
-// it was, except after an empty reply, which adds no message of its own.
-func (r *run) say(text string) {
-	r.add(inference.Block{Kind: inference.BlockText, Text: text})
-}
-
-func (r *run) add(block inference.Block) {
-	r.unsent = append(r.unsent, block)
-	if n := len(r.messages); n > 0 && r.messages[n-1].Role == inference.RoleUser {
-		r.messages[n-1].Content = append(r.messages[n-1].Content, block)
-		return
-	}
-	r.messages = append(r.messages, inference.Message{Role: inference.RoleUser, Content: []inference.Block{block}})
 }
 
 // Reads run together, then declarations in the order asked, so a finding may
@@ -351,7 +283,7 @@ func (r *run) runCalls(ctx context.Context, turn int, calls []inference.ToolCall
 		switch {
 		case !known:
 			results[i] = failed(call, fmt.Sprintf("there is no tool named %q", call.Name))
-		case kind == tools.KindRead && r.closed:
+		case kind == tools.KindRead && r.spentWhat != "":
 			results[i] = failed(call, fmt.Sprintf("not run: your %s is spent, and nothing but %s will run", r.spentWhat, r.declareTools()))
 		case kind == tools.KindRead:
 			reads = append(reads, i)
