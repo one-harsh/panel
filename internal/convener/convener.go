@@ -94,7 +94,7 @@ func New(runner Runner, gate Gate, reader repository.Reader, model settings.Mode
 }
 
 // Review returns an error only when nothing was reviewed: the request has no
-// base revision or its token cap leaves nothing for the review, the
+// base revision, its token cap or time limit leaves nothing for the review, the
 // repository's rules or the change could not be read, the change is too large
 // to read whole or was never planned, or the review was cancelled. Anything
 // that falls short after the plan is recorded in the artifact instead.
