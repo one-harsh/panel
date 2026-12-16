@@ -64,7 +64,7 @@ func TestRepositoryReads_AChangeIsItsHeadAgainstTheMergeBase(t *testing.T) {
 	assert.ElementsMatch(t, []review.Hunk{
 		{Path: "main.go", OldStart: 4, OldLines: 1, NewStart: 4, NewLines: 1},
 		{Path: "old.go", OldStart: 1, OldLines: 1},
-		{Path: "after.go"},
+		{Path: "after.go", OldPath: "before.go"},
 		{Path: "logo.bin"},
 		{Path: "my notes.txt", NewStart: 1, NewLines: 1},
 		{Path: "café.txt", NewStart: 1, NewLines: 1},

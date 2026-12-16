@@ -60,7 +60,7 @@ func TestParseHunks_EveryChangedRegionIsAHunk(t *testing.T) {
 			),
 			[]review.Hunk{{Path: "old.go", OldStart: 1, OldLines: 2}},
 		},
-		"a renamed and edited file takes its new path": {
+		"a renamed and edited file takes its new path and keeps its old": {
 			lines(
 				"diff --git a/before.go b/after.go",
 				"similarity index 90%",
@@ -72,7 +72,7 @@ func TestParseHunks_EveryChangedRegionIsAHunk(t *testing.T) {
 				"-x",
 				"+y",
 			),
-			[]review.Hunk{{Path: "after.go", OldStart: 1, OldLines: 1, NewStart: 1, NewLines: 1}},
+			[]review.Hunk{{Path: "after.go", OldPath: "before.go", OldStart: 1, OldLines: 1, NewStart: 1, NewLines: 1}},
 		},
 		"a path with a space": {
 			lines(
@@ -196,9 +196,41 @@ func TestParseHunks_AFileThatChangedWithoutAChangedLineIsStillAccountedFor(t *te
 			hunks, err := parseHunks(tc.diff)
 
 			require.NoError(t, err)
-			assert.Equal(t, []review.Hunk{{Path: tc.want}}, hunks)
+			require.Len(t, hunks, 1)
+			assert.Equal(t, tc.want, hunks[0].Path)
+			assert.Zero(t, hunks[0].OldStart+hunks[0].OldLines+hunks[0].NewStart+hunks[0].NewLines)
 		})
 	}
+}
+
+// Rules that match paths match a renamed file's old one too, so moving a file
+// does not take it out from under them.
+func TestParseHunks_ARenamedFileKeepsItsOldPath(t *testing.T) {
+	hunks, err := parseHunks(lines(
+		"diff --git a/auth/before.go b/after.go",
+		"similarity index 100%",
+		"rename from auth/before.go",
+		"rename to after.go",
+		"diff --git a/added.go b/added.go",
+		"new file mode 100644",
+		"--- /dev/null",
+		"+++ b/added.go",
+		"@@ -0,0 +1 @@",
+		"+x",
+		"diff --git a/gone.go b/gone.go",
+		"deleted file mode 100644",
+		"--- a/gone.go",
+		"+++ /dev/null",
+		"@@ -1 +0,0 @@",
+		"-x",
+	))
+
+	require.NoError(t, err)
+	assert.Equal(t, []review.Hunk{
+		{Path: "after.go", OldPath: "auth/before.go"},
+		{Path: "added.go", NewStart: 1, NewLines: 1},
+		{Path: "gone.go", OldStart: 1, OldLines: 1},
+	}, hunks, "only a rename has an old path of its own")
 }
 
 func TestParseHunks_AHeaderItCannotReadIsAnError(t *testing.T) {
@@ -217,9 +249,10 @@ func TestParseHunks_AHeaderItCannotReadIsAnError(t *testing.T) {
 
 func TestParseHunks_APathItCannotReadIsAnError(t *testing.T) {
 	for name, line := range map[string]string{
-		"the old side": `--- "a/unterminated`,
-		"the new side": `+++ "b/unterminated`,
-		"a rename":     `rename to "unterminated`,
+		"the old side":        `--- "a/unterminated`,
+		"the new side":        `+++ "b/unterminated`,
+		"a rename":            `rename to "unterminated`,
+		"a rename's old path": `rename from "unterminated`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := parseHunks(lines("diff --git a/a.go b/a.go", line))

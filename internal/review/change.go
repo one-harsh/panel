@@ -25,6 +25,7 @@ type Change struct {
 
 type Hunk struct {
 	Path     string `json:"path"`
+	OldPath  string `json:"old_path,omitempty"`
 	OldStart int    `json:"old_start"`
 	OldLines int    `json:"old_lines"`
 	NewStart int    `json:"new_start"`

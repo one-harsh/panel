@@ -197,7 +197,7 @@ func TestDiff_SaysWhichLinesItShowsOnEachSide(t *testing.T) {
 		Old:  []review.CodeRef{{Path: "old.go", StartLine: 4, EndLine: 6}},
 		New:  []review.CodeRef{{Path: "new.go", StartLine: 4, EndLine: 7}, {Path: "added.go", StartLine: 1, EndLine: 1}},
 		Hunks: []review.Hunk{
-			{Path: "new.go", OldStart: 4, OldLines: 3, NewStart: 4, NewLines: 4},
+			{Path: "new.go", OldPath: "old.go", OldStart: 4, OldLines: 3, NewStart: 4, NewLines: 4},
 			{Path: "added.go", NewStart: 1, NewLines: 1},
 		},
 	}, patch)
