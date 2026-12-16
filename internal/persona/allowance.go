@@ -28,14 +28,24 @@ func (a *allowance) charge(usage inference.Usage) {
 
 // The review's deadline is the operator's, so running out of time is its
 // own shortfall rather than one of this persona's budget.
+const ranOutOfTime = "the review ran out of time"
+
 func (a *allowance) spent(now time.Time) (what, shortfall string) {
 	switch {
 	case a.charged >= a.budget.Tokens || a.examining >= a.budget.Turns:
 		return "budget", "its budget ran out before it finished"
-	case !a.budget.Until.IsZero() && !now.Before(a.budget.Until):
-		return "time", "the review ran out of time"
+	case a.outOfTime(now):
+		return "time", ranOutOfTime
 	}
 	return "", ""
+}
+
+func (a *allowance) outOfTime(now time.Time) bool {
+	return !a.budget.Until.IsZero() && !now.Before(a.budget.Until)
+}
+
+func (a *allowance) left() int {
+	return a.budget.Tokens - a.charged
 }
 
 // A persona is told where it stands each time whichever of tokens, turns or

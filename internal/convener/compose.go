@@ -5,39 +5,33 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"time"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/persona/charter"
+	"github.com/one-harsh/panel/internal/persona/kit"
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/review"
-	"github.com/one-harsh/panel/internal/tools/kit"
 )
-
-type composed struct {
-	findings   []review.Finding
-	summary    string
-	shortfalls []review.Shortfall
-	usage      []spent
-}
 
 // With no findings there is nothing to merge or summarize, so the
 // Synthesizer is not run. When it does not finish, or what it returns fails
 // the check, the findings are kept as the Specialists recorded them: only
 // the merging is in doubt, and the review is marked incomplete rather than
 // approved on a merge Panel cannot vouch for.
-func (c *Convener) compose(ctx context.Context, change review.Change, plan review.Plan, findings []review.Finding, spare int, until time.Time) (composed, error) {
+func (c *Convener) compose(ctx context.Context, r *reviewing) error {
+	findings := r.findings
 	if len(findings) == 0 {
-		return composed{}, nil
+		return nil
 	}
-	unmerged := func(reason string, usage []spent) composed {
-		return composed{findings: findings, shortfalls: []review.Shortfall{{Reason: reason}}, usage: usage}
+	spare := max(0, c.budget.TokenCap-synthesizerTokens-r.charged())
+	unmerged := func(reason string) {
+		r.shortfalls = append(r.shortfalls, review.Shortfall{Reason: reason})
 	}
 
-	synthesized, err := opening.PrepareSynthesis(opening.Synthesis{Change: change, Plan: plan, Findings: findings})
+	synthesized, err := opening.PrepareSynthesis(opening.Synthesis{Change: r.request.Change, Plan: r.planned.Plan, Findings: findings})
 	if err != nil {
-		return composed{}, fmt.Errorf("convener: %w", err)
+		return fmt.Errorf("convener: %w", err)
 	}
 	synthesizer := kit.NewSynthesizer(findings, c.logger)
 	started := c.now()
@@ -49,23 +43,26 @@ func (c *Convener) compose(ctx context.Context, change review.Change, plan revie
 		Task:            synthesized.Assignment(),
 		MaxOutputTokens: min(synthesizerOutputTokens+synthesizerOutputPerFinding*len(findings), synthesizerOutputCeiling),
 		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Turns: synthesizerTurns, Until: until},
+		Budget:          persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Turns: synthesizerTurns, Until: r.until.synthesis},
 	}, synthesizer.Box)
 	if err != nil {
-		return composed{}, fmt.Errorf("convener: %w", err)
+		return fmt.Errorf("convener: %w", err)
 	}
-	usage := []spent{{persona: "synthesizer", result: result, took: c.now().Sub(started)}}
+	r.used = append(r.used, spent{persona: "synthesizer", result: result, took: c.now().Sub(started)})
 
 	reviewed := synthesizer.Synthesis.Reviewed()
 	if !reviewed.Finished {
 		c.logger.WithContext(ctx).Warn("findings left unmerged: the Synthesizer did not finish")
-		return unmerged("the Synthesizer did not finish, so the findings are not merged: "+result.Shortfall, usage), nil
+		unmerged("the Synthesizer did not finish, so the findings are not merged: " + result.Shortfall)
+		return nil
 	}
 	if err := intact(findings, reviewed.Findings); err != nil {
 		c.logger.WithContext(ctx).Error("merged findings do not match those recorded", logging.Error(err))
-		return unmerged("the merged findings did not match those recorded, so they are not merged", usage), nil
+		unmerged("the merged findings did not match those recorded, so they are not merged")
+		return nil
 	}
-	return composed{findings: reviewed.Findings, summary: reviewed.Summary, usage: usage}, nil
+	r.findings, r.summary = reviewed.Findings, reviewed.Summary
+	return nil
 }
 
 // Checked apart from how merges are built, so a fault there cannot drop or

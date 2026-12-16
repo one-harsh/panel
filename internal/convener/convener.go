@@ -12,6 +12,7 @@ import (
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/persona/charter"
+	"github.com/one-harsh/panel/internal/persona/kit"
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
@@ -20,7 +21,6 @@ import (
 	"github.com/one-harsh/panel/internal/rules/settings"
 	"github.com/one-harsh/panel/internal/tools"
 	"github.com/one-harsh/panel/internal/tools/declare"
-	"github.com/one-harsh/panel/internal/tools/kit"
 )
 
 // Allowances per assignment, so a review's budget grows with its plan.
@@ -93,143 +93,141 @@ func New(runner Runner, gate Gate, reader repository.Reader, model settings.Mode
 	return &Convener{runner: runner, gate: gate, reader: reader, model: model, budget: budget, operator: operator, logger: logger, now: time.Now}
 }
 
+// Personas share inputs, never reasoning, so a stage passes on only what its
+// personas declared.
+type reviewing struct {
+	request  Request
+	started  time.Time
+	until    deadlines
+	trees    tools.Trees
+	applied  rules.Rules
+	found    exclusion.Found
+	gathered gathered
+	surveyed opening.Surveyed
+	planned  declare.Planned
+
+	findings   []review.Finding
+	summary    string
+	shortfalls []review.Shortfall
+	used       []spent
+}
+
+func (r *reviewing) charged() int {
+	total := 0
+	for _, s := range r.used {
+		total += charged(s.result)
+	}
+	return total
+}
+
 // Review returns an error only when nothing was reviewed: the request has no
 // base revision, its token cap or time limit leaves nothing for the review, the
 // repository's rules or the change could not be read, the change is too large
 // to read whole or was never planned, or the review was cancelled. Anything
 // that falls short after the plan is recorded in the artifact instead.
 func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact, error) {
-	change := request.Change
-	standing := change.Standing
-	ctx = logging.Bind(ctx, logging.Review(change)...)
-	started := c.now()
-	if request.BaseRevision == "" {
-		return review.Artifact{}, errors.New("convener: a review needs the base revision its project's notes are read at")
-	}
-	if c.budget.TokenCap <= synthesizerTokens {
-		return review.Artifact{}, fmt.Errorf("convener: a token cap of %d leaves nothing past the %d held back for the Synthesizer", c.budget.TokenCap, synthesizerTokens)
-	}
-	if limit := c.budget.TimeLimit; limit > 0 && limit <= closingTime+synthesizerTime {
-		return review.Artifact{}, fmt.Errorf("convener: a time limit of %s leaves nothing past the %s held back for closing and the Synthesizer", limit, closingTime+synthesizerTime)
-	}
-	var until deadlines
-	if limit := c.budget.TimeLimit; limit > 0 {
-		end := started.Add(limit)
-		until = deadlines{examining: end.Add(-synthesizerTime - closingTime), synthesis: end.Add(-closingTime)}
-	}
-
-	applied, err := c.rules(ctx, request.BaseRevision)
+	ctx = logging.Bind(ctx, logging.Review(request.Change)...)
+	r, err := c.prepare(ctx, request)
 	if err != nil {
 		return review.Artifact{}, err
+	}
+	if err := c.plan(ctx, r); err != nil {
+		return review.Artifact{}, err
+	}
+	if err := c.examine(ctx, r); err != nil {
+		return review.Artifact{}, err
+	}
+	if err := c.compose(ctx, r); err != nil {
+		return review.Artifact{}, err
+	}
+	return c.decide(ctx, r), nil
+}
+
+func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, error) {
+	change := request.Change
+	standing := change.Standing
+	r := &reviewing{request: request, started: c.now(), trees: tools.Trees{Standing: standing, Base: request.BaseRevision}}
+	if request.BaseRevision == "" {
+		return nil, errors.New("convener: a review needs the base revision its project's notes are read at")
+	}
+	if c.budget.TokenCap <= synthesizerTokens {
+		return nil, fmt.Errorf("convener: a token cap of %d leaves nothing past the %d held back for the Synthesizer", c.budget.TokenCap, synthesizerTokens)
+	}
+	if limit := c.budget.TimeLimit; limit > 0 && limit <= closingTime+synthesizerTime {
+		return nil, fmt.Errorf("convener: a time limit of %s leaves nothing past the %s held back for closing and the Synthesizer", limit, closingTime+synthesizerTime)
+	}
+	if limit := c.budget.TimeLimit; limit > 0 {
+		end := r.started.Add(limit)
+		r.until = deadlines{examining: end.Add(-synthesizerTime - closingTime), synthesis: end.Add(-closingTime)}
+	}
+
+	var err error
+	if r.applied, err = c.rules(ctx, request.BaseRevision); err != nil {
+		return nil, err
 	}
 
 	hunks, err := c.reader.Hunks(ctx, standing.MergeBase, standing.Head)
 	if err != nil {
-		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+		return nil, fmt.Errorf("convener: %w", err)
 	}
 	// A head that adds nothing to its target has no change to review, and a
 	// review of nothing would read as a clean one.
 	if len(hunks) == 0 {
 		c.logger.WithContext(ctx).Warn("review not run: the change is empty")
-		return review.Artifact{}, fmt.Errorf("%w: %s adds nothing to %s", ErrNothingToReview, short(standing.Head), standing.Target)
+		return nil, fmt.Errorf("%w: %s adds nothing to %s", ErrNothingToReview, short(standing.Head), standing.Target)
 	}
 	diff, err := c.reader.Diff(ctx, standing.MergeBase, standing.Head, nil, repository.DiffContext{Lines: tools.ContextLines})
 	if err != nil {
-		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+		return nil, fmt.Errorf("convener: %w", err)
 	}
-	found, err := exclusion.Generated(ctx, c.reader, standing, hunks)
-	if err != nil {
-		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+	if r.found, err = exclusion.Generated(ctx, c.reader, standing, hunks); err != nil {
+		return nil, fmt.Errorf("convener: %w", err)
 	}
-	trees := tools.Trees{Standing: standing, Base: request.BaseRevision}
-	gathered, err := gather(ctx, c.reader, trees, examinable(hunks, found.Excluded))
-	if err != nil {
-		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+	if r.gathered, err = gather(ctx, c.reader, r.trees, examinable(hunks, r.found.Excluded)); err != nil {
+		return nil, fmt.Errorf("convener: %w", err)
 	}
-	if len(gathered.notApplied) > 0 {
-		c.logger.WithContext(ctx).Warn("repository guidance not applied: past what a review follows", logging.Problems(len(gathered.notApplied)))
+	if len(r.gathered.notApplied) > 0 {
+		c.logger.WithContext(ctx).Warn("repository guidance not applied: past what a review follows", logging.Problems(len(r.gathered.notApplied)))
 	}
 
-	surveyed, err := opening.PrepareSurvey(opening.Survey{
-		OperatorGuidance: c.operator.Guidance, Guidance: gathered.guidance, Notes: gathered.notes, Listing: gathered.listing, Readme: gathered.readme, Change: change,
-		Diff: diff, Hunks: hunks, Excluded: found.Excluded, MarkedByChange: found.MarkedByChange, Rules: applied,
+	r.surveyed, err = opening.PrepareSurvey(opening.Survey{
+		OperatorGuidance: c.operator.Guidance, Guidance: r.gathered.guidance, Notes: r.gathered.notes, Listing: r.gathered.listing, Readme: r.gathered.readme, Change: change,
+		Diff: diff, Hunks: hunks, Excluded: r.found.Excluded, MarkedByChange: r.found.MarkedByChange, Rules: r.applied,
 	})
 	if errors.Is(err, opening.ErrTooLarge) {
 		// HLD-Deviation (the Scout plans every review, from a map above a
 		// size threshold): nothing plans from a map, so a change too large to
 		// read whole is not reviewed.
 		c.logger.WithContext(ctx).Warn("review not run: the change is too large to read whole")
-		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+		return nil, fmt.Errorf("convener: %w", err)
 	}
 	if err != nil {
-		return review.Artifact{}, fmt.Errorf("convener: %w", err)
+		return nil, fmt.Errorf("convener: %w", err)
 	}
-
-	// A plan must place a block, so with every hunk excluded by rule there is
-	// no plan for the Scout to make.
-	planned := declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, Excluded: found.Excluded}, Finished: true}
-	var used []spent
-	if len(surveyed.Hunks()) > 0 {
-		var scout spent
-		if planned, scout, err = c.plan(ctx, trees, surveyed, found, applied, until.examining); err != nil {
-			return review.Artifact{}, err
-		}
-		used = append(used, scout)
-	}
-	charges := 0
-	for _, s := range used {
-		charges += charged(s.result)
-	}
-	left := c.budget.TokenCap - synthesizerTokens - charges
-	examined, err := c.examine(ctx, trees, change, gathered, planned.Plan, left, until.examining)
-	if err != nil {
-		return review.Artifact{}, err
-	}
-	for _, s := range examined.usage {
-		charges += charged(s.result)
-	}
-	composed, err := c.compose(ctx, change, planned.Plan, examined.findings, max(0, c.budget.TokenCap-synthesizerTokens-charges), until.synthesis)
-	if err != nil {
-		return review.Artifact{}, err
-	}
-
-	risks := append(append(planned.Risks, leftOutRisks(planned.LeftOut)...), guidanceRisks(gathered.notApplied)...)
-	coverage := review.Coverage{Shortfalls: append(examined.shortfalls, composed.shortfalls...)}
-	verdict := c.gate.Decide(composed.findings, risks, coverage)
-	finished := c.now()
-	c.logger.WithContext(ctx).Info("review recorded", logging.Outcome(verdict.Outcome), logging.Duration(finished.Sub(started)))
-	return review.Artifact{
-		Version:         review.ArtifactVersion,
-		Change:          change,
-		BaseRevision:    request.BaseRevision,
-		Plan:            planned.Plan,
-		Findings:        composed.findings,
-		Risks:           risks,
-		RulesNotApplied: append(applied.NotApplied, gathered.notApplied...),
-		Coverage:        coverage,
-		Verdict:         verdict,
-		Summary:         composed.summary,
-		Usage:           c.priced(append(append(used, examined.usage...), composed.usage...)),
-		StartedAt:       started,
-		FinishedAt:      finished,
-	}, nil
+	return r, nil
 }
 
-func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening.Surveyed, found exclusion.Found, applied rules.Rules, until time.Time) (declare.Planned, spent, error) {
-	scout := kit.NewScout(c.reader, trees, surveyed.Hunks(), found.Excluded, found.MarkedByChange, applied, c.logger)
+func (c *Convener) plan(ctx context.Context, r *reviewing) error {
+	// A plan must place a block, so with every hunk excluded by rule there is
+	// no plan for the Scout to make.
+	if len(r.surveyed.Hunks()) == 0 {
+		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, Excluded: r.found.Excluded}, Finished: true}
+		return nil
+	}
+	scout := kit.NewScout(c.reader, r.trees, r.surveyed.Hunks(), r.found.Excluded, r.found.MarkedByChange, r.applied, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(ctx, persona.Assignment{
 		Persona:         "scout",
 		Model:           c.model.Name,
 		Charter:         charter.Scout(),
-		Opening:         surveyed.Opening(),
-		Task:            surveyed.Assignment(),
+		Opening:         r.surveyed.Opening(),
+		Task:            r.surveyed.Assignment(),
 		MaxOutputTokens: scoutOutputTokens,
 		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: min(scoutTokens, c.budget.TokenCap-synthesizerTokens), Turns: scoutTurns, Until: until},
+		Budget:          persona.Budget{Tokens: min(scoutTokens, c.budget.TokenCap-synthesizerTokens), Turns: scoutTurns, Until: r.until.examining},
 	}, scout.Box)
 	if err != nil {
-		return declare.Planned{}, spent{}, fmt.Errorf("convener: %w", err)
+		return fmt.Errorf("convener: %w", err)
 	}
 	planned := scout.Planning.Planned()
 	if !planned.Finished {
@@ -240,9 +238,34 @@ func (c *Convener) plan(ctx context.Context, trees tools.Trees, surveyed opening
 		// TODO: record an unplanned review as incomplete, every changed hunk
 		// listed as not examined with the Scout's reason.
 		c.logger.WithContext(ctx).Warn("review not run: the Scout did not plan it")
-		return declare.Planned{}, spent{}, fmt.Errorf("%w: %s", ErrNotPlanned, result.Shortfall)
+		return fmt.Errorf("%w: %s", ErrNotPlanned, result.Shortfall)
 	}
-	return planned, spent{persona: "scout", result: result, took: c.now().Sub(started)}, nil
+	r.planned = planned
+	r.used = append(r.used, spent{persona: "scout", result: result, took: c.now().Sub(started)})
+	return nil
+}
+
+func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
+	risks := append(append(r.planned.Risks, leftOutRisks(r.planned.LeftOut)...), guidanceRisks(r.gathered.notApplied)...)
+	coverage := review.Coverage{Shortfalls: r.shortfalls}
+	verdict := c.gate.Decide(r.findings, risks, coverage)
+	finished := c.now()
+	c.logger.WithContext(ctx).Info("review recorded", logging.Outcome(verdict.Outcome), logging.Duration(finished.Sub(r.started)))
+	return review.Artifact{
+		Version:         review.ArtifactVersion,
+		Change:          r.request.Change,
+		BaseRevision:    r.request.BaseRevision,
+		Plan:            r.planned.Plan,
+		Findings:        r.findings,
+		Risks:           risks,
+		RulesNotApplied: append(r.applied.NotApplied, r.gathered.notApplied...),
+		Coverage:        coverage,
+		Verdict:         verdict,
+		Summary:         r.summary,
+		Usage:           c.priced(r.used),
+		StartedAt:       r.started,
+		FinishedAt:      finished,
+	}
 }
 
 // A change cannot rewrite the rules it is reviewed under, so the repository's

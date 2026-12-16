@@ -93,15 +93,16 @@ func TestConformanceReuse_AnOpeningSharedByTwoPersonasIsPaidForOnce(t *testing.T
 	assert.GreaterOrEqual(t, second.CachedTokens*10, sentFirst*9, "the second request reuses the opening")
 }
 
-// Nothing in the opening is marked shared, so whatever the second turn reuses
-// it owes to the mark at the end of the conversation.
-func TestConformanceReuse_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefore(t *testing.T) {
-	provider, model := configuredProvider(t)
-	readFile := inference.Tool{
-		Name:        "read_file",
-		Description: "Read a file of the change under review.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`),
-	}
+var readFile = inference.Tool{
+	Name:        "read_file",
+	Description: "Read a file of the change under review.",
+	InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`),
+}
+
+// A persona's first turn, which reads a file, and the request that carries
+// the file back: what the persona sends next.
+func readingTurn(t *testing.T, provider inference.Provider, model settings.Model) (inference.Response, inference.Request) {
+	t.Helper()
 	request := inference.Request{
 		Model:           model.Name,
 		Effort:          model.Effort,
@@ -139,17 +140,62 @@ func TestConformanceReuse_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefor
 		inference.Message{Role: inference.RoleAssistant, Content: calling.Content},
 		inference.Message{Role: inference.RoleUser, Content: results},
 	)
+	return calling, request
+}
+
+func sent(usage inference.Usage) int {
+	return usage.InputTokens + usage.CachedTokens + usage.CacheWriteTokens
+}
+
+func answers(t *testing.T, response inference.Response) {
+	t.Helper()
+	assert.Equal(t, inference.StopFinished, response.Stop)
+	assert.True(t, slices.ContainsFunc(response.Content, func(block inference.Block) bool {
+		return block.Kind == inference.BlockText && strings.TrimSpace(block.Text) != ""
+	}), "the model answers once it has read the file")
+}
+
+// Nothing in the opening is marked shared, so whatever the second turn reuses
+// it owes to the mark at the end of the conversation.
+func TestConformanceReuse_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefore(t *testing.T) {
+	provider, model := configuredProvider(t)
+	calling, request := readingTurn(t, provider, model)
+
 	answered, err := provider.Complete(t.Context(), request)
 	require.NoError(t, err)
 	t.Logf("first turn: fresh %d, stored %d, reused %d; second turn: fresh %d, stored %d, reused %d",
 		calling.Usage.InputTokens, calling.Usage.CacheWriteTokens, calling.Usage.CachedTokens,
 		answered.Usage.InputTokens, answered.Usage.CacheWriteTokens, answered.Usage.CachedTokens)
 
-	sentFirst := calling.Usage.InputTokens + calling.Usage.CachedTokens + calling.Usage.CacheWriteTokens
-	assert.GreaterOrEqual(t, answered.Usage.CachedTokens*10, sentFirst*9, "the second turn reuses the first")
+	assert.GreaterOrEqual(t, answered.Usage.CachedTokens*10, sent(calling.Usage)*9, "the second turn reuses the first")
+	answers(t, answered)
+}
 
-	assert.Equal(t, inference.StopFinished, answered.Stop)
-	assert.True(t, slices.ContainsFunc(answered.Content, func(block inference.Block) bool {
-		return block.Kind == inference.BlockText && strings.TrimSpace(block.Text) != ""
-	}), "the model answers once it has read the file")
+// A persona waiting for more budget keeps what it stored from expiring with
+// requests for one output token, sent from its conversation as it stands; what
+// comes back is thrown away. One token, since some providers refuse a request
+// for none. Keeping it alive is only worth it if the provider accepts such a
+// request with reasoning on, reads what was stored for it, and the persona's
+// next turn reuses nearly all it sent. Its requests come seconds apart, so it
+// cannot show that a keep-alive extends how long the provider keeps the store.
+func TestConformanceReuse_AWaitingPersonaKeepsWhatItStoredWithARequestForOneToken(t *testing.T) {
+	provider, model := configuredProvider(t)
+	calling, request := readingTurn(t, provider, model)
+
+	keepAlive := request
+	keepAlive.MaxOutputTokens = 1
+	kept, err := provider.Complete(t.Context(), keepAlive)
+	require.NoError(t, err, "the provider accepts a request for one token")
+
+	answered, err := provider.Complete(t.Context(), request)
+	require.NoError(t, err)
+	t.Logf("first turn: fresh %d, stored %d, reused %d; keep-alive: fresh %d, stored %d, reused %d, output %d, stop %q, blocks %d; next turn: fresh %d, stored %d, reused %d",
+		calling.Usage.InputTokens, calling.Usage.CacheWriteTokens, calling.Usage.CachedTokens,
+		kept.Usage.InputTokens, kept.Usage.CacheWriteTokens, kept.Usage.CachedTokens, kept.Usage.OutputTokens, kept.Stop, len(kept.Content),
+		answered.Usage.InputTokens, answered.Usage.CacheWriteTokens, answered.Usage.CachedTokens)
+
+	assert.LessOrEqual(t, kept.Usage.OutputTokens, 1, "the keep-alive generates at most one token")
+	assert.GreaterOrEqual(t, kept.Usage.CachedTokens*10, sent(calling.Usage)*9, "the keep-alive reads what the first turn stored")
+	assert.GreaterOrEqual(t, answered.Usage.CachedTokens*10, sent(kept.Usage)*9, "the next turn reuses nearly all the keep-alive sent")
+	answers(t, answered)
 }

@@ -15,6 +15,7 @@ packages:
     interfaces:
       Toolbox:
       Transcript:
+      Pool:
   github.com/one-harsh/panel/internal/repository:
     interfaces:
       Reader:

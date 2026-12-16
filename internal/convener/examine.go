@@ -5,23 +5,16 @@ import (
 	"fmt"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/persona/charter"
+	"github.com/one-harsh/panel/internal/persona/kit"
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/tools"
 	"github.com/one-harsh/panel/internal/tools/declare"
-	"github.com/one-harsh/panel/internal/tools/kit"
 )
-
-type examined struct {
-	findings   []review.Finding
-	shortfalls []review.Shortfall
-	usage      []spent
-}
 
 type lensJob struct {
 	partition review.Partition
@@ -41,7 +34,9 @@ type lensOutcome struct {
 // first answer: by then the opening they share is stored, and they reuse it
 // rather than each storing it again. Every partition's first lens goes
 // first, so a review waits that one turn only once.
-func (c *Convener) examine(ctx context.Context, trees tools.Trees, change review.Change, gathered gathered, plan review.Plan, left int, until time.Time) (examined, error) {
+func (c *Convener) examine(ctx context.Context, r *reviewing) error {
+	plan := r.planned.Plan
+	left := c.budget.TokenCap - synthesizerTokens - r.charged()
 	var jobs [][]lensJob
 	count := 0
 	for _, partition := range plan.Partitions {
@@ -52,11 +47,11 @@ func (c *Convener) examine(ctx context.Context, trees tools.Trees, change review
 		share = min(lensTokens, left/count)
 	}
 	for _, partition := range plan.Partitions {
-		prepared, err := c.preparePartition(ctx, trees, change, gathered, plan, partition)
+		prepared, err := c.preparePartition(ctx, r, partition)
 		var unready string
 		switch {
 		case ctx.Err() != nil:
-			return examined{}, fmt.Errorf("convener: %w", ctx.Err())
+			return fmt.Errorf("convener: %w", ctx.Err())
 		case err != nil:
 			unready = "its material could not be prepared: " + err.Error()
 		case share <= 0:
@@ -74,7 +69,7 @@ func (c *Convener) examine(ctx context.Context, trees tools.Trees, change review
 	var wg sync.WaitGroup
 	run := func(p, i int, answered func()) {
 		defer func() { <-slots }()
-		outcomes[p][i] = c.runLens(ctx, trees.Base, change, jobs[p][i], share, until, answered)
+		outcomes[p][i] = c.runLens(ctx, r, jobs[p][i], share, answered)
 	}
 	stored := make([]chan struct{}, len(jobs))
 	for p := range jobs {
@@ -90,7 +85,7 @@ func (c *Convener) examine(ctx context.Context, trees tools.Trees, change review
 		case slots <- struct{}{}:
 		case <-ctx.Done():
 			wg.Wait()
-			return examined{}, fmt.Errorf("convener: %w", ctx.Err())
+			return fmt.Errorf("convener: %w", ctx.Err())
 		}
 		wg.Add(1)
 		go func() {
@@ -121,24 +116,23 @@ func (c *Convener) examine(ctx context.Context, trees tools.Trees, change review
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
-		return examined{}, fmt.Errorf("convener: %w", ctx.Err())
+		return fmt.Errorf("convener: %w", ctx.Err())
 	}
 
-	var result examined
 	for p := range jobs {
 		for i, job := range jobs[p] {
 			outcome := outcomes[p][i]
 			if outcome.err != nil {
-				return examined{}, outcome.err
+				return outcome.err
 			}
-			result.findings = append(result.findings, outcome.declared.Findings...)
-			result.shortfalls = append(result.shortfalls, shortfallsOf(job, outcome)...)
+			r.findings = append(r.findings, outcome.declared.Findings...)
+			r.shortfalls = append(r.shortfalls, shortfallsOf(job, outcome)...)
 			if outcome.spent.persona != "" {
-				result.usage = append(result.usage, outcome.spent)
+				r.used = append(r.used, outcome.spent)
 			}
 		}
 	}
-	return result, nil
+	return nil
 }
 
 // What a lens declared before falling short still counts; only its falling
@@ -162,7 +156,8 @@ func shortfallsOf(job lensJob, outcome lensOutcome) []review.Shortfall {
 	return shortfalls
 }
 
-func (c *Convener) runLens(ctx context.Context, base review.Revision, change review.Change, job lensJob, share int, until time.Time, answered func()) lensOutcome {
+func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share int, answered func()) lensOutcome {
+	until := r.until.examining
 	if job.unready != "" {
 		return lensOutcome{}
 	}
@@ -171,7 +166,7 @@ func (c *Convener) runLens(ctx context.Context, base review.Revision, change rev
 	if !until.IsZero() && !c.now().Before(until) {
 		return lensOutcome{notStarted: "the review ran out of time"}
 	}
-	specialist := kit.NewSpecialist(c.reader, change, base, job.lens, job.partition.ID, c.logger)
+	specialist := kit.NewSpecialist(c.reader, r.request.Change, r.trees.Base, job.lens, job.partition.ID, c.logger)
 	for _, ref := range job.prepared.Shown() {
 		specialist.Reads.Mark(ref)
 	}
@@ -202,7 +197,8 @@ func (c *Convener) runLens(ctx context.Context, base review.Revision, change rev
 	}
 }
 
-func (c *Convener) preparePartition(ctx context.Context, trees tools.Trees, change review.Change, gathered gathered, plan review.Plan, partition review.Partition) (opening.Prepared, error) {
+func (c *Convener) preparePartition(ctx context.Context, r *reviewing, partition review.Partition) (opening.Prepared, error) {
+	trees, gathered := r.trees, r.gathered
 	var paths []string
 	for _, hunk := range partition.Hunks {
 		if !slices.Contains(paths, hunk.Path) {
@@ -222,7 +218,7 @@ func (c *Convener) preparePartition(ctx context.Context, trees tools.Trees, chan
 		excerpts = append(excerpts, c.excerpt(ctx, trees, ref))
 	}
 	return opening.Prepare(
-		opening.Review{OperatorGuidance: c.operator.Guidance, Guidance: gathered.guidance, Notes: gathered.notes, Listing: gathered.listing, Change: change, Plan: plan},
+		opening.Review{OperatorGuidance: c.operator.Guidance, Guidance: gathered.guidance, Notes: gathered.notes, Listing: gathered.listing, Change: r.request.Change, Plan: r.planned.Plan},
 		opening.Partition{Plan: partition, Diff: diff, Orientation: excerpts},
 	)
 }

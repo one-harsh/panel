@@ -15,6 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/rules"
 	"github.com/one-harsh/panel/internal/rules/settings"
 	"github.com/one-harsh/panel/internal/tools"
+	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
 const (
@@ -197,4 +198,23 @@ func partitionPlan() review.Plan {
 				Assessment: review.Assessment{Questions: []string{"Is Y used?"}}},
 		},
 	}
+}
+
+// A review the Scout has planned, ready for its Specialists.
+func afterPlan(plan review.Plan, examining time.Time) *reviewing {
+	return &reviewing{
+		request: Request{Change: change, BaseRevision: base},
+		trees:   trees,
+		planned: declare.Planned{Plan: plan, Finished: true},
+		until:   deadlines{examining: examining},
+	}
+}
+
+// A review whose Specialists recorded these findings, ready for the
+// Synthesizer.
+func afterExamining(findings []review.Finding, synthesis time.Time) *reviewing {
+	r := afterPlan(partitionPlan(), time.Time{})
+	r.findings = findings
+	r.until.synthesis = synthesis
+	return r
 }

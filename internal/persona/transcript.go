@@ -21,10 +21,11 @@ type Transcript interface {
 type Event string
 
 const (
-	EventStart    Event = "start"
-	EventSent     Event = "sent"
-	EventReceived Event = "received"
-	EventEnd      Event = "end"
+	EventStart     Event = "start"
+	EventSent      Event = "sent"
+	EventReceived  Event = "received"
+	EventEnd       Event = "end"
+	EventKeepAlive Event = "keep_alive"
 )
 
 // Sent entries hold what Panel added to the conversation since the previous
