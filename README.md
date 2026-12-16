@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-logo-dark.svg">
+    <img alt="Panel" src="docs/assets/panel-logo.svg" width="120">
+  </picture>
+</p>
+
 # Panel
 
 Panel is a code-review harness. A change's author claims it does what it says, correctly. Panel examines that claim and reports what it finds.
