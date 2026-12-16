@@ -256,6 +256,9 @@ func TestCurrency_IsThePricesOwnAndNoneWithoutPrices(t *testing.T) {
 	c.model.Prices = &settings.Prices{Currency: "€"}
 	assert.Equal(t, "€", c.currency())
 
+	c.model.Prices = &settings.Prices{}
+	assert.Equal(t, "$", c.currency(), "however the model's prices were built")
+
 	c.model.Prices = nil
 	assert.Empty(t, c.currency())
 }

@@ -1,6 +1,7 @@
 package convener
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -399,7 +400,7 @@ func (c *Convener) currency() string {
 	if c.model.Prices == nil {
 		return ""
 	}
-	return c.model.Prices.Currency
+	return cmp.Or(c.model.Prices.Currency, settings.DefaultCurrency)
 }
 
 func cost(prices *settings.Prices, usage inference.Usage) *float64 {

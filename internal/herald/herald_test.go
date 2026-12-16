@@ -81,7 +81,7 @@ func published(t *testing.T, a review.Artifact) surface.Publication {
 		got = p
 		return nil
 	}).Once()
-	require.NoError(t, New(s, logging.Nop()).Publish(t.Context(), a))
+	require.NoError(t, New(s, "", logging.Nop()).Publish(t.Context(), a))
 	return got
 }
 
@@ -246,7 +246,7 @@ func TestPublish_ASurfaceThatFailsIsAnErrorAndLogsNothingPublished(t *testing.T)
 	logger, err := logging.New(logging.Config{Output: &out})
 	require.NoError(t, err)
 
-	err = New(s, logger).Publish(t.Context(), artifact())
+	err = New(s, "", logger).Publish(t.Context(), artifact())
 
 	assert.ErrorContains(t, err, "the terminal is gone")
 	assert.Empty(t, out.String())
@@ -259,7 +259,7 @@ func TestPublish_LogsWhatWasPublished(t *testing.T) {
 	logger, err := logging.New(logging.Config{Output: &out})
 	require.NoError(t, err)
 
-	require.NoError(t, New(s, logger).Publish(t.Context(), artifact()))
+	require.NoError(t, New(s, "", logger).Publish(t.Context(), artifact()))
 
 	var entry map[string]any
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
@@ -369,4 +369,18 @@ func TestPublish_SaysHowManyFilesARuleAloneLeftOut(t *testing.T) {
 
 	a.Plan.Excluded = append(a.Plan.Excluded, review.Exclusion{Hunk: review.Hunk{Path: "vendor/b.py"}, Reason: "excluded by the repository's rules", Unmarked: true})
 	assert.Contains(t, published(t, a).Summary, "\n2 of these were left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if they should be reviewed.\n")
+}
+
+func TestPublish_HandsTheSurfaceTheOperatorsTrailer(t *testing.T) {
+	s := surface.NewMockSurface(t)
+	var got surface.Publication
+	s.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, p surface.Publication) error {
+		got = p
+		return nil
+	})
+
+	require.NoError(t, New(s, "powered by GLM 5.3", logging.Nop()).Publish(t.Context(), artifact()))
+
+	assert.Equal(t, "powered by GLM 5.3", got.Trailer)
+	assert.NotContains(t, got.Summary, "powered by", "the operator's line is not the review's own")
 }

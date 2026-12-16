@@ -17,17 +17,20 @@ import (
 
 type Herald struct {
 	surface surface.Surface
+	trailer string
 	logger  *logging.Logger
 }
 
-func New(s surface.Surface, logger *logging.Logger) *Herald {
-	return &Herald{surface: s, logger: logger}
+func New(s surface.Surface, trailer string, logger *logging.Logger) *Herald {
+	return &Herald{surface: s, trailer: trailer, logger: logger}
 }
 
 func (h *Herald) Publish(ctx context.Context, artifact review.Artifact) error {
 	// TODO: ask the surface whether the change still stands before writing,
 	// once a surface publishes for a change that can move under a review.
-	if err := h.surface.Publish(ctx, compose(artifact)); err != nil {
+	publication := compose(artifact)
+	publication.Trailer = h.trailer
+	if err := h.surface.Publish(ctx, publication); err != nil {
 		return fmt.Errorf("herald: %w", err)
 	}
 	h.logger.WithContext(ctx).Info("review published", logging.Outcome(artifact.Verdict.Outcome))

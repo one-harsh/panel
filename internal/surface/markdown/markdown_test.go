@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -80,4 +81,17 @@ func TestDocument_TheDetailsFollowTheSummaryFoldedOrPlain(t *testing.T) {
 
 	assert.Equal(t, "# Approvable\n\n<details>\n<summary>Usage \\*per\\* persona</summary>\n\n| a |\n\n</details>\n", Document(publication, true))
 	assert.Equal(t, "# Approvable\n\n## Usage \\*per\\* persona\n\n| a |\n", Document(publication, false))
+}
+
+// The operator's line ends the review, after every thread, set apart small
+// where a Markdown reader sees it and in italics where nothing is smaller.
+func TestDocument_TheTrailerEndsTheReview(t *testing.T) {
+	publication := surface.Publication{
+		Summary: "# Approvable, with advisories",
+		Threads: []surface.Thread{{Severity: review.SeverityAdvisory, Anchor: review.Anchor{Kind: review.AnchorChange}, Body: "Z"}},
+		Trailer: "powered by [GraphN](https://graphn.ai)\x07",
+	}
+
+	assert.True(t, strings.HasSuffix(Document(publication, true), "Z\n\n<sub>powered by [GraphN](https://graphn.ai)\ufffd</sub>\n"))
+	assert.True(t, strings.HasSuffix(Document(publication, false), "Z\n\n*powered by [GraphN](https://graphn.ai)\ufffd*\n"))
 }
