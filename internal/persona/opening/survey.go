@@ -197,10 +197,14 @@ func place(blocks, hunks []review.Hunk) (map[int][]review.Hunk, error) {
 	return placed, nil
 }
 
+func lineless(hunk review.Hunk) bool {
+	return hunk.OldStart == 0 && hunk.OldLines == 0 && hunk.NewStart == 0 && hunk.NewLines == 0
+}
+
 func blockOf(hunk review.Hunk, blocks []review.Hunk, candidates []int) (int, bool) {
-	if hunk == (review.Hunk{Path: hunk.Path}) {
+	if lineless(hunk) {
 		for _, i := range candidates {
-			if blocks[i] == (review.Hunk{Path: hunk.Path}) {
+			if lineless(blocks[i]) {
 				return i, true
 			}
 		}
@@ -238,7 +242,7 @@ func numberedDiff(diff repository.Patch, numbers map[int]string, hidden func(str
 		case strings.HasPrefix(line, "diff --git ") && next < len(diff.Hunks):
 			block := diff.Hunks[next]
 			hide = hidden(block.Path)
-			if block == (review.Hunk{Path: block.Path}) {
+			if lineless(block) {
 				if !hide {
 					fmt.Fprintf(&b, "[%s]\n", numbers[next])
 				}

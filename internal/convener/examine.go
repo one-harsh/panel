@@ -203,10 +203,14 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 
 func (c *Convener) preparePartition(ctx context.Context, r *reviewing, partition review.Partition) (opening.Prepared, error) {
 	trees, gathered := r.trees, r.gathered
+	// Git sees a rename only when both its paths are asked for; given the new
+	// one alone, it shows a file added whole, which matches no planned hunk.
 	var paths []string
 	for _, hunk := range partition.Hunks {
-		if !slices.Contains(paths, hunk.Path) {
-			paths = append(paths, hunk.Path)
+		for _, path := range []string{hunk.Path, hunk.OldPath} {
+			if path != "" && !slices.Contains(paths, path) {
+				paths = append(paths, path)
+			}
 		}
 	}
 	full, err := c.reader.Diff(ctx, trees.MergeBase, trees.Head, paths, repository.DiffContext{Lines: tools.ContextLines})

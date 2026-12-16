@@ -326,13 +326,18 @@ func guidanceRisks(notApplied []review.RuleNotApplied) []review.RiskFlag {
 
 // A file a rule excludes is examined by no persona, so guidance for it would
 // only take room; one the change marks as generated is the Scout's to decide.
-// TODO: count a renamed file's old path too, once a hunk carries it: a file
-// moved out of a guided directory, or out of a never-skip path, escapes both.
+// A renamed file is guided from where it was too, so moving it out of a
+// directory does not take it out from under that directory's guidance.
 func examinable(hunks []review.Hunk, excluded []review.Exclusion) []string {
 	var paths []string
 	for _, hunk := range hunks {
-		if !slices.ContainsFunc(excluded, func(e review.Exclusion) bool { return e.Hunk.Path == hunk.Path }) && !slices.Contains(paths, hunk.Path) {
-			paths = append(paths, hunk.Path)
+		if slices.ContainsFunc(excluded, func(e review.Exclusion) bool { return e.Hunk.Path == hunk.Path }) {
+			continue
+		}
+		for _, path := range []string{hunk.Path, hunk.OldPath} {
+			if path != "" && !slices.Contains(paths, path) {
+				paths = append(paths, path)
+			}
 		}
 	}
 	return paths

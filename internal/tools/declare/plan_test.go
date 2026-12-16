@@ -39,13 +39,17 @@ func newPlanning(t *testing.T) (*Planning, *repository.MockReader) {
 }
 
 func newPlanningUnder(t *testing.T, applied rules.Rules) (*Planning, *repository.MockReader) {
+	return newPlanningOf(t, applied, editX, markedByNew)
+}
+
+func newPlanningOf(t *testing.T, applied rules.Rules, first review.Hunk, marked review.Exclusion) (*Planning, *repository.MockReader) {
 	reader := repository.NewMockReader(t)
 	return NewPlanning(reader, trees, map[string][]review.Hunk{
-		"h1": {editX, addW},
+		"h1": {first, addW},
 		"h2": {newB},
-		"h3": {newClient},
+		"h3": {marked.Hunk},
 		"h4": {editProto},
-	}, []review.Exclusion{trusted}, []review.Exclusion{markedByNew}, applied, logging.Nop()), reader
+	}, []review.Exclusion{trusted}, []review.Exclusion{marked}, applied, logging.Nop()), reader
 }
 
 func allLenses(skipping ...review.Lens) ([]review.Lens, []review.LensSkip) {
@@ -407,6 +411,32 @@ func TestSubmitPlan_AMarkedFileTheRulesNeverSkipALensOnIsReviewed(t *testing.T) 
 
 	require.NoError(t, err)
 	assert.Empty(t, planning.Planned().LeftOut)
+}
+
+// Moving a file out of a path its rules never skip a lens on does not take it
+// out from under that lens.
+func TestSubmitPlan_AFileMovedOutOfANeverSkipPathIsStillHeldToIt(t *testing.T) {
+	applied := rules.Rules{Lenses: builtIn, NeverSkip: []rules.NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{review.LensTests}}}}
+	moved := editX
+	moved.OldPath = "billing/a.py"
+	planning, reader := newPlanningOf(t, applied, moved, markedByNew)
+	expectFile(reader, "head", "lib/util.py", "a\nb\nc\n", nil)
+
+	_, err := submit(t, planning, validPlan())
+
+	assert.ErrorContains(t, err, "partition 1 skips tests, which the rules never skip on billing/a.py (\"billing/**\"): assign it")
+}
+
+func TestSubmitPlan_AMarkedFileMovedOutOfANeverSkipPathIsReviewed(t *testing.T) {
+	applied := rules.Rules{Lenses: builtIn, NeverSkip: []rules.NeverSkip{{Paths: []string{"secure/**"}, Lenses: []review.Lens{review.LensSecurity}}}}
+	moved := markedByNew
+	moved.Hunk.OldPath = "secure/x_pb2.py"
+	planning, reader := newPlanningOf(t, applied, editX, moved)
+	expectFile(reader, "head", "lib/util.py", "a\nb\nc\n", nil)
+
+	_, err := submit(t, planning, validPlan())
+
+	assert.ErrorContains(t, err, `x_pb2.py cannot be excluded, as the rules never skip security on its old path secure/x_pb2.py ("secure/**"): review it`)
 }
 
 func TestSubmitPlan_ALensNeverSkippedElsewhereMayBeSkippedHere(t *testing.T) {

@@ -298,8 +298,12 @@ func (p *Planning) generatedDecisions(decisions []generatedDecision, fail func(s
 		case "exclude":
 			// A change cannot take its own file out from under a lens the
 			// rules never skip on it by marking the file as generated.
-			if lens, pattern, forbidden := p.neverSkipped(path); forbidden {
-				fail("%s cannot be excluded, as the rules never skip %s on it (%s): review it", path, lens, rules.Quote(pattern))
+			if lens, on, pattern, forbidden := p.neverSkipped(path); forbidden {
+				where := "it"
+				if on != path {
+					where = "its old path " + on
+				}
+				fail("%s cannot be excluded, as the rules never skip %s on %s (%s): review it", path, lens, where, rules.Quote(pattern))
 				continue
 			}
 			source := tools.CleanPath(decision.Source)
@@ -321,10 +325,31 @@ func (p *Planning) generatedDecisions(decisions []generatedDecision, fail func(s
 	return excludedBy
 }
 
-func (p *Planning) neverSkipped(path string) (review.Lens, string, bool) {
+func (p *Planning) neverSkipped(path string) (lens review.Lens, on, pattern string, forbidden bool) {
+	hunk := review.Hunk{Path: path}
+	for _, exclusion := range p.marked {
+		if exclusion.Hunk.Path == path {
+			hunk = exclusion.Hunk
+			break
+		}
+	}
 	for _, lens := range p.rules.Lenses {
+		if on, pattern, forbidden := p.forbidsSkip(lens, hunk); forbidden {
+			return lens, on, pattern, true
+		}
+	}
+	return "", "", "", false
+}
+
+// A renamed file is held to the rules of both its paths, so moving it does
+// not take it out from under them.
+func (p *Planning) forbidsSkip(lens review.Lens, hunk review.Hunk) (path, pattern string, forbidden bool) {
+	for _, path := range []string{hunk.Path, hunk.OldPath} {
+		if path == "" {
+			continue
+		}
 		if pattern, forbidden := p.rules.ForbidsSkip(lens, path); forbidden {
-			return lens, pattern, true
+			return path, pattern, true
 		}
 	}
 	return "", "", false
@@ -357,8 +382,8 @@ func (p *Planning) assignedLenses(where string, partition submittedPartition, hu
 			fail("%s both assigns and skips %s", where, skip.Lens)
 		default:
 			for _, hunk := range hunks {
-				if pattern, forbidden := p.rules.ForbidsSkip(skip.Lens, hunk.Path); forbidden {
-					fail("%s skips %s, which the rules never skip on %s (%s): assign it", where, skip.Lens, hunk.Path, rules.Quote(pattern))
+				if path, pattern, forbidden := p.forbidsSkip(skip.Lens, hunk); forbidden {
+					fail("%s skips %s, which the rules never skip on %s (%s): assign it", where, skip.Lens, path, rules.Quote(pattern))
 					break
 				}
 			}

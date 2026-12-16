@@ -46,7 +46,7 @@ func PartitionDiff(full repository.Patch, hunks []review.Hunk) (repository.Patch
 			pending, inHeader, show = line, true, false
 			// A file that changed without a changed line is one block from
 			// its header on.
-			if block := full.Hunks[next]; block == (review.Hunk{Path: block.Path}) {
+			if block := full.Hunks[next]; lineless(block) {
 				_, show = placed[next]
 				if show {
 					b.WriteString(pending)

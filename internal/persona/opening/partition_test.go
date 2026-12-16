@@ -97,6 +97,17 @@ Binary files a/img.png and b/img.png differ
 	assert.Equal(t, []review.CodeRef{{Path: "c.py", StartLine: 1, EndLine: 3}}, kept.Old)
 }
 
+func TestPartitionDiff_KeepsAFileOnlyRenamed(t *testing.T) {
+	text := "diff --git a/auth/old.py b/new.py\nsimilarity index 100%\nrename from auth/old.py\nrename to new.py\n"
+	moved := review.Hunk{Path: "new.py", OldPath: "auth/old.py"}
+
+	kept, err := PartitionDiff(repository.Patch{Text: text, Hunks: []review.Hunk{moved}}, []review.Hunk{moved})
+
+	require.NoError(t, err)
+	assert.Equal(t, text, kept.Text)
+	assert.Equal(t, []review.Hunk{moved}, kept.Hunks)
+}
+
 func TestPartitionDiff_RefusesAHunkTheDiffDoesNotShow(t *testing.T) {
 	_, err := PartitionDiff(twoBlocksPatch(), []review.Hunk{{Path: "e.py", NewStart: 1, NewLines: 1}})
 

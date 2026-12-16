@@ -15,6 +15,7 @@ const (
 	oldHeader    = "--- "
 	newHeader    = "+++ "
 	hunkHeader   = "@@ "
+	renameFrom   = "rename from "
 	renameTo     = "rename to "
 	copyTo       = "copy to "
 	noNewlineTag = "\\"
@@ -23,7 +24,15 @@ const (
 type changedFile struct {
 	oldPath string
 	newPath string
+	renamed bool
 	hunks   int
+}
+
+func (f changedFile) renamedFrom() string {
+	if f.renamed {
+		return f.oldPath
+	}
+	return ""
 }
 
 func (f changedFile) path() string {
@@ -59,7 +68,7 @@ func parseDiff(diff string) (parsedDiff, error) {
 		// Nothing is silently lost: a file that changed without a changed
 		// line — a binary, a pure rename, a mode change — still yields a hunk,
 		// so every changed file is accounted for.
-		parsed.hunks = append(parsed.hunks, review.Hunk{Path: file.path()})
+		parsed.hunks = append(parsed.hunks, review.Hunk{Path: file.path(), OldPath: file.renamedFrom()})
 		return nil
 	}
 
@@ -100,6 +109,13 @@ func parseDiff(diff string) (parsedDiff, error) {
 		case file == nil:
 			continue
 
+		case strings.HasPrefix(line, renameFrom):
+			path, err := unquote(strings.TrimPrefix(line, renameFrom))
+			if err != nil {
+				return parsedDiff{}, err
+			}
+			file.oldPath, file.renamed = path, true
+
 		case strings.HasPrefix(line, renameTo), strings.HasPrefix(line, copyTo):
 			_, raw, _ := strings.Cut(line, " to ")
 			path, err := unquote(raw)
@@ -129,7 +145,7 @@ func parseDiff(diff string) (parsedDiff, error) {
 			if err != nil {
 				return parsedDiff{}, err
 			}
-			hunk.Path = file.path()
+			hunk.Path, hunk.OldPath = file.path(), file.renamedFrom()
 			parsed.hunks = append(parsed.hunks, hunk)
 			// A hunk's header spans every line it shows, unchanged ones
 			// included, and a renamed file's old lines are under its old path.

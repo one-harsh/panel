@@ -1,6 +1,7 @@
 package exclusion
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,13 +30,15 @@ type Found struct {
 }
 
 func Generated(ctx context.Context, reader repository.Reader, standing review.Standing, hunks []review.Hunk) (Found, error) {
-	var paths []string
+	// A renamed file carried its mark, before the change, under its old path.
+	var paths, earlier []string
 	for _, hunk := range hunks {
 		if !slices.Contains(paths, hunk.Path) {
 			paths = append(paths, hunk.Path)
+			earlier = append(earlier, cmp.Or(hunk.OldPath, hunk.Path))
 		}
 	}
-	before, err := reader.Attribute(ctx, standing.MergeBase, attribute, paths)
+	before, err := reader.Attribute(ctx, standing.MergeBase, attribute, earlier)
 	if err != nil {
 		return Found{}, err
 	}
@@ -46,8 +49,8 @@ func Generated(ctx context.Context, reader repository.Reader, standing review.St
 
 	reasons := map[string]string{}
 	trusted := map[string]bool{}
-	for _, path := range paths {
-		was, _, err := markAt(ctx, reader, standing.MergeBase, path, before)
+	for i, path := range paths {
+		was, _, err := markAt(ctx, reader, standing.MergeBase, earlier[i], before)
 		if err != nil {
 			return Found{}, err
 		}
