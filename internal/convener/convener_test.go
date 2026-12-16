@@ -118,7 +118,7 @@ func TestLeftOutRisks_FlagsEachFileFromTheRules(t *testing.T) {
 
 	assert.Equal(t, []review.RiskFlag{{
 		Source: review.RiskFromRules, Category: "left_out_as_generated",
-		Reason: "gen/x_pb2.py was left out of the review as generated from proto/x.proto, on the Scout's judgement",
+		Reason: "gen/x_pb2.py was left out of the review as generated from proto/x.proto, on the Scout's judgement; excluding its path in .panel.yaml leaves it out by rule",
 	}}, risks)
 	assert.Empty(t, leftOutRisks(nil))
 }
