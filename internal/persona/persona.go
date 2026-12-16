@@ -44,8 +44,6 @@ type Budget struct {
 	// reuse, and output. Reused input is left out, or every turn would be
 	// charged again for the whole conversation before it.
 	Tokens int
-	// Turns spent examining; the closing turns come after them.
-	Turns int
 	// When the persona stops examining; zero for no limit. It is checked
 	// before each turn, as tokens are, so the closing turns come after it.
 	Until time.Time
@@ -83,7 +81,7 @@ type Pool interface {
 }
 
 type Grant struct {
-	Tokens, Turns int
+	Tokens int
 }
 
 func (a Assignment) check() error {
@@ -96,7 +94,7 @@ func (a Assignment) check() error {
 		return errors.New("persona: an assignment carries its charter")
 	case strings.TrimSpace(a.Task) == "":
 		return errors.New("persona: an assignment carries its task")
-	case a.MaxOutputTokens <= 0 || a.Budget.Tokens <= 0 || a.Budget.Turns <= 0:
+	case a.MaxOutputTokens <= 0 || a.Budget.Tokens <= 0:
 		return errors.New("persona: an assignment's output limit and budget must be greater than zero")
 	case a.Pool != nil && a.KeepAlive <= 0:
 		return errors.New("persona: an assignment that may wait for more budget keeps what was stored for it alive")
@@ -285,19 +283,18 @@ func (r *run) wait(ctx context.Context) (bool, error) {
 }
 
 // A grant first pays what the last turn charged past the allowance, then
-// backfills it, joined by whatever the allowance still had when its turns
-// ran out. Only what is left to spend is announced.
+// backfills it. Only what is left to spend is announced.
 func (r *run) settle(grant Grant) bool {
 	tokens := grant.Tokens + r.allowance.left()
-	r.log.Info("persona given more budget", logging.Granted(grant.Tokens, grant.Turns)...)
+	r.log.Info("persona given more budget", logging.Granted(grant.Tokens))
 	if tokens <= 0 {
 		r.allowance.budget.Tokens += grant.Tokens
 		return false
 	}
-	r.allowance = newAllowance(Budget{Tokens: tokens, Turns: grant.Turns, Until: r.assignment.Budget.Until}, r.runner.now())
+	r.allowance = newAllowance(Budget{Tokens: tokens, Until: r.assignment.Budget.Until}, r.runner.now())
 	// Personas share inputs, never reasoning: the notice says how much was
 	// given, never whose it was, so none learns another's progress.
-	r.talk.say(fmt.Sprintf("You have been given about %d more tokens and %d more turns.", tokens, grant.Turns))
+	r.talk.say(fmt.Sprintf("You have been given about %d more tokens.", tokens))
 	return true
 }
 

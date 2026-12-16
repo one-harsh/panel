@@ -58,7 +58,7 @@ func TestCompose_ASynthesizerThatDoesNotFinishLeavesTheFindingsUnmerged(t *testi
 	require.Len(t, r.used, 1)
 	assert.Equal(t, "synthesizer", r.used[0].persona)
 	assert.Equal(t, `<assignment role="synthesizer"/>`, given.Task)
-	assert.Equal(t, persona.Budget{Tokens: 44_000, Turns: synthesizerTurns, Until: fixed.Add(time.Minute)}, given.Budget)
+	assert.Equal(t, persona.Budget{Tokens: 44_000, Until: fixed.Add(time.Minute)}, given.Budget)
 	assert.Equal(t, 9_600, given.MaxOutputTokens)
 }
 
@@ -91,7 +91,7 @@ func TestCompose_TheSynthesizersReplyAndBudgetGrowWithTheFindings(t *testing.T) 
 			err := c.compose(t.Context(), r)
 
 			require.NoError(t, err)
-			assert.Equal(t, persona.Budget{Tokens: tc.budget, Turns: synthesizerTurns}, given.Budget)
+			assert.Equal(t, persona.Budget{Tokens: tc.budget}, given.Budget)
 			assert.Equal(t, tc.reply, given.MaxOutputTokens)
 		})
 	}

@@ -30,7 +30,6 @@ const (
 	KeyTurn             = "turn"
 	KeyProblems         = "problems"
 	KeyGrantedTokens    = "granted_tokens"
-	KeyGrantedTurns     = "granted_turns"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -89,11 +88,8 @@ func Tokens(input, cached, cacheWrite, output int) []Field {
 	}
 }
 
-func Granted(tokens, turns int) []Field {
-	return []Field{
-		contextlogging.IntField(KeyGrantedTokens, tokens),
-		contextlogging.IntField(KeyGrantedTurns, turns),
-	}
+func Granted(tokens int) Field {
+	return contextlogging.IntField(KeyGrantedTokens, tokens)
 }
 
 func Tool(name string) Field {

@@ -97,7 +97,7 @@ func TestConformance_TheSynthesizerMergesOnlyTheSameIssue(t *testing.T) {
 		Opening:         synthesized.Opening(),
 		Task:            synthesized.Assignment(),
 		MaxOutputTokens: 11_200,
-		Budget:          persona.Budget{Tokens: 48_000, Turns: 4},
+		Budget:          persona.Budget{Tokens: 48_000},
 	}, synthesizer.Box)
 	require.NoError(t, err)
 	require.NoError(t, transcript.Close())

@@ -128,7 +128,7 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 		Opening:         surveyed.Opening(),
 		Task:            surveyed.Assignment(),
 		MaxOutputTokens: 16_000,
-		Budget:          persona.Budget{Tokens: 200_000, Turns: 16},
+		Budget:          persona.Budget{Tokens: 200_000},
 	}, scout.Box)
 	require.NoError(t, err)
 	require.NoError(t, transcript.Close())

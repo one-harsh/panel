@@ -185,7 +185,7 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 		Task:            task,
 		MaxOutputTokens: lensOutputTokens,
 		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: share, Turns: lensTurns, Until: until},
+		Budget:          persona.Budget{Tokens: share, Until: until},
 		Answered:        answered,
 	}, specialist.Box)
 	if err != nil {

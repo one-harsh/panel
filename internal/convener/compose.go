@@ -43,7 +43,7 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		Task:            synthesized.Assignment(),
 		MaxOutputTokens: min(synthesizerOutputTokens+synthesizerOutputPerFinding*len(findings), synthesizerOutputCeiling),
 		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Turns: synthesizerTurns, Until: r.until.synthesis},
+		Budget:          persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Until: r.until.synthesis},
 	}, synthesizer.Box)
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
