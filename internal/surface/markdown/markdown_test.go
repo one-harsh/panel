@@ -72,3 +72,12 @@ func TestPublish_AWriterThatFailsIsAnError(t *testing.T) {
 
 	assert.ErrorIs(t, New(closed).Publish(t.Context(), publication), os.ErrClosed)
 }
+
+// The details follow the summary, folded away where a Markdown reader can open
+// them, and laid out plainly where nothing folds.
+func TestDocument_TheDetailsFollowTheSummaryFoldedOrPlain(t *testing.T) {
+	publication := surface.Publication{Summary: "# Approvable", Details: surface.Section{Title: "Usage *per* persona", Body: "| a |"}}
+
+	assert.Equal(t, "# Approvable\n\n<details>\n<summary>Usage \\*per\\* persona</summary>\n\n| a |\n\n</details>\n", Document(publication, true))
+	assert.Equal(t, "# Approvable\n\n## Usage \\*per\\* persona\n\n| a |\n", Document(publication, false))
+}

@@ -71,11 +71,14 @@ type Model struct {
 
 // Per million tokens, in whatever currency the operator pays in.
 type Prices struct {
-	Fresh  float64 `yaml:"fresh"`
-	Stored float64 `yaml:"stored"`
-	Reused float64 `yaml:"reused"`
-	Output float64 `yaml:"output"`
+	Fresh    float64 `yaml:"fresh"`
+	Stored   float64 `yaml:"stored"`
+	Reused   float64 `yaml:"reused"`
+	Output   float64 `yaml:"output"`
+	Currency string  `yaml:"currency"`
 }
+
+const DefaultCurrency = "$"
 
 type Budget struct {
 	TokenCap int `yaml:"token_cap"`
@@ -129,10 +132,14 @@ func Load(path string, source Source) (Settings, error) {
 	}
 
 	// A missing or malformed setting fails here, so nothing downstream guards
-	// against a setting that was never given. A provider's cache lifetime is
-	// the one default: it is the endpoint's, and most keep a store 5 minutes.
+	// against a setting that was never given. Two have defaults: a provider's
+	// cache lifetime, as most endpoints keep a store 5 minutes, and the
+	// currency prices are in.
 	if err := check(loaded); err != nil {
 		return Settings{}, fmt.Errorf("settings %s: %w", path, err)
+	}
+	if prices := loaded.Model.Prices; prices != nil && prices.Currency == "" {
+		prices.Currency = DefaultCurrency
 	}
 	for name, provider := range loaded.Providers {
 		if provider.CacheLifetime == 0 {

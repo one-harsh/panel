@@ -99,7 +99,7 @@ func TestPublish_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 			"- A finding was set aside, as it cited code that was not read: “Y is unused\\.”\n- The Synthesizer did not finish",
 		"## Left out\n\n- `gen/x_pb2.py`: generated: protoc\n\n",
 		"## Rules not applied\n\n- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n\n",
-		"Reviewed in 28 seconds, using 101 tokens (49% of input read from the cache), at a cost not known.",
+		"Reviewed in 28 seconds, reading 61 tokens (49% from the cache) and writing 40, at a cost not known.",
 	} {
 		next := strings.Index(summary, part)
 		require.Greater(t, next, at, part)
@@ -112,9 +112,10 @@ func TestPublish_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 func TestPublish_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
 	a := artifact()
 	a.Usage = a.Usage[:1]
+	a.Currency = "$"
 	a.FinishedAt = started.Add(7*time.Minute + 12*time.Second)
 
-	assert.True(t, strings.HasSuffix(published(t, a).Summary, "Reviewed in 7.2 minutes, using 100 tokens (50% of input read from the cache), at an estimated cost of 0.01."))
+	assert.True(t, strings.HasSuffix(published(t, a).Summary, "Reviewed in 7.2 minutes, reading 60 tokens (50% from the cache) and writing 40, at an estimated cost of $0.01."))
 }
 
 func TestPublish_GivesEachPersonasUsageForAReaderWhoWantsIt(t *testing.T) {
@@ -126,10 +127,7 @@ func TestPublish_GivesEachPersonasUsageForAReaderWhoWantsIt(t *testing.T) {
 		"| security · p2 | 1 | 0 | 0 | 0 | not known | 0 seconds |", details.Body)
 }
 
-func TestCompact(t *testing.T) {
-	for tokens, want := range map[int]string{999: "999", 13_621: "14k", 1_234_567: "1.23M"} {
-		assert.Equal(t, want, compact(tokens))
-	}
+func TestGrouped(t *testing.T) {
 	assert.Equal(t, "1,234,567", grouped(1_234_567))
 	assert.Equal(t, "999", grouped(999))
 }
@@ -338,4 +336,26 @@ func TestPublish_FilesLeftOutForOneReasonAreSaidOnce(t *testing.T) {
 	assert.Contains(t, publication.Summary, "## Rules not applied\n\n"+
 		"- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n"+
 		"- `api/REVIEW.md` and 2 more ask for `its guidance`: Not followed from 1 directory deep, as the guidance for this change holds 34 KiB and a review follows at most 20 KiB; shorten it.\n\n")
+}
+
+func TestPublish_AReviewWithNoUsageHasNoTable(t *testing.T) {
+	a := artifact()
+	a.Usage = nil
+
+	assert.Equal(t, surface.Section{}, published(t, a).Details)
+}
+
+func TestMoney(t *testing.T) {
+	assert.Equal(t, "$2.04", money(2.04, 2, "$"))
+	assert.Equal(t, "€2.040", money(2.04, 3, "€"))
+	assert.Equal(t, "2.04 EUR", money(2.04, 2, "EUR"))
+	assert.Equal(t, "2.04", money(2.04, 2, ""), "an artifact from before currencies were recorded")
+}
+
+func TestCompact_RoundsToTheNearestThousandAndShowsMillionsFromWhatWouldRoundTo1000k(t *testing.T) {
+	for tokens, want := range map[int]string{
+		999: "999", 1_000: "1k", 13_621: "14k", 999_499: "999k", 999_500: "1.00M", 1_234_567: "1.23M",
+	} {
+		assert.Equal(t, want, compact(tokens), tokens)
+	}
 }

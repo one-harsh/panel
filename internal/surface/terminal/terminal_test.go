@@ -110,3 +110,14 @@ func TestPublish_EscapedStructureReadsWithoutBackslashes(t *testing.T) {
 
 	assert.Contains(t, out.String(), "Fine. # not a heading [x](y) <b> a_b *c* `d` {e} f|g !h +i -j")
 }
+
+func TestPublish_LaysOutTheDetailsPlainly(t *testing.T) {
+	var out bytes.Buffer
+	publication := surface.Publication{Summary: "# Approvable", Details: surface.Section{Title: "Usage per persona", Body: "| Persona | Cost |\n|---|---:|\n| Scout | $0.059 |"}}
+
+	require.NoError(t, New(&out, false).Publish(t.Context(), publication))
+
+	assert.Contains(t, out.String(), "Usage per persona")
+	assert.Contains(t, out.String(), "$0.059")
+	assert.NotContains(t, out.String(), "<details>")
+}

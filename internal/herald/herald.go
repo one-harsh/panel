@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -66,7 +67,7 @@ func compose(artifact review.Artifact) surface.Publication {
 	listNotApplied(&b, artifact.RulesNotApplied)
 	listUsage(&b, artifact)
 
-	publication := surface.Publication{Summary: strings.TrimSpace(b.String()), Details: usagePerPersona(artifact.Usage)}
+	publication := surface.Publication{Summary: strings.TrimSpace(b.String()), Details: usagePerPersona(artifact.Usage, artifact.Currency)}
 	for _, finding := range findings {
 		publication.Threads = append(publication.Threads, surface.Thread{Finding: finding.ID, Severity: finding.Severity, Anchor: finding.Anchor, Body: thread(finding)})
 	}
@@ -297,34 +298,31 @@ func listNotApplied(b *strings.Builder, notApplied []review.RuleNotApplied) {
 }
 
 func listUsage(b *strings.Builder, artifact review.Artifact) {
-	took := artifact.FinishedAt.Sub(artifact.StartedAt)
 	cost, priced := 0.0, len(artifact.Usage) > 0
-	input, cached, output := 0, 0, 0
+	read, cached, written := 0, 0, 0
 	for _, used := range artifact.Usage {
-		input += used.InputTokens + used.CacheWriteTokens + used.CachedTokens
+		read += used.InputTokens + used.CacheWriteTokens + used.CachedTokens
 		cached += used.CachedTokens
-		output += used.OutputTokens
+		written += used.OutputTokens
 		if used.EstimatedCost == nil {
 			priced = false
 			continue
 		}
 		cost += *used.EstimatedCost
 	}
-	fmt.Fprintf(b, "Reviewed in %s", duration(took))
-	if input+output > 0 {
-		fmt.Fprintf(b, ", using %s tokens", compact(input+output))
-		if input > 0 {
-			fmt.Fprintf(b, " (%d%% of input read from the cache)", cached*100/input)
-		}
+
+	fmt.Fprintf(b, "Reviewed in %s", duration(artifact.FinishedAt.Sub(artifact.StartedAt)))
+	if read > 0 {
+		fmt.Fprintf(b, ", reading %s tokens (%d%% from the cache) and writing %s", compact(read), cached*100/read, compact(written))
 	}
-	if !priced {
+	if priced {
+		fmt.Fprintf(b, ", at an estimated cost of %s.\n", money(cost, 2, artifact.Currency))
+	} else {
 		b.WriteString(", at a cost not known.\n")
-		return
 	}
-	fmt.Fprintf(b, ", at an estimated cost of %.2f.\n", cost)
 }
 
-func usagePerPersona(usage []review.PersonaUsage) surface.Section {
+func usagePerPersona(usage []review.PersonaUsage, currency string) surface.Section {
 	if len(usage) == 0 {
 		return surface.Section{}
 	}
@@ -333,7 +331,7 @@ func usagePerPersona(usage []review.PersonaUsage) surface.Section {
 	for _, used := range usage {
 		cost := "not known"
 		if used.EstimatedCost != nil {
-			cost = fmt.Sprintf("%.3f", *used.EstimatedCost)
+			cost = money(*used.EstimatedCost, 3, currency)
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", personaOf(used),
 			grouped(used.InputTokens), grouped(used.CacheWriteTokens), grouped(used.CachedTokens), grouped(used.OutputTokens),
@@ -349,9 +347,23 @@ func personaOf(used review.PersonaUsage) string {
 	return capitalized(used.Persona)
 }
 
+func money(amount float64, decimals int, currency string) string {
+	number := strconv.FormatFloat(amount, 'f', decimals, 64)
+	switch first, _ := utf8.DecodeRuneInString(currency); {
+	case currency == "":
+		return number
+	case unicode.IsLetter(first):
+		return number + " " + currency
+	default:
+		return currency + number
+	}
+}
+
+// Rounded to the nearest thousand, and shown in millions from the first count
+// that would round to 1000k.
 func compact(tokens int) string {
 	switch {
-	case tokens >= 1_000_000:
+	case tokens >= 999_500:
 		return fmt.Sprintf("%.2fM", float64(tokens)/1e6)
 	case tokens >= 1_000:
 		return fmt.Sprintf("%.0fk", float64(tokens)/1e3)

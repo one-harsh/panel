@@ -37,9 +37,9 @@ func Document(publication surface.Publication, collapsed bool) string {
 	b.WriteString(publication.Summary)
 	if details := publication.Details; details.Body != "" {
 		if collapsed {
-			fmt.Fprintf(&b, "\n\n<details>\n<summary>%s</summary>\n\n%s\n\n</details>", details.Title, details.Body)
+			fmt.Fprintf(&b, "\n\n<details>\n<summary>%s</summary>\n\n%s\n\n</details>", surface.Inline(details.Title), details.Body)
 		} else {
-			fmt.Fprintf(&b, "\n\n## %s\n\n%s", details.Title, details.Body)
+			fmt.Fprintf(&b, "\n\n## %s\n\n%s", surface.Inline(details.Title), details.Body)
 		}
 	}
 	// In one document, what blocks is never found among the advisories.
