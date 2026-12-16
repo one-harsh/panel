@@ -65,4 +65,5 @@ func TestCommand_RenamedFilesAreExaminedUnderTheRulesOfWhereTheyWere(t *testing.
 		opening.WriteString(segment.Text)
 	}
 	assert.Contains(t, opening.String(), "Check every session is expired on logout.", "auth/REVIEW.md still guides the file moved out of auth/")
+	assert.Contains(t, opening.String(), "rename from auth/session.py", "the file only moved reaches the lens")
 }

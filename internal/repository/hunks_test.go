@@ -223,6 +223,15 @@ func TestParseHunks_ARenamedFileKeepsItsOldPath(t *testing.T) {
 		"+++ /dev/null",
 		"@@ -1 +0,0 @@",
 		"-x",
+		"diff --git a/src.go b/dup.go",
+		"similarity index 90%",
+		"copy from src.go",
+		"copy to dup.go",
+		"--- a/src.go",
+		"+++ b/dup.go",
+		"@@ -1 +1 @@",
+		"-x",
+		"+y",
 	))
 
 	require.NoError(t, err)
@@ -230,7 +239,8 @@ func TestParseHunks_ARenamedFileKeepsItsOldPath(t *testing.T) {
 		{Path: "after.go", OldPath: "auth/before.go"},
 		{Path: "added.go", NewStart: 1, NewLines: 1},
 		{Path: "gone.go", OldStart: 1, OldLines: 1},
-	}, hunks, "only a rename has an old path of its own")
+		{Path: "dup.go", OldStart: 1, OldLines: 1, NewStart: 1, NewLines: 1},
+	}, hunks, "only what git says was renamed has an old path of its own")
 }
 
 func TestParseHunks_AHeaderItCannotReadIsAnError(t *testing.T) {

@@ -24,11 +24,12 @@ const (
 type changedFile struct {
 	oldPath string
 	newPath string
+	renamed bool
 	hunks   int
 }
 
 func (f changedFile) renamedFrom() string {
-	if f.oldPath != "" && f.newPath != "" && f.oldPath != f.newPath {
+	if f.renamed {
 		return f.oldPath
 	}
 	return ""
@@ -113,7 +114,7 @@ func parseDiff(diff string) (parsedDiff, error) {
 			if err != nil {
 				return parsedDiff{}, err
 			}
-			file.oldPath = path
+			file.oldPath, file.renamed = path, true
 
 		case strings.HasPrefix(line, renameTo), strings.HasPrefix(line, copyTo):
 			_, raw, _ := strings.Cut(line, " to ")
