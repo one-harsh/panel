@@ -15,6 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules/settings"
 )
 
 // A runner whose personas each end without finishing, recording what each
@@ -40,16 +41,20 @@ func recording(t *testing.T, during func(persona.Assignment)) (*MockRunner, func
 	}
 }
 
+// Lenses share what the Synthesizer's share and the closing reserve, 5% of
+// the cap, leave; each may wait on the review's pool for more.
 func TestExamine_EachLensIsGivenItsShareOfWhatIsLeft(t *testing.T) {
 	for name, tc := range map[string]struct {
-		left, share int
+		tokenCap, share int
 	}{
-		"plenty":      {1_000_000, lensTokens},
-		"not so much": {30_000, 10_000},
+		"plenty": {1_040_000, lensTokens},
+		// 70,000 less the Synthesizer's 40,000 and 3,500 held for closing,
+		// over three lenses.
+		"not so much": {70_000, 8_833},
 	} {
 		t.Run(name, func(t *testing.T) {
 			runner, given := recording(t, nil)
-			c := newConvener(t, runner, newReader(t, files(), changePatch()), tc.left+synthesizerTokens)
+			c := newConvener(t, runner, newReader(t, files(), changePatch()), tc.tokenCap)
 
 			r := afterPlan(partitionPlan(), time.Time{})
 			err := c.examine(t.Context(), r)
@@ -61,6 +66,8 @@ func TestExamine_EachLensIsGivenItsShareOfWhatIsLeft(t *testing.T) {
 				assert.Equal(t, "some-model", a.Model)
 				assert.Equal(t, "medium", a.Effort)
 				assert.Equal(t, persona.Budget{Tokens: tc.share}, a.Budget)
+				assert.NotNil(t, a.Pool)
+				assert.Equal(t, settings.DefaultCacheLifetime-settings.KeepAliveMargin, a.KeepAlive)
 			}
 		})
 	}
@@ -68,7 +75,7 @@ func TestExamine_EachLensIsGivenItsShareOfWhatIsLeft(t *testing.T) {
 
 func TestExamine_TheLensesShareWhatTheScoutLeftOfTheCap(t *testing.T) {
 	runner, given := recording(t, nil)
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), synthesizerTokens+30_000+90_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 160_000)
 	r := afterPlan(partitionPlan(), time.Time{})
 	r.used = []spent{{persona: "scout", result: persona.Result{Usage: inference.Usage{InputTokens: 20_000, CachedTokens: 50_000, CacheWriteTokens: 4_000, OutputTokens: 6_000}}}}
 
@@ -77,7 +84,7 @@ func TestExamine_TheLensesShareWhatTheScoutLeftOfTheCap(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, given(), 3)
 	for _, a := range given() {
-		assert.Equal(t, 30_000, a.Budget.Tokens, "90,000 left past the Scout's 30,000, over three lenses; what it reused is not charged")
+		assert.Equal(t, 27_333, a.Budget.Tokens, "160,000 less the Synthesizer's 40,000, the 8,000 held for closing and the Scout's 30,000, over three lenses; what it reused is not charged")
 	}
 }
 

@@ -124,6 +124,7 @@ providers:
     api: messages
     base_url: <optional; the endpoint's address>
     credential_env: <the environment variable that holds the credential>
+    cache_lifetime: <optional; how long the endpoint keeps what it stored for reuse, such as 1h>
 model:
   name: <the model every persona uses>
   provider: <one of the names above>
@@ -144,9 +145,9 @@ rules:
 
 `api` names the wire protocol an endpoint speaks, not a vendor. `messages` is the only one Panel speaks so far.
 
-The credential itself is never written in the file. There are no defaults: a missing or malformed setting is an error.
+The credential itself is never written in the file. A missing or malformed setting is an error.
 
-Besides each provider's `base_url`, five settings are optional. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone. Without `rules`, every lens examines every change and no repository may turn one off. Without `time_limit`, a review takes as long as it takes. With it, the reviewers stop examining a few minutes before the limit, leaving room to declare what they found and for the summary; a review that runs out of time ends incomplete and still publishes, unless the Scout itself runs out before it plans, which still fails the review for now. Set it below any limit the review runs under, such as a CI job's.
+Besides each provider's `base_url`, six settings are optional. Without `cache_lifetime`, Panel takes the provider to keep what it stored for 5 minutes. A lens that runs out of budget waits for what finished lenses leave, and refreshes what was stored for it a minute before it would expire, so a lifetime of a minute or less is refused. Without `prices`, a review's costs are recorded as unknown rather than as zero. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone. Without `rules`, every lens examines every change and no repository may turn one off. Without `time_limit`, a review takes as long as it takes. With it, the reviewers stop examining a few minutes before the limit, leaving room to declare what they found and for the summary; a review that runs out of time ends incomplete and still publishes, unless the Scout itself runs out before it plans, which still fails the review for now. Set it below any limit the review runs under, such as a CI job's.
 
 The lenses are `correctness`, `security`, `intent_and_scope` and `tests`. A lens the operator does not release is mandatory: a repository's rules cannot turn it off. Paths are patterns anchored at the repository's root. Within a directory, a segment matches as a glob does, with `*`, `?` and character classes, and `**` matches across any number of directories, so `app/**` is everything under `app/` and `**/*.sql` is every SQL file. A pattern cannot be negated with a leading `!`, and a backslash escapes nothing, so one is refused.
 

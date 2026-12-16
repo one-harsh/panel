@@ -48,9 +48,14 @@ type Provider struct {
 	API     string `yaml:"api"`
 	BaseURL string `yaml:"base_url"`
 	// The credential is never written in the settings file, only where to find it.
-	CredentialEnv string `yaml:"credential_env"`
-	Credential    Secret `yaml:"-" json:"-"`
+	CredentialEnv string        `yaml:"credential_env"`
+	Credential    Secret        `yaml:"-" json:"-"`
+	CacheLifetime time.Duration `yaml:"cache_lifetime"`
 }
+
+const DefaultCacheLifetime = 5 * time.Minute
+
+const KeepAliveMargin = time.Minute
 
 type Model struct {
 	Name     string `yaml:"name"`
@@ -123,10 +128,17 @@ func Load(path string, source Source) (Settings, error) {
 		return Settings{}, fmt.Errorf("settings %s: the file holds more than one document", path)
 	}
 
-	// There are no defaults: a missing or malformed setting fails here, so
-	// nothing downstream guards against a setting that was never given.
+	// A missing or malformed setting fails here, so nothing downstream guards
+	// against a setting that was never given. A provider's cache lifetime is
+	// the one default: it is the endpoint's, and most keep a store 5 minutes.
 	if err := check(loaded); err != nil {
 		return Settings{}, fmt.Errorf("settings %s: %w", path, err)
+	}
+	for name, provider := range loaded.Providers {
+		if provider.CacheLifetime == 0 {
+			provider.CacheLifetime = DefaultCacheLifetime
+			loaded.Providers[name] = provider
+		}
 	}
 
 	// Only the provider the model runs on has to be reachable: a provider
@@ -195,6 +207,9 @@ func checkProvider(provider Provider) error {
 	}
 	if provider.CredentialEnv == "" {
 		return errors.New("credential_env is required")
+	}
+	if provider.CacheLifetime != 0 && provider.CacheLifetime <= KeepAliveMargin {
+		return fmt.Errorf("cache_lifetime must be longer than %s: a waiting persona refreshes what was stored for it %s before it expires", KeepAliveMargin, KeepAliveMargin)
 	}
 	if provider.BaseURL != "" {
 		base, err := url.Parse(provider.BaseURL)
