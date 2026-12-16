@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Panel">
+  <title>Panel</title>
+  <path fill="none" stroke="#1f2328" stroke-width="8"
+        d="M9.35 44.99A23 23 0 0 1 12.29 29.15M15.18 25.31A23 23 0 0 1 29.60 18.13M34.40 18.13A23 23 0 0 1 48.82 25.31M51.71 29.15A23 23 0 0 1 54.65 44.99"/>
+  <circle cx="32" cy="41" r="9" fill="#0f766e"/>
+</svg>
