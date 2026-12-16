@@ -27,12 +27,13 @@ var (
 )
 
 func TestCompose_WithNoFindingsTheSynthesizerIsNotRun(t *testing.T) {
-	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000)
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000+synthesizerTokens)
 
-	got, err := c.compose(t.Context(), change, partitionPlan(), nil, 500_000, time.Time{})
+	r := afterExamining(nil, time.Time{})
+	err := c.compose(t.Context(), r)
 
 	require.NoError(t, err)
-	assert.Equal(t, composed{}, got)
+	assert.Equal(t, afterExamining(nil, time.Time{}), r)
 }
 
 func TestCompose_ASynthesizerThatDoesNotFinishLeavesTheFindingsUnmerged(t *testing.T) {
@@ -43,18 +44,19 @@ func TestCompose_ASynthesizerThatDoesNotFinishLeavesTheFindingsUnmerged(t *testi
 			given = a
 			return persona.Result{Shortfall: "its model refused to continue"}, nil
 		}).Once()
-	c := newConvener(t, runner, repository.NewMockReader(t), 500_000)
+	c := newConvener(t, runner, repository.NewMockReader(t), 500_000+synthesizerTokens)
 	findings := []review.Finding{advisory, blocking}
 
-	got, err := c.compose(t.Context(), change, partitionPlan(), findings, 500_000, fixed.Add(time.Minute))
+	r := afterExamining(findings, fixed.Add(time.Minute))
+	err := c.compose(t.Context(), r)
 
 	require.NoError(t, err)
 	assert.Equal(t, "medium", given.Effort)
-	assert.Equal(t, findings, got.findings)
-	assert.Empty(t, got.summary)
-	assert.Equal(t, []review.Shortfall{{Reason: "the Synthesizer did not finish, so the findings are not merged: its model refused to continue"}}, got.shortfalls)
-	require.Len(t, got.usage, 1)
-	assert.Equal(t, "synthesizer", got.usage[0].persona)
+	assert.Equal(t, findings, r.findings)
+	assert.Empty(t, r.summary)
+	assert.Equal(t, []review.Shortfall{{Reason: "the Synthesizer did not finish, so the findings are not merged: its model refused to continue"}}, r.shortfalls)
+	require.Len(t, r.used, 1)
+	assert.Equal(t, "synthesizer", r.used[0].persona)
 	assert.Equal(t, `<assignment role="synthesizer"/>`, given.Task)
 	assert.Equal(t, persona.Budget{Tokens: 44_000, Turns: synthesizerTurns, Until: fixed.Add(time.Minute)}, given.Budget)
 	assert.Equal(t, 9_600, given.MaxOutputTokens)
@@ -78,14 +80,15 @@ func TestCompose_TheSynthesizersReplyAndBudgetGrowWithTheFindings(t *testing.T) 
 					given = a
 					return persona.Result{Shortfall: "its model refused to continue"}, nil
 				}).Once()
-			c := newConvener(t, runner, repository.NewMockReader(t), 500_000)
+			c := newConvener(t, runner, repository.NewMockReader(t), tc.spare+synthesizerTokens)
 			findings := make([]review.Finding, tc.findings)
 			for i := range findings {
 				findings[i] = advisory
 				findings[i].ID = review.FindingID(fmt.Sprintf("p1-correctness-%d", i+1))
 			}
 
-			_, err := c.compose(t.Context(), change, partitionPlan(), findings, tc.spare, time.Time{})
+			r := afterExamining(findings, time.Time{})
+			err := c.compose(t.Context(), r)
 
 			require.NoError(t, err)
 			assert.Equal(t, persona.Budget{Tokens: tc.budget, Turns: synthesizerTurns}, given.Budget)
@@ -97,9 +100,10 @@ func TestCompose_TheSynthesizersReplyAndBudgetGrowWithTheFindings(t *testing.T) 
 func TestCompose_ASynthesizerThatCannotRunIsAnError(t *testing.T) {
 	runner := NewMockRunner(t)
 	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{}, context.Canceled).Once()
-	c := newConvener(t, runner, repository.NewMockReader(t), 500_000)
+	c := newConvener(t, runner, repository.NewMockReader(t), 500_000+synthesizerTokens)
 
-	_, err := c.compose(t.Context(), change, partitionPlan(), []review.Finding{advisory}, 500_000, time.Time{})
+	r := afterExamining([]review.Finding{advisory}, time.Time{})
+	err := c.compose(t.Context(), r)
 
 	assert.ErrorIs(t, err, context.Canceled)
 }

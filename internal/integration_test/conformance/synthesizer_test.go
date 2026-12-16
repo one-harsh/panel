@@ -10,9 +10,9 @@ import (
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/persona/charter"
+	"github.com/one-harsh/panel/internal/persona/kit"
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/review"
-	"github.com/one-harsh/panel/internal/tools/kit"
 )
 
 // A Synthesizer merges two lenses' reports of one missing check, and leaves

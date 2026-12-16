@@ -83,17 +83,21 @@ func (f *fixture) finishes() {
 func (f *fixture) replies(responses ...inference.Response) {
 	for _, response := range responses {
 		f.provider.EXPECT().Complete(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, request inference.Request) (inference.Response, error) {
-			kept := request
-			kept.Messages = slices.Clone(request.Messages)
-			for i := range kept.Messages {
-				kept.Messages[i].Content = slices.Clone(kept.Messages[i].Content)
-			}
-			f.mu.Lock()
-			f.requests = append(f.requests, kept)
-			f.mu.Unlock()
+			f.keep(request)
 			return response, nil
 		}).Once()
 	}
+}
+
+func (f *fixture) keep(request inference.Request) {
+	kept := request
+	kept.Messages = slices.Clone(request.Messages)
+	for i := range kept.Messages {
+		kept.Messages[i].Content = slices.Clone(kept.Messages[i].Content)
+	}
+	f.mu.Lock()
+	f.requests = append(f.requests, kept)
+	f.mu.Unlock()
 }
 
 func (f *fixture) run(t *testing.T, a Assignment, transcript Transcript) Result {
@@ -500,6 +504,10 @@ func TestRun_RefusesAnAssignmentItCannotStart(t *testing.T) {
 		"no output":     func(a *Assignment) { a.MaxOutputTokens = 0 },
 		"no tokens":     func(a *Assignment) { a.Budget.Tokens = 0 },
 		"no turns left": func(a *Assignment) { a.Budget.Turns = 0 },
+		"a pool but nothing kept alive": func(a *Assignment) {
+			a.Pool = NewMockPool(t)
+			a.KeepAlive = 0
+		},
 	}
 	for name, breaks := range broken {
 		t.Run(name, func(t *testing.T) {
@@ -565,4 +573,155 @@ func TestRun_AFailingTranscriptDoesNotStopThePersona(t *testing.T) {
 	got := f.run(t, assignment(), transcript)
 
 	assert.True(t, got.Finished)
+}
+
+func pooled(t *testing.T, tokens int) (Assignment, *MockPool) {
+	pool := NewMockPool(t)
+	a := assignment()
+	a.Budget = Budget{Tokens: tokens, Turns: 100}
+	a.Pool = pool
+	a.KeepAlive = 4 * time.Minute
+	return a, pool
+}
+
+func granting(grants ...Grant) <-chan Grant {
+	ch := make(chan Grant, len(grants))
+	for _, grant := range grants {
+		ch <- grant
+	}
+	return ch
+}
+
+func noGrant() <-chan Grant {
+	ch := make(chan Grant)
+	close(ch)
+	return ch
+}
+
+// Personas share inputs, never reasoning: a persona whose budget is spent
+// waits for more rather than closing, and is told how much it was given,
+// never whose it was.
+func TestRun_APersonaWithAPoolWaitsForMoreAndExaminesOnWithIt(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Times(2)
+	f.finishes()
+	// Each read is charged 287 + 3 + 10; the finish 1 + 3 + 10.
+	a, pool := pooled(t, 300)
+	pool.EXPECT().Wait(mock.Anything).Return(granting(Grant{Tokens: 1000, Turns: 5})).Once()
+	pool.EXPECT().Return(1000 - 314).Once()
+	f.replies(reply(287, call("c1", "read_file", `{}`)), reply(287, call("c2", "read_file", `{}`)), reply(1, call("c3", "finish", `{}`)))
+
+	got := f.run(t, a, nil)
+
+	assert.True(t, got.Finished)
+	require.Len(t, f.requests, 3)
+	assert.Equal(t, []inference.Block{result("c1", "read", false), text("You have been given about 1000 more tokens and 5 more turns.")},
+		lastUser(t, f.requests[1]))
+	assert.Equal(t, []inference.Block{result("c2", "read", false)}, lastUser(t, f.requests[2]), "reads run on what it was given")
+}
+
+func TestRun_APersonaGivenNoMoreClosesAsItsBudgetIsSpent(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil)
+	a, pool := pooled(t, 300)
+	pool.EXPECT().Wait(mock.Anything).Return(noGrant()).Once()
+	declare := func(id string) inference.Response { return reply(1, call(id, "record_finding", `{}`)) }
+	f.replies(reply(287, call("c1", "read_file", `{}`)), declare("c2"), declare("c3"), declare("c4"))
+
+	got := f.run(t, a, nil)
+
+	assert.False(t, got.Finished)
+	assert.Equal(t, "its budget ran out before it finished", got.Shortfall)
+	assert.Contains(t, lastUser(t, f.requests[1]), text("Your budget is spent: from now on, nothing but record_finding and finish will run. "+
+		"Declare what you have found, and end your work."))
+}
+
+func TestRun_APersonaStillWaitingWhenTheReviewsTimeIsUpFallsShortForTheTime(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil)
+	start := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := start
+	a, pool := pooled(t, 300)
+	a.Budget.Until = start.Add(10 * time.Minute)
+	pool.EXPECT().Wait(mock.Anything).RunAndReturn(func(context.Context) <-chan Grant {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = a.Budget.Until
+		return noGrant()
+	}).Once()
+	declare := func(id string) inference.Response { return reply(1, call(id, "record_finding", `{}`)) }
+	f.replies(reply(287, call("c1", "read_file", `{}`)), declare("c2"), declare("c3"), declare("c4"))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	runner.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}
+
+	got, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	assert.Equal(t, "the review ran out of time", got.Shortfall)
+	assert.Len(t, f.requests, 1+closingTurns, "no keep-alive goes out once the pool has answered, though one was due")
+	assert.Contains(t, lastUser(t, f.requests[1]), text("Your time is spent: from now on, nothing but record_finding and finish will run. "+
+		"Declare what you have found, and end your work."))
+}
+
+// A keep-alive is no turn: its reply adds nothing to the conversation, and it
+// is charged to the persona's usage but never to what it may spend.
+func TestRun_AWaitingPersonaKeepsWhatWasStoredForItAlive(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.finishes()
+	a, pool := pooled(t, 300)
+	grants := make(chan Grant, 1)
+	pool.EXPECT().Wait(mock.Anything).Return(grants).Once()
+	pool.EXPECT().Return(1000 - 14).Once()
+	f.replies(reply(287, call("c1", "read_file", `{}`)))
+	f.provider.EXPECT().Complete(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, request inference.Request) (inference.Response, error) {
+		f.keep(request)
+		grants <- Grant{Tokens: 1000, Turns: 5}
+		return inference.Response{
+			Content: []inference.Block{{Kind: inference.BlockReasoning, Text: "In"}},
+			Stop:    inference.StopOutputLimit,
+			Usage:   inference.Usage{InputTokens: 80, CachedTokens: 290, OutputTokens: 1},
+		}, nil
+	}).Once()
+	f.replies(reply(1, call("c2", "finish", `{}`)))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	runner.now = func() time.Time { return at }
+	var delays []time.Duration
+	tick := make(chan time.Time, 1)
+	tick <- at
+	runner.after = func(delay time.Duration) <-chan time.Time {
+		delays = append(delays, delay)
+		return tick
+	}
+
+	got, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	assert.True(t, got.Finished)
+	require.Len(t, f.requests, 3)
+	assert.Equal(t, a.KeepAlive, delays[0], "measured from the last request")
+	kept := f.requests[1]
+	assert.Equal(t, 1, kept.MaxOutputTokens)
+	assert.Equal(t, []inference.Block{result("c1", "read", false)}, lastUser(t, kept), "sent from the conversation as it stands")
+	assert.Len(t, f.requests[2].Messages, len(kept.Messages), "its reply is thrown away")
+	assert.Equal(t, 2, got.Turns)
+	assert.Equal(t, inference.Usage{InputTokens: 287 + 80 + 1, CachedTokens: 7 + 290 + 7, CacheWriteTokens: 3 + 3, OutputTokens: 10 + 1 + 10}, got.Usage)
+}
+
+func TestRun_APersonaThatEndsGivesBackWhatItDidNotSpend(t *testing.T) {
+	f := newFixture(t)
+	f.finishes()
+	a, pool := pooled(t, 1000)
+	pool.EXPECT().Return(1000 - 14).Once()
+	f.replies(reply(1, call("c1", "finish", `{}`)))
+
+	assert.True(t, f.run(t, a, nil).Finished)
 }

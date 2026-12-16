@@ -27,6 +27,8 @@ const (
 	// A turn that calls no tool declares nothing. The first is answered with a
 	// reminder; the second ends the persona.
 	silentTurns = 2
+	// Some providers refuse a request for no output at all.
+	keepAliveOutputTokens = 1
 )
 
 // What a persona may call, and whether it has finished.
@@ -66,6 +68,22 @@ type Assignment struct {
 	// Called once, when the first answer arrives: by then the opening is
 	// stored, so personas sharing it can start and reuse it.
 	Answered func()
+	// Nil for a persona that closes as soon as its budget is spent, as the
+	// Scout and the Synthesizer do: nothing is returned while they run.
+	Pool Pool
+	// Shorter than the provider keeps what it stored, so the store outlives
+	// a persona's wait for more budget.
+	KeepAlive time.Duration
+}
+
+type Pool interface {
+	// The channel delivers one grant, or closes when none will come.
+	Wait(ctx context.Context) <-chan Grant
+	Return(tokens int)
+}
+
+type Grant struct {
+	Tokens, Turns int
 }
 
 func (a Assignment) check() error {
@@ -80,6 +98,8 @@ func (a Assignment) check() error {
 		return errors.New("persona: an assignment carries its task")
 	case a.MaxOutputTokens <= 0 || a.Budget.Tokens <= 0 || a.Budget.Turns <= 0:
 		return errors.New("persona: an assignment's output limit and budget must be greater than zero")
+	case a.Pool != nil && a.KeepAlive <= 0:
+		return errors.New("persona: an assignment that may wait for more budget keeps what was stored for it alive")
 	}
 	return nil
 }
@@ -99,10 +119,11 @@ type Runner struct {
 	transcript Transcript
 	logger     *logging.Logger
 	now        func() time.Time
+	after      func(time.Duration) <-chan time.Time
 }
 
 func NewRunner(provider inference.Provider, transcript Transcript, logger *logging.Logger) *Runner {
-	return &Runner{provider: provider, transcript: transcript, logger: logger, now: time.Now}
+	return &Runner{provider: provider, transcript: transcript, logger: logger, now: time.Now, after: time.After}
 }
 
 // Run returns an error only for an assignment it cannot start and for a
@@ -142,6 +163,9 @@ type run struct {
 	// What ran out, once the persona is closing; empty while it examines.
 	spentWhat string
 	silent    int
+
+	lastRequest time.Time
+	lastPrompt  int
 }
 
 func (r *run) execute(ctx context.Context) (Result, error) {
@@ -154,6 +178,11 @@ func (r *run) execute(ctx context.Context) (Result, error) {
 	r.talk.say(r.assignment.Task)
 
 	result, err := r.examine(ctx)
+	if r.assignment.Pool != nil {
+		if left := r.allowance.left(); left > 0 {
+			r.assignment.Pool.Return(left)
+		}
+	}
 	if err != nil {
 		return result, err
 	}
@@ -173,6 +202,20 @@ func (r *run) execute(ctx context.Context) (Result, error) {
 func (r *run) examine(ctx context.Context) (Result, error) {
 	for {
 		if what, shortfall := r.allowance.spent(r.runner.now()); what != "" {
+			if what == "budget" && r.assignment.Pool != nil {
+				granted, err := r.wait(ctx)
+				if err != nil {
+					return r.result, err
+				}
+				if granted {
+					continue
+				}
+				// None comes once the review's time is up, and that, not the
+				// persona's budget, is then why it ends.
+				if r.allowance.outOfTime(r.runner.now()) {
+					what, shortfall = "time", ranOutOfTime
+				}
+			}
 			return r.close(ctx, what, shortfall)
 		}
 		if notice := r.allowance.notice(r.runner.now(), r.declareTools()); notice != "" {
@@ -196,20 +239,86 @@ func (r *run) close(ctx context.Context, what, shortfall string) (Result, error)
 	return r.shortfall(shortfall), nil
 }
 
-// One request and what follows from its reply. It reports whether the
-// persona ended, finished or short.
-func (r *run) turn(ctx context.Context) (bool, error) {
-	turn := r.result.Turns + 1
-	r.record(Entry{Event: EventSent, Turn: turn, Blocks: blocksOf(r.talk.sent())})
-	response, err := r.runner.provider.Complete(ctx, inference.Request{
+func (r *run) wait(ctx context.Context) (bool, error) {
+	r.log.Info("persona waiting for more budget")
+	grants := r.assignment.Pool.Wait(ctx)
+	for {
+		// The pool's answer comes before a keep-alive due at the same moment,
+		// which would only be thrown away.
+		select {
+		case grant, ok := <-grants:
+			return r.granted(grant, ok), nil
+		default:
+		}
+		select {
+		case grant, ok := <-grants:
+			return r.granted(grant, ok), nil
+		case <-r.runner.after(r.lastRequest.Add(r.assignment.KeepAlive).Sub(r.runner.now())):
+			if err := r.keepAlive(ctx); err != nil {
+				return false, err
+			}
+		case <-ctx.Done():
+			return false, fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
+		}
+	}
+}
+
+func (r *run) granted(grant Grant, ok bool) bool {
+	if !ok {
+		r.log.Info("persona given no more budget")
+		return false
+	}
+	r.log.Info("persona given more budget", logging.Granted(grant.Tokens, grant.Turns)...)
+	r.allowance = newAllowance(Budget{Tokens: grant.Tokens, Turns: grant.Turns, Until: r.assignment.Budget.Until}, r.runner.now())
+	// Personas share inputs, never reasoning: the notice says how much was
+	// given, never whose it was, so none learns another's progress.
+	r.talk.say(fmt.Sprintf("You have been given about %d more tokens and %d more turns.", grant.Tokens, grant.Turns))
+	return true
+}
+
+// What comes back is thrown away: a keep-alive is no turn, so it adds nothing
+// to the conversation, and it is charged to the persona's usage, never its
+// allowance.
+func (r *run) keepAlive(ctx context.Context) error {
+	r.lastRequest = r.runner.now()
+	response, err := r.runner.provider.Complete(ctx, r.request(keepAliveOutputTokens))
+	if err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
+		}
+		r.log.Warn("keep-alive request failed", logging.Error(err))
+		return nil
+	}
+	r.use(response.Usage)
+	r.record(Entry{Event: EventKeepAlive, Usage: usageOf(response.Usage)})
+	usage := response.Usage
+	if usage.CachedTokens*10 < r.lastPrompt*9 {
+		r.log.Warn("keep-alive found the stored conversation expired: the provider's cache lifetime is set longer than it keeps",
+			logging.Tokens(usage.InputTokens, usage.CachedTokens, usage.CacheWriteTokens, usage.OutputTokens)...)
+	}
+	r.lastPrompt = prompted(usage)
+	return nil
+}
+
+func (r *run) request(maxOutputTokens int) inference.Request {
+	return inference.Request{
 		Model:           r.assignment.Model,
 		Instructions:    r.assignment.Charter,
 		Opening:         r.assignment.Opening,
 		Messages:        r.talk.messages,
 		Tools:           r.definitions,
-		MaxOutputTokens: r.assignment.MaxOutputTokens,
+		MaxOutputTokens: maxOutputTokens,
 		Effort:          r.assignment.Effort,
-	})
+	}
+}
+
+// One request and what follows from its reply. It reports whether the
+// persona ended, finished or short.
+func (r *run) turn(ctx context.Context) (bool, error) {
+	turn := r.result.Turns + 1
+	r.record(Entry{Event: EventSent, Turn: turn, Blocks: blocksOf(r.talk.sent())})
+	r.lastRequest = r.runner.now()
+	response, err := r.runner.provider.Complete(ctx, r.request(r.assignment.MaxOutputTokens))
 	if err != nil {
 		if ctx.Err() != nil {
 			return true, fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
@@ -219,6 +328,7 @@ func (r *run) turn(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	r.charge(response.Usage)
+	r.lastPrompt = prompted(response.Usage)
 	if r.result.Turns == 1 && r.assignment.Answered != nil {
 		r.assignment.Answered()
 	}
@@ -261,10 +371,18 @@ func (r *run) charge(usage inference.Usage) {
 	if r.spentWhat == "" {
 		r.allowance.charge(usage)
 	}
+	r.use(usage)
+}
+
+func (r *run) use(usage inference.Usage) {
 	r.result.Usage.InputTokens += usage.InputTokens
 	r.result.Usage.CachedTokens += usage.CachedTokens
 	r.result.Usage.CacheWriteTokens += usage.CacheWriteTokens
 	r.result.Usage.OutputTokens += usage.OutputTokens
+}
+
+func prompted(usage inference.Usage) int {
+	return usage.InputTokens + usage.CachedTokens + usage.CacheWriteTokens
 }
 
 func (r *run) shortfall(reason string) Result {

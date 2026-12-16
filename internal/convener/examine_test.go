@@ -48,9 +48,10 @@ func TestExamine_EachLensIsGivenItsShareOfWhatIsLeft(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			runner, given := recording(t, nil)
-			c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+			c := newConvener(t, runner, newReader(t, files(), changePatch()), tc.left+synthesizerTokens)
 
-			_, err := c.examine(t.Context(), trees, change, gathered{}, partitionPlan(), tc.left, time.Time{})
+			r := afterPlan(partitionPlan(), time.Time{})
+			err := c.examine(t.Context(), r)
 
 			require.NoError(t, err)
 			require.Len(t, given(), 3)
@@ -66,40 +67,43 @@ func TestExamine_EachLensIsGivenItsShareOfWhatIsLeft(t *testing.T) {
 
 func TestExamine_ALensThatDoesNotFinishIsAShortfallOverItsPartition(t *testing.T) {
 	runner, _ := recording(t, nil)
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000+synthesizerTokens)
 
-	got, err := c.examine(t.Context(), trees, change, gathered{}, partitionPlan(), 1_000_000, time.Time{})
+	r := afterPlan(partitionPlan(), time.Time{})
+	err := c.examine(t.Context(), r)
 
 	require.NoError(t, err)
 	assert.Equal(t, []review.Shortfall{
 		{Partition: "p1", Lens: review.LensCorrectness, Hunks: []review.Hunk{editOrders, newTest}, Reason: "its budget ran out before it finished"},
 		{Partition: "p1", Lens: review.LensSecurity, Hunks: []review.Hunk{editOrders, newTest}, Reason: "its budget ran out before it finished"},
 		{Partition: "p2", Lens: review.LensIntentAndScope, Hunks: []review.Hunk{addY}, Reason: "its budget ran out before it finished"},
-	}, got.shortfalls)
-	assert.Len(t, got.usage, 3)
-	assert.Empty(t, got.findings)
+	}, r.shortfalls)
+	assert.Len(t, r.used, 3)
+	assert.Empty(t, r.findings)
 }
 
 func TestExamine_NothingLeftForTheLensesIsAShortfallForEach(t *testing.T) {
 	runner, given := recording(t, nil)
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 2+synthesizerTokens)
 
-	got, err := c.examine(t.Context(), trees, change, gathered{}, partitionPlan(), 2, time.Time{})
+	r := afterPlan(partitionPlan(), time.Time{})
+	err := c.examine(t.Context(), r)
 
 	require.NoError(t, err)
 	assert.Empty(t, given())
-	require.Len(t, got.shortfalls, 3)
-	for _, shortfall := range got.shortfalls {
+	require.Len(t, r.shortfalls, 3)
+	for _, shortfall := range r.shortfalls {
 		assert.Equal(t, "the budget left nothing for it", shortfall.Reason)
 	}
-	assert.Empty(t, got.usage)
+	assert.Empty(t, r.used)
 }
 
 func TestExamine_EachLensStopsExaminingAtTheReviewsTime(t *testing.T) {
 	runner, given := recording(t, nil)
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000+synthesizerTokens)
 
-	_, err := c.examine(t.Context(), trees, change, gathered{}, partitionPlan(), 1_000_000, fixed.Add(time.Hour))
+	r := afterPlan(partitionPlan(), fixed.Add(time.Hour))
+	err := c.examine(t.Context(), r)
 
 	require.NoError(t, err)
 	require.Len(t, given(), 3)
@@ -112,33 +116,35 @@ func TestExamine_EachLensStopsExaminingAtTheReviewsTime(t *testing.T) {
 // not started, and says why.
 func TestExamine_ALensThatWouldStartPastTheReviewsTimeIsNotStarted(t *testing.T) {
 	runner, given := recording(t, nil)
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000+synthesizerTokens)
 
-	got, err := c.examine(t.Context(), trees, change, gathered{}, partitionPlan(), 1_000_000, fixed)
+	r := afterPlan(partitionPlan(), fixed)
+	err := c.examine(t.Context(), r)
 
 	require.NoError(t, err)
 	assert.Empty(t, given())
-	require.Len(t, got.shortfalls, 3)
-	for _, shortfall := range got.shortfalls {
+	require.Len(t, r.shortfalls, 3)
+	for _, shortfall := range r.shortfalls {
 		assert.Equal(t, "the review ran out of time", shortfall.Reason)
 		assert.NotEmpty(t, shortfall.Hunks)
 	}
-	assert.Empty(t, got.usage)
+	assert.Empty(t, r.used)
 }
 
 func TestExamine_APartitionWhoseMaterialCannotBePreparedIsAShortfall(t *testing.T) {
 	broken := changePatch()
 	broken.Hunks = broken.Hunks[1:]
 	runner, given := recording(t, nil)
-	c := newConvener(t, runner, newReader(t, files(), broken), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), broken), 1_000_000+synthesizerTokens)
 
-	got, err := c.examine(t.Context(), trees, change, gathered{}, partitionPlan(), 1_000_000, time.Time{})
+	r := afterPlan(partitionPlan(), time.Time{})
+	err := c.examine(t.Context(), r)
 
 	require.NoError(t, err)
 	require.Len(t, given(), 1, "only p2 could be prepared")
 	assert.Equal(t, review.PartitionID("p2"), given()[0].Partition)
-	assert.Contains(t, got.shortfalls[0].Reason, "its material could not be prepared")
-	assert.Equal(t, review.PartitionID("p1"), got.shortfalls[0].Partition)
+	assert.Contains(t, r.shortfalls[0].Reason, "its material could not be prepared")
+	assert.Equal(t, review.PartitionID("p1"), r.shortfalls[0].Partition)
 }
 
 func TestExamine_APartitionsOtherLensesStartOnceTheFirstHasAnswered(t *testing.T) {
@@ -160,9 +166,10 @@ func TestExamine_APartitionsOtherLensesStartOnceTheFirstHasAnswered(t *testing.T
 			a.Answered()
 		}
 	})
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000+synthesizerTokens)
 
-	_, err := c.examine(t.Context(), trees, change, gathered{}, partitionPlan(), 1_000_000, time.Time{})
+	r := afterPlan(partitionPlan(), time.Time{})
+	err := c.examine(t.Context(), r)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"correctness started", "correctness answered", "security started"}, events)
@@ -170,9 +177,10 @@ func TestExamine_APartitionsOtherLensesStartOnceTheFirstHasAnswered(t *testing.T
 
 func TestExamine_AFirstLensThatNeverAnswersStillLetsTheRestStart(t *testing.T) {
 	runner, given := recording(t, nil)
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000+synthesizerTokens)
 
-	_, err := c.examine(t.Context(), trees, change, gathered{}, partitionPlan(), 1_000_000, time.Time{})
+	r := afterPlan(partitionPlan(), time.Time{})
+	err := c.examine(t.Context(), r)
 
 	require.NoError(t, err)
 	assert.Len(t, given(), 3)
@@ -200,9 +208,10 @@ func TestExamine_NoMoreThanEightAssignmentsRunAtOnce(t *testing.T) {
 		{ID: "p2", Hunks: []review.Hunk{addY}, Lenses: every},
 		{ID: "p3", Hunks: []review.Hunk{newTest}, Lenses: every},
 	}}
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 10_000_000+synthesizerTokens)
 
-	_, err := c.examine(t.Context(), trees, change, gathered{}, plan, 10_000_000, time.Time{})
+	r := afterPlan(plan, time.Time{})
+	err := c.examine(t.Context(), r)
 
 	require.NoError(t, err)
 	assert.Len(t, given(), 12)
@@ -212,9 +221,10 @@ func TestExamine_NoMoreThanEightAssignmentsRunAtOnce(t *testing.T) {
 func TestExamine_ALensThatCannotRunIsAnError(t *testing.T) {
 	runner := NewMockRunner(t)
 	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{}, errors.New("an assignment names its model")).Maybe()
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000+synthesizerTokens)
 
-	_, err := c.examine(t.Context(), trees, change, gathered{}, partitionPlan(), 1_000_000, time.Time{})
+	r := afterPlan(partitionPlan(), time.Time{})
+	err := c.examine(t.Context(), r)
 
 	assert.ErrorContains(t, err, "an assignment names its model")
 }
@@ -222,9 +232,10 @@ func TestExamine_ALensThatCannotRunIsAnError(t *testing.T) {
 func TestExamine_ACancelledReviewIsAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	runner, _ := recording(t, func(persona.Assignment) { cancel() })
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000+synthesizerTokens)
 
-	_, err := c.examine(ctx, trees, change, gathered{}, partitionPlan(), 1_000_000, time.Time{})
+	r := afterPlan(partitionPlan(), time.Time{})
+	err := c.examine(ctx, r)
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -234,9 +245,10 @@ func TestExamine_APartitionThatCannotBeReadOnACancelledReviewIsAnError(t *testin
 	cancel()
 	reader := repository.NewMockReader(t)
 	reader.EXPECT().Diff(mock.Anything, base, head, mock.Anything, mock.Anything).Return(repository.Patch{}, context.Canceled)
-	c := newConvener(t, NewMockRunner(t), reader, 500_000)
+	c := newConvener(t, NewMockRunner(t), reader, 1_000_000+synthesizerTokens)
 
-	_, err := c.examine(ctx, trees, change, gathered{}, partitionPlan(), 1_000_000, time.Time{})
+	r := afterPlan(partitionPlan(), time.Time{})
+	err := c.examine(ctx, r)
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
