@@ -725,3 +725,233 @@ func TestRun_APersonaThatEndsGivesBackWhatItDidNotSpend(t *testing.T) {
 
 	assert.True(t, f.run(t, a, nil).Finished)
 }
+
+// A runner whose clock moves only when a timer it set fires: each timer
+// fires at once, moving the clock to when it was due, unless never says it
+// should not fire.
+func steppedRunner(f *fixture, transcript Transcript, start time.Time, never func(time.Duration) bool) (*Runner, *[]time.Duration) {
+	var mu sync.Mutex
+	clock := start
+	var delays []time.Duration
+	runner := NewRunner(f.provider, transcript, logging.Nop())
+	runner.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}
+	runner.after = func(delay time.Duration) <-chan time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		delays = append(delays, delay)
+		if never != nil && never(delay) {
+			return nil
+		}
+		clock = clock.Add(delay)
+		fired := make(chan time.Time, 1)
+		fired <- clock
+		return fired
+	}
+	return runner, &delays
+}
+
+func TestRun_AGrantFirstPaysWhatTheLastTurnChargedPastTheAllowance(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.finishes()
+	a, pool := pooled(t, 300)
+	pool.EXPECT().Wait(mock.Anything).Return(granting(Grant{Tokens: 1000, Turns: 5})).Once()
+	pool.EXPECT().Return(700 - 14).Once()
+	// 587 + 3 + 10 charged against 300: 300 past the allowance.
+	f.replies(reply(587, call("c1", "read_file", `{}`)), reply(1, call("c2", "finish", `{}`)))
+
+	assert.True(t, f.run(t, a, nil).Finished)
+	assert.Equal(t, []inference.Block{result("c1", "read", false), text("You have been given about 700 more tokens and 5 more turns.")},
+		lastUser(t, f.requests[1]))
+}
+
+func TestRun_APersonaStillInDebtAfterAGrantWaitsAgainUntold(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.finishes()
+	a, pool := pooled(t, 300)
+	pool.EXPECT().Wait(mock.Anything).Return(granting(Grant{Tokens: 200, Turns: 1})).Once()
+	pool.EXPECT().Wait(mock.Anything).Return(granting(Grant{Tokens: 1000, Turns: 5})).Once()
+	pool.EXPECT().Return(900 - 14).Once()
+	f.replies(reply(587, call("c1", "read_file", `{}`)), reply(1, call("c2", "finish", `{}`)))
+
+	assert.True(t, f.run(t, a, nil).Finished)
+	assert.Equal(t, []inference.Block{result("c1", "read", false), text("You have been given about 900 more tokens and 5 more turns.")},
+		lastUser(t, f.requests[1]), "told once, of what is left after the debt")
+}
+
+func TestRun_TokensLeftWhenItsTurnsRanOutJoinTheGrant(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.finishes()
+	a, pool := pooled(t, 1000)
+	a.Budget.Turns = 1
+	pool.EXPECT().Wait(mock.Anything).Return(granting(Grant{Tokens: 1000, Turns: 5})).Once()
+	pool.EXPECT().Return(1700 - 14).Once()
+	f.replies(reply(287, call("c1", "read_file", `{}`)), reply(1, call("c2", "finish", `{}`)))
+
+	assert.True(t, f.run(t, a, nil).Finished)
+	assert.Contains(t, lastUser(t, f.requests[1]), text("You have been given about 1700 more tokens and 5 more turns."))
+}
+
+// No pool can give a persona time, so one whose time is up closes at once,
+// whatever is left of its budget.
+func TestRun_APersonaWhoseTimeIsUpNeverWaits(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil)
+	a, pool := pooled(t, 1_000_000)
+	a.Budget.Until = time.Now().Add(-time.Second)
+	pool.EXPECT().Return(1_000_000).Once()
+	declare := func(id string) inference.Response { return reply(1, call(id, "record_finding", `{}`)) }
+	f.replies(declare("c1"), declare("c2"), declare("c3"))
+
+	assert.Equal(t, "the review ran out of time", f.run(t, a, nil).Shortfall)
+}
+
+func TestRun_APersonaWhoseBudgetAndTimeRunOutInTheSameTurnNeverWaits(t *testing.T) {
+	f := newFixture(t)
+	start := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	clock := start
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(func(context.Context, string, json.RawMessage) (string, error) {
+		clock = start.Add(time.Hour)
+		return "read", nil
+	}).Once()
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil)
+	a, _ := pooled(t, 300)
+	a.Budget.Until = start.Add(time.Minute)
+	declare := func(id string) inference.Response { return reply(1, call(id, "record_finding", `{}`)) }
+	f.replies(reply(287, call("c1", "read_file", `{}`)), declare("c2"), declare("c3"), declare("c4"))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	runner.now = func() time.Time { return clock }
+
+	got, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	assert.Equal(t, "its budget ran out before it finished", got.Shortfall)
+}
+
+func TestRun_TheReviewsTimeEndsAWait(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil)
+	start := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	a, pool := pooled(t, 300)
+	a.Budget.Until = start.Add(10 * time.Minute)
+	pool.EXPECT().Wait(mock.Anything).Return(make(chan Grant)).Once()
+	declare := func(id string) inference.Response { return reply(1, call(id, "record_finding", `{}`)) }
+	f.replies(reply(287, call("c1", "read_file", `{}`)), declare("c2"), declare("c3"), declare("c4"))
+	runner, _ := steppedRunner(f, nil, start, func(delay time.Duration) bool { return delay != 10*time.Minute })
+
+	got, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	assert.Equal(t, "the review ran out of time", got.Shortfall)
+	assert.Contains(t, lastUser(t, f.requests[1]), text("Your time is spent: from now on, nothing but record_finding and finish will run. "+
+		"Declare what you have found, and end your work."))
+}
+
+func TestRun_AFailedKeepAliveLeavesThePersonaWaiting(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.finishes()
+	a, pool := pooled(t, 300)
+	grants := make(chan Grant, 1)
+	pool.EXPECT().Wait(mock.Anything).Return(grants).Once()
+	pool.EXPECT().Return(1000 - 14).Once()
+	f.replies(reply(287, call("c1", "read_file", `{}`)))
+	f.provider.EXPECT().Complete(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, inference.Request) (inference.Response, error) {
+		grants <- Grant{Tokens: 1000, Turns: 5}
+		return inference.Response{}, errors.New("the provider is overloaded")
+	}).Once()
+	f.replies(reply(1, call("c2", "finish", `{}`)))
+	runner, _ := steppedRunner(f, nil, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), nil)
+
+	got, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	assert.True(t, got.Finished)
+	assert.Equal(t, 2, got.Turns)
+	assert.Equal(t, 287+1, got.Usage.InputTokens, "a failed keep-alive charges nothing")
+}
+
+func TestRun_ACancelledWaitIsAnErrorAndStillGivesBackWhatIsLeft(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	a, pool := pooled(t, 1000)
+	a.Budget.Turns = 1
+	ctx, cancel := context.WithCancel(t.Context())
+	pool.EXPECT().Wait(mock.Anything).RunAndReturn(func(context.Context) <-chan Grant {
+		cancel()
+		return make(chan Grant)
+	}).Once()
+	pool.EXPECT().Return(700).Once()
+	f.replies(reply(287, call("c1", "read_file", `{}`)))
+	runner, _ := steppedRunner(f, nil, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), func(time.Duration) bool { return true })
+
+	_, err := runner.Run(ctx, a, f.box)
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// A grant is an allowance of its own: it gives its own notices as it runs
+// down, keep-alives are timed from the last request whichever it was, and a
+// persona that spends a grant waits again.
+func TestRun_AGrantRunsDownAsAnyAllowanceAndThePersonaWaitsAgain(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Times(5)
+	f.finishes()
+	a, pool := pooled(t, 300)
+	grants := make(chan Grant, 1)
+	pool.EXPECT().Wait(mock.Anything).Return(grants).Once()
+	pool.EXPECT().Wait(mock.Anything).Return(noGrant()).Once()
+	read := func(id string) inference.Response { return reply(287, call(id, "read_file", `{}`)) }
+	keepAlive := func(then func()) {
+		f.provider.EXPECT().Complete(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, request inference.Request) (inference.Response, error) {
+			f.keep(request)
+			then()
+			return inference.Response{Stop: inference.StopOutputLimit, Usage: inference.Usage{InputTokens: 80, CachedTokens: 290, OutputTokens: 1}}, nil
+		}).Once()
+	}
+	f.replies(read("c1"))
+	keepAlive(func() {})
+	keepAlive(func() { grants <- Grant{Tokens: 1000, Turns: 10} })
+	f.replies(read("c2"), read("c3"), read("c4"), read("c5"), reply(1, call("c6", "finish", `{}`)))
+	transcript := NewMockTranscript(t)
+	var entries []Entry
+	transcript.EXPECT().Record(mock.Anything).RunAndReturn(func(entry Entry) error {
+		entries = append(entries, entry)
+		return nil
+	})
+	start := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	runner, delays := steppedRunner(f, transcript, start, nil)
+
+	got, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	assert.True(t, got.Finished)
+	assert.Equal(t, []time.Duration{a.KeepAlive, a.KeepAlive}, *delays, "the second keep-alive is timed from the first")
+	require.Len(t, f.requests, 8)
+	assert.Equal(t, 1, f.requests[1].MaxOutputTokens)
+	assert.Equal(t, 1, f.requests[2].MaxOutputTokens)
+	notices := func(i int) []string { return texts(lastUser(t, f.requests[i])) }
+	assert.Equal(t, []string{"You have been given about 1000 more tokens and 10 more turns."}, notices(3))
+	assert.Equal(t, []string{"Budget: about 400 tokens and 8 turns remain. When either runs out, nothing but record_finding and finish will run, " +
+		"so plan what is left of your work and declare as you go."}, notices(5), "the grant's own notice, past a half")
+	assert.Equal(t, []string{"Budget: about 100 tokens and 7 turns remain. When either runs out, nothing but record_finding and finish will run, " +
+		"so plan what is left of your work and declare as you go."}, notices(6), "past seven eighths")
+	assert.Equal(t, []string{"Your budget is spent: from now on, nothing but record_finding and finish will run. " +
+		"Declare what you have found, and end your work."}, notices(7), "spent again, given nothing more")
+	var kept []Entry
+	for _, entry := range entries {
+		if entry.Event == EventKeepAlive {
+			kept = append(kept, entry)
+		}
+	}
+	require.Len(t, kept, 2)
+	assert.Equal(t, &Usage{InputTokens: 80, CachedTokens: 290, OutputTokens: 1}, kept[0].Usage)
+	assert.Equal(t, start.Add(a.KeepAlive), kept[0].At)
+}

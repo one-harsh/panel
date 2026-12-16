@@ -202,7 +202,7 @@ func (r *run) execute(ctx context.Context) (Result, error) {
 func (r *run) examine(ctx context.Context) (Result, error) {
 	for {
 		if what, shortfall := r.allowance.spent(r.runner.now()); what != "" {
-			if what == "budget" && r.assignment.Pool != nil {
+			if what == "budget" && r.assignment.Pool != nil && !r.allowance.outOfTime(r.runner.now()) {
 				granted, err := r.wait(ctx)
 				if err != nil {
 					return r.result, err
@@ -210,8 +210,8 @@ func (r *run) examine(ctx context.Context) (Result, error) {
 				if granted {
 					continue
 				}
-				// None comes once the review's time is up, and that, not the
-				// persona's budget, is then why it ends.
+				// A wait the review's time ended is why the persona ends, not
+				// its budget.
 				if r.allowance.outOfTime(r.runner.now()) {
 					what, shortfall = "time", ranOutOfTime
 				}
@@ -241,38 +241,63 @@ func (r *run) close(ctx context.Context, what, shortfall string) (Result, error)
 
 func (r *run) wait(ctx context.Context) (bool, error) {
 	r.log.Info("persona waiting for more budget")
+	var timeUp <-chan time.Time
+	if until := r.assignment.Budget.Until; !until.IsZero() {
+		timeUp = r.runner.after(until.Sub(r.runner.now()))
+	}
 	grants := r.assignment.Pool.Wait(ctx)
 	for {
-		// The pool's answer comes before a keep-alive due at the same moment,
-		// which would only be thrown away.
+		// The pool's answer comes before a keep-alive or the deadline due at
+		// the same moment: a keep-alive then would only be thrown away.
+		var grant Grant
+		answered, ok := false, false
 		select {
-		case grant, ok := <-grants:
-			return r.granted(grant, ok), nil
+		case grant, ok = <-grants:
+			answered = true
 		default:
 		}
-		select {
-		case grant, ok := <-grants:
-			return r.granted(grant, ok), nil
-		case <-r.runner.after(r.lastRequest.Add(r.assignment.KeepAlive).Sub(r.runner.now())):
-			if err := r.keepAlive(ctx); err != nil {
-				return false, err
+		if !answered {
+			select {
+			case grant, ok = <-grants:
+			case <-r.runner.after(r.lastRequest.Add(r.assignment.KeepAlive).Sub(r.runner.now())):
+				if err := r.keepAlive(ctx); err != nil {
+					return false, err
+				}
+				continue
+			case <-timeUp:
+				r.log.Info("persona stopped waiting: the review's time is up")
+				return false, nil
+			case <-ctx.Done():
+				return false, fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
 			}
-		case <-ctx.Done():
-			return false, fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
 		}
+		if !ok {
+			r.log.Info("persona given no more budget")
+			return false, nil
+		}
+		if r.settle(grant) {
+			return true, nil
+		}
+		// Each channel delivers one grant, so a persona still in debt joins
+		// the queue again.
+		grants = r.assignment.Pool.Wait(ctx)
 	}
 }
 
-func (r *run) granted(grant Grant, ok bool) bool {
-	if !ok {
-		r.log.Info("persona given no more budget")
+// A grant first pays what the last turn charged past the allowance, then
+// backfills it, joined by whatever the allowance still had when its turns
+// ran out. Only what is left to spend is announced.
+func (r *run) settle(grant Grant) bool {
+	tokens := grant.Tokens + r.allowance.left()
+	r.log.Info("persona given more budget", logging.Granted(grant.Tokens, grant.Turns)...)
+	if tokens <= 0 {
+		r.allowance.budget.Tokens += grant.Tokens
 		return false
 	}
-	r.log.Info("persona given more budget", logging.Granted(grant.Tokens, grant.Turns)...)
-	r.allowance = newAllowance(Budget{Tokens: grant.Tokens, Turns: grant.Turns, Until: r.assignment.Budget.Until}, r.runner.now())
+	r.allowance = newAllowance(Budget{Tokens: tokens, Turns: grant.Turns, Until: r.assignment.Budget.Until}, r.runner.now())
 	// Personas share inputs, never reasoning: the notice says how much was
 	// given, never whose it was, so none learns another's progress.
-	r.talk.say(fmt.Sprintf("You have been given about %d more tokens and %d more turns.", grant.Tokens, grant.Turns))
+	r.talk.say(fmt.Sprintf("You have been given about %d more tokens and %d more turns.", tokens, grant.Turns))
 	return true
 }
 

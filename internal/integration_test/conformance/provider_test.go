@@ -176,7 +176,8 @@ func TestConformanceReuse_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefor
 // comes back is thrown away. One token, since some providers refuse a request
 // for none. Keeping it alive is only worth it if the provider accepts such a
 // request with reasoning on, reads what was stored for it, and the persona's
-// next turn reuses it all.
+// next turn reuses nearly all it sent. Its requests come seconds apart, so it
+// cannot show that a keep-alive extends how long the provider keeps the store.
 func TestConformanceReuse_AWaitingPersonaKeepsWhatItStoredWithARequestForOneToken(t *testing.T) {
 	provider, model := configuredProvider(t)
 	calling, request := readingTurn(t, provider, model)
@@ -195,6 +196,6 @@ func TestConformanceReuse_AWaitingPersonaKeepsWhatItStoredWithARequestForOneToke
 
 	assert.LessOrEqual(t, kept.Usage.OutputTokens, 1, "the keep-alive generates at most one token")
 	assert.GreaterOrEqual(t, kept.Usage.CachedTokens*10, sent(calling.Usage)*9, "the keep-alive reads what the first turn stored")
-	assert.GreaterOrEqual(t, answered.Usage.CachedTokens*10, sent(kept.Usage)*9, "the next turn reuses everything the keep-alive sent")
+	assert.GreaterOrEqual(t, answered.Usage.CachedTokens*10, sent(kept.Usage)*9, "the next turn reuses nearly all the keep-alive sent")
 	answers(t, answered)
 }

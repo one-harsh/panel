@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
@@ -62,6 +63,21 @@ func TestExamine_EachLensIsGivenItsShareOfWhatIsLeft(t *testing.T) {
 				assert.Equal(t, persona.Budget{Tokens: tc.share, Turns: lensTurns}, a.Budget)
 			}
 		})
+	}
+}
+
+func TestExamine_TheLensesShareWhatTheScoutLeftOfTheCap(t *testing.T) {
+	runner, given := recording(t, nil)
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), synthesizerTokens+30_000+90_000)
+	r := afterPlan(partitionPlan(), time.Time{})
+	r.used = []spent{{persona: "scout", result: persona.Result{Usage: inference.Usage{InputTokens: 20_000, CachedTokens: 50_000, CacheWriteTokens: 4_000, OutputTokens: 6_000}}}}
+
+	err := c.examine(t.Context(), r)
+
+	require.NoError(t, err)
+	require.Len(t, given(), 3)
+	for _, a := range given() {
+		assert.Equal(t, 30_000, a.Budget.Tokens, "90,000 left past the Scout's 30,000, over three lenses; what it reused is not charged")
 	}
 }
 
