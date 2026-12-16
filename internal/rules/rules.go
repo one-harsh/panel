@@ -2,12 +2,12 @@ package rules
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -150,6 +150,9 @@ func checkExclude(entries []Exclude) error {
 				return fmt.Errorf("%s.paths: %q %w", field, pattern, err)
 			}
 		}
+		if strings.IndexFunc(entry.Reason, unicode.IsControl) >= 0 {
+			return fmt.Errorf("%s.reason is one line, with no control characters", field)
+		}
 	}
 	return nil
 }
@@ -279,7 +282,7 @@ func (r Rules) Excludes(hunk review.Hunk) (reason string, refused *review.RuleNo
 	}
 	reason = fmt.Sprintf("excluded by %s (%s)", entry.layer, Quote(pattern))
 	if entry.Reason != "" {
-		reason += ": " + capped(entry.Reason)
+		reason += ": " + Quote(capped(entry.Reason))
 	}
 	return reason, nil, true
 }
@@ -299,25 +302,16 @@ func capped(reason string) string {
 
 // The repository's own ask, though an operator's exclusion matched first.
 func (r Rules) repositoryExclusionOf(hunk review.Hunk) (string, bool) {
-	var asked string
 	for _, path := range []string{hunk.Path, hunk.OldPath} {
-		if path == "" {
-			continue
-		}
-		matched := false
 		for _, entry := range r.Exclude {
 			for _, pattern := range entry.Paths {
-				if entry.layer == repositoryLayer && match(pattern, path) {
-					asked = cmp.Or(asked, pattern)
-					matched = true
+				if path != "" && entry.layer == repositoryLayer && match(pattern, path) {
+					return pattern, true
 				}
 			}
 		}
-		if !matched {
-			return "", false
-		}
 	}
-	return asked, asked != ""
+	return "", false
 }
 
 func (r Rules) exclusionOf(path string) (Exclude, string, bool) {

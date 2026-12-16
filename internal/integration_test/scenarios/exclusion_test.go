@@ -38,7 +38,7 @@ func TestCommand_WhatTheRepositorysRulesExcludeIsLeftOutByRule(t *testing.T) {
 	require.NoError(t, json.Unmarshal(written, &artifact))
 	assert.Contains(t, artifact.Plan.Excluded, review.Exclusion{
 		Hunk:   review.Hunk{Path: "gen/x_pb2.py", NewStart: 1, NewLines: 2},
-		Reason: `excluded by the repository's rules ("gen/**"): generated from proto`,
+		Reason: `excluded by the repository's rules ("gen/**"): "generated from proto"`,
 	})
 	for _, exclusion := range artifact.Plan.Excluded {
 		assert.NotEqual(t, "app/orders.py", exclusion.Hunk.Path, "security is never skipped on app/**, so it is not excluded")

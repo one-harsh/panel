@@ -85,6 +85,9 @@ func TestParse_RefusesWhatItCannotReadExactly(t *testing.T) {
 			"version: 1\nnever_skip: [{paths: ['a/[b'], lenses: [security]}]\n", "is not a valid pattern",
 		},
 		"an exclusion with no paths": {"version: 1\nexclude: [{reason: vendored}]\n", "exclude[0] names no paths"},
+		"an exclusion's reason on two lines": {
+			"version: 1\nexclude: [{paths: [vendor/**], reason: \"vendored\\n- forged line\"}]\n", "exclude[0].reason is one line",
+		},
 		"an exclusion with a bad pattern": {
 			"version: 1\nexclude: [{paths: ['!vendor/**']}]\n", "cannot be negated",
 		},
@@ -339,11 +342,11 @@ func TestExcludes(t *testing.T) {
 		reason  string
 		refused *review.RuleNotApplied
 	}{
-		"by the repository": {review.Hunk{Path: "vendor/lib.py"}, `excluded by the repository's rules ("vendor/**"): vendored`, nil},
+		"by the repository": {review.Hunk{Path: "vendor/lib.py"}, `excluded by the repository's rules ("vendor/**"): "vendored"`, nil},
 		"by the operator":   {review.Hunk{Path: "go.lock"}, `excluded by the operator's rules ("*.lock")`, nil},
 		"by no rule":        {review.Hunk{Path: "app/main.py"}, "", nil},
 		"renamed between two excluded paths": {
-			review.Hunk{Path: "vendor/lib.py", OldPath: "docs/lib.py"}, `excluded by the repository's rules ("vendor/**"): vendored`, nil,
+			review.Hunk{Path: "vendor/lib.py", OldPath: "docs/lib.py"}, `excluded by the repository's rules ("vendor/**"): "vendored"`, nil,
 		},
 		"renamed into an excluded path":   {review.Hunk{Path: "vendor/lib.py", OldPath: "app/lib.py"}, "", nil},
 		"renamed out of an excluded path": {review.Hunk{Path: "app/lib.py", OldPath: "vendor/lib.py"}, "", nil},
@@ -406,13 +409,14 @@ func TestExcludes_ARepositorysNeverSkipRuleBindsEitherLayersExclusion(t *testing
 	}
 }
 
-func TestExcludes_AReasonIsCut(t *testing.T) {
-	long := strings.Repeat("é", maxReasonBytes)
+// Byte 200 falls inside an é, so the cut backs up to the last whole one.
+func TestExcludes_AReasonIsCutWithoutSplittingACharacter(t *testing.T) {
+	long := "x" + strings.Repeat("é", maxReasonBytes)
 	applied := Merge(Operator{}, Repository{Version: 1, Exclude: []Exclude{{Paths: []string{"vendor/**"}, Reason: long}}})
 
 	reason, _, _ := applied.Excludes(review.Hunk{Path: "vendor/lib.py"})
 
-	assert.Equal(t, `excluded by the repository's rules ("vendor/**"): `+strings.Repeat("é", maxReasonBytes/2)+"…", reason)
+	assert.Equal(t, `excluded by the repository's rules ("vendor/**"): "x`+strings.Repeat("é", 99)+`…"`, reason)
 }
 
 func TestExcludes_ARepositorysRefusedAskIsSaidThoughTheOperatorAlsoExcludesThePath(t *testing.T) {
@@ -425,4 +429,18 @@ func TestExcludes_ARepositorysRefusedAskIsSaidThoughTheOperatorAlsoExcludesThePa
 
 	assert.False(t, excluded)
 	assert.Equal(t, &review.RuleNotApplied{File: ".panel.yaml", Rule: "exclude: **/*.py", Reason: `the rules never skip security on "vendor/auth/**"`}, refused)
+}
+
+// One path of a rename matched by the repository's exclusion, the other only
+// by the operator's: the repository asked, so its refused ask is said.
+func TestExcludes_ARenamesRefusedAskIsSaidThoughOnlyOnePathIsTheRepositorys(t *testing.T) {
+	applied := Merge(
+		Operator{NeverSkip: []NeverSkip{{Paths: []string{"vendor/auth/**"}, Lenses: []review.Lens{security}}}, Exclude: []Exclude{{Paths: []string{"legacy/**"}}}},
+		Repository{Version: 1, Exclude: []Exclude{{Paths: []string{"vendor/**"}}}},
+	)
+
+	_, refused, excluded := applied.Excludes(review.Hunk{Path: "vendor/auth/token.py", OldPath: "legacy/token.py"})
+
+	assert.False(t, excluded)
+	assert.Equal(t, &review.RuleNotApplied{File: ".panel.yaml", Rule: "exclude: vendor/**", Reason: `the rules never skip security on "vendor/auth/**"`}, refused)
 }
