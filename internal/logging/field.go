@@ -30,6 +30,7 @@ const (
 	KeyTurn             = "turn"
 	KeyProblems         = "problems"
 	KeyGrantedTokens    = "granted_tokens"
+	KeyOvershootTokens  = "overshoot_tokens"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -90,6 +91,10 @@ func Tokens(input, cached, cacheWrite, output int) []Field {
 
 func Granted(tokens int) Field {
 	return contextlogging.IntField(KeyGrantedTokens, tokens)
+}
+
+func Overshoot(tokens int) Field {
+	return contextlogging.IntField(KeyOvershootTokens, tokens)
 }
 
 func Tool(name string) Field {

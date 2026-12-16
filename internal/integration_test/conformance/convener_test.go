@@ -34,7 +34,8 @@ func TestConformance_TheConvenerReviewsASmallChange(t *testing.T) {
 	c := convener.New(persona.NewRunner(provider, transcript, logging.Nop()), gate.Gate{}, reader, model,
 		// The operator's time limit, when it sets one, so the lane sends what a
 		// timed review sends.
-		settings.Budget{TokenCap: 1_000_000, TimeLimit: operatorSettings(t).Budget.TimeLimit}, rules.Operator{}, logging.Nop())
+		settings.Budget{TokenCap: 1_000_000, TimeLimit: operatorSettings(t).Budget.TimeLimit},
+		operatorSettings(t).Providers[model.Provider].CacheLifetime, rules.Operator{}, logging.Nop())
 	artifact, err := c.Review(t.Context(), convener.Request{
 		Change: review.Change{
 			Repository:  "conformance/orders",

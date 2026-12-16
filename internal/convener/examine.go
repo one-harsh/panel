@@ -12,6 +12,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules/settings"
 	"github.com/one-harsh/panel/internal/tools"
 	"github.com/one-harsh/panel/internal/tools/declare"
 )
@@ -36,7 +37,7 @@ type lensOutcome struct {
 // first, so a review waits that one turn only once.
 func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 	plan := r.planned.Plan
-	left := c.budget.TokenCap - synthesizerTokens - r.charged()
+	left := c.budget.TokenCap - synthesizerTokens - closingReserve(c.budget.TokenCap) - r.charged()
 	var jobs [][]lensJob
 	count := 0
 	for _, partition := range plan.Partitions {
@@ -65,11 +66,15 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 	}
 
 	outcomes := make([][]lensOutcome, len(jobs))
-	slots := make(chan struct{}, maxAtOnce)
+	lenses := 0
+	for p := range jobs {
+		lenses += len(jobs[p])
+	}
+	r.pool = newPool(maxAtOnce, lenses)
 	var wg sync.WaitGroup
-	run := func(p, i int, answered func()) {
-		defer func() { <-slots }()
-		outcomes[p][i] = c.runLens(ctx, r, jobs[p][i], share, answered)
+	run := func(p, i int, seat *seat, answered func()) {
+		defer seat.done()
+		outcomes[p][i] = c.runLens(ctx, r, jobs[p][i], share, seat, answered)
 	}
 	stored := make([]chan struct{}, len(jobs))
 	for p := range jobs {
@@ -81,11 +86,10 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 		}
 		var once sync.Once
 		signal := func() { once.Do(func() { close(stored[p]) }) }
-		select {
-		case slots <- struct{}{}:
-		case <-ctx.Done():
+		seat, err := r.pool.start(ctx)
+		if err != nil {
 			wg.Wait()
-			return fmt.Errorf("convener: %w", ctx.Err())
+			return fmt.Errorf("convener: %w", err)
 		}
 		wg.Add(1)
 		go func() {
@@ -93,7 +97,7 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 			// A first lens that ends without answering still lets the rest
 			// start; they store the opening themselves.
 			defer signal()
-			run(p, 0, signal)
+			run(p, 0, seat, signal)
 		}()
 	}
 	for p := range jobs {
@@ -106,10 +110,8 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 				case <-ctx.Done():
 					return
 				}
-				select {
-				case slots <- struct{}{}:
-					run(p, i, nil)
-				case <-ctx.Done():
+				if seat, err := r.pool.start(ctx); err == nil {
+					run(p, i, seat, nil)
 				}
 			}()
 		}
@@ -156,7 +158,7 @@ func shortfallsOf(job lensJob, outcome lensOutcome) []review.Shortfall {
 	return shortfalls
 }
 
-func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share int, answered func()) lensOutcome {
+func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share int, seat *seat, answered func()) lensOutcome {
 	until := r.until.examining
 	if job.unready != "" {
 		return lensOutcome{}
@@ -187,6 +189,8 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 		Effort:          c.model.Effort,
 		Budget:          persona.Budget{Tokens: share, Until: until},
 		Answered:        answered,
+		Pool:            seat,
+		KeepAlive:       c.cacheLifetime - settings.KeepAliveMargin,
 	}, specialist.Box)
 	if err != nil {
 		return lensOutcome{err: fmt.Errorf("convener: %w", err)}

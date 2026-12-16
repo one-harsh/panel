@@ -47,6 +47,11 @@ const (
 	// limits on requests at once.
 	maxAtOnce = 8
 
+	// Closing turns and the turn that overshoots an allowance are charged
+	// outside it, so lenses share the cap less this much. Set from how far
+	// reviews have passed the cap, at most 4.3% of it.
+	closingReservePercent = 5
+
 	// Before the review's deadline, the Scout and Specialists stop examining
 	// early enough for a turn already sent and the closing turns after it,
 	// and the Synthesizer keeps a share of the time, as it does of tokens.
@@ -79,18 +84,23 @@ type Request struct {
 }
 
 type Convener struct {
-	runner   Runner
-	gate     Gate
-	reader   repository.Reader
-	model    settings.Model
-	budget   settings.Budget
-	operator rules.Operator
-	logger   *logging.Logger
-	now      func() time.Time
+	runner        Runner
+	gate          Gate
+	reader        repository.Reader
+	model         settings.Model
+	budget        settings.Budget
+	cacheLifetime time.Duration
+	operator      rules.Operator
+	logger        *logging.Logger
+	now           func() time.Time
 }
 
-func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, budget settings.Budget, operator rules.Operator, logger *logging.Logger) *Convener {
-	return &Convener{runner: runner, gate: gate, reader: reader, model: model, budget: budget, operator: operator, logger: logger, now: time.Now}
+func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, budget settings.Budget, cacheLifetime time.Duration, operator rules.Operator, logger *logging.Logger) *Convener {
+	return &Convener{runner: runner, gate: gate, reader: reader, model: model, budget: budget, cacheLifetime: cacheLifetime, operator: operator, logger: logger, now: time.Now}
+}
+
+func closingReserve(tokenCap int) int {
+	return tokenCap * closingReservePercent / 100
 }
 
 // Personas share inputs, never reasoning, so a stage passes on only what its
@@ -105,6 +115,7 @@ type reviewing struct {
 	gathered gathered
 	surveyed opening.Surveyed
 	planned  declare.Planned
+	pool     *pool
 
 	findings   []review.Finding
 	summary    string
@@ -250,6 +261,9 @@ func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 	coverage := review.Coverage{Shortfalls: r.shortfalls}
 	verdict := c.gate.Decide(r.findings, risks, coverage)
 	finished := c.now()
+	if charged := r.charged(); charged > c.budget.TokenCap {
+		c.logger.WithContext(ctx).Warn("review charged past its token cap: the closing reserve is too small", logging.Overshoot(charged-c.budget.TokenCap))
+	}
 	c.logger.WithContext(ctx).Info("review recorded", logging.Outcome(verdict.Outcome), logging.Duration(finished.Sub(r.started)))
 	return review.Artifact{
 		Version:         review.ArtifactVersion,

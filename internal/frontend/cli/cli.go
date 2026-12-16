@@ -163,7 +163,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if transcript != nil {
 		recorded = transcript
 	}
-	reviewer := convener.New(persona.NewRunner(provider, recorded, logger), gate.Gate{}, git, operator.Model, operator.Budget, operator.Rules, logger)
+	reviewer := convener.New(persona.NewRunner(provider, recorded, logger), gate.Gate{}, git, operator.Model, operator.Budget, operator.Providers[operator.Model.Provider].CacheLifetime, operator.Rules, logger)
 	artifact, err := reviewer.Review(ctx, p.request)
 	if err != nil {
 		return fail(exitNotDone, err)

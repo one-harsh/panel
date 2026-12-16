@@ -21,6 +21,7 @@ providers:
     api: messages
     base_url: https://models.example.com
     credential_env: PANEL_MODEL_KEY
+    cache_lifetime: 1h
 model:
   name: some-model
   provider: main
@@ -92,6 +93,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	assert.Equal(t, APIMessages, provider.API)
 	assert.Equal(t, "https://models.example.com", provider.BaseURL)
 	assert.Equal(t, "s3cret", provider.Credential.Reveal())
+	assert.Equal(t, time.Hour, provider.CacheLifetime)
 	assert.Equal(t, rules.Operator{
 		Lenses:    rules.OperatorLenses{Off: []review.Lens{review.LensIntentAndScope}, Released: []review.Lens{review.LensTests}},
 		NeverSkip: []rules.NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{review.LensCorrectness}}},
@@ -108,6 +110,7 @@ func TestLoad_TheBaseURLIsOptional(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, loaded.Providers["main"].BaseURL)
+	assert.Equal(t, 5*time.Minute, loaded.Providers["main"].CacheLifetime, "most endpoints keep a store 5 minutes")
 	assert.Nil(t, loaded.Transcripts, "transcripts are off unless the operator turns them on")
 	assert.Equal(t, rules.Operator{}, loaded.Rules, "without rules, every lens is mandatory and none is held to any path")
 }
@@ -141,13 +144,14 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		file string
 		want string
 	}{
-		"not YAML":                    {"model: [", "panel.yaml"},
-		"an empty file":               {"", "empty"},
-		"a second document":           {oneProvider + itsModel + aBudget + "---\n" + aBudget, "more than one document"},
-		"an unknown setting":          {oneProvider + "model: {name: m, provider: main, colour: blue}\n" + aBudget, "colour"},
-		"a negative time limit":       {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: -1m}\n", "budget.time_limit cannot be negative"},
-		"a time limit not a duration": {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: soon}\n", "cannot unmarshal !!str `soon` into time.Duration"},
-		"no providers":                {itsModel + aBudget, "providers"},
+		"not YAML":              {"model: [", "panel.yaml"},
+		"an empty file":         {"", "empty"},
+		"a second document":     {oneProvider + itsModel + aBudget + "---\n" + aBudget, "more than one document"},
+		"an unknown setting":    {oneProvider + "model: {name: m, provider: main, colour: blue}\n" + aBudget, "colour"},
+		"a negative time limit": {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: -1m}\n", "budget.time_limit cannot be negative"},
+		"a cache lifetime too short to keep alive": {"providers:\n  main: {api: messages, credential_env: KEY, cache_lifetime: 1m}\n" + itsModel + aBudget, "providers.main.cache_lifetime must be longer than 1m0s"},
+		"a time limit not a duration":              {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: soon}\n", "cannot unmarshal !!str `soon` into time.Duration"},
+		"no providers":                             {itsModel + aBudget, "providers"},
 		"a provider with no api": {
 			"providers: {main: {credential_env: KEY}}\n" + itsModel + aBudget, "providers.main.api is required",
 		},
