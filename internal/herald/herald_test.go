@@ -99,7 +99,7 @@ func TestPublish_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 			"- A finding was set aside, as it cited code that was not read: “Y is unused\\.”\n- The Synthesizer did not finish",
 		"## Left out\n\n- `gen/x_pb2.py`: generated: protoc\n\n",
 		"## Rules not applied\n\n- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n\n",
-		"Reviewed in 28 seconds, at a cost not known.",
+		"Reviewed in 28 seconds, using 101 tokens (49% of input read from the cache), at a cost not known.",
 	} {
 		next := strings.Index(summary, part)
 		require.Greater(t, next, at, part)
@@ -114,7 +114,24 @@ func TestPublish_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
 	a.Usage = a.Usage[:1]
 	a.FinishedAt = started.Add(7*time.Minute + 12*time.Second)
 
-	assert.True(t, strings.HasSuffix(published(t, a).Summary, "Reviewed in 7.2 minutes, at an estimated cost of 0.01."))
+	assert.True(t, strings.HasSuffix(published(t, a).Summary, "Reviewed in 7.2 minutes, using 100 tokens (50% of input read from the cache), at an estimated cost of 0.01."))
+}
+
+func TestPublish_GivesEachPersonasUsageForAReaderWhoWantsIt(t *testing.T) {
+	details := published(t, artifact()).Details
+
+	assert.Equal(t, "Usage per persona", details.Title)
+	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
+		"| Scout | 10 | 20 | 30 | 40 | 0.012 | 2 seconds |\n"+
+		"| security · p2 | 1 | 0 | 0 | 0 | not known | 0 seconds |", details.Body)
+}
+
+func TestCompact(t *testing.T) {
+	for tokens, want := range map[int]string{999: "999", 13_621: "14k", 1_234_567: "1.23M"} {
+		assert.Equal(t, want, compact(tokens))
+	}
+	assert.Equal(t, "1,234,567", grouped(1_234_567))
+	assert.Equal(t, "999", grouped(999))
 }
 
 func TestPublish_EachFindingHasItsThreadBlockingFirstNamingOnlySecurity(t *testing.T) {

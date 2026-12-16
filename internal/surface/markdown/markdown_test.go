@@ -26,22 +26,22 @@ func TestDocument_TheSummaryThenEachThreadUnderItsPlaceWhatBlocksFirstAndNoneLef
 		"\n### `app/orders.py:2–3`\n\n**Problem.** Not rounded.\n"+
 		"\n\n## Advisory (2)\n"+
 		"\n### `the change as a whole`\n\n**Problem.** Y is untested.\n"+
-		"\n### `app/x.py`\n\n**Problem.** Z is untested.\n\n", Document(publication))
-	assert.Equal(t, "# Approvable\n", Document(surface.Publication{Summary: "# Approvable"}))
+		"\n### `app/x.py`\n\n**Problem.** Z is untested.\n\n", Document(publication, true))
+	assert.Equal(t, "# Approvable\n", Document(surface.Publication{Summary: "# Approvable"}, true))
 }
 
 func TestDocument_AGroupWithNoThreadsHasNoHeading(t *testing.T) {
 	blocking, advisory := publication.Threads[1], publication.Threads[0]
 
-	onlyBlocking := Document(surface.Publication{Summary: "# Blocked", Threads: []surface.Thread{blocking}})
-	onlyAdvisory := Document(surface.Publication{Summary: "# Approvable, with advisories", Threads: []surface.Thread{advisory}})
+	onlyBlocking := Document(surface.Publication{Summary: "# Blocked", Threads: []surface.Thread{blocking}}, true)
+	onlyAdvisory := Document(surface.Publication{Summary: "# Approvable, with advisories", Threads: []surface.Thread{advisory}}, true)
 
 	assert.Equal(t, "# Blocked\n\n## Blocking (1)\n\n### `app/orders.py:2–3`\n\n**Problem.** Not rounded.\n\n", onlyBlocking)
 	assert.Equal(t, "# Approvable, with advisories\n\n## Advisory (1)\n\n### `the change as a whole`\n\n**Problem.** Y is untested.\n\n", onlyAdvisory)
 }
 
 func TestDocument_NothingInItCanDriveAReadersTerminal(t *testing.T) {
-	document := Document(surface.Publication{Summary: "# Blocked\n\nx\x1b[2J \u009b31m\x07 y"})
+	document := Document(surface.Publication{Summary: "# Blocked\n\nx\x1b[2J \u009b31m\x07 y"}, true)
 
 	assert.NotContains(t, document, "\x1b")
 	assert.NotContains(t, document, "\x07")
@@ -51,7 +51,7 @@ func TestDocument_NothingInItCanDriveAReadersTerminal(t *testing.T) {
 func TestDocument_AProposalsCodeIsKeptAsWritten(t *testing.T) {
 	proposal := "```html\n<p>Fish &#38; chips</p>\n```"
 
-	document := Document(surface.Publication{Summary: "# Blocked", Threads: []surface.Thread{{Anchor: review.Anchor{Kind: review.AnchorChange}, Body: proposal}}})
+	document := Document(surface.Publication{Summary: "# Blocked", Threads: []surface.Thread{{Anchor: review.Anchor{Kind: review.AnchorChange}, Body: proposal}}}, true)
 
 	assert.Contains(t, document, proposal)
 }
@@ -61,7 +61,7 @@ func TestPublish_WritesTheDocument(t *testing.T) {
 
 	require.NoError(t, New(&out).Publish(t.Context(), publication))
 
-	assert.Equal(t, Document(publication), out.String())
+	assert.Equal(t, Document(publication, true), out.String())
 	assert.Equal(t, surface.Capabilities{}, New(&out).Capabilities())
 }
 

@@ -42,8 +42,8 @@ var outcomes = map[review.Outcome]string{
 }
 
 // Everything shown is rendered from the artifact, for the people reading the
-// review rather than as a copy of it: identifiers, every lens's own wording of
-// a merged finding and usage per persona stay in the artifact. The summary
+// review rather than as a copy of it: identifiers and every lens's own wording
+// of a merged finding stay in the artifact. The summary
 // accounts for every finding but never holds the only copy of one: each also
 // has its thread.
 // What Panel reads is data, so every word a model or a file wrote is shown as
@@ -66,7 +66,7 @@ func compose(artifact review.Artifact) surface.Publication {
 	listNotApplied(&b, artifact.RulesNotApplied)
 	listUsage(&b, artifact)
 
-	publication := surface.Publication{Summary: strings.TrimSpace(b.String())}
+	publication := surface.Publication{Summary: strings.TrimSpace(b.String()), Details: usagePerPersona(artifact.Usage)}
 	for _, finding := range findings {
 		publication.Threads = append(publication.Threads, surface.Thread{Finding: finding.ID, Severity: finding.Severity, Anchor: finding.Anchor, Body: thread(finding)})
 	}
@@ -299,18 +299,72 @@ func listNotApplied(b *strings.Builder, notApplied []review.RuleNotApplied) {
 func listUsage(b *strings.Builder, artifact review.Artifact) {
 	took := artifact.FinishedAt.Sub(artifact.StartedAt)
 	cost, priced := 0.0, len(artifact.Usage) > 0
+	input, cached, output := 0, 0, 0
 	for _, used := range artifact.Usage {
+		input += used.InputTokens + used.CacheWriteTokens + used.CachedTokens
+		cached += used.CachedTokens
+		output += used.OutputTokens
 		if used.EstimatedCost == nil {
 			priced = false
 			continue
 		}
 		cost += *used.EstimatedCost
 	}
+	fmt.Fprintf(b, "Reviewed in %s", duration(took))
+	if input+output > 0 {
+		fmt.Fprintf(b, ", using %s tokens", compact(input+output))
+		if input > 0 {
+			fmt.Fprintf(b, " (%d%% of input read from the cache)", cached*100/input)
+		}
+	}
 	if !priced {
-		fmt.Fprintf(b, "Reviewed in %s, at a cost not known.\n", duration(took))
+		b.WriteString(", at a cost not known.\n")
 		return
 	}
-	fmt.Fprintf(b, "Reviewed in %s, at an estimated cost of %.2f.\n", duration(took), cost)
+	fmt.Fprintf(b, ", at an estimated cost of %.2f.\n", cost)
+}
+
+func usagePerPersona(usage []review.PersonaUsage) surface.Section {
+	if len(usage) == 0 {
+		return surface.Section{}
+	}
+	var b strings.Builder
+	b.WriteString("| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n")
+	for _, used := range usage {
+		cost := "not known"
+		if used.EstimatedCost != nil {
+			cost = fmt.Sprintf("%.3f", *used.EstimatedCost)
+		}
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", personaOf(used),
+			grouped(used.InputTokens), grouped(used.CacheWriteTokens), grouped(used.CachedTokens), grouped(used.OutputTokens),
+			cost, duration(time.Duration(used.DurationMillis)*time.Millisecond))
+	}
+	return surface.Section{Title: "Usage per persona", Body: strings.TrimSuffix(b.String(), "\n")}
+}
+
+func personaOf(used review.PersonaUsage) string {
+	if used.Lens != "" {
+		return fmt.Sprintf("%s · %s", used.Lens, used.Partition)
+	}
+	return capitalized(used.Persona)
+}
+
+func compact(tokens int) string {
+	switch {
+	case tokens >= 1_000_000:
+		return fmt.Sprintf("%.2fM", float64(tokens)/1e6)
+	case tokens >= 1_000:
+		return fmt.Sprintf("%.0fk", float64(tokens)/1e3)
+	}
+	return fmt.Sprint(tokens)
+}
+
+func grouped(n int) string {
+	digits := fmt.Sprint(n)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
+	}
+	return digits
 }
 
 func duration(d time.Duration) string {

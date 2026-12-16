@@ -43,7 +43,7 @@ func (t *Terminal) Publish(_ context.Context, publication surface.Publication) e
 	// A terminal renderer decodes numeric references, even in code, so one
 	// would otherwise hand the terminal a control character. Elsewhere a
 	// proposal's code is shown as written.
-	rendered, err := renderer.Render(strings.ReplaceAll(markdown.Document(publication), "&#", "&amp;#"))
+	rendered, err := renderer.Render(strings.ReplaceAll(markdown.Document(publication, false), "&#", "&amp;#"))
 	if err != nil {
 		return fmt.Errorf("terminal: %w", err)
 	}
