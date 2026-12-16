@@ -60,7 +60,7 @@ func TestExamine_EachLensIsGivenItsShareOfWhatIsLeft(t *testing.T) {
 				assert.Equal(t, "specialist", a.Persona)
 				assert.Equal(t, "some-model", a.Model)
 				assert.Equal(t, "medium", a.Effort)
-				assert.Equal(t, persona.Budget{Tokens: tc.share, Turns: lensTurns}, a.Budget)
+				assert.Equal(t, persona.Budget{Tokens: tc.share}, a.Budget)
 			}
 		})
 	}

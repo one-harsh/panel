@@ -43,7 +43,7 @@ func TestReview_AScoutThatDoesNotPlanReviewsNothing(t *testing.T) {
 			assert.Equal(t, "some-model", given.Model)
 			assert.Equal(t, "medium", given.Effort)
 			assert.Equal(t, `<assignment role="scout"/>`, given.Task)
-			assert.Equal(t, persona.Budget{Tokens: tc.scoutTokens, Turns: scoutTurns}, given.Budget)
+			assert.Equal(t, persona.Budget{Tokens: tc.scoutTokens}, given.Budget)
 		})
 	}
 }
@@ -246,7 +246,7 @@ func TestReview_TheSynthesizerGrowsOnlyIntoWhatTheOtherPersonasLeftOfTheCap(t *t
 			_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
 			require.NoError(t, err)
-			assert.Equal(t, persona.Budget{Tokens: tc.budget, Turns: synthesizerTurns}, synthesizer.Budget)
+			assert.Equal(t, persona.Budget{Tokens: tc.budget}, synthesizer.Budget)
 		})
 	}
 }

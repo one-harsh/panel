@@ -13,7 +13,6 @@ type allowance struct {
 	budget    Budget
 	started   time.Time
 	charged   int
-	examining int
 	announced int
 }
 
@@ -23,7 +22,6 @@ func newAllowance(budget Budget, started time.Time) *allowance {
 
 func (a *allowance) charge(usage inference.Usage) {
 	a.charged += usage.InputTokens + usage.CacheWriteTokens + usage.OutputTokens
-	a.examining++
 }
 
 // The review's deadline is the operator's, so running out of time is its
@@ -32,7 +30,7 @@ const ranOutOfTime = "the review ran out of time"
 
 func (a *allowance) spent(now time.Time) (what, shortfall string) {
 	switch {
-	case a.charged >= a.budget.Tokens || a.examining >= a.budget.Turns:
+	case a.charged >= a.budget.Tokens:
 		return "budget", "its budget ran out before it finished"
 	case a.outOfTime(now):
 		return "time", ranOutOfTime
@@ -48,19 +46,19 @@ func (a *allowance) left() int {
 	return a.budget.Tokens - a.charged
 }
 
-// A persona is told where it stands each time whichever of tokens, turns or
-// time is scarcest passes another halving of what was left: past a half,
+// A persona is told where it stands each time whichever of tokens or time is
+// scarcer passes another halving of what was left: past a half,
 // three quarters and seven eighths. That is a few times per persona, more
 // often near the end. Its time runs from its own start to the review's
 // deadline, so a lens started late is told sooner. Empty when no notice is
 // due.
 func (a *allowance) notice(now time.Time, declares string) string {
-	tokensLeft, turnsLeft := a.budget.Tokens-a.charged, a.budget.Turns-a.examining
+	tokensLeft := a.budget.Tokens - a.charged
 	timed := !a.budget.Until.IsZero()
 	span, timeLeft := a.budget.Until.Sub(a.started), a.budget.Until.Sub(now)
 	band := 0
 	for share := 2; band < 3; share *= 2 {
-		if tokensLeft*share > a.budget.Tokens && turnsLeft*share > a.budget.Turns && (!timed || timeLeft*time.Duration(share) > span) {
+		if tokensLeft*share > a.budget.Tokens && (!timed || timeLeft*time.Duration(share) > span) {
 			break
 		}
 		band++
@@ -70,11 +68,11 @@ func (a *allowance) notice(now time.Time, declares string) string {
 	}
 	a.announced = band
 	if !timed {
-		return fmt.Sprintf("Budget: about %d tokens and %d turns remain. When either runs out, nothing but %s will run, "+
-			"so plan what is left of your work and declare as you go.", tokensLeft, turnsLeft, declares)
+		return fmt.Sprintf("Budget: about %d tokens remain. When they run out, nothing but %s will run, "+
+			"so plan what is left of your work and declare as you go.", tokensLeft, declares)
 	}
-	return fmt.Sprintf("Budget: about %d tokens, %d turns and %s remain. When any runs out, nothing but %s will run, "+
-		"so plan what is left of your work and declare as you go.", tokensLeft, turnsLeft, minutes(timeLeft), declares)
+	return fmt.Sprintf("Budget: about %d tokens and %s remain. When either runs out, nothing but %s will run, "+
+		"so plan what is left of your work and declare as you go.", tokensLeft, minutes(timeLeft), declares)
 }
 
 func minutes(left time.Duration) string {

@@ -127,7 +127,7 @@ func TestConformanceReuse_TwoLensesExamineAPartitionFromOneOpening(t *testing.T)
 			Opening:         prepared.Opening(),
 			Task:            task,
 			MaxOutputTokens: 16_000,
-			Budget:          persona.Budget{Tokens: 200_000, Turns: 12},
+			Budget:          persona.Budget{Tokens: 200_000},
 		}, specialist.Box)
 		require.NoError(t, err)
 

@@ -25,9 +25,9 @@ import (
 
 // Allowances per assignment, so a review's budget grows with its plan.
 const (
-	scoutTokens, scoutTurns             = 150_000, 16
-	lensTokens, lensTurns               = 100_000, 12
-	synthesizerTokens, synthesizerTurns = 40_000, 4
+	scoutTokens       = 150_000
+	lensTokens        = 100_000
+	synthesizerTokens = 40_000
 
 	scoutOutputTokens       = 16_000
 	lensOutputTokens        = 16_000
@@ -224,7 +224,7 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 		Task:            r.surveyed.Assignment(),
 		MaxOutputTokens: scoutOutputTokens,
 		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: min(scoutTokens, c.budget.TokenCap-synthesizerTokens), Turns: scoutTurns, Until: r.until.examining},
+		Budget:          persona.Budget{Tokens: min(scoutTokens, c.budget.TokenCap-synthesizerTokens), Until: r.until.examining},
 	}, scout.Box)
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
@@ -232,9 +232,9 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	planned := scout.Planning.Planned()
 	if !planned.Finished {
 		// HLD-Deviation (a review that exhausts its budget still publishes what
-		// it found): a Scout that does not finish, out of tokens, turns or
-		// time, fails the review with nothing published, where it should be
-		// recorded and published as incomplete.
+		// it found): a Scout that does not finish, out of tokens or time, fails
+		// the review with nothing published, where it should be recorded and
+		// published as incomplete.
 		// TODO: record an unplanned review as incomplete, every changed hunk
 		// listed as not examined with the Scout's reason.
 		c.logger.WithContext(ctx).Warn("review not run: the Scout did not plan it")
