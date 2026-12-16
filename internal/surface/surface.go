@@ -27,7 +27,13 @@ type Thread struct {
 
 type Publication struct {
 	Summary string
+	// For a reader who wants it, so a surface may tuck it away.
+	Details Section
 	Threads []Thread
+}
+
+type Section struct {
+	Title, Body string
 }
 
 type Surface interface {

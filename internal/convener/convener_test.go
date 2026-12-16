@@ -250,3 +250,12 @@ func TestReview_TheSynthesizerGrowsOnlyIntoWhatTheOtherPersonasLeftOfTheCap(t *t
 		})
 	}
 }
+
+func TestCurrency_IsThePricesOwnAndNoneWithoutPrices(t *testing.T) {
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000)
+	c.model.Prices = &settings.Prices{Currency: "€"}
+	assert.Equal(t, "€", c.currency())
+
+	c.model.Prices = nil
+	assert.Empty(t, c.currency())
+}

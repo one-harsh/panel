@@ -26,15 +26,22 @@ func (m *Markdown) Capabilities() surface.Capabilities {
 }
 
 func (m *Markdown) Publish(_ context.Context, publication surface.Publication) error {
-	if _, err := io.WriteString(m.out, Document(publication)); err != nil {
+	if _, err := io.WriteString(m.out, Document(publication, true)); err != nil {
 		return fmt.Errorf("markdown: %w", err)
 	}
 	return nil
 }
 
-func Document(publication surface.Publication) string {
+func Document(publication surface.Publication, collapsed bool) string {
 	var b strings.Builder
 	b.WriteString(publication.Summary)
+	if details := publication.Details; details.Body != "" {
+		if collapsed {
+			fmt.Fprintf(&b, "\n\n<details>\n<summary>%s</summary>\n\n%s\n\n</details>", surface.Inline(details.Title), details.Body)
+		} else {
+			fmt.Fprintf(&b, "\n\n## %s\n\n%s", surface.Inline(details.Title), details.Body)
+		}
+	}
 	// In one document, what blocks is never found among the advisories.
 	// Nothing is silently lost: a thread that is not blocking is advisory.
 	var blocking, advisory []surface.Thread

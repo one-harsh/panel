@@ -277,6 +277,7 @@ func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 		Verdict:         verdict,
 		Summary:         r.summary,
 		Usage:           c.priced(r.used),
+		Currency:        c.currency(),
 		StartedAt:       r.started,
 		FinishedAt:      finished,
 	}
@@ -387,6 +388,13 @@ func (c *Convener) priced(all []spent) []review.PersonaUsage {
 		})
 	}
 	return usage
+}
+
+func (c *Convener) currency() string {
+	if c.model.Prices == nil {
+		return ""
+	}
+	return c.model.Prices.Currency
 }
 
 func cost(prices *settings.Prices, usage inference.Usage) *float64 {

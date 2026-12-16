@@ -85,7 +85,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	loaded, err := Load("panel.yaml", source)
 
 	require.NoError(t, err)
-	assert.Equal(t, Model{Name: "some-model", Provider: "main", Prices: &Prices{Fresh: 3, Stored: 3.75, Reused: 0.3, Output: 15}, Effort: "medium"}, loaded.Model)
+	assert.Equal(t, Model{Name: "some-model", Provider: "main", Prices: &Prices{Fresh: 3, Stored: 3.75, Reused: 0.3, Output: 15, Currency: "$"}, Effort: "medium"}, loaded.Model)
 	assert.Equal(t, 400000, loaded.Budget.TokenCap)
 	assert.Equal(t, 25*time.Minute, loaded.Budget.TimeLimit)
 	assert.Equal(t, &Transcripts{Directory: "/var/lib/panel/transcripts"}, loaded.Transcripts)
@@ -113,6 +113,20 @@ func TestLoad_TheBaseURLIsOptional(t *testing.T) {
 	assert.Equal(t, 5*time.Minute, loaded.Providers["main"].CacheLifetime, "most endpoints keep a store 5 minutes")
 	assert.Nil(t, loaded.Transcripts, "transcripts are off unless the operator turns them on")
 	assert.Equal(t, rules.Operator{}, loaded.Rules, "without rules, every lens is mandatory and none is held to any path")
+}
+
+func TestLoad_PricesAreInDollarsUnlessTheOperatorSaysOtherwise(t *testing.T) {
+	for currency, want := range map[string]string{"": "$", "\n    currency: EUR": "EUR"} {
+		source := NewMockSource(t)
+		file := oneProvider + "model:\n  name: m\n  provider: main\n  prices:\n    fresh: 1" + currency + "\n" + aBudget
+		source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
+		source.EXPECT().LookupEnv("KEY").Return("s3cret", true)
+
+		loaded, err := Load("panel.yaml", source)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, loaded.Model.Prices.Currency)
+	}
 }
 
 func TestLoad_OnlyTheProviderTheModelRunsOnNeedsItsCredential(t *testing.T) {

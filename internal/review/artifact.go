@@ -38,6 +38,7 @@ type Artifact struct {
 	Verdict         Verdict          `json:"verdict"`
 	Summary         string           `json:"summary"`
 	Usage           []PersonaUsage   `json:"usage"`
+	Currency        string           `json:"currency,omitempty"`
 	StartedAt       time.Time        `json:"started_at"`
 	FinishedAt      time.Time        `json:"finished_at"`
 }
