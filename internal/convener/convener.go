@@ -358,7 +358,7 @@ func leftOutRisks(leftOut []declare.LeftOut) []review.RiskFlag {
 		risks = append(risks, review.RiskFlag{
 			Source:   review.RiskFromRules,
 			Category: "left_out_as_generated",
-			Reason: fmt.Sprintf("%s was left out of the review as generated from %s, on the Scout's judgement; excluding its path in %s leaves it out by rule",
+			Reason: fmt.Sprintf("%s was left out of the review as generated from %s, on the Scout's judgement; excluding its path in %s leaves it out by rule, unless the rules never skip a lens on it",
 				file.Path, file.Source, rules.File),
 		})
 	}

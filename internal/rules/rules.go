@@ -2,11 +2,13 @@ package rules
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -16,6 +18,8 @@ import (
 const File = ".panel.yaml"
 
 const version = 1
+
+const maxReasonBytes = 200
 
 const (
 	operatorLayer   = "the operator's rules"
@@ -265,8 +269,8 @@ func (r Rules) Excludes(hunk review.Hunk) (reason string, refused *review.RuleNo
 				continue
 			}
 			if covering, forbidden := r.ForbidsSkip(lens, path); forbidden {
-				if entry.layer == repositoryLayer {
-					refused = &review.RuleNotApplied{File: File, Rule: "exclude: " + pattern,
+				if asked, ok := r.repositoryExclusionOf(hunk); ok {
+					refused = &review.RuleNotApplied{File: File, Rule: "exclude: " + asked,
 						Reason: fmt.Sprintf("the rules never skip %s on %s", lens, Quote(covering))}
 				}
 				return "", refused, false
@@ -275,9 +279,45 @@ func (r Rules) Excludes(hunk review.Hunk) (reason string, refused *review.RuleNo
 	}
 	reason = fmt.Sprintf("excluded by %s (%s)", entry.layer, Quote(pattern))
 	if entry.Reason != "" {
-		reason += ": " + entry.Reason
+		reason += ": " + capped(entry.Reason)
 	}
 	return reason, nil, true
+}
+
+// A reason reaches the Scout's opening for every file it excludes, so a rule
+// cannot spend a review's tokens through it.
+func capped(reason string) string {
+	if len(reason) <= maxReasonBytes {
+		return reason
+	}
+	cut := maxReasonBytes
+	for cut > 0 && !utf8.RuneStart(reason[cut]) {
+		cut--
+	}
+	return reason[:cut] + "…"
+}
+
+// The repository's own ask, though an operator's exclusion matched first.
+func (r Rules) repositoryExclusionOf(hunk review.Hunk) (string, bool) {
+	var asked string
+	for _, path := range []string{hunk.Path, hunk.OldPath} {
+		if path == "" {
+			continue
+		}
+		matched := false
+		for _, entry := range r.Exclude {
+			for _, pattern := range entry.Paths {
+				if entry.layer == repositoryLayer && match(pattern, path) {
+					asked = cmp.Or(asked, pattern)
+					matched = true
+				}
+			}
+		}
+		if !matched {
+			return "", false
+		}
+	}
+	return asked, asked != ""
 }
 
 func (r Rules) exclusionOf(path string) (Exclude, string, bool) {

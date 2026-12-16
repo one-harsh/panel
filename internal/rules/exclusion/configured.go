@@ -4,10 +4,13 @@ import (
 	"slices"
 
 	"github.com/one-harsh/panel/internal/review"
-	"github.com/one-harsh/panel/internal/rules"
 )
 
-func Configured(applied rules.Rules, hunks []review.Hunk, found Found) (Found, []review.RuleNotApplied) {
+type Rules interface {
+	Excludes(hunk review.Hunk) (reason string, refused *review.RuleNotApplied, excluded bool)
+}
+
+func Configured(applied Rules, hunks []review.Hunk, found Found) (Found, []review.RuleNotApplied) {
 	var notApplied []review.RuleNotApplied
 	for _, hunk := range hunks {
 		if slices.ContainsFunc(found.Excluded, func(e review.Exclusion) bool { return e.Hunk == hunk }) {
@@ -20,7 +23,8 @@ func Configured(applied rules.Rules, hunks []review.Hunk, found Found) (Found, [
 		if !excluded {
 			continue
 		}
-		found.Excluded = append(found.Excluded, review.Exclusion{Hunk: hunk, Reason: reason})
+		marked := slices.ContainsFunc(found.MarkedByChange, func(e review.Exclusion) bool { return e.Hunk == hunk })
+		found.Excluded = append(found.Excluded, review.Exclusion{Hunk: hunk, Reason: reason, Unmarked: !marked})
 		found.MarkedByChange = slices.DeleteFunc(found.MarkedByChange, func(e review.Exclusion) bool { return e.Hunk == hunk })
 	}
 	return found, notApplied

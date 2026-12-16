@@ -43,6 +43,8 @@ type Partition struct {
 type Exclusion struct {
 	Hunk   Hunk   `json:"hunk"`
 	Reason string `json:"reason"`
+	// Left out by a rule alone, the file carrying no generated mark.
+	Unmarked bool `json:"unmarked,omitempty"`
 }
 
 type Plan struct {

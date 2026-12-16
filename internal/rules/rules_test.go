@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -377,4 +378,51 @@ func TestExcludes_AnOperatorsExclusionYieldsToItsOwnNeverSkip(t *testing.T) {
 	assert.False(t, excluded)
 	assert.Empty(t, reason)
 	assert.Nil(t, refused)
+}
+
+// A never-skip rule a repository adds binds exclusions as the operator's do: the
+// repository's own exclusion is refused and said, the operator's yields quietly.
+func TestExcludes_ARepositorysNeverSkipRuleBindsEitherLayersExclusion(t *testing.T) {
+	never := []NeverSkip{{Paths: []string{"vendor/auth/**"}, Lenses: []review.Lens{security}}}
+	for name, c := range map[string]struct {
+		operator   Operator
+		repository Repository
+		refused    *review.RuleNotApplied
+	}{
+		"the repository's exclusion": {
+			Operator{}, Repository{Version: 1, NeverSkip: never, Exclude: []Exclude{{Paths: []string{"vendor/**"}}}},
+			&review.RuleNotApplied{File: ".panel.yaml", Rule: "exclude: vendor/**", Reason: `the rules never skip security on "vendor/auth/**"`},
+		},
+		"the operator's exclusion": {
+			Operator{Exclude: []Exclude{{Paths: []string{"vendor/**"}}}}, Repository{Version: 1, NeverSkip: never}, nil,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, refused, excluded := Merge(c.operator, c.repository).Excludes(review.Hunk{Path: "vendor/auth/token.py"})
+
+			assert.False(t, excluded)
+			assert.Equal(t, c.refused, refused)
+		})
+	}
+}
+
+func TestExcludes_AReasonIsCut(t *testing.T) {
+	long := strings.Repeat("é", maxReasonBytes)
+	applied := Merge(Operator{}, Repository{Version: 1, Exclude: []Exclude{{Paths: []string{"vendor/**"}, Reason: long}}})
+
+	reason, _, _ := applied.Excludes(review.Hunk{Path: "vendor/lib.py"})
+
+	assert.Equal(t, `excluded by the repository's rules ("vendor/**"): `+strings.Repeat("é", maxReasonBytes/2)+"…", reason)
+}
+
+func TestExcludes_ARepositorysRefusedAskIsSaidThoughTheOperatorAlsoExcludesThePath(t *testing.T) {
+	applied := Merge(
+		Operator{NeverSkip: []NeverSkip{{Paths: []string{"vendor/auth/**"}, Lenses: []review.Lens{security}}}, Exclude: []Exclude{{Paths: []string{"vendor/**"}}}},
+		Repository{Version: 1, Exclude: []Exclude{{Paths: []string{"**/*.py"}}}},
+	)
+
+	_, refused, excluded := applied.Excludes(review.Hunk{Path: "vendor/auth/token.py"})
+
+	assert.False(t, excluded)
+	assert.Equal(t, &review.RuleNotApplied{File: ".panel.yaml", Rule: "exclude: **/*.py", Reason: `the rules never skip security on "vendor/auth/**"`}, refused)
 }

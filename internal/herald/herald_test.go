@@ -359,3 +359,14 @@ func TestCompact_RoundsToTheNearestThousandAndShowsMillionsFromWhatWouldRoundTo1
 		assert.Equal(t, want, compact(tokens), tokens)
 	}
 }
+
+func TestPublish_SaysHowManyFilesARuleAloneLeftOut(t *testing.T) {
+	a := artifact()
+	assert.NotContains(t, published(t, a).Summary, "by a rule alone", "every file left out carried a generated mark")
+
+	a.Plan.Excluded = append(a.Plan.Excluded, review.Exclusion{Hunk: review.Hunk{Path: "vendor/a.py"}, Reason: "excluded by the repository's rules", Unmarked: true})
+	assert.Contains(t, published(t, a).Summary, "\n1 of these was left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if it should be reviewed.\n")
+
+	a.Plan.Excluded = append(a.Plan.Excluded, review.Exclusion{Hunk: review.Hunk{Path: "vendor/b.py"}, Reason: "excluded by the repository's rules", Unmarked: true})
+	assert.Contains(t, published(t, a).Summary, "\n2 of these were left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if they should be reviewed.\n")
+}

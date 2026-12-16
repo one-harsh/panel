@@ -19,7 +19,7 @@ Whether a change may be approved is decided by rules over the findings, never by
 
 ## Status
 
-Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads the part of a repository's own rules that says which lenses examine a change, and its `REVIEW.md` guidance, but not yet its exclusions or risk categories; it does not yet review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
+Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads a repository's own rules on which lenses examine a change and which files are excluded, and its `REVIEW.md` guidance, but not yet its risk categories; it does not yet review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
 
 | Piece | State |
 |---|---|
@@ -31,8 +31,8 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | The Herald and the terminal surface | Built |
 | `panel review`, for a branch in a local checkout | Built |
 | Panel reviewing its own pull requests, through a workflow | Built |
-| Repository rules: lenses turned off, paths a lens is never skipped on, and `REVIEW.md` guidance | Built |
-| Repository rules: exclusions, risk categories | Not started |
+| Repository rules: lenses turned off, paths a lens is never skipped on, exclusions, and `REVIEW.md` guidance | Built |
+| Repository rules: risk categories | Not started |
 | Re-reviews, code-host adapters | Not started |
 
 ## Reviewing a branch
