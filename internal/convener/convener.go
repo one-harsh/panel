@@ -81,25 +81,25 @@ type Gate interface {
 }
 
 type Request struct {
-	Change               review.Change
-	BaseRevision         review.Revision
-	SettingsInRepository string
+	Change       review.Change
+	BaseRevision review.Revision
 }
 
 type Convener struct {
-	runner        Runner
-	gate          Gate
-	reader        repository.Reader
-	model         settings.Model
-	budget        settings.Budget
-	cacheLifetime time.Duration
-	operator      rules.Operator
-	logger        *logging.Logger
-	now           func() time.Time
+	runner               Runner
+	gate                 Gate
+	reader               repository.Reader
+	model                settings.Model
+	budget               settings.Budget
+	cacheLifetime        time.Duration
+	operator             rules.Operator
+	settingsInRepository string
+	logger               *logging.Logger
+	now                  func() time.Time
 }
 
-func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, budget settings.Budget, cacheLifetime time.Duration, operator rules.Operator, logger *logging.Logger) *Convener {
-	return &Convener{runner: runner, gate: gate, reader: reader, model: model, budget: budget, cacheLifetime: cacheLifetime, operator: operator, logger: logger, now: time.Now}
+func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, budget settings.Budget, cacheLifetime time.Duration, operator rules.Operator, settingsInRepository string, logger *logging.Logger) *Convener {
+	return &Convener{runner: runner, gate: gate, reader: reader, model: model, budget: budget, cacheLifetime: cacheLifetime, operator: operator, settingsInRepository: settingsInRepository, logger: logger, now: time.Now}
 }
 
 func closingReserve(tokenCap int) int {
@@ -274,7 +274,7 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 }
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
-	risks := slices.Concat(changedRuleRisks(r.hunks, r.request.SettingsInRepository, r.applied), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied))
+	risks := slices.Concat(changedRuleRisks(r.hunks, c.settingsInRepository, r.applied), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied))
 	coverage := review.Coverage{Shortfalls: r.shortfalls}
 	verdict := c.gate.Decide(r.findings, risks, coverage)
 	finished := c.now()

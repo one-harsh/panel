@@ -35,6 +35,11 @@ func TestWithin(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+	t.Run("a file that cannot be resolved", func(t *testing.T) {
+		_, err := within(top, filepath.Join(top, "missing.yaml"))
+
+		require.Error(t, err)
+	})
 	t.Run("relative to where Panel runs", func(t *testing.T) {
 		t.Chdir(top)
 

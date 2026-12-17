@@ -407,6 +407,8 @@ func TestDuration(t *testing.T) {
 		1200 * time.Millisecond:        "1 second",
 		1600 * time.Millisecond:        "2 seconds",
 		90 * time.Second:               "90 seconds",
+		2 * time.Minute:                "2.0 minutes",
+		400 * time.Millisecond:         "0 seconds",
 		7*time.Minute + 12*time.Second: "7.2 minutes",
 	} {
 		assert.Equal(t, want, duration(d), d)

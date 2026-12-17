@@ -144,6 +144,10 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		return fail(exitNotDone, err)
 	}
 	git := repository.NewGit(top, repository.Exec{}, logger)
+	settingsInRepository, err := within(top, path)
+	if err != nil {
+		return fail(exitNotDone, err)
+	}
 	p, err := prepare(ctx, git, git, top, o, stderr)
 	switch {
 	case errors.As(err, &misuse{}):
@@ -152,9 +156,6 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		return fail(exitNotDone, err)
 	}
 
-	if p.request.SettingsInRepository, err = within(top, path); err != nil {
-		return fail(exitNotDone, err)
-	}
 	transcript, path, err := openTranscript(operator, p.request.Change.Standing.Head, time.Now())
 	if err != nil {
 		return fail(exitNotDone, err)
@@ -166,7 +167,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if transcript != nil {
 		recorded = transcript
 	}
-	reviewer := convener.New(persona.NewRunner(provider, recorded, logger), gate.Gate{}, git, operator.Model, operator.Budget, operator.Providers[operator.Model.Provider].CacheLifetime, operator.Rules, logger)
+	reviewer := convener.New(persona.NewRunner(provider, recorded, logger), gate.Gate{}, git, operator.Model, operator.Budget, operator.Providers[operator.Model.Provider].CacheLifetime, operator.Rules, settingsInRepository, logger)
 	artifact, err := reviewer.Review(ctx, p.request)
 	if err != nil {
 		return fail(exitNotDone, err)

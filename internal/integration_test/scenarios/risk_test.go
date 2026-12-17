@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,13 +20,15 @@ func TestCommand_AChangeToTheRulesOrSettingsNeedsAPerson(t *testing.T) {
 	settingsFile := "providers: {main: {api: messages, credential_env: PANEL_SCENARIO_KEY}}\n" +
 		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n" +
 		"rules: {risk: [{paths: [.github/workflows/*.yml], reason: runs the review}]}\n"
+	repositoryRules := "version: 1\nexclude: [{paths: [.github/workflows/**]}]\n"
 	fixture := featureBranchOff(t, map[string]string{
 		".github/panel.yaml":           settingsFile,
 		".github/workflows/review.yml": "on: pull_request\n",
+		".panel.yaml":                  repositoryRules,
 	})
 	fixture.Write(".github/panel.yaml", settingsFile+"# A comment.\n")
 	fixture.Write(".github/workflows/review.yml", "on: [pull_request, push]\n")
-	fixture.Write(".panel.yaml", "version: 1\n")
+	fixture.Write(".panel.yaml", repositoryRules+"# A comment.\n")
 	fixture.Commit("Change how Panel reviews")
 	t.Setenv("PANEL_SCENARIO_KEY", "unused")
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
@@ -49,5 +52,13 @@ func TestCommand_AChangeToTheRulesOrSettingsNeedsAPerson(t *testing.T) {
 	}
 	assert.Equal(t, []string{"repository_rules_changed", "operator_settings_changed", "named_by_rules"}, categories)
 	assert.Equal(t, review.OutcomeNeedsPerson, artifact.Verdict.Outcome)
-	assert.Contains(t, publication.Summary, `the change edits \.panel\.yaml`)
+	assert.True(t, slices.ContainsFunc(artifact.Plan.Excluded, func(e review.Exclusion) bool { return e.Hunk.Path == ".github/workflows/review.yml" }),
+		"a file the rules exclude still raises its flag")
+	for _, reason := range []string{
+		`the change edits \.panel\.yaml, which hold this repository's rules`,
+		`the change edits \.github/panel\.yaml, the operator's settings`,
+		`the change edits \.github/workflows/review\.yml, and the operator's rules name`,
+	} {
+		assert.Contains(t, publication.Summary, reason)
+	}
 }

@@ -456,12 +456,13 @@ func TestExcludes_ARenamesRefusedAskIsSaidThoughOnlyOnePathIsTheRepositorys(t *t
 	assert.Equal(t, &review.RuleNotApplied{File: ".panel.yaml", Rule: "exclude: vendor/**", Reason: `the rules never skip security on "vendor/auth/**"`}, refused)
 }
 
-// Risks add up across the layers: each rule naming a path is said, the
-// operator's first, and none can be taken away by another.
+// Risks add up across the layers: each rule naming a path is said once,
+// however many of its patterns match, the operator's first, and none can be
+// taken away by another.
 func TestRisks(t *testing.T) {
 	applied := Merge(
 		Operator{Risk: []Risk{{Paths: []string{".github/workflows/*.yml"}, Reason: "runs Panel's reviews"}, {Paths: []string{"**/*.yml"}}}},
-		Repository{Version: 1, Risk: []Risk{{Paths: []string{".github/**", "deploy/**"}, Reason: "x" + strings.Repeat("é", 120)}}},
+		Repository{Version: 1, Risk: []Risk{{Paths: []string{"deploy/**", ".github/**", "**/review.yml"}, Reason: "x" + strings.Repeat("é", 120)}}},
 	)
 
 	assert.Equal(t, []string{

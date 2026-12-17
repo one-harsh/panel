@@ -137,6 +137,16 @@ func TestChangedRuleRisks(t *testing.T) {
 			want: []review.RiskFlag{{Source: review.RiskFromRules, Category: "operator_settings_changed",
 				Reason: "the change edits .github/panel.yaml, the operator's settings for this review, which only the operator sets"}},
 		},
+		"the operator's settings renamed away": {
+			hunks: []review.Hunk{{Path: ".github/old-panel.yaml", OldPath: ".github/panel.yaml"}},
+			want: []review.RiskFlag{{Source: review.RiskFromRules, Category: "operator_settings_changed",
+				Reason: "the change edits .github/panel.yaml, the operator's settings for this review, which only the operator sets"}},
+		},
+		"a named path renamed away": {
+			hunks: []review.Hunk{{Path: "ci/review.yml", OldPath: ".github/workflows/review.yml"}},
+			want: []review.RiskFlag{{Source: review.RiskFromRules, Category: "named_by_rules",
+				Reason: `the change edits .github/workflows/review.yml, and the operator's rules name ".github/workflows/*.yml" as needing a person: "runs the review"`}},
+		},
 		"a path the rules name": {
 			hunks: []review.Hunk{{Path: ".github/workflows/review.yml"}, {Path: ".github/workflows/ci.yml"}},
 			want: []review.RiskFlag{{Source: review.RiskFromRules, Category: "named_by_rules",
