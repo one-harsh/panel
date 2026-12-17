@@ -141,6 +141,7 @@ rules:
     released: <optional; lenses a repository may turn off>
   never_skip: <optional; a list of {paths: […], lenses: […]}: lenses the Scout may never skip on a partition holding a matching file>
   exclude: <optional; a list of {paths: […], reason: …}: files no review reads, the reason optional>
+  risk: <optional; a list of {paths: […], reason: …}: files a change to which needs a person's approval, the reason optional>
   guidance: <optional; prose every review's personas follow, such as what to look at in every repository>
 trailer: <optional; one line of Markdown ending every review, such as "powered by …">
 ```
@@ -163,9 +164,12 @@ lenses:
   off: <optional; lenses this repository's reviews do without, among those the operator released>
 never_skip: <optional; a list of {paths: […], lenses: […]}, as in the operator's settings>
 exclude: <optional; a list of {paths: […], reason: …}, as in the operator's settings>
+risk: <optional; a list of {paths: […], reason: …}, as in the operator's settings>
 ```
 
 The repository's rules add to the operator's and never loosen them. A review leaves out what either excludes, and lists each file it left out with the rule that excluded it. A file a never-skip rule covers is never excluded, and a renamed file is excluded only when both its old and new paths are, so moving code in or out of an excluded path does not hide it. Besides these, Panel always leaves out a file that already carried a generated mark before the change, such as a "DO NOT EDIT" header or `linguist-generated` in the target's `.gitattributes`. A rule the operator's do not admit, such as turning off a lens the operator did not release, is not applied, and the review says so under *Rules not applied*. A file that cannot be read, holds a field Panel does not know, or names a version it does not read stops the review: nothing is reviewed until it is put right.
+
+Some changes need a person's approval whatever a review finds, and the review says why under *Risks*: one that edits `.panel.yaml` or any `REVIEW.md`, since it was reviewed under the rules it replaces; one that edits the operator's settings, when the file given to `--settings` lies in the repository under review; and one that edits a file either layer's `risk` names. A risk counts every file the change touches, excluded or not, and a renamed file by both its paths.
 
 ### Guidance in `REVIEW.md`
 

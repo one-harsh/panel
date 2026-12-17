@@ -152,6 +152,9 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		return fail(exitNotDone, err)
 	}
 
+	if p.request.SettingsInRepository, err = within(top, path); err != nil {
+		return fail(exitNotDone, err)
+	}
 	transcript, path, err := openTranscript(operator, p.request.Change.Standing.Head, time.Now())
 	if err != nil {
 		return fail(exitNotDone, err)
@@ -177,6 +180,30 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		return fail(exitNotDone, err)
 	}
 	return exitReviewed
+}
+
+func within(top, file string) (string, error) {
+	// A linked directory can name the same place two ways.
+	resolvedTop, err := filepath.EvalSymlinks(top)
+	if err != nil {
+		return "", err
+	}
+	absolute, err := filepath.Abs(file)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(resolvedTop, resolved)
+	if err != nil {
+		return "", err
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", nil
+	}
+	return filepath.ToSlash(rel), nil
 }
 
 // A transcript holds the code under review, so it is written only where the

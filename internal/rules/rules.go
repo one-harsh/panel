@@ -39,6 +39,12 @@ type Exclude struct {
 	layer  string
 }
 
+type Risk struct {
+	Paths  []string `yaml:"paths"`
+	Reason string   `yaml:"reason"`
+	layer  string
+}
+
 // A repository's rules share the operator's schema, less what only the
 // operator decides, so a field only the operator may set is refused here as
 // unknown rather than read and ignored.
@@ -47,6 +53,7 @@ type Repository struct {
 	Lenses    RepositoryLenses `yaml:"lenses"`
 	NeverSkip []NeverSkip      `yaml:"never_skip"`
 	Exclude   []Exclude        `yaml:"exclude"`
+	Risk      []Risk           `yaml:"risk"`
 }
 
 type schemaVersion int
@@ -73,6 +80,7 @@ type Operator struct {
 	Lenses    OperatorLenses `yaml:"lenses"`
 	NeverSkip []NeverSkip    `yaml:"never_skip"`
 	Exclude   []Exclude      `yaml:"exclude"`
+	Risk      []Risk         `yaml:"risk"`
 	Guidance  string         `yaml:"guidance"`
 }
 
@@ -85,6 +93,7 @@ type Rules struct {
 	Lenses     []review.Lens
 	NeverSkip  []NeverSkip
 	Exclude    []Exclude
+	Risk       []Risk
 	NotApplied []review.RuleNotApplied
 }
 
@@ -120,6 +129,9 @@ func Parse(data []byte) (Repository, error) {
 	if err := checkExclude(parsed.Exclude); err != nil {
 		return Repository{}, err
 	}
+	if err := checkRisk(parsed.Risk); err != nil {
+		return Repository{}, err
+	}
 	return parsed, nil
 }
 
@@ -136,23 +148,41 @@ func (o Operator) Check() error {
 	if err := checkNeverSkip(o.NeverSkip, o.Lenses.Off); err != nil {
 		return err
 	}
-	return checkExclude(o.Exclude)
+	if err := checkExclude(o.Exclude); err != nil {
+		return err
+	}
+	return checkRisk(o.Risk)
 }
 
 func checkExclude(entries []Exclude) error {
 	for i, entry := range entries {
-		field := fmt.Sprintf("exclude[%d]", i)
-		if len(entry.Paths) == 0 {
-			return fmt.Errorf("%s names no paths", field)
+		if err := checkPathRule(fmt.Sprintf("exclude[%d]", i), entry.Paths, entry.Reason); err != nil {
+			return err
 		}
-		for _, pattern := range entry.Paths {
-			if err := checkPattern(pattern); err != nil {
-				return fmt.Errorf("%s.paths: %q %w", field, pattern, err)
-			}
+	}
+	return nil
+}
+
+func checkRisk(entries []Risk) error {
+	for i, entry := range entries {
+		if err := checkPathRule(fmt.Sprintf("risk[%d]", i), entry.Paths, entry.Reason); err != nil {
+			return err
 		}
-		if strings.IndexFunc(entry.Reason, unicode.IsControl) >= 0 {
-			return fmt.Errorf("%s.reason is one line, with no control characters", field)
+	}
+	return nil
+}
+
+func checkPathRule(field string, paths []string, reason string) error {
+	if len(paths) == 0 {
+		return fmt.Errorf("%s names no paths", field)
+	}
+	for _, pattern := range paths {
+		if err := checkPattern(pattern); err != nil {
+			return fmt.Errorf("%s.paths: %q %w", field, pattern, err)
 		}
+	}
+	if strings.IndexFunc(reason, unicode.IsControl) >= 0 {
+		return fmt.Errorf("%s.reason is one line, with no control characters", field)
 	}
 	return nil
 }
@@ -251,7 +281,34 @@ func Merge(operator Operator, repository Repository) Rules {
 		entry.layer = repositoryLayer
 		exclude = append(exclude, entry)
 	}
-	return Rules{Lenses: remaining(off), NeverSkip: neverSkip, Exclude: exclude, NotApplied: notApplied}
+	var risk []Risk
+	for _, entry := range operator.Risk {
+		entry.layer = operatorLayer
+		risk = append(risk, entry)
+	}
+	for _, entry := range repository.Risk {
+		entry.layer = repositoryLayer
+		risk = append(risk, entry)
+	}
+	return Rules{Lenses: remaining(off), NeverSkip: neverSkip, Exclude: exclude, Risk: risk, NotApplied: notApplied}
+}
+
+func (r Rules) Risks(path string) []string {
+	var reasons []string
+	for _, entry := range r.Risk {
+		for _, pattern := range entry.Paths {
+			if !match(pattern, path) {
+				continue
+			}
+			reason := fmt.Sprintf("%s name %s as needing a person", entry.layer, Quote(pattern))
+			if entry.Reason != "" {
+				reason += ": " + Quote(capped(entry.Reason))
+			}
+			reasons = append(reasons, reason)
+			break
+		}
+	}
+	return reasons
 }
 
 func (r Rules) Excludes(hunk review.Hunk) (reason string, refused *review.RuleNotApplied, excluded bool) {

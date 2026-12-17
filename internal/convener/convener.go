@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -80,8 +81,9 @@ type Gate interface {
 }
 
 type Request struct {
-	Change       review.Change
-	BaseRevision review.Revision
+	Change               review.Change
+	BaseRevision         review.Revision
+	SettingsInRepository string
 }
 
 type Convener struct {
@@ -272,7 +274,7 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 }
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
-	risks := append(append(r.planned.Risks, leftOutRisks(r.planned.LeftOut)...), guidanceRisks(r.gathered.notApplied)...)
+	risks := slices.Concat(changedRuleRisks(r.hunks, r.request.SettingsInRepository, r.applied), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied))
 	coverage := review.Coverage{Shortfalls: r.shortfalls}
 	verdict := c.gate.Decide(r.findings, risks, coverage)
 	finished := c.now()
@@ -319,6 +321,55 @@ func (c *Convener) rules(ctx context.Context, base review.Revision) (rules.Rules
 		c.logger.WithContext(ctx).Warn("repository rules not applied: the operator's rules do not admit them", logging.Problems(len(applied.NotApplied)))
 	}
 	return applied, nil
+}
+
+func changedRuleRisks(hunks []review.Hunk, settingsInRepository string, applied rules.Rules) []review.RiskFlag {
+	var repositoryRules, settings []string
+	named := map[string][]string{}
+	var reasons []string
+	note := func(files []string, file string) []string {
+		if slices.Contains(files, file) {
+			return files
+		}
+		return append(files, file)
+	}
+	// Excluded hunks too: a flag is the whole change's, whatever the review's scope.
+	for _, hunk := range hunks {
+		for _, file := range []string{hunk.Path, hunk.OldPath} {
+			if file == "" {
+				continue
+			}
+			if file == rules.File || path.Base(file) == guidanceName {
+				repositoryRules = note(repositoryRules, file)
+			}
+			if file == settingsInRepository {
+				settings = note(settings, file)
+			}
+			for _, reason := range applied.Risks(file) {
+				if _, seen := named[reason]; !seen {
+					reasons = append(reasons, reason)
+				}
+				named[reason] = note(named[reason], file)
+			}
+		}
+	}
+	var risks []review.RiskFlag
+	// A change cannot rewrite the rules it is reviewed under: Panel never
+	// approves one that alters them.
+	if len(repositoryRules) > 0 {
+		risks = append(risks, review.RiskFlag{Source: review.RiskFromRules, Category: "repository_rules_changed",
+			Reason: fmt.Sprintf("the change edits %s, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it",
+				strings.Join(repositoryRules, ", "))})
+	}
+	if len(settings) > 0 {
+		risks = append(risks, review.RiskFlag{Source: review.RiskFromRules, Category: "operator_settings_changed",
+			Reason: fmt.Sprintf("the change edits %s, the operator's settings for this review, which only the operator sets", settings[0])})
+	}
+	for _, reason := range reasons {
+		risks = append(risks, review.RiskFlag{Source: review.RiskFromRules, Category: "named_by_rules",
+			Reason: fmt.Sprintf("the change edits %s, and %s", strings.Join(named[reason], ", "), reason)})
+	}
+	return risks
 }
 
 // Rules decide that a person approves a review that left out some of the

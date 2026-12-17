@@ -112,3 +112,39 @@ func TestReview_WhatTheRepositoryAskedForAndDidNotGetIsRecorded(t *testing.T) {
 		Reason: "the guidance in REVIEW.md was left out, past what a review follows; which guidance counts depends on the files the change touches",
 	}, "a person decides whether the review stands without it")
 }
+
+// A change cannot rewrite the rules it is reviewed under, nor the operator's
+// settings, however it touches them.
+func TestChangedRuleRisks(t *testing.T) {
+	applied := rules.Merge(rules.Operator{Risk: []rules.Risk{{Paths: []string{".github/workflows/*.yml"}, Reason: "runs the review"}}}, rules.Repository{Version: 1})
+	for name, tc := range map[string]struct {
+		hunks []review.Hunk
+		want  []review.RiskFlag
+	}{
+		"nothing the rules name": {hunks: []review.Hunk{{Path: "app/orders.py"}}},
+		"the repository's rules and guidance": {
+			hunks: []review.Hunk{{Path: ".panel.yaml"}, {Path: "app/REVIEW.md"}, {Path: ".panel.yaml"}, {Path: "docs/REVIEW.md", OldPath: "REVIEW.md"}},
+			want: []review.RiskFlag{{Source: review.RiskFromRules, Category: "repository_rules_changed",
+				Reason: "the change edits .panel.yaml, app/REVIEW.md, docs/REVIEW.md, REVIEW.md, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it"}},
+		},
+		"a guide renamed away": {
+			hunks: []review.Hunk{{Path: "docs/notes.md", OldPath: "docs/REVIEW.md"}},
+			want: []review.RiskFlag{{Source: review.RiskFromRules, Category: "repository_rules_changed",
+				Reason: "the change edits docs/REVIEW.md, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it"}},
+		},
+		"the operator's settings": {
+			hunks: []review.Hunk{{Path: ".github/panel.yaml"}},
+			want: []review.RiskFlag{{Source: review.RiskFromRules, Category: "operator_settings_changed",
+				Reason: "the change edits .github/panel.yaml, the operator's settings for this review, which only the operator sets"}},
+		},
+		"a path the rules name": {
+			hunks: []review.Hunk{{Path: ".github/workflows/review.yml"}, {Path: ".github/workflows/ci.yml"}},
+			want: []review.RiskFlag{{Source: review.RiskFromRules, Category: "named_by_rules",
+				Reason: `the change edits .github/workflows/review.yml, .github/workflows/ci.yml, and the operator's rules name ".github/workflows/*.yml" as needing a person: "runs the review"`}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, changedRuleRisks(tc.hunks, ".github/panel.yaml", applied))
+		})
+	}
+}

@@ -400,3 +400,15 @@ func TestPublish_HandsTheSurfaceTheOperatorsTrailer(t *testing.T) {
 	assert.Equal(t, "powered by GLM 5.3", got.Trailer)
 	assert.NotContains(t, got.Summary, "powered by", "the operator's line is not the review's own")
 }
+
+func TestDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		0:                              "0 seconds",
+		1200 * time.Millisecond:        "1 second",
+		1600 * time.Millisecond:        "2 seconds",
+		90 * time.Second:               "90 seconds",
+		7*time.Minute + 12*time.Second: "7.2 minutes",
+	} {
+		assert.Equal(t, want, duration(d), d)
+	}
+}
