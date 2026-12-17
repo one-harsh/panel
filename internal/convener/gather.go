@@ -58,7 +58,7 @@ func gather(ctx context.Context, reader repository.Reader, trees tools.Trees, ex
 	if err != nil {
 		return gathered{}, err
 	}
-	notes, err := readNotes(ctx, reader, trees.Base)
+	notes, err := readNotes(ctx, reader, trees.Base, examined)
 	if err != nil {
 		return gathered{}, err
 	}
@@ -74,21 +74,9 @@ func gather(ctx context.Context, reader repository.Reader, trees tools.Trees, ex
 // can apply. A file that cannot be read fails the review rather than letting
 // it run as though the repository gave no guidance.
 func readGuidance(ctx context.Context, reader repository.Reader, at review.Revision, examined []string) ([]opening.Note, []review.RuleNotApplied, error) {
-	dirs := map[string]bool{".": true}
-	for _, file := range examined {
-		for dir := path.Dir(file); !dirs[dir]; dir = path.Dir(dir) {
-			dirs[dir] = true
-		}
-	}
-	// From the root down, so the guidance for every file comes before the
-	// guidance for a few.
-	ordered := slices.SortedFunc(maps.Keys(dirs), func(a, b string) int {
-		return cmp.Or(cmp.Compare(depth(a), depth(b)), strings.Compare(a, b))
-	})
-
 	var found []opening.Note
 	total := 0
-	for _, dir := range ordered {
+	for _, dir := range above(examined) {
 		file := path.Join(dir, guidanceName)
 		content, err := reader.File(ctx, at, file)
 		switch {
@@ -133,6 +121,20 @@ func readGuidance(ctx context.Context, reader repository.Reader, at review.Revis
 	return found[:kept], notApplied, nil
 }
 
+// From the root down, so what is said for every file comes before what is
+// said for a few.
+func above(examined []string) []string {
+	dirs := map[string]bool{".": true}
+	for _, file := range examined {
+		for dir := path.Dir(file); !dirs[dir]; dir = path.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	return slices.SortedFunc(maps.Keys(dirs), func(a, b string) int {
+		return cmp.Or(cmp.Compare(depth(a), depth(b)), strings.Compare(a, b))
+	})
+}
+
 func depth(dir string) int {
 	if dir == "." {
 		return 0
@@ -152,7 +154,7 @@ func deep(levels int) string {
 
 // One tool's notes are often another's copied over, so a file whose content
 // repeats one already gathered is shown once.
-func readNotes(ctx context.Context, reader repository.Reader, at review.Revision) ([]opening.Note, error) {
+func readNotes(ctx context.Context, reader repository.Reader, at review.Revision, examined []string) ([]opening.Note, error) {
 	var notes []opening.Note
 	add := func(path string, content []byte) {
 		text := string(content)
@@ -163,20 +165,22 @@ func readNotes(ctx context.Context, reader repository.Reader, at review.Revision
 		}
 		notes = append(notes, opening.Note{Path: path, Text: text})
 	}
-	for _, name := range noteNames {
-		path := strings.TrimSuffix(name, "/")
-		content, err := reader.File(ctx, at, path)
-		switch {
-		case errors.Is(err, repository.ErrNotFound):
-			continue
-		case errors.Is(err, repository.ErrNotAFile):
-			if err := readNoteDirectory(ctx, reader, at, path, add); err != nil {
-				return nil, err
+	for _, dir := range above(examined) {
+		for _, name := range noteNames {
+			file := path.Join(dir, strings.TrimSuffix(name, "/"))
+			content, err := reader.File(ctx, at, file)
+			switch {
+			case errors.Is(err, repository.ErrNotFound):
+				continue
+			case errors.Is(err, repository.ErrNotAFile):
+				if err := readNoteDirectory(ctx, reader, at, file, add); err != nil {
+					return nil, err
+				}
+			case err != nil:
+				return nil, fmt.Errorf("notes %s: %w", file, err)
+			default:
+				add(file, content)
 			}
-		case err != nil:
-			return nil, fmt.Errorf("notes %s: %w", path, err)
-		default:
-			add(path, content)
 		}
 	}
 	return notes, nil

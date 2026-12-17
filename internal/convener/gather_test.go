@@ -81,6 +81,30 @@ func TestGather_ReadsTheGuidanceAboveEachExaminedFileFromTheRootDown(t *testing.
 	assert.Empty(t, got.notApplied)
 }
 
+// A monorepo keeps notes beside each package, so those above an examined
+// file are read too, the root's first, so what holds for every file is the
+// last the opening's cap cuts.
+func TestGather_ReadsTheNotesAboveEachExaminedFileFromTheRootDown(t *testing.T) {
+	reader := newReader(t, map[review.Revision]map[string]string{base: {
+		"AGENTS.md":                       "Root notes.\n",
+		"billing/tax/CLAUDE.md":           "Tax notes.\n",
+		"billing/AGENTS.md":               "Billing notes.\n",
+		"billing/.cursor/rules/money.mdc": "Money rules.\n",
+		"api/AGENTS.md":                   "Root notes.\n",
+		"docs/AGENTS.md":                  "Not above an examined file.\n",
+	}}, changePatch())
+
+	got, err := gather(t.Context(), reader, trees, []string{"billing/tax/rates.py", "api/v2/handler.py"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []opening.Note{
+		{Path: "AGENTS.md", Text: "Root notes.\n"},
+		{Path: "billing/AGENTS.md", Text: "Billing notes.\n"},
+		{Path: "billing/.cursor/rules/money.mdc", Text: "Money rules.\n"},
+		{Path: "billing/tax/CLAUDE.md", Text: "Tax notes.\n"},
+	}, got.notes)
+}
+
 // Nothing is silently lost: guidance past the cap is left out a whole level
 // of directories at a time, from the deepest up, and said in the review.
 func TestGather_GuidancePastTheCapIsLeftOutALevelAtATimeFromTheDeepest(t *testing.T) {
