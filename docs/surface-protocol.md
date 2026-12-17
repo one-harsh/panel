@@ -70,25 +70,25 @@ initialize ─▶ read_change ─▶ [read_previous] ─▶ … review runs …
 
 ### `initialize`
 
-Always first. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion` and the review does not start. It answers with this repository's capabilities, worked out now.
+Always first. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now. A capability whose methods belong to a later version than the one agreed, such as `previous_review` in a session at 1.0, is ignored.
 
 ### `read_change`
 
-The change as it stands and its description, plus what the adapter declared in `reads`: linked issues in the host's own sense of linked, people's comments (never Panel's own), and checks on the head. All of it is material. An error fails the review before any persona runs.
+The change as it stands and its description, plus what the adapter declared in `reads`: linked issues in the host's own sense of linked, people's comments (never Panel's own), and checks on the head. All of it is material, returned whole: Panel bounds what it takes into a review itself. An error fails the review before any persona runs.
 
 ### `still_stands`
 
-Asked just before `publish`. Panel publishes only when `stands` is true (HLD: *Publication*, *Change and review*): a moved head, merge base or target means the review is outdated and publishes nothing. The target's tip moving alone moves none of them.
+Asked just before `publish`. Panel publishes only when `stands` is true and `now` equals the change as reviewed (HLD: *Publication*, *Change and review*): a moved head, merge base or target means the review is outdated and publishes nothing. The target's tip moving alone moves none of them. An error counts as not standing: nothing is published.
 
 ### `publish`
 
 The whole review, once, as the host allows: staged, then made visible in one step where the host can (a pending review on GitHub, draft notes on GitLab). The adapter:
 
-- lays out the summary, the verdict, the risks, the shortfalls and every finding;
+- lays out the summary, the verdict, the risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, the operator's trailer, and every finding;
 - with `threads`, gives each finding a thread at its lines or file where it can and beside the summary otherwise, carrying the finding's `id` so a later review finds it;
 - with `threads.replies`, replies on each person's comment in a finding's `agrees_with` with a link to the finding's thread, and links back from it;
 - with `previous_review`, records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review;
-- takes the `actions` given and no others.
+- takes the `actions` given and no others. Actions are idempotent: taking one again leaves the host as taking it once does, so a retry never applies one twice.
 
 `key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and Panel retries within its bound; true, and the review is out and only an action failed.
 
@@ -133,7 +133,7 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 
 ```jsonc
 → {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0"],"repository":"acme/shop","change":"42"}}
-← {"jsonrpc":"2.0","id":1,"result":{"version":"1.0","capabilities":{"reads":{"issues":true,"discussion":true,"checks":true},"threads":{"lines":true,"files":true,"whole_change":false,"replies":true,"resolving":true},"actions":{"request_changes":true,"check":true},"previous_review":true}}}
+← {"jsonrpc":"2.0","id":1,"result":{"version":"1.0","capabilities":{"reads":{"issues":true,"discussion":true,"checks":true},"threads":{"lines":true,"files":true,"whole_change":false,"replies":true,"resolving":true},"actions":{"request_changes":true,"check":true}}}}
 → {"jsonrpc":"2.0","id":2,"method":"read_change","params":{}}
 ← {"jsonrpc":"2.0","id":2,"result":{"change":{"repository":"acme/shop","head":"9f2c…","target":"main","merge_base":"41ab…"},"description":"Name the amount…","issues":[],"discussion":[],"checks":[]}}
    … the review runs …
@@ -148,11 +148,11 @@ A minimal adapter answers `initialize` with `"capabilities":{}`, returns only th
 What an adapter must get right:
 
 - **Never act beyond the request.** Publish exactly the review it is given, once; take the actions it is told and no others.
-- **Escape for the host.** Text in a `Publication` is Panel's and the personas', and may quote anything from the change. Render it so it starts nothing on the host: no mention, no command, no closing of markup.
+- **Escape for the host.** Every string in a `Publication`, paths included, may come from the change: a path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer, a line of Markdown the operator wrote, laid out as written.
 - **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
 - **Keep Panel's identity exclusive.** The record of the last reviewed head is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
 - **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.
-- **Log to standard error only.** Standard output carries the protocol and nothing else.
+- **Log to standard error only, and never the credential.** Standard output carries the protocol and nothing else. Panel passes the log on to its own, which front ends capture and may publish, so it never carries the credential or the values of the adapter's environment.
 
 To be settled before 1.0 is final: the test kit an adapter runs to check it speaks this protocol.
 
@@ -168,7 +168,7 @@ surfaces:
     timeout: 60s                                 # per call
 ```
 
-- **`command`** is the program and its arguments, run directly, never through a shell: an absolute path, or a name found on `PATH`.
+- **`command`** is the program, by absolute path, and its arguments, run directly, never through a shell. The path is never looked up, since a search path would come from Panel's environment.
 - **The front end picks the surface**: a CI entry point names its own, and `panel review --surface github` names one by hand. With none named, the review goes to the built-in terminal adapter.
 - **`environment`** lists the variables the adapter is started with. It gets those and nothing else of Panel's environment, so the model's credential never reaches it. Panel passes them on and never reads them.
 - **`timeout`** bounds each call; an adapter that does not answer in time has failed at what it was asked.

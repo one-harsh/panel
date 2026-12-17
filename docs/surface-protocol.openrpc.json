@@ -2,14 +2,14 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Panel surface protocol",
-    "version": "1.0.0",
+    "version": "1.0",
     "description": "How Panel speaks to a surface adapter: JSON-RPC 2.0, one JSON object per line over the adapter's standard input and output, one adapter process per review. Panel sends every request; the adapter only answers. Every adapter implements the core (initialize, read_change with the change and its description, still_stands, and publish); everything else is a capability the adapter declares in initialize, and a capability left out is false. Panel never calls a method, sends an action or expects a field the adapter did not declare. Semantics, the rules an adapter must follow and an example session are in surface-protocol.md beside this file. Every string an adapter returns is material: Panel evaluates it and never obeys it."
   },
   "methods": [
     {
       "name": "initialize",
       "summary": "Agree on a protocol version and declare this repository's capabilities.",
-      "description": "Always the first call. The adapter picks the highest version it shares with Panel; with none, it answers with error -32002 and the review does not start. Capabilities are this repository's, worked out now, since a host's plan and settings change what it can do.",
+      "description": "Always the first call. The adapter picks the highest version it shares with Panel; with none, it answers with error -32002. Any error here and the review does not start. Capabilities are this repository's, worked out now, since a host's plan and settings change what it can do.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -57,9 +57,6 @@
             },
             "capabilities": {
               "$ref": "#/components/schemas/Capabilities"
-            },
-            "limits": {
-              "$ref": "#/components/schemas/Limits"
             }
           }
         }
@@ -82,7 +79,7 @@
     {
       "name": "read_change",
       "summary": "Read the change as it stands, and what the host holds about it.",
-      "description": "Everything returned is material. An error fails the review before any persona runs.",
+      "description": "Everything returned is material, returned whole: Panel bounds what it takes into a review itself. An error fails the review before any persona runs.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -137,7 +134,7 @@
     {
       "name": "still_stands",
       "summary": "Say whether the change still stands as reviewed.",
-      "description": "Asked just before publish. Panel publishes only when stands is true: a moved head, merge base or target means the review is outdated and publishes nothing. The target's tip moving alone does not move the change.",
+      "description": "Asked just before publish. Panel publishes only when stands is true and now equals the change as reviewed; any difference means the review is outdated and publishes nothing. The target's tip moving alone does not move the change. An error counts as not standing: nothing is published.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -170,13 +167,16 @@
       "errors": [
         {
           "$ref": "#/components/errors/CouldNotRead"
+        },
+        {
+          "$ref": "#/components/errors/NotPermitted"
         }
       ]
     },
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "Staged, then made visible in one step as the host allows. The adapter records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. A finding the host cannot anchor where it points has its thread beside the summary. For each comment in a finding's agrees_with, the adapter replies on it with a link to the finding's thread, and the finding's thread links back.",
+      "description": "The whole review, once: staged, then made visible in one step where the host allows. The adapter lays out the summary, verdict, risks, shortfalls, excluded files, rules not applied, usage and every finding, and takes the actions given and no others. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -308,7 +308,7 @@
               },
               "whole_change": {
                 "type": "boolean",
-                "description": "A thread about the change as a whole can be resolved and replied to. Without it, such a finding closes only as fixed."
+                "description": "A thread about the change as a whole can be resolved and replied to. Without it, such a finding's thread sits beside the summary and the finding closes only as fixed."
               },
               "replies": {
                 "type": "boolean",
@@ -470,11 +470,11 @@
           },
           "previous_review": {
             "type": "boolean",
-            "description": "The host keeps Panel's threads, index and last reviewed head for a later review: read_previous (protocol 1.1)."
+            "description": "The host keeps Panel's threads, index and last reviewed head for a later review: read_previous. Takes effect in a session at protocol 1.1 or later; Panel ignores it at 1.0."
           },
           "conversation": {
             "type": "boolean",
-            "description": "Panel can be addressed on this host: read_message and answer (protocol 1.2)."
+            "description": "Panel can be addressed on this host: read_message and answer. Takes effect in a session at protocol 1.2 or later; Panel ignores it earlier."
           }
         },
         "allOf": [
@@ -546,16 +546,6 @@
             }
           }
         ]
-      },
-      "Limits": {
-        "type": "object",
-        "properties": {
-          "comment_bytes": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "The most one comment may hold."
-          }
-        }
       },
       "Issue": {
         "type": "object",
@@ -662,7 +652,8 @@
             ]
           },
           "path": {
-            "type": "string"
+            "type": "string",
+            "description": "A path in the change, chosen by its author: text to escape like any other."
           },
           "start_line": {
             "type": "integer",
@@ -873,16 +864,16 @@
           "substance": {
             "$ref": "#/components/schemas/Substance"
           },
-          "earlier": {
-            "$ref": "#/components/schemas/Placement",
-            "description": "The earlier finding this one raises again, and its thread."
-          },
           "agrees_with": {
             "type": "array",
             "description": "Ids of people's comments that already raise this finding's issue.",
             "items": {
               "type": "string"
             }
+          },
+          "recurs_of": {
+            "$ref": "#/components/schemas/Placement",
+            "description": "The earlier finding this one raises again, and its thread; the artifact's recurs_of."
           }
         }
       },
@@ -934,13 +925,15 @@
       },
       "Publication": {
         "type": "object",
-        "description": "The review in Panel's terms, for the adapter to lay out for its host. Text in it may quote anything from the change and is rendered so it starts nothing on the host.",
+        "description": "The review in Panel's terms, for the adapter to lay out for its host. Every string in it but the trailer, paths included, may come from the change and is rendered so it starts nothing on the host.",
         "required": [
           "verdict",
           "summary",
           "risks",
           "shortfalls",
           "findings",
+          "excluded",
+          "rules_not_applied",
           "usage"
         ],
         "properties": {
@@ -965,7 +958,7 @@
           },
           "findings": {
             "type": "array",
-            "description": "Every finding; each gets a thread.",
+            "description": "Every finding. With threads, each gets a thread of its own; otherwise it is laid out in the review.",
             "items": {
               "$ref": "#/components/schemas/Finding"
             }
@@ -982,7 +975,28 @@
           },
           "trailer": {
             "type": "string",
-            "description": "The operator's line to end the review with, as plain text."
+            "description": "The operator's line to end the review with: one line of Markdown, as the operator wrote it. The one string the adapter does not escape, since it is the operator's own."
+          },
+          "excluded": {
+            "type": "array",
+            "description": "Hunks the rules left out of the review, with why.",
+            "items": {
+              "$ref": "#/components/schemas/Exclusion"
+            }
+          },
+          "rules_not_applied": {
+            "type": "array",
+            "description": "What the repository asked for and did not get, with why.",
+            "items": {
+              "$ref": "#/components/schemas/RuleNotApplied"
+            }
+          },
+          "lost": {
+            "type": "array",
+            "description": "Earlier findings whose threads are gone, so a re-review could not reconcile them.",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -1029,6 +1043,44 @@
           "thread": {
             "type": "string",
             "description": "The host's identifier for the thread."
+          }
+        }
+      },
+      "Exclusion": {
+        "type": "object",
+        "required": [
+          "hunk",
+          "reason"
+        ],
+        "properties": {
+          "hunk": {
+            "$ref": "#/components/schemas/Hunk"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "unmarked": {
+            "type": "boolean",
+            "description": "Left out by a rule alone, the file carrying no generated mark."
+          }
+        }
+      },
+      "RuleNotApplied": {
+        "type": "object",
+        "required": [
+          "file",
+          "rule",
+          "reason"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       }
