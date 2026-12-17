@@ -10,7 +10,7 @@ Panel starts the adapter as a program of its own, once per review, and speaks [J
 
 Panel times out every call. An adapter that exits, answers what was not asked, or does not answer in time has failed at what it was asked, and the review fails or falls short as that request's failure says below. Panel closes the adapter's standard input when the review is done; the adapter then exits.
 
-The adapter reads its own credential from wherever its operator configured it. Panel never holds it and the protocol never carries it.
+The adapter takes its credential from wherever its operator configured it. The protocol never carries it and Panel never reads it; a credential passed by environment variable does sit in Panel's process on its way to the adapter (see *Configuring an adapter*).
 
 ## What crosses the boundary
 
@@ -38,7 +38,7 @@ Three rules make it work:
 - **Panel uses only what was declared.** It never calls an undeclared method, never sends an undeclared action (one always arrives as `leave`, `false` or `none`), and never expects an undeclared field. Where a capability is missing, Panel's behaviour says so: a finding with no thread is laid out in the review; a finding about the whole change without `threads.whole_change` closes only as fixed; without `previous_review`, each review reconciles only what its caller hands in.
 - **A capability means it takes effect.** `actions.approve` says an approval would count toward what merging requires on this repository, not merely that the call exists, since a host's plan and settings change what takes effect.
 
-Some capabilities need others. A declaration that breaks one of these is an adapter's mistake, and Panel refuses the adapter at `initialize`, naming what is missing, rather than quietly using less:
+Some capabilities need others. A declaration that breaks one of these is an adapter's mistake, and Panel refuses the adapter at `initialize`, naming what is missing, rather than quietly using less. These are checked for every declared capability whatever the version agreed, so one Panel ignores at that version must still be coherent:
 
 | Declared | Needs | Why |
 |---|---|---|
@@ -70,7 +70,7 @@ initialize ─▶ read_change ─▶ [read_previous] ─▶ … review runs …
 
 ### `initialize`
 
-Always first. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now. A capability whose methods belong to a later version than the one agreed, such as `previous_review` in a session at 1.0, is ignored.
+Always first. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now. A capability whose methods belong to a later version than the one agreed, such as `previous_review` in a session at 1.0, is ignored, though what it needs is still checked.
 
 ### `read_change`
 
@@ -78,13 +78,13 @@ The change as it stands and its description, plus what the adapter declared in `
 
 ### `still_stands`
 
-Asked just before `publish`. Panel publishes only when `stands` is true and `now` equals the change as reviewed (HLD: *Publication*, *Change and review*): a moved head, merge base or target means the review is outdated and publishes nothing. The target's tip moving alone moves none of them. An error counts as not standing: nothing is published.
+Asked just before `publish`. `now` is the change as the host holds it, present whenever the host still holds the change; one it no longer holds, closed or with its branch gone, does not stand and has no `now`. Panel publishes only when `stands` is true and `now` equals the change as reviewed (HLD: *Publication*, *Change and review*): a moved head, merge base or target means the review is outdated and publishes nothing. The target's tip moving alone moves none of them. An error counts as not standing: nothing is published.
 
 ### `publish`
 
 The whole review, once, as the host allows: staged, then made visible in one step where the host can (a pending review on GitHub, draft notes on GitLab). The adapter:
 
-- lays out the summary, the verdict, the risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, the operator's trailer, and every finding;
+- lays out the summary, the verdict, the risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, the operator's trailer, and every finding with its citations and quotes, marking as security a finding composed from one a security lens raised (`merged_from`);
 - with `threads`, gives each finding a thread at its lines or file where it can and beside the summary otherwise, carrying the finding's `id` so a later review finds it;
 - with `threads.replies`, replies on each person's comment in a finding's `agrees_with` with a link to the finding's thread, and links back from it;
 - with `previous_review`, records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review;
@@ -148,7 +148,7 @@ A minimal adapter answers `initialize` with `"capabilities":{}`, returns only th
 What an adapter must get right:
 
 - **Never act beyond the request.** Publish exactly the review it is given, once; take the actions it is told and no others.
-- **Escape for the host.** Every string in a `Publication`, paths included, may come from the change: a path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer, a line of Markdown the operator wrote, laid out as written.
+- **Escape for the host.** Every string in a `Publication`, paths included, may come from the change: a path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written.
 - **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
 - **Keep Panel's identity exclusive.** The record of the last reviewed head is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
 - **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.

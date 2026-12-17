@@ -134,7 +134,7 @@
     {
       "name": "still_stands",
       "summary": "Say whether the change still stands as reviewed.",
-      "description": "Asked just before publish. Panel publishes only when stands is true and now equals the change as reviewed; any difference means the review is outdated and publishes nothing. The target's tip moving alone does not move the change. An error counts as not standing: nothing is published.",
+      "description": "Asked just before publish. Panel publishes only when stands is true and now equals the change as reviewed; any difference means the review is outdated and publishes nothing. The target's tip moving alone does not move the change. now is present whenever the host still holds the change; a change the host no longer holds, closed or with its branch gone, does not stand and has no now. An error counts as not standing: nothing is published.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -151,17 +151,36 @@
         "schema": {
           "type": "object",
           "required": [
-            "stands",
-            "now"
+            "stands"
           ],
           "properties": {
             "stands": {
               "type": "boolean"
             },
             "now": {
-              "$ref": "#/components/schemas/Change"
+              "$ref": "#/components/schemas/Change",
+              "description": "The change as the host holds it now. Present whenever the host still holds the change, and always when stands is true."
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "stands": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "stands"
+                ]
+              },
+              "then": {
+                "required": [
+                  "now"
+                ]
+              }
+            }
+          ]
         }
       },
       "errors": [
@@ -277,7 +296,7 @@
       },
       "Capabilities": {
         "type": "object",
-        "description": "What this repository on this host supports now. Every capability is optional and a missing one is false, so a minimal adapter declares {}. The adapter never imitates a capability its host lacks. Some capabilities need others: replies and resolving need a place for a thread (lines, files or whole_change); whole_change needs replies and resolving; previous_review needs a place for a thread and replies. Panel refuses a declaration that breaks one of these, at initialize.",
+        "description": "What this repository on this host supports now. Every capability is optional and a missing one is false, so a minimal adapter declares {}. The adapter never imitates a capability its host lacks. Some capabilities need others: replies and resolving need a place for a thread (lines, files or whole_change); whole_change needs replies and resolving; previous_review needs a place for a thread and replies. Panel refuses a declaration that breaks one of these, at initialize, whatever the version agreed: a capability Panel ignores at that version must still be coherent.",
         "properties": {
           "reads": {
             "type": "object",
@@ -864,6 +883,27 @@
           "substance": {
             "$ref": "#/components/schemas/Substance"
           },
+          "citations": {
+            "type": "array",
+            "description": "The code the finding rests on.",
+            "items": {
+              "$ref": "#/components/schemas/CodeRef"
+            }
+          },
+          "quotes": {
+            "type": "array",
+            "description": "What the change's description or a linked issue says, quoted where the finding weighs the change against it.",
+            "items": {
+              "$ref": "#/components/schemas/Quote"
+            }
+          },
+          "merged_from": {
+            "type": "array",
+            "description": "The findings this one was composed from, when Specialists raised the same issue through different lenses; a security lens among them makes it a security finding whatever its own lens.",
+            "items": {
+              "$ref": "#/components/schemas/Origin"
+            }
+          },
           "agrees_with": {
             "type": "array",
             "description": "Ids of people's comments that already raise this finding's issue.",
@@ -872,8 +912,95 @@
             }
           },
           "recurs_of": {
-            "$ref": "#/components/schemas/Placement",
-            "description": "The earlier finding this one raises again, and its thread; the artifact's recurs_of."
+            "type": "string",
+            "description": "The id of an earlier finding this one raises again. The adapter finds that finding's thread through its own index."
+          }
+        }
+      },
+      "CodeRef": {
+        "type": "object",
+        "description": "Lines of code. Without at, they are on the head.",
+        "required": [
+          "path",
+          "start_line",
+          "end_line"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "A path in the change, chosen by its author: text to escape like any other."
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "at": {
+            "type": "string",
+            "enum": [
+              "head",
+              "merge_base",
+              "base"
+            ],
+            "description": "Which tree the lines are on: the head, the merge base, or the base revision where the repository's own notes are read."
+          }
+        }
+      },
+      "Quote": {
+        "type": "object",
+        "required": [
+          "source",
+          "text"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "description",
+              "issue"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "description": "The issue quoted, as read_change named it."
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "Origin": {
+        "type": "object",
+        "description": "A finding as a Specialist raised it, before it was composed into another.",
+        "required": [
+          "id",
+          "lens",
+          "severity",
+          "anchor",
+          "substance"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "lens": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocking",
+              "advisory"
+            ]
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/Anchor"
+          },
+          "substance": {
+            "$ref": "#/components/schemas/Substance"
           }
         }
       },
@@ -975,7 +1102,9 @@
           },
           "trailer": {
             "type": "string",
-            "description": "The operator's line to end the review with: one line of Markdown, as the operator wrote it. The one string the adapter does not escape, since it is the operator's own."
+            "maxLength": 200,
+            "pattern": "^[^\\r\\n]*$",
+            "description": "The operator's line to end the review with: one line of Markdown, at most 200 characters, written in the operator's settings and never by the change. The one string the adapter does not escape, since it is the operator's own."
           },
           "excluded": {
             "type": "array",

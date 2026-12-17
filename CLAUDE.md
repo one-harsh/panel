@@ -88,7 +88,7 @@ Only surface adapters know a code host, and only the provider seam knows a model
 
 ## Surface protocol (binding)
 
-`docs/surface-protocol.openrpc.json` (OpenRPC) is the surface protocol's contract: every method, field, type and error, complete enough to build an adapter without reading Panel's code. `docs/surface-protocol.md` is its guide: what the shapes mean, the rules an adapter follows, and an example session. A change to anything that crosses the protocol — a call, a field, an error, a capability, the transport or the sequence — updates both in the same change, the example session included where the shape changed. A change that would break an existing adapter is a new major version, never a silent edit.
+`docs/surface-protocol.openrpc.json` (OpenRPC) is the surface protocol's contract: every method, field, type and error of the version it names, complete enough to build an adapter without reading Panel's code. `docs/surface-protocol.md` is its guide: what the shapes mean, the rules an adapter follows, an example session, and drafts of later versions' calls until they join the contract. A change to anything that crosses the protocol — a call, a field, an error, a capability, the transport or the sequence — updates both in the same change, the example session included where the shape changed. A change that would break an existing adapter is a new major version, never a silent edit.
 
 ## Token economics (binding)
 
