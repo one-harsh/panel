@@ -107,8 +107,10 @@ type Result struct {
 	// Why the persona ended without finishing; empty when it finished. What it
 	// declared before then still counts.
 	Shortfall string
-	Turns     int
-	Usage     inference.Usage
+	// Its budget or the review's time ran out, rather than the model failing.
+	RanOut bool
+	Turns  int
+	Usage  inference.Usage
 }
 
 type Runner struct {
@@ -227,6 +229,7 @@ func (r *run) examine(ctx context.Context) (Result, error) {
 
 func (r *run) close(ctx context.Context, what, shortfall string) (Result, error) {
 	r.spentWhat = what
+	r.result.RanOut = true
 	r.talk.say(fmt.Sprintf("Your %s is spent: from now on, nothing but %s will run. "+
 		"Declare what you have found, and end your work.", what, r.declareTools()))
 	for range closingTurns {

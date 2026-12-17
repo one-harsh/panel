@@ -111,6 +111,7 @@ type reviewing struct {
 	started  time.Time
 	until    deadlines
 	trees    tools.Trees
+	hunks    []review.Hunk
 	applied  rules.Rules
 	found    exclusion.Found
 	gathered gathered
@@ -192,6 +193,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	if err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
+	r.hunks = hunks
 	if r.found, err = exclusion.Generated(ctx, c.reader, standing, request.BaseRevision, hunks); err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
@@ -247,19 +249,25 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
 	}
-	planned := scout.Planning.Planned()
-	if !planned.Finished {
-		// HLD-Deviation (a review that exhausts its budget still publishes what
-		// it found): a Scout that does not finish, out of tokens or time, fails
-		// the review with nothing published, where it should be recorded and
-		// published as incomplete.
-		// TODO: record an unplanned review as incomplete, every changed hunk
-		// listed as not examined with the Scout's reason.
+	r.used = append(r.used, spent{persona: "scout", result: result, took: c.now().Sub(started)})
+	r.planned = scout.Planning.Planned()
+	switch {
+	case r.planned.Finished:
+	// A Scout whose model failed leaves nothing to publish: the review fails,
+	// and its caller says so.
+	case !result.RanOut:
 		c.logger.WithContext(ctx).Warn("review not run: the Scout did not plan it")
 		return fmt.Errorf("%w: %s", ErrNotPlanned, result.Shortfall)
+	// A review that exhausts its budget still publishes what it found: with no
+	// plan, that is every changed hunk, not examined.
+	default:
+		c.logger.WithContext(ctx).Warn("review not planned: every changed hunk is listed as not examined")
+		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, Excluded: r.found.Excluded}}
+		unplanned := slices.DeleteFunc(slices.Clone(r.hunks), func(hunk review.Hunk) bool {
+			return slices.ContainsFunc(r.found.Excluded, func(e review.Exclusion) bool { return e.Hunk == hunk })
+		})
+		r.shortfalls = append(r.shortfalls, review.Shortfall{Hunks: unplanned, Reason: "the Scout did not plan the review (" + result.Shortfall + ")"})
 	}
-	r.planned = planned
-	r.used = append(r.used, spent{persona: "scout", result: result, took: c.now().Sub(started)})
 	return nil
 }
 

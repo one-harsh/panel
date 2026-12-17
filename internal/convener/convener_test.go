@@ -18,7 +18,9 @@ import (
 	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
-func TestReview_AScoutThatDoesNotPlanReviewsNothing(t *testing.T) {
+// A review that exhausts its budget still publishes what it found: with no
+// plan, every changed hunk is listed as not examined, and no lens runs.
+func TestReview_AScoutThatDoesNotPlanLeavesEveryChangedHunkNotExamined(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tokenCap, scoutTokens int
 	}{
@@ -31,14 +33,25 @@ func TestReview_AScoutThatDoesNotPlanReviewsNothing(t *testing.T) {
 			runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 				func(_ context.Context, a persona.Assignment, _ persona.Toolbox) (persona.Result, error) {
 					given = a
-					return persona.Result{Shortfall: "its model refused to continue"}, nil
+					return persona.Result{Shortfall: "its budget ran out before it finished", RanOut: true}, nil
 				}).Once()
 			c := newConvener(t, runner, newReader(t, files(), changePatch()), tc.tokenCap)
+			c.gate.(*MockGate).EXPECT().Decide([]review.Finding(nil), mock.Anything, mock.Anything).Return(review.Verdict{Outcome: review.OutcomeIncomplete}).Once()
 
-			_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
+			artifact, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
-			require.ErrorIs(t, err, ErrNotPlanned)
-			assert.ErrorContains(t, err, "its model refused to continue")
+			require.NoError(t, err)
+			require.Len(t, artifact.Coverage.Shortfalls, 1)
+			shortfall := artifact.Coverage.Shortfalls[0]
+			assert.Equal(t, "the Scout did not plan the review (its budget ran out before it finished)", shortfall.Reason)
+			var paths []string
+			for _, hunk := range shortfall.Hunks {
+				paths = append(paths, hunk.Path)
+			}
+			assert.Equal(t, []string{"app/orders.py", "proto/x.proto", "gen/x_pb2.py", "tests/test_orders.py"}, paths)
+			assert.Empty(t, artifact.Plan.Partitions)
+			require.Len(t, artifact.Usage, 1, "the Scout's usage is kept")
+			assert.Equal(t, review.OutcomeIncomplete, artifact.Verdict.Outcome)
 			assert.Equal(t, "scout", given.Persona)
 			assert.Equal(t, "some-model", given.Model)
 			assert.Equal(t, "medium", given.Effort)
@@ -46,6 +59,18 @@ func TestReview_AScoutThatDoesNotPlanReviewsNothing(t *testing.T) {
 			assert.Equal(t, persona.Budget{Tokens: tc.scoutTokens}, given.Budget)
 		})
 	}
+}
+
+// A Scout whose model failed, rather than ran out, leaves nothing to publish.
+func TestReview_AScoutWhoseModelFailedReviewsNothing(t *testing.T) {
+	runner := NewMockRunner(t)
+	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{Shortfall: "its model refused to continue"}, nil).Once()
+	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
+
+	require.ErrorIs(t, err, ErrNotPlanned)
+	assert.ErrorContains(t, err, "its model refused to continue")
 }
 
 func TestReview_AScoutThatCannotRunIsAnError(t *testing.T) {
@@ -83,14 +108,15 @@ func TestReview_TheScoutStopsExaminingAheadOfTheReviewsTime(t *testing.T) {
 	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, a persona.Assignment, _ persona.Toolbox) (persona.Result, error) {
 			given = a
-			return persona.Result{Shortfall: "the review ran out of time"}, nil
+			return persona.Result{Shortfall: "the review ran out of time", RanOut: true}, nil
 		}).Once()
 	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
 	c.budget.TimeLimit = 25 * time.Minute
+	c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{}).Once()
 
 	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
-	require.ErrorIs(t, err, ErrNotPlanned)
+	require.NoError(t, err)
 	assert.Equal(t, fixed.Add(20*time.Minute), given.Budget.Until)
 }
 
