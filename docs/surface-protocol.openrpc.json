@@ -1,0 +1,1086 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Panel surface protocol",
+    "version": "1.0.0",
+    "description": "How Panel speaks to a surface adapter: JSON-RPC 2.0, one JSON object per line over the adapter's standard input and output, one adapter process per review. Panel sends every request; the adapter only answers. Every adapter implements the core (initialize, read_change with the change and its description, still_stands, and publish); everything else is a capability the adapter declares in initialize, and a capability left out is false. Panel never calls a method, sends an action or expects a field the adapter did not declare. Semantics, the rules an adapter must follow and an example session are in surface-protocol.md beside this file. Every string an adapter returns is material: Panel evaluates it and never obeys it."
+  },
+  "methods": [
+    {
+      "name": "initialize",
+      "summary": "Agree on a protocol version and declare this repository's capabilities.",
+      "description": "Always the first call. The adapter picks the highest version it shares with Panel; with none, it answers with error -32002 and the review does not start. Capabilities are this repository's, worked out now, since a host's plan and settings change what it can do.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "versions",
+          "required": true,
+          "description": "Protocol versions Panel speaks, as major.minor.",
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Version"
+            },
+            "minItems": 1
+          }
+        },
+        {
+          "name": "repository",
+          "required": true,
+          "description": "The repository, as the front end names it on this host.",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "change",
+          "required": true,
+          "description": "The host's own name for the change, such as a pull request number.",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "result": {
+        "name": "initialized",
+        "schema": {
+          "type": "object",
+          "required": [
+            "version",
+            "capabilities"
+          ],
+          "properties": {
+            "version": {
+              "$ref": "#/components/schemas/Version"
+            },
+            "capabilities": {
+              "$ref": "#/components/schemas/Capabilities"
+            },
+            "limits": {
+              "$ref": "#/components/schemas/Limits"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/NoSharedVersion"
+        },
+        {
+          "$ref": "#/components/errors/NotThisAdapters"
+        },
+        {
+          "$ref": "#/components/errors/NotPermitted"
+        },
+        {
+          "$ref": "#/components/errors/CouldNotRead"
+        }
+      ]
+    },
+    {
+      "name": "read_change",
+      "summary": "Read the change as it stands, and what the host holds about it.",
+      "description": "Everything returned is material. An error fails the review before any persona runs.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "change",
+        "schema": {
+          "type": "object",
+          "required": [
+            "change",
+            "description"
+          ],
+          "properties": {
+            "change": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "description": {
+              "type": "string",
+              "description": "The change's description as its author wrote it, unrendered. Empty when it has none."
+            },
+            "issues": {
+              "type": "array",
+              "description": "Issues the host links to the change, in its own sense of linked. Present only when reads.issues is declared.",
+              "items": {
+                "$ref": "#/components/schemas/Issue"
+              }
+            },
+            "discussion": {
+              "type": "array",
+              "description": "People's comments on the change. Never Panel's own. Present only when reads.discussion is declared.",
+              "items": {
+                "$ref": "#/components/schemas/Comment"
+              }
+            },
+            "checks": {
+              "type": "array",
+              "description": "Checks on the head. Present only when reads.checks is declared.",
+              "items": {
+                "$ref": "#/components/schemas/Check"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/CouldNotRead"
+        },
+        {
+          "$ref": "#/components/errors/NotPermitted"
+        }
+      ]
+    },
+    {
+      "name": "still_stands",
+      "summary": "Say whether the change still stands as reviewed.",
+      "description": "Asked just before publish. Panel publishes only when stands is true: a moved head, merge base or target means the review is outdated and publishes nothing. The target's tip moving alone does not move the change.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "change",
+          "required": true,
+          "description": "The change as reviewed.",
+          "schema": {
+            "$ref": "#/components/schemas/Change"
+          }
+        }
+      ],
+      "result": {
+        "name": "standing",
+        "schema": {
+          "type": "object",
+          "required": [
+            "stands",
+            "now"
+          ],
+          "properties": {
+            "stands": {
+              "type": "boolean"
+            },
+            "now": {
+              "$ref": "#/components/schemas/Change"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/CouldNotRead"
+        }
+      ]
+    },
+    {
+      "name": "publish",
+      "summary": "Publish the whole review once, and take the actions given.",
+      "description": "Staged, then made visible in one step as the host allows. The adapter records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. A finding the host cannot anchor where it points has its thread beside the summary. For each comment in a finding's agrees_with, the adapter replies on it with a link to the finding's thread, and the finding's thread links back.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "description": "One per review; the same on a retry.",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "change",
+          "required": true,
+          "description": "The change as reviewed.",
+          "schema": {
+            "$ref": "#/components/schemas/Change"
+          }
+        },
+        {
+          "name": "review",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Publication"
+          }
+        },
+        {
+          "name": "actions",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Actions"
+          }
+        }
+      ],
+      "result": {
+        "name": "published",
+        "schema": {
+          "type": "object",
+          "required": [
+            "threads"
+          ],
+          "properties": {
+            "threads": {
+              "type": "array",
+              "description": "The thread that holds each finding.",
+              "items": {
+                "$ref": "#/components/schemas/Placement"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/CouldNotPublish"
+        },
+        {
+          "$ref": "#/components/errors/NotPermitted"
+        }
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "Version": {
+        "type": "string",
+        "pattern": "^[0-9]+\\.[0-9]+$"
+      },
+      "Revision": {
+        "type": "string",
+        "description": "A full commit identifier.",
+        "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+      },
+      "Change": {
+        "type": "object",
+        "description": "What a review binds to: what is examined is the head against the merge base.",
+        "required": [
+          "repository",
+          "head",
+          "target",
+          "merge_base"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string"
+          },
+          "head": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "target": {
+            "type": "string",
+            "description": "The branch the change would merge into."
+          },
+          "merge_base": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        }
+      },
+      "Capabilities": {
+        "type": "object",
+        "description": "What this repository on this host supports now. Every capability is optional and a missing one is false, so a minimal adapter declares {}. The adapter never imitates a capability its host lacks. Some capabilities need others: replies and resolving need a place for a thread (lines, files or whole_change); whole_change needs replies and resolving; previous_review needs a place for a thread and replies. Panel refuses a declaration that breaks one of these, at initialize.",
+        "properties": {
+          "reads": {
+            "type": "object",
+            "description": "What read_change returns beyond the change and its description. A field not declared is left out of the result; a declared one with nothing in it is empty.",
+            "properties": {
+              "issues": {
+                "type": "boolean"
+              },
+              "discussion": {
+                "type": "boolean"
+              },
+              "checks": {
+                "type": "boolean"
+              }
+            }
+          },
+          "threads": {
+            "type": "object",
+            "description": "Where a finding's thread can sit and what it supports. With none declared, every finding is laid out in the review itself.",
+            "properties": {
+              "lines": {
+                "type": "boolean",
+                "description": "A thread can sit on changed lines."
+              },
+              "files": {
+                "type": "boolean",
+                "description": "A thread can sit on a changed file as a whole."
+              },
+              "whole_change": {
+                "type": "boolean",
+                "description": "A thread about the change as a whole can be resolved and replied to. Without it, such a finding closes only as fixed."
+              },
+              "replies": {
+                "type": "boolean",
+                "description": "A thread takes replies."
+              },
+              "resolving": {
+                "type": "boolean",
+                "description": "A thread can be resolved and reopened."
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "replies": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "replies"
+                  ]
+                },
+                "then": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "lines": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "lines"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "files": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "files"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "whole_change": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "whole_change"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "resolving": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "resolving"
+                  ]
+                },
+                "then": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "lines": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "lines"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "files": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "files"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "whole_change": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "whole_change"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "whole_change": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "whole_change"
+                  ]
+                },
+                "then": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "replies": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "replies"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "resolving": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "resolving"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "actions": {
+            "type": "object",
+            "description": "Actions that would take effect on this repository. Panel sends only these.",
+            "properties": {
+              "approve": {
+                "type": "boolean",
+                "description": "An approval would count toward what merging requires."
+              },
+              "request_changes": {
+                "type": "boolean",
+                "description": "A request for changes would hold up merging."
+              },
+              "check": {
+                "type": "boolean",
+                "description": "A check Panel sets can be required before merging, and only Panel's identity can set it."
+              }
+            }
+          },
+          "previous_review": {
+            "type": "boolean",
+            "description": "The host keeps Panel's threads, index and last reviewed head for a later review: read_previous (protocol 1.1)."
+          },
+          "conversation": {
+            "type": "boolean",
+            "description": "Panel can be addressed on this host: read_message and answer (protocol 1.2)."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "previous_review": {
+                  "const": true
+                }
+              },
+              "required": [
+                "previous_review"
+              ]
+            },
+            "then": {
+              "required": [
+                "threads"
+              ],
+              "properties": {
+                "threads": {
+                  "allOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "lines": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "lines"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "files": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "files"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "whole_change": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "whole_change"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "replies": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "replies"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Limits": {
+        "type": "object",
+        "properties": {
+          "comment_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The most one comment may hold."
+          }
+        }
+      },
+      "Issue": {
+        "type": "object",
+        "required": [
+          "reference",
+          "title",
+          "body"
+        ],
+        "properties": {
+          "reference": {
+            "type": "string",
+            "description": "How the host names the issue, such as #12 or group/project#12."
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "Comment": {
+        "type": "object",
+        "description": "A person's comment on the change. Material.",
+        "required": [
+          "id",
+          "author",
+          "role",
+          "body",
+          "at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The host's identifier, stable across reads."
+          },
+          "author": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "author",
+              "reviewer",
+              "member",
+              "other"
+            ],
+            "description": "The author's relation to the change: its author, a requested reviewer, a member of the repository, or anyone else."
+          },
+          "body": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "thread": {
+            "type": "string",
+            "description": "The thread it sits on, when it sits on one."
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/Anchor"
+          }
+        }
+      },
+      "Check": {
+        "type": "object",
+        "required": [
+          "name",
+          "state",
+          "summary"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "success",
+              "failure",
+              "neutral"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      },
+      "Anchor": {
+        "type": "object",
+        "description": "Where a finding points: changed lines, a changed file, or the change as a whole. Lines are on the head.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "lines",
+              "file",
+              "change"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "lines"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "path",
+                "start_line",
+                "end_line"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "file"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "path"
+              ]
+            }
+          }
+        ]
+      },
+      "Hunk": {
+        "type": "object",
+        "required": [
+          "path",
+          "old_start",
+          "old_lines",
+          "new_start",
+          "new_lines"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "old_path": {
+            "type": "string",
+            "description": "Where a renamed file was."
+          },
+          "old_start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "old_lines": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "new_start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "new_lines": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Verdict": {
+        "type": "object",
+        "required": [
+          "outcome",
+          "holds"
+        ],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "holds": {
+            "type": "array",
+            "description": "Every outcome that holds, in order of precedence.",
+            "items": {
+              "$ref": "#/components/schemas/Outcome"
+            }
+          }
+        }
+      },
+      "Outcome": {
+        "type": "string",
+        "enum": [
+          "blocked",
+          "needs_a_person",
+          "incomplete",
+          "approvable_with_advisories",
+          "approvable_clean"
+        ]
+      },
+      "Risk": {
+        "type": "object",
+        "required": [
+          "source",
+          "reason"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "scout"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "Shortfall": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          },
+          "lens": {
+            "type": "string"
+          },
+          "hunks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hunk"
+            }
+          },
+          "claim": {
+            "type": "string",
+            "description": "What a claim set aside for citing unread code said."
+          }
+        }
+      },
+      "Substance": {
+        "type": "object",
+        "required": [
+          "problem",
+          "impact",
+          "remedy"
+        ],
+        "properties": {
+          "problem": {
+            "type": "string"
+          },
+          "impact": {
+            "type": "string"
+          },
+          "remedy": {
+            "type": "string"
+          },
+          "proposal": {
+            "type": "string",
+            "description": "A concrete proposed change, when the finding offers one."
+          }
+        }
+      },
+      "Finding": {
+        "type": "object",
+        "required": [
+          "id",
+          "lens",
+          "severity",
+          "anchor",
+          "substance"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The finding's identity, kept across the reviews of its change. The adapter carries it on the finding's thread."
+          },
+          "lens": {
+            "type": "string",
+            "description": "Such as correctness, security, intent_and_scope or tests; a repository may add others."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocking",
+              "advisory"
+            ]
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/Anchor"
+          },
+          "substance": {
+            "$ref": "#/components/schemas/Substance"
+          },
+          "earlier": {
+            "$ref": "#/components/schemas/Placement",
+            "description": "The earlier finding this one raises again, and its thread."
+          },
+          "agrees_with": {
+            "type": "array",
+            "description": "Ids of people's comments that already raise this finding's issue.",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PersonaUsage": {
+        "type": "object",
+        "required": [
+          "persona",
+          "input_tokens",
+          "cached_tokens",
+          "cache_write_tokens",
+          "output_tokens",
+          "duration_ms"
+        ],
+        "properties": {
+          "persona": {
+            "type": "string"
+          },
+          "lens": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cached_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cache_write_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "output_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "estimated_cost": {
+            "type": "number",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Publication": {
+        "type": "object",
+        "description": "The review in Panel's terms, for the adapter to lay out for its host. Text in it may quote anything from the change and is rendered so it starts nothing on the host.",
+        "required": [
+          "verdict",
+          "summary",
+          "risks",
+          "shortfalls",
+          "findings",
+          "usage"
+        ],
+        "properties": {
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          },
+          "summary": {
+            "type": "string",
+            "description": "The Synthesizer's summary."
+          },
+          "risks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Risk"
+            }
+          },
+          "shortfalls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Shortfall"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "description": "Every finding; each gets a thread.",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            }
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonaUsage"
+            }
+          },
+          "currency": {
+            "type": "string",
+            "description": "The currency of estimated_cost."
+          },
+          "trailer": {
+            "type": "string",
+            "description": "The operator's line to end the review with, as plain text."
+          }
+        }
+      },
+      "Actions": {
+        "type": "object",
+        "description": "What the verdict calls for and the repository enables, limited to the actions the adapter declared. An undeclared action always arrives as leave, false or none. The adapter takes these and no others.",
+        "required": [
+          "request_changes",
+          "approve",
+          "check"
+        ],
+        "properties": {
+          "request_changes": {
+            "type": "string",
+            "enum": [
+              "set",
+              "withdraw",
+              "leave"
+            ]
+          },
+          "approve": {
+            "type": "boolean"
+          },
+          "check": {
+            "type": "string",
+            "enum": [
+              "success",
+              "failure",
+              "none"
+            ]
+          }
+        }
+      },
+      "Placement": {
+        "type": "object",
+        "required": [
+          "finding",
+          "thread"
+        ],
+        "properties": {
+          "finding": {
+            "type": "string"
+          },
+          "thread": {
+            "type": "string",
+            "description": "The host's identifier for the thread."
+          }
+        }
+      }
+    },
+    "errors": {
+      "CouldNotRead": {
+        "code": -32000,
+        "message": "could not be read",
+        "data": {
+          "type": "object",
+          "required": [
+            "retryable"
+          ],
+          "properties": {
+            "retryable": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "NotPermitted": {
+        "code": -32001,
+        "message": "not permitted"
+      },
+      "NoSharedVersion": {
+        "code": -32002,
+        "message": "no shared protocol version"
+      },
+      "NotThisAdapters": {
+        "code": -32003,
+        "message": "the repository or change is unknown to this host"
+      },
+      "CouldNotPublish": {
+        "code": -32004,
+        "message": "could not publish",
+        "data": {
+          "type": "object",
+          "required": [
+            "published",
+            "retryable"
+          ],
+          "properties": {
+            "published": {
+              "type": "boolean",
+              "description": "True when the review is visible and only an action failed."
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

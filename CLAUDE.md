@@ -86,6 +86,10 @@ The artifact is a versioned public contract that publication, merge policies and
 
 Only surface adapters know a code host, and only the provider seam knows a model provider. Contract leaks to catch in review: a host's or provider's name, field, identifier or concept in the artifact, the orchestration, the personas' inputs or the configuration schema; a verdict that consults host-specific state; a persona whose behavior depends on which host or front end started it.
 
+## Surface protocol (binding)
+
+`docs/surface-protocol.openrpc.json` (OpenRPC) is the surface protocol's contract: every method, field, type and error, complete enough to build an adapter without reading Panel's code. `docs/surface-protocol.md` is its guide: what the shapes mean, the rules an adapter follows, and an example session. A change to anything that crosses the protocol — a call, a field, an error, a capability, the transport or the sequence — updates both in the same change, the example session included where the shape changed. A change that would break an existing adapter is a new major version, never a silent edit.
+
 ## Token economics (binding)
 
 Panel is economical by construction (HLD, *Context and Token Economics*). Any change to what reaches the model — the order of a persona's opening, what goes into shared material, the tools offered, a prompt, the model per persona — must keep shared openings reusable:

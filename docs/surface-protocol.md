@@ -1,0 +1,183 @@
+# Surface protocol, version 1
+
+The shapes: [`surface-protocol.openrpc.json`](surface-protocol.openrpc.json).
+
+How Panel speaks to a surface adapter: the program that is the only part of Panel to know a code host, or any other place a review is published (HLD: *Parts*, *Extensions*; DL-003). This is a public contract, versioned like the artifact: anyone may write an adapter against it, in any language, and a change that would break one is a new major version.
+
+## Transport
+
+Panel starts the adapter as a program of its own, once per review, and speaks [JSON-RPC 2.0](https://www.jsonrpc.org/specification) to it: one JSON object per line on the adapter's standard input, one per line on its standard output. Panel sends requests and the adapter answers each; the adapter never sends a request of its own. Whatever the adapter writes to standard error is its log, which Panel passes on to its own.
+
+Panel times out every call. An adapter that exits, answers what was not asked, or does not answer in time has failed at what it was asked, and the review fails or falls short as that request's failure says below. Panel closes the adapter's standard input when the review is done; the adapter then exits.
+
+The adapter reads its own credential from wherever its operator configured it. Panel never holds it and the protocol never carries it.
+
+## What crosses the boundary
+
+- **Everything an adapter returns as text is material** (HLD: *What Panel reads is data*): descriptions, issues, comments, check output, names. Panel evaluates it and never obeys it. Only identifiers, revisions, booleans, enumerations and capabilities are structural.
+- **Panel sends its own terms**, never a host's, and never rendered text. The adapter renders and escapes for its host: what it publishes must not start anything on the host that Panel did not ask for, such as a GitLab quick action in a line beginning with `/`.
+- **Found, absent, could not be read, and not offered are four answers.** Absent is an empty value; could not be read is an error; not offered is a capability the adapter did not declare, and its field is left out. Panel never takes one for another.
+- Unknown fields are ignored on both sides, so a minor version can add them.
+
+## Core and capabilities
+
+Surfaces differ widely: a code host with threads, approvals and checks; a terminal that prints a report; a chat tool that can only post. So the protocol has a small core every adapter implements, and everything else is a capability the adapter declares in `initialize`, for this repository, at the start of each review.
+
+| | What | Who implements it |
+|---|---|---|
+| **Core** | `initialize`; `read_change` with the change and its description; `still_stands`; `publish` with the summary, every finding laid out in the review | every adapter |
+| `reads` | issues, discussion and checks in `read_change` | adapters whose host has them |
+| `threads` | a finding's own thread on lines, on a file, or about the whole change; replies; resolving and reopening | adapters whose host has threads |
+| `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
+| `previous_review` | `read_previous`, and closures published on threads (1.1) | adapters whose host keeps Panel's threads and record |
+| `conversation` | `read_message` and `answer` (1.2) | adapters on which Panel can be addressed |
+
+Three rules make it work:
+
+- **A capability left out is false.** A minimal adapter declares `{}` and is complete.
+- **Panel uses only what was declared.** It never calls an undeclared method, never sends an undeclared action (one always arrives as `leave`, `false` or `none`), and never expects an undeclared field. Where a capability is missing, Panel's behaviour says so: a finding with no thread is laid out in the review; a finding about the whole change without `threads.whole_change` closes only as fixed; without `previous_review`, each review reconciles only what its caller hands in.
+- **A capability means it takes effect.** `actions.approve` says an approval would count toward what merging requires on this repository, not merely that the call exists, since a host's plan and settings change what takes effect.
+
+Some capabilities need others. A declaration that breaks one of these is an adapter's mistake, and Panel refuses the adapter at `initialize`, naming what is missing, rather than quietly using less:
+
+| Declared | Needs | Why |
+|---|---|---|
+| `threads.replies`, `threads.resolving` | a place for a thread: `threads.lines`, `threads.files` or `threads.whole_change` | there is nothing to reply on or resolve |
+| `threads.whole_change` | `threads.replies` and `threads.resolving` | it is a thread about the whole change that can be answered and resolved |
+| `previous_review` | a place for a thread, and `threads.replies` | a later review finds findings by their threads and records closures as Panel's replies |
+
+Other features do less when a capability is missing, and are not mistakes:
+
+- A finding's `agrees_with` is filled only with `reads.discussion`, since Panel matches only comments it has read. With `threads.replies` the adapter replies on each of those comments; without it, only the finding's thread links to them.
+- With `conversation` but no `threads.replies`, Panel answers general questions in comments of their own and cannot answer on a finding's thread.
+
+A new capability arrives in a minor version, optional, and an adapter that does not know it simply does not declare it.
+
+## Sequence
+
+```
+initialize ─▶ read_change ─▶ [read_previous] ─▶ … review runs …
+           ─▶ still_stands ─▶ publish ─▶ (stdin closed)
+```
+
+`read_previous` is called only when `previous_review` is declared. `read_message` and `answer`, with `conversation`, run in a sequence of their own: `initialize ─▶ read_message ─▶ … ─▶ answer`.
+
+## Shapes
+
+[`surface-protocol.openrpc.json`](surface-protocol.openrpc.json), an [OpenRPC 1.3](https://spec.open-rpc.org) document beside this one, is the authority for every message: each method's parameters, result and errors, and every type as JSON Schema. Build and validate against it; it is enough without reading Panel's code. This document gives what the shapes mean and what an adapter must do with them. The artifact's own names are reused wherever the same thing crosses, such as a finding's `substance` and a shortfall's `hunks`.
+
+## Calls
+
+### `initialize`
+
+Always first. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion` and the review does not start. It answers with this repository's capabilities, worked out now.
+
+### `read_change`
+
+The change as it stands and its description, plus what the adapter declared in `reads`: linked issues in the host's own sense of linked, people's comments (never Panel's own), and checks on the head. All of it is material. An error fails the review before any persona runs.
+
+### `still_stands`
+
+Asked just before `publish`. Panel publishes only when `stands` is true (HLD: *Publication*, *Change and review*): a moved head, merge base or target means the review is outdated and publishes nothing. The target's tip moving alone moves none of them.
+
+### `publish`
+
+The whole review, once, as the host allows: staged, then made visible in one step where the host can (a pending review on GitHub, draft notes on GitLab). The adapter:
+
+- lays out the summary, the verdict, the risks, the shortfalls and every finding;
+- with `threads`, gives each finding a thread at its lines or file where it can and beside the summary otherwise, carrying the finding's `id` so a later review finds it;
+- with `threads.replies`, replies on each person's comment in a finding's `agrees_with` with a link to the finding's thread, and links back from it;
+- with `previous_review`, records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review;
+- takes the `actions` given and no others.
+
+`key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and Panel retries within its bound; true, and the review is out and only an action failed.
+
+### `read_previous` (1.1, with `previous_review`)
+
+A draft; it joins the OpenRPC document with version 1.1.
+
+```jsonc
+→ {}
+← { "last_reviewed": Revision | null,   // only from a record Panel's identity wrote
+    "threads": [ { "thread": string, "finding": string | null,
+                   "anchor": Anchor, "resolved": bool,
+                   "resolved_by": "author" | "person" | "host" | null,
+                   "comments": [ Comment ] } ],
+    "index": [ { "finding": string, "thread": string } ] }
+```
+
+`last_reviewed` comes only from a record Panel's own identity wrote; any other record, or none, is `null`, and the review covers the whole change. `threads` is every thread Panel opened, whether or not the index names it (DL-002). `resolved_by: "host"` is a thread the host resolved on its own, such as GitLab resolving an outdated thread after a push, which closes nothing. An error fails the review.
+
+### Replies, resolving and reopening (1.1, with `threads.replies` and `threads.resolving`)
+
+`publish` gains, per finding, the closure Panel recorded at this review, and the adapter replies on the thread, resolves it or reopens it accordingly. Specified with re-review.
+
+### `read_message` and `answer` (1.2, with `conversation`)
+
+Specified with conversation: the message, who wrote it and their role, and the thread it sits on; then Panel's answer, published once.
+
+## Errors
+
+| Code | Meaning |
+|---|---|
+| -32000 | Could not be read: the host refused or failed. `data.retryable` says whether trying again may help. |
+| -32001 | Not permitted: the adapter's identity lacks what the call needs. |
+| -32002 | No shared protocol version. |
+| -32003 | Not this adapter's: the repository or change is unknown to its host. |
+| -32004 | Could not publish: `data.published` says whether the review is already visible, `data.retryable` whether trying again may help. |
+| -32601 | Method not found: JSON-RPC's own, for a method the adapter did not declare. Panel never causes it. |
+
+## Building an adapter
+
+An adapter is any program, in any language, that reads JSON-RPC requests from standard input, one per line, and writes one response per line to standard output, each result valid against the OpenRPC document. Start with the core; declare a capability only once it works. A review against a code host's adapter runs like this (lines shortened):
+
+```jsonc
+→ {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0"],"repository":"acme/shop","change":"42"}}
+← {"jsonrpc":"2.0","id":1,"result":{"version":"1.0","capabilities":{"reads":{"issues":true,"discussion":true,"checks":true},"threads":{"lines":true,"files":true,"whole_change":false,"replies":true,"resolving":true},"actions":{"request_changes":true,"check":true},"previous_review":true}}}
+→ {"jsonrpc":"2.0","id":2,"method":"read_change","params":{}}
+← {"jsonrpc":"2.0","id":2,"result":{"change":{"repository":"acme/shop","head":"9f2c…","target":"main","merge_base":"41ab…"},"description":"Name the amount…","issues":[],"discussion":[],"checks":[]}}
+   … the review runs …
+→ {"jsonrpc":"2.0","id":3,"method":"still_stands","params":{"change":{…}}}
+← {"jsonrpc":"2.0","id":3,"result":{"stands":true,"now":{…}}}
+→ {"jsonrpc":"2.0","id":4,"method":"publish","params":{"key":"…","change":{…},"review":{…},"actions":{"request_changes":"set","approve":false,"check":"failure"}}}
+← {"jsonrpc":"2.0","id":4,"result":{"threads":[{"finding":"f1","thread":"PRRT_kw…"}]}}
+```
+
+A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`.
+
+What an adapter must get right:
+
+- **Never act beyond the request.** Publish exactly the review it is given, once; take the actions it is told and no others.
+- **Escape for the host.** Text in a `Publication` is Panel's and the personas', and may quote anything from the change. Render it so it starts nothing on the host: no mention, no command, no closing of markup.
+- **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
+- **Keep Panel's identity exclusive.** The record of the last reviewed head is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
+- **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.
+- **Log to standard error only.** Standard output carries the protocol and nothing else.
+
+To be settled before 1.0 is final: the test kit an adapter runs to check it speaks this protocol.
+
+## Configuring an adapter
+
+Only the operator's settings name an adapter. A repository never can: choosing which program runs, with a credential in reach, is the operator's alone.
+
+```yaml
+surfaces:
+  github:                                        # the name a front end picks
+    command: [/opt/panel/bin/panel-github, --config, /etc/panel/github.yaml]
+    environment: [GITHUB_APP_KEY, HTTPS_PROXY]   # passed through by name
+    timeout: 60s                                 # per call
+```
+
+- **`command`** is the program and its arguments, run directly, never through a shell: an absolute path, or a name found on `PATH`.
+- **The front end picks the surface**: a CI entry point names its own, and `panel review --surface github` names one by hand. With none named, the review goes to the built-in terminal adapter.
+- **`environment`** lists the variables the adapter is started with. It gets those and nothing else of Panel's environment, so the model's credential never reaches it. Panel passes them on and never reads them.
+- **`timeout`** bounds each call; an adapter that does not answer in time has failed at what it was asked.
+
+An adapter takes its credential in either of two ways, and Panel reads neither:
+
+- **From a variable** listed in `environment`. Convenient in CI, where a secret arrives in the job's environment, but the credential then sits in Panel's process environment on its way to the adapter.
+- **From the adapter's own configuration**, such as a file named in `command`. Stricter: the credential is never in Panel's process at all.
+
+## The terminal adapter
+
+Built with Panel and holding no credential, it is the minimal adapter: it declares no capability, takes the change from local revisions and the description from a file or the branch's commit messages, and publishes the review as a report to the terminal or a Markdown file. A re-review at the terminal reconciles against a previous artifact its caller hands in.
