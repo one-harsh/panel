@@ -144,6 +144,10 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		return fail(exitNotDone, err)
 	}
 	git := repository.NewGit(top, repository.Exec{}, logger)
+	settingsInRepository, err := within(top, path)
+	if err != nil {
+		return fail(exitNotDone, err)
+	}
 	p, err := prepare(ctx, git, git, top, o, stderr)
 	switch {
 	case errors.As(err, &misuse{}):
@@ -163,7 +167,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if transcript != nil {
 		recorded = transcript
 	}
-	reviewer := convener.New(persona.NewRunner(provider, recorded, logger), gate.Gate{}, git, operator.Model, operator.Budget, operator.Providers[operator.Model.Provider].CacheLifetime, operator.Rules, logger)
+	reviewer := convener.New(persona.NewRunner(provider, recorded, logger), gate.Gate{}, git, operator.Model, operator.Budget, operator.Providers[operator.Model.Provider].CacheLifetime, operator.Rules, settingsInRepository, logger)
 	artifact, err := reviewer.Review(ctx, p.request)
 	if err != nil {
 		return fail(exitNotDone, err)
@@ -177,6 +181,30 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		return fail(exitNotDone, err)
 	}
 	return exitReviewed
+}
+
+func within(top, file string) (string, error) {
+	// A linked directory can name the same place two ways.
+	resolvedTop, err := filepath.EvalSymlinks(top)
+	if err != nil {
+		return "", err
+	}
+	absolute, err := filepath.Abs(file)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(resolvedTop, resolved)
+	if err != nil {
+		return "", err
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", nil
+	}
+	return filepath.ToSlash(rel), nil
 }
 
 // A transcript holds the code under review, so it is written only where the

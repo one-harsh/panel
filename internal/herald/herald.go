@@ -425,7 +425,10 @@ func grouped(n int) string {
 
 func duration(d time.Duration) string {
 	if d < 2*time.Minute {
-		return fmt.Sprintf("%.0f seconds", d.Seconds())
+		if seconds := fmt.Sprintf("%.0f", d.Seconds()); seconds != "1" {
+			return seconds + " seconds"
+		}
+		return "1 second"
 	}
 	return fmt.Sprintf("%.1f minutes", d.Minutes())
 }

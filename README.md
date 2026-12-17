@@ -19,7 +19,7 @@ Whether a change may be approved is decided by rules over the findings, never by
 
 ## Status
 
-Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads a repository's own rules on which lenses examine a change and which files are excluded, and its `REVIEW.md` guidance, but not yet its risk categories; it does not yet review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
+Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads a repository's own rules on which lenses examine a change, which files are excluded and which need a person's approval, and its `REVIEW.md` guidance; it does not yet review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
 
 | Piece | State |
 |---|---|
@@ -31,8 +31,7 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | The Herald and the terminal surface | Built |
 | `panel review`, for a branch in a local checkout | Built |
 | Panel reviewing its own pull requests, through a workflow | Built |
-| Repository rules: lenses turned off, paths a lens is never skipped on, exclusions, and `REVIEW.md` guidance | Built |
-| Repository rules: risk categories | Not started |
+| Repository rules: lenses turned off, paths a lens is never skipped on, exclusions, risk categories, and `REVIEW.md` guidance | Built |
 | Re-reviews, code-host adapters | Not started |
 
 ## Reviewing a branch
@@ -141,6 +140,7 @@ rules:
     released: <optional; lenses a repository may turn off>
   never_skip: <optional; a list of {paths: […], lenses: […]}: lenses the Scout may never skip on a partition holding a matching file>
   exclude: <optional; a list of {paths: […], reason: …}: files no review reads, the reason optional>
+  risk: <optional; a list of {paths: […], reason: …}: files a change to which needs a person's approval, the reason optional>
   guidance: <optional; prose every review's personas follow, such as what to look at in every repository>
 trailer: <optional; one line of Markdown ending every review, such as "powered by …">
 ```
@@ -163,9 +163,12 @@ lenses:
   off: <optional; lenses this repository's reviews do without, among those the operator released>
 never_skip: <optional; a list of {paths: […], lenses: […]}, as in the operator's settings>
 exclude: <optional; a list of {paths: […], reason: …}, as in the operator's settings>
+risk: <optional; a list of {paths: […], reason: …}, as in the operator's settings>
 ```
 
 The repository's rules add to the operator's and never loosen them. A review leaves out what either excludes, and lists each file it left out with the rule that excluded it. A file a never-skip rule covers is never excluded, and a renamed file is excluded only when both its old and new paths are, so moving code in or out of an excluded path does not hide it. Besides these, Panel always leaves out a file that already carried a generated mark before the change, such as a "DO NOT EDIT" header or `linguist-generated` in the target's `.gitattributes`. A rule the operator's do not admit, such as turning off a lens the operator did not release, is not applied, and the review says so under *Rules not applied*. A file that cannot be read, holds a field Panel does not know, or names a version it does not read stops the review: nothing is reviewed until it is put right.
+
+Some changes need a person's approval whatever a review finds, and the review says why under *Risks*: one that edits `.panel.yaml` or any `REVIEW.md`, since it was reviewed under the rules it replaces; one that edits the operator's settings, when the file given to `--settings` lies in the repository under review; and one that edits a file either layer's `risk` names. A risk counts every file the change touches, excluded or not, and a renamed file by both its paths.
 
 ### Guidance in `REVIEW.md`
 
