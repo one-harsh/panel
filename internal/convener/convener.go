@@ -238,7 +238,7 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	}
 	scout := kit.NewScout(c.reader, r.trees, r.surveyed.Hunks(), r.found.Excluded, r.found.MarkedByChange, r.applied, c.logger)
 	started := c.now()
-	result, err := c.runner.Run(ctx, persona.Assignment{
+	result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("scout"), logging.Model(c.model.Name)), persona.Assignment{
 		Persona:         "scout",
 		Model:           c.model.Name,
 		Charter:         charter.Scout(),

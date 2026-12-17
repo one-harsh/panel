@@ -54,7 +54,7 @@ func (p *Provider) Complete(ctx context.Context, request inference.Request) (inf
 	usage := response.Usage
 	log.Debug("model answered", append(
 		logging.Tokens(usage.InputTokens, usage.CachedTokens, usage.CacheWriteTokens, usage.OutputTokens),
-		logging.Model(request.Model), logging.Duration(time.Since(started)))...)
+		logging.Duration(time.Since(started)))...)
 	return response, nil
 }
 

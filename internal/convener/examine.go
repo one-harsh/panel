@@ -169,6 +169,7 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 	if !until.IsZero() && !c.now().Before(until) {
 		return lensOutcome{notStarted: "the review ran out of time"}
 	}
+	ctx = logging.Bind(ctx, logging.Persona("specialist"), logging.Model(c.model.Name), logging.Lens(job.lens), logging.Partition(job.partition.ID))
 	specialist := kit.NewSpecialist(c.reader, r.request.Change, r.trees.Base, job.lens, job.partition.ID, c.logger)
 	for _, ref := range job.prepared.Shown() {
 		specialist.Reads.Mark(ref)
@@ -197,7 +198,7 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 		return lensOutcome{err: fmt.Errorf("convener: %w", err)}
 	}
 	return lensOutcome{
-		declared: specialist.Declarations.Declared(logging.Bind(ctx, logging.Lens(job.lens), logging.Partition(job.partition.ID))),
+		declared: specialist.Declarations.Declared(ctx),
 		spent:    spent{persona: "specialist", lens: job.lens, partition: job.partition.ID, result: result, took: c.now().Sub(started)},
 	}
 }

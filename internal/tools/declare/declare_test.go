@@ -1,6 +1,7 @@
 package declare
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -92,6 +93,43 @@ func TestDeclared_ARefusedClaimCountsOnlyWhileItsCodeStaysUnread(t *testing.T) {
 			assert.Len(t, declared.Unsupported, tc.unsupported)
 		})
 	}
+}
+
+// Each refused claim is weighed on its own code: one whose code was read stops
+// counting, and a dropped claim is logged, as it leaves no other trace.
+func TestDeclared_EachRefusedClaimIsWeighedOnItsOwnCode(t *testing.T) {
+	s, out := newLoggedToolset(t)
+	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"b.go","start_line":1,"end_line":2}]`))
+	require.Error(t, err)
+	_, err = run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
+	require.Error(t, err)
+	s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 2})
+	out.Reset()
+
+	declared := s.Declared(t.Context())
+
+	require.Len(t, declared.Unsupported, 1)
+	assert.Equal(t, []review.CodeRef{{Path: "c.go", StartLine: 1, EndLine: 2}}, declared.Unsupported[0].Unread)
+	entry := logged(t, out)
+	assert.Equal(t, "refused claims no longer unsupported: their code was read after", entry["msg"])
+	assert.EqualValues(t, 1, entry[logging.KeyClaims])
+}
+
+func newLoggedToolset(t *testing.T) (*Toolset, *bytes.Buffer) {
+	t.Helper()
+	var out bytes.Buffer
+	logger, err := logging.New(logging.Config{Output: &out})
+	require.NoError(t, err)
+	s := newToolset()
+	s.logger = logger
+	return s, &out
+}
+
+func logged(t *testing.T, out *bytes.Buffer) map[string]any {
+	t.Helper()
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
+	return entry
 }
 
 func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
@@ -224,12 +262,13 @@ func TestRecordFinding_AQuoteNotInTheChangesRecordIsAnsweredNotKept(t *testing.T
 		"an issue the change lacks":   `[{"source":"issue","reference":"#7","text":"Big orders"}]`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := newToolset()
+			s, out := newLoggedToolset(t)
 
 			_, err := run(t, s.RecordFinding(review.LensIntentAndScope, "p1"), quoted(quotes))
 
 			assert.Error(t, err)
 			assert.Equal(t, Declared{}, s.Declared(t.Context()))
+			assert.Equal(t, "finding refused: a quote is not in the change's description or issues", logged(t, out)["msg"])
 		})
 	}
 }
