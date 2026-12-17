@@ -170,9 +170,9 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	}
 	var publishers []Publisher
 	if o.report != "" {
-		publishers = append(publishers, herald.New(markdown.New(reportFile{o.report}), logger))
+		publishers = append(publishers, herald.New(markdown.New(reportFile{o.report}), operator.Trailer, logger))
 	}
-	publishers = append(publishers, herald.New(publishTo, logger))
+	publishers = append(publishers, herald.New(publishTo, operator.Trailer, logger))
 	if err := finish(ctx, git, publishers, artifact, p, o, path, stdout); err != nil {
 		return fail(exitNotDone, err)
 	}

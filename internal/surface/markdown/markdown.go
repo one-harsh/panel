@@ -64,7 +64,16 @@ func Document(publication surface.Publication, collapsed bool) string {
 			fmt.Fprintf(&b, "\n### %s\n\n%s\n", surface.Code(surface.Place(thread.Anchor)), thread.Body)
 		}
 	}
+	document := b.String()
+	if publication.Trailer != "" {
+		document = strings.TrimRight(document, "\n")
+		if collapsed {
+			document += "\n\n<sub>" + publication.Trailer + "</sub>"
+		} else {
+			document += "\n\n*" + publication.Trailer + "*"
+		}
+	}
 	// Whatever reaches a reader, a review's text never carries a control
 	// character to their screen.
-	return surface.Literal(b.String()) + "\n"
+	return surface.Literal(document) + "\n"
 }

@@ -124,7 +124,7 @@ providers:
     api: messages
     base_url: <optional; the endpoint's address>
     credential_env: <the environment variable that holds the credential>
-    cache_lifetime: <optional; how long the endpoint keeps what it stored for reuse, such as 1h>
+    cache_lifetime: <optional; how long the endpoint keeps what Panel stored for reuse, such as 5m>
 model:
   name: <the model every persona uses>
   provider: <one of the names above>
@@ -142,13 +142,14 @@ rules:
   never_skip: <optional; a list of {paths: […], lenses: […]}: lenses the Scout may never skip on a partition holding a matching file>
   exclude: <optional; a list of {paths: […], reason: …}: files no review reads, the reason optional>
   guidance: <optional; prose every review's personas follow, such as what to look at in every repository>
+trailer: <optional; one line of Markdown ending every review, such as "powered by …">
 ```
 
 `api` names the wire protocol an endpoint speaks, not a vendor. `messages` is the only one Panel speaks so far.
 
-The credential itself is never written in the file. A missing or malformed setting is an error.
+The credential itself is never written in the file. A required setting missing, or any setting malformed, is an error.
 
-Besides each provider's `base_url`, six settings are optional. Without `cache_lifetime`, Panel takes the provider to keep what it stored for 5 minutes. A lens that runs out of budget waits for what finished lenses leave, and refreshes what was stored for it a minute before it would expire, so a lifetime of a minute or less is refused. Without `prices`, a review's costs are recorded as unknown rather than as zero. Prices are in dollars unless their `currency` says otherwise; a symbol such as `€` is shown before an amount, a code such as `EUR` after it. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone. Without `rules`, every lens examines every change and no repository may turn one off. Without `time_limit`, a review takes as long as it takes. With it, the reviewers stop examining a few minutes before the limit, leaving room to declare what they found and for the summary; a review that runs out of time ends incomplete and still publishes, unless the Scout itself runs out before it plans, which still fails the review for now. Set it below any limit the review runs under, such as a CI job's.
+Besides each provider's `base_url`, seven settings are optional. Without `cache_lifetime`, Panel takes the provider to keep what it stored for 5 minutes. A lens that runs out of budget waits for what finished lenses leave, and refreshes what was stored for it a minute before it would expire, so a lifetime of a minute or less is refused. Without `prices`, a review's costs are recorded as unknown rather than as zero. Prices are in dollars unless their `currency` says otherwise. A currency of one character, such as `€`, is shown before an amount, and a longer one, such as `EUR`, after it. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone. Without `rules`, every lens examines every change and no repository may turn one off. Without `time_limit`, a review takes as long as it takes. With it, the reviewers stop examining a few minutes before the limit, leaving room to declare what they found and for the summary; a review that runs out of time ends incomplete and still publishes, unless the Scout itself runs out before it plans, which still fails the review for now. Set it below any limit the review runs under, such as a CI job's. Without `trailer`, a review ends with what it found; with it, the review ends with that line of at most 200 characters, set small, as written, so a link works. Lenses share `token_cap` less 5%, held for the turns in which a persona that ran out declares what it found; those turns can still take a review slightly past the cap.
 
 The lenses are `correctness`, `security`, `intent_and_scope` and `tests`. A lens the operator does not release is mandatory: a repository's rules cannot turn it off. Paths are patterns anchored at the repository's root. Within a directory, a segment matches as a glob does, with `*`, `?` and character classes, and `**` matches across any number of directories, so `app/**` is everything under `app/` and `**/*.sql` is every SQL file. A pattern cannot be negated with a leading `!`, and a backslash escapes nothing, so one is refused.
 

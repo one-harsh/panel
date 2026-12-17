@@ -17,17 +17,20 @@ import (
 
 type Herald struct {
 	surface surface.Surface
+	trailer string
 	logger  *logging.Logger
 }
 
-func New(s surface.Surface, logger *logging.Logger) *Herald {
-	return &Herald{surface: s, logger: logger}
+func New(s surface.Surface, trailer string, logger *logging.Logger) *Herald {
+	return &Herald{surface: s, trailer: trailer, logger: logger}
 }
 
 func (h *Herald) Publish(ctx context.Context, artifact review.Artifact) error {
 	// TODO: ask the surface whether the change still stands before writing,
 	// once a surface publishes for a change that can move under a review.
-	if err := h.surface.Publish(ctx, compose(artifact)); err != nil {
+	publication := compose(artifact)
+	publication.Trailer = h.trailer
+	if err := h.surface.Publish(ctx, publication); err != nil {
 		return fmt.Errorf("herald: %w", err)
 	}
 	h.logger.WithContext(ctx).Info("review published", logging.Outcome(artifact.Verdict.Outcome))
@@ -335,40 +338,68 @@ func listUsage(b *strings.Builder, artifact review.Artifact) {
 	}
 }
 
+type usageRow struct {
+	persona                       string
+	fresh, stored, reused, output int
+	cost                          float64
+	priced                        bool
+	took                          time.Duration
+}
+
+// One row per persona: a lens's partitions are summed.
 func usagePerPersona(usage []review.PersonaUsage, currency string) surface.Section {
 	if len(usage) == 0 {
 		return surface.Section{}
 	}
+	var rows []*usageRow
+	for _, used := range usage {
+		i := slices.IndexFunc(rows, func(row *usageRow) bool { return row.persona == personaOf(used) })
+		if i < 0 {
+			rows = append(rows, &usageRow{persona: personaOf(used), priced: true})
+			i = len(rows) - 1
+		}
+		row := rows[i]
+		row.fresh += used.InputTokens
+		row.stored += used.CacheWriteTokens
+		row.reused += used.CachedTokens
+		row.output += used.OutputTokens
+		row.took += time.Duration(used.DurationMillis) * time.Millisecond
+		if used.EstimatedCost == nil {
+			row.priced = false
+		} else {
+			row.cost += *used.EstimatedCost
+		}
+	}
+
 	var b strings.Builder
 	b.WriteString("| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n")
-	for _, used := range usage {
+	for _, row := range rows {
 		cost := "not known"
-		if used.EstimatedCost != nil {
-			cost = money(*used.EstimatedCost, 3, currency)
+		if row.priced {
+			cost = money(row.cost, 3, currency)
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", personaOf(used),
-			grouped(used.InputTokens), grouped(used.CacheWriteTokens), grouped(used.CachedTokens), grouped(used.OutputTokens),
-			cost, duration(time.Duration(used.DurationMillis)*time.Millisecond))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", row.persona,
+			grouped(row.fresh), grouped(row.stored), grouped(row.reused), grouped(row.output), cost, duration(row.took))
 	}
 	return surface.Section{Title: "Usage per persona", Body: strings.TrimSuffix(b.String(), "\n")}
 }
 
 func personaOf(used review.PersonaUsage) string {
 	if used.Lens != "" {
-		return fmt.Sprintf("%s · %s", used.Lens, used.Partition)
+		return string(used.Lens)
 	}
 	return capitalized(used.Persona)
 }
 
 func money(amount float64, decimals int, currency string) string {
 	number := strconv.FormatFloat(amount, 'f', decimals, 64)
-	switch first, _ := utf8.DecodeRuneInString(currency); {
-	case currency == "":
+	switch utf8.RuneCountInString(currency) {
+	case 0:
 		return number
-	case unicode.IsLetter(first):
-		return number + " " + currency
-	default:
+	case 1:
 		return currency + number
+	default:
+		return number + " " + currency
 	}
 }
 

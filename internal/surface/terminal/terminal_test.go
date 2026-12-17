@@ -121,3 +121,11 @@ func TestPublish_LaysOutTheDetailsPlainly(t *testing.T) {
 	assert.Contains(t, out.String(), "$0.059")
 	assert.NotContains(t, out.String(), "<details>")
 }
+
+func TestPublish_EndsWithTheTrailer(t *testing.T) {
+	var out bytes.Buffer
+
+	require.NoError(t, New(&out, false).Publish(t.Context(), surface.Publication{Summary: "# Approvable", Trailer: "powered by GLM 5.3"}))
+
+	assert.Contains(t, out.String(), "powered by GLM 5.3")
+}

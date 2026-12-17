@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ rules:
   never_skip:
     - {paths: ["billing/**"], lenses: [correctness]}
   guidance: Flag any new dependency.
+trailer: powered by [GraphN](https://graphn.ai)
 `
 
 const (
@@ -94,6 +96,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	assert.Equal(t, "https://models.example.com", provider.BaseURL)
 	assert.Equal(t, "s3cret", provider.Credential.Reveal())
 	assert.Equal(t, time.Hour, provider.CacheLifetime)
+	assert.Equal(t, "powered by [GraphN](https://graphn.ai)", loaded.Trailer)
 	assert.Equal(t, rules.Operator{
 		Lenses:    rules.OperatorLenses{Off: []review.Lens{review.LensIntentAndScope}, Released: []review.Lens{review.LensTests}},
 		NeverSkip: []rules.NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{review.LensCorrectness}}},
@@ -158,11 +161,13 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		file string
 		want string
 	}{
-		"not YAML":              {"model: [", "panel.yaml"},
-		"an empty file":         {"", "empty"},
-		"a second document":     {oneProvider + itsModel + aBudget + "---\n" + aBudget, "more than one document"},
-		"an unknown setting":    {oneProvider + "model: {name: m, provider: main, colour: blue}\n" + aBudget, "colour"},
-		"a negative time limit": {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: -1m}\n", "budget.time_limit cannot be negative"},
+		"not YAML":                                 {"model: [", "panel.yaml"},
+		"an empty file":                            {"", "empty"},
+		"a second document":                        {oneProvider + itsModel + aBudget + "---\n" + aBudget, "more than one document"},
+		"an unknown setting":                       {oneProvider + "model: {name: m, provider: main, colour: blue}\n" + aBudget, "colour"},
+		"a negative time limit":                    {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: -1m}\n", "budget.time_limit cannot be negative"},
+		"a trailer of two lines":                   {oneProvider + itsModel + aBudget + "trailer: \"one\\ntwo\"\n", "trailer is one line"},
+		"a trailer too long":                       {oneProvider + itsModel + aBudget + "trailer: " + strings.Repeat("x", 201) + "\n", "trailer is one line of at most 200 characters"},
 		"a cache lifetime too short to keep alive": {"providers:\n  main: {api: messages, credential_env: KEY, cache_lifetime: 1m}\n" + itsModel + aBudget, "providers.main.cache_lifetime must be longer than 1m0s"},
 		"a time limit not a duration":              {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: soon}\n", "cannot unmarshal !!str `soon` into time.Duration"},
 		"no providers":                             {itsModel + aBudget, "providers"},

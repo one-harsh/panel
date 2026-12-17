@@ -26,3 +26,4 @@ budget:
   # take about a minute and a half, so a review that runs long ends here
   # instead, incomplete but published.
   time_limit: 25m
+trailer: powered by GLM 5.3 on [GraphN](https://graphn.ai)

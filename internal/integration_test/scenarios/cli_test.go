@@ -93,7 +93,7 @@ func publishedTo(t *testing.T) (*surface.MockSurface, *surface.Publication) {
 
 func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *testing.T) {
 	fixture := featureBranch(t)
-	settingsPath, transcripts := operatorSettings(t)
+	settingsPath, transcripts := operatorSettingsWith(t, "trailer: powered by [GraphN](https://graphn.ai)\n")
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
 	reportPath := filepath.Join(t.TempDir(), "review.md")
 	s, publication := publishedTo(t)
@@ -108,6 +108,8 @@ func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *t
 	report := read(t, filepath.Dir(reportPath), "review.md")
 	assert.True(t, strings.HasPrefix(report, "# Blocked"))
 	assert.Contains(t, report, "## Blocking (1)\n\n### `app/orders.py:2–3`")
+	assert.True(t, strings.HasSuffix(report, "\n\n<sub>powered by [GraphN](https://graphn.ai)</sub>\n"), "the operator's trailer ends the report")
+	assert.Equal(t, "powered by [GraphN](https://graphn.ai)", publication.Trailer)
 	assert.True(t, strings.HasPrefix(publication.Summary, "# Blocked"))
 	require.Len(t, publication.Threads, 1)
 

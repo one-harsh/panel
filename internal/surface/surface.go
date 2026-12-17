@@ -30,6 +30,7 @@ type Publication struct {
 	// For a reader who wants it, so a surface may tuck it away.
 	Details Section
 	Threads []Thread
+	Trailer string
 }
 
 type Section struct {
