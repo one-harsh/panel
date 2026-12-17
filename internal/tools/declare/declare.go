@@ -18,7 +18,8 @@ import (
 var errFinished = errors.New("you have already finished; nothing more can be declared")
 
 // A claim resting on code its persona did not read is never a finding, and
-// nothing is silently lost: it is kept here, to be listed as a shortfall.
+// nothing is silently lost: it is kept here, and listed as a shortfall while
+// the code it cited stays unread.
 type Unsupported struct {
 	Anchor    review.Anchor
 	Severity  review.Severity
@@ -45,12 +46,21 @@ func New(reads *tools.Reads, change review.Change, logger *logging.Logger) *Tool
 	return &Toolset{reads: reads, change: change, logger: logger}
 }
 
-func (s *Toolset) Declared() Declared {
+func (s *Toolset) Declared(ctx context.Context) Declared {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A refused claim rests on unread code only while it stays unread: once
+	// its persona reads what it cited, it has recorded the finding again or
+	// dropped it on reading, and neither loses anything.
+	unsupported := slices.DeleteFunc(slices.Clone(s.declared.Unsupported), func(claim Unsupported) bool {
+		return !slices.ContainsFunc(claim.Unread, func(ref review.CodeRef) bool { return !s.reads.Covers(ref) })
+	})
+	if backed := len(s.declared.Unsupported) - len(unsupported); backed > 0 {
+		s.logger.WithContext(ctx).Info("refused claims no longer unsupported: their code was read after", logging.Claims(backed))
+	}
 	return Declared{
 		Findings:    slices.Clone(s.declared.Findings),
-		Unsupported: slices.Clone(s.declared.Unsupported),
+		Unsupported: unsupported,
 		Finished:    s.declared.Finished,
 	}
 }
@@ -127,6 +137,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			// claim that would make the review incomplete.
 			for _, quote := range args.Quotes {
 				if err := s.check(quote); err != nil {
+					s.logger.WithContext(ctx).Info("finding refused: a quote is not in the change's description or issues")
 					return "", err
 				}
 			}

@@ -132,20 +132,14 @@ func (r *Runner) Run(ctx context.Context, assignment Assignment, box Toolbox) (R
 	if err := assignment.check(); err != nil {
 		return Result{}, err
 	}
-	fields := []logging.Field{logging.Persona(assignment.Persona), logging.Model(assignment.Model)}
-	if assignment.Lens != "" {
-		fields = append(fields, logging.Lens(assignment.Lens))
-	}
-	if assignment.Partition != "" {
-		fields = append(fields, logging.Partition(assignment.Partition))
-	}
-	ctx = logging.Bind(ctx, fields...)
 	run := &run{
 		runner:      r,
 		assignment:  assignment,
 		box:         box,
 		definitions: box.Definitions(),
-		log:         r.logger.WithContext(ctx),
+		// The caller binds the persona's fields: its own lines after the run
+		// need them too, and binding them again here would only copy them.
+		log: r.logger.WithContext(ctx),
 	}
 	return run.execute(ctx)
 }

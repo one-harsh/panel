@@ -35,7 +35,7 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 	}
 	synthesizer := kit.NewSynthesizer(findings, c.logger)
 	started := c.now()
-	result, err := c.runner.Run(ctx, persona.Assignment{
+	result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("synthesizer"), logging.Model(c.model.Name)), persona.Assignment{
 		Persona:         "synthesizer",
 		Model:           c.model.Name,
 		Charter:         charter.Synthesizer(),

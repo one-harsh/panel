@@ -60,7 +60,7 @@ func TestSpecialist_WhatItWasGivenCountsAsReadAndFinishingEndsIt(t *testing.T) {
 	_, err = s.Box.Run(t.Context(), "finish", json.RawMessage(`{}`))
 	require.NoError(t, err)
 	assert.True(t, s.Box.Finished())
-	assert.Len(t, s.Declarations.Declared().Findings, 1)
+	assert.Len(t, s.Declarations.Declared(t.Context()).Findings, 1)
 }
 
 func TestScout_ReadsWithTheLensesToolsAndDeclaresOnlyAPlan(t *testing.T) {
