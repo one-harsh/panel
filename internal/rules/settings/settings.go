@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -189,9 +188,6 @@ func check(loaded Settings) error {
 	if prices := loaded.Model.Prices; prices != nil && (prices.Fresh < 0 || prices.Stored < 0 || prices.Reused < 0 || prices.Output < 0) {
 		return errors.New("model.prices cannot be negative")
 	}
-	if prices := loaded.Model.Prices; prices != nil && !isCurrency(prices.Currency) {
-		return errors.New("model.prices.currency is a code of up to 5 letters, such as EUR, or a symbol with no letters, such as €")
-	}
 	if strings.ContainsAny(loaded.Trailer, "\r\n") || utf8.RuneCountInString(loaded.Trailer) > maxTrailerRunes {
 		return fmt.Errorf("trailer is one line of at most %d characters", maxTrailerRunes)
 	}
@@ -241,23 +237,4 @@ func checkProvider(provider Provider) error {
 		}
 	}
 	return nil
-}
-
-// The currency reaches every published review, so it is a plain code or
-// symbol and nothing that could become the review's own structure.
-func isCurrency(currency string) bool {
-	if currency == "" {
-		return true
-	}
-	letters := 0
-	for _, r := range currency {
-		if unicode.IsSpace(r) || r == '|' || r == '*' || r == '_' || r == '`' || r == '<' {
-			return false
-		}
-		if unicode.IsLetter(r) {
-			letters++
-		}
-	}
-	count := utf8.RuneCountInString(currency)
-	return count <= 5 && (letters == 0 || letters == count)
 }

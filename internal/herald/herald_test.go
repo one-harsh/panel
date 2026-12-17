@@ -349,6 +349,7 @@ func TestMoney(t *testing.T) {
 	assert.Equal(t, "$2.04", money(2.04, 2, "$"))
 	assert.Equal(t, "€2.040", money(2.04, 3, "€"))
 	assert.Equal(t, "2.04 EUR", money(2.04, 2, "EUR"))
+	assert.Equal(t, "2.04 US$", money(2.04, 2, "US$"), "more than one character goes after the amount")
 	assert.Equal(t, "2.04", money(2.04, 2, ""), "an artifact from before currencies were recorded")
 }
 

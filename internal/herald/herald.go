@@ -365,13 +365,13 @@ func personaOf(used review.PersonaUsage) string {
 
 func money(amount float64, decimals int, currency string) string {
 	number := strconv.FormatFloat(amount, 'f', decimals, 64)
-	switch first, _ := utf8.DecodeRuneInString(currency); {
-	case currency == "":
+	switch utf8.RuneCountInString(currency) {
+	case 0:
 		return number
-	case unicode.IsLetter(first):
-		return number + " " + currency
-	default:
+	case 1:
 		return currency + number
+	default:
+		return number + " " + currency
 	}
 }
 
