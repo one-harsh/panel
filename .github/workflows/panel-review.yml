@@ -88,7 +88,8 @@ jobs:
             --settings .github/panel.yaml \
             --artifact "$RUNNER_TEMP/review.json" \
             --report "$RUNNER_TEMP/review.md" \
-            "$(git rev-parse refs/panel/head)"
+            "$(git rev-parse refs/panel/head)" \
+            2> >(tee "$RUNNER_TEMP/panel-stderr.txt" >&2)
 
       # Kept before posting, so a review that cannot be posted is not lost.
       - uses: actions/upload-artifact@v4
@@ -130,3 +131,25 @@ jobs:
               -f query='mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) { minimizedComment { isMinimized } } }' \
               > /dev/null || echo "::warning::The previous review could not be collapsed as outdated."
           fi
+
+      # A review that could not be done publishes nothing of its own, so the
+      # run says why on the pull request rather than only in its log; the next
+      # review collapses this notice as it does an earlier review.
+      - name: Say why there is no review
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          marker='<!-- panel review -->'
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -s "$RUNNER_TEMP/review.json" ]; then
+            reason="the review was done but could not be posted; it is attached to the run"
+          else
+            reason=$(grep '^panel: ' "$RUNNER_TEMP/panel-stderr.txt" 2>/dev/null | tail -n 1)
+            [ -n "$reason" ] || reason="the run failed before the review started"
+          fi
+          echo "::error::$reason"
+          printf '**Panel could not review this change.**\n\n%s\n\nSee [the run](%s). Re-run it, or comment `/panel`, to try again.\n\n%s\n' \
+            "$reason" "$run" "$marker" > "$RUNNER_TEMP/failed.md"
+          jq -n --rawfile body "$RUNNER_TEMP/failed.md" '{body: $body}' > "$RUNNER_TEMP/failed.json"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --input "$RUNNER_TEMP/failed.json" > /dev/null

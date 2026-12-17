@@ -373,6 +373,7 @@ func TestRun_APersonaThatNeverFinishesAfterItsBudgetFallsShort(t *testing.T) {
 
 	assert.False(t, got.Finished)
 	assert.Equal(t, "its budget ran out before it finished", got.Shortfall)
+	assert.True(t, got.RanOut)
 	assert.Equal(t, 1+closingTurns, got.Turns)
 }
 
