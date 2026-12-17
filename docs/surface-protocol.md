@@ -10,7 +10,7 @@ Panel starts the adapter as a program of its own, once per review, and speaks [J
 
 Panel times out every call. An adapter that exits, answers what was not asked, or does not answer in time has failed at what it was asked, and the review fails or falls short as that request's failure says below. Panel closes the adapter's standard input when the review is done; the adapter then exits.
 
-The adapter takes its credential from wherever its operator configured it. The protocol never carries it and Panel never reads it; a credential passed by environment variable does sit in Panel's process on its way to the adapter (see *Configuring an adapter*).
+The adapter takes its credential from wherever its operator configured it, and alone acts on the host with it. The protocol never carries it; Panel never acts with it, logs it or publishes it, and nothing a persona can read reaches it. Panel does not keep it from other programs running as the same user, which no way of passing it can; *Configuring an adapter* says how an operator separates the two.
 
 ## What crosses the boundary
 
@@ -64,7 +64,7 @@ initialize ─▶ read_change ─▶ [read_previous] ─▶ … review runs …
 
 ## Shapes
 
-[`surface-protocol.openrpc.json`](surface-protocol.openrpc.json), an [OpenRPC 1.3](https://spec.open-rpc.org) document beside this one, is the authority for every message: each method's parameters, result and errors, and every type as JSON Schema. Build and validate against it; it is enough without reading Panel's code. This document gives what the shapes mean and what an adapter must do with them. The artifact's own names are reused wherever the same thing crosses, such as a finding's `substance` and a shortfall's `hunks`, and its rules with them: a finding always carries evidence, at least one citation or quote, and a line range never ends before it starts.
+[`surface-protocol.openrpc.json`](surface-protocol.openrpc.json), an [OpenRPC 1.3](https://spec.open-rpc.org) document beside this one, is the authority for every message: each method's parameters, result and errors, and every type as JSON Schema. Build and validate against it; it is enough without reading Panel's code. This document gives what the shapes mean and what an adapter must do with them. The artifact's own names are reused wherever the same thing crosses, such as a finding's `substance` and a shortfall's `hunks`, and its rules with them. A finding always carries evidence, at least one citation or quote, which the schema enforces. A line range never ends before it starts; JSON Schema cannot compare two fields, so the schema states this in words, and Panel never sends a range that breaks it.
 
 ## Calls
 
@@ -148,13 +148,15 @@ A minimal adapter answers `initialize` with `"capabilities":{}`, returns only th
 What an adapter must get right:
 
 - **Never act beyond the request.** Publish exactly the review it is given, once; take the actions it is told and no others.
-- **Escape for the host.** Every string in a `Publication`, paths included, may come from the change: a path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written.
+- **Escape for the host.** Every string the adapter renders may come from the change or its host: those in a `Publication`, paths included, and the change's repository and target. A path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written.
 - **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
 - **Keep Panel's identity exclusive.** The record of the last reviewed head is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
 - **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.
 - **Log to standard error only, and never the credential.** Standard output carries the protocol and nothing else. Panel passes the log on to its own, which front ends capture, such as a CI job's log readable by anyone who can see the job, so it never carries the credential or the values of the adapter's environment.
 
 ## Configuring an adapter
+
+The `surfaces` setting and `--surface` flag below, and the terminal adapter's move onto this protocol, arrive with the protocol's implementation in Panel; this section describes them as designed.
 
 Only the operator's settings name an adapter. A repository never can: choosing which program runs, with a credential in reach, is the operator's alone.
 
@@ -168,13 +170,15 @@ surfaces:
 
 - **`command`** is the program, by absolute path, and its arguments, run directly, never through a shell. The path is never looked up, since a search path would come from Panel's environment.
 - **The front end picks the surface**: a CI entry point names its own, and `panel review --surface github` names one by hand. With none named, the review goes to the built-in terminal adapter.
-- **`environment`** lists the variables the adapter is started with. It gets those and nothing else of Panel's environment, so the model's credential never reaches it. Panel passes them on and never reads them.
+- **`environment`** lists the variables the adapter is started with. It gets those and nothing else of Panel's environment, so the model's credential never reaches it. Panel copies them into the adapter's environment and does nothing else with them.
 - **`timeout`** bounds each call; an adapter that does not answer in time has failed at what it was asked.
 
-An adapter takes its credential in either of two ways, and Panel reads neither:
+An adapter takes its credential in either of two ways:
 
-- **From a variable** listed in `environment`. Convenient in CI, where a secret arrives in the job's environment, but the credential then sits in Panel's process environment on its way to the adapter.
-- **From the adapter's own configuration**, such as a file named in `command`. Stricter: the credential is never in Panel's process at all.
+- **From a variable** listed in `environment`, as CI hands a secret to a job.
+- **From the adapter's own configuration**, such as a file named in `command`.
+
+Either way, Panel never acts with it, logs it or publishes it, and nothing a persona can read reaches it: a persona's tools read the repository at a revision, never Panel's environment or files. Neither way keeps it from another program running as the same user as Panel. An operator who needs that runs the adapter apart, under an identity or on a machine of its own, and names as `command` a program that relays the protocol to it; Panel sees no difference.
 
 ## The terminal adapter
 

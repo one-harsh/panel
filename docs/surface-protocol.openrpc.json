@@ -280,14 +280,15 @@
         ],
         "properties": {
           "repository": {
-            "type": "string"
+            "type": "string",
+            "description": "Text from the host: escaped like any other wherever the adapter renders it."
           },
           "head": {
             "$ref": "#/components/schemas/Revision"
           },
           "target": {
             "type": "string",
-            "description": "The branch the change would merge into."
+            "description": "The branch the change would merge into. Text from the host: escaped like any other wherever the adapter renders it."
           },
           "merge_base": {
             "$ref": "#/components/schemas/Revision"
@@ -1077,7 +1078,7 @@
       },
       "Publication": {
         "type": "object",
-        "description": "The review in Panel's terms, for the adapter to lay out for its host. Every string in it but the trailer, paths included, may come from the change and is rendered so it starts nothing on the host.",
+        "description": "The review in Panel's terms, for the adapter to lay out for its host. Every string in it but the trailer, paths included, may come from the change and is rendered so it starts nothing on the host; so are the change's repository and target wherever the adapter renders them.",
         "required": [
           "verdict",
           "summary",
