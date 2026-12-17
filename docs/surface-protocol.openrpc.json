@@ -9,7 +9,7 @@
     {
       "name": "initialize",
       "summary": "Agree on a protocol version and declare this repository's capabilities.",
-      "description": "Always the first call. The adapter picks the highest version it shares with Panel; with none, it answers with error -32002. Any error here and the review does not start. Capabilities are this repository's, worked out now, since a host's plan and settings change what it can do.",
+      "description": "Always the first call. The adapter picks the highest version it shares with Panel; with none, it answers with error -32002. Any error here and the review does not start. Capabilities are this repository's, worked out now by reading the host's plan and settings, since those change what it can do: CouldNotRead when that read fails, NotPermitted when the adapter's identity cannot see what it needs.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -134,7 +134,7 @@
     {
       "name": "still_stands",
       "summary": "Say whether the change still stands as reviewed.",
-      "description": "Asked just before publish. Panel publishes only when stands is true and now equals the change as reviewed; any difference means the review is outdated and publishes nothing. The target's tip moving alone does not move the change. now is present whenever the host still holds the change; a change the host no longer holds, closed or with its branch gone, does not stand and has no now. An error counts as not standing: nothing is published.",
+      "description": "Asked just before publish. Panel publishes only when stands is true and now equals the change as reviewed; any difference means the review is outdated and publishes nothing. The target's tip moving alone does not move the change. now is present whenever the host still holds the change; a change the host no longer holds, closed or with its branch gone, does not stand and has no now. An error publishes nothing and is a failed read, never an answer: Panel retries a retryable one within its bound, and otherwise the review fails, reported as failed rather than outdated.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -195,7 +195,7 @@
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "The whole review, once: staged, then made visible in one step where the host allows. The adapter lays out the summary, verdict, risks, shortfalls, excluded files, rules not applied, usage and every finding, and takes the actions given and no others. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
+      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, verdict, risks, shortfalls, excluded files, rules not applied, usage and every finding, and takes the actions given and no others. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -680,7 +680,8 @@
           },
           "end_line": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "At least start_line."
           }
         },
         "allOf": [
@@ -854,6 +855,7 @@
       },
       "Finding": {
         "type": "object",
+        "description": "A finding rests on evidence: at least one citation or quote.",
         "required": [
           "id",
           "lens",
@@ -915,7 +917,29 @@
             "type": "string",
             "description": "The id of an earlier finding this one raises again. The adapter finds that finding's thread through its own index."
           }
-        }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "citations"
+            ],
+            "properties": {
+              "citations": {
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "quotes"
+            ],
+            "properties": {
+              "quotes": {
+                "minItems": 1
+              }
+            }
+          }
+        ]
       },
       "CodeRef": {
         "type": "object",
@@ -936,7 +960,8 @@
           },
           "end_line": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "At least start_line."
           },
           "at": {
             "type": "string",

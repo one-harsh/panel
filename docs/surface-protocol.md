@@ -2,7 +2,7 @@
 
 The shapes: [`surface-protocol.openrpc.json`](surface-protocol.openrpc.json).
 
-How Panel speaks to a surface adapter: the program that is the only part of Panel to know a code host, or any other place a review is published (HLD: *Parts*, *Extensions*; DL-003). This is a public contract, versioned like the artifact: anyone may write an adapter against it, in any language, and a change that would break one is a new major version.
+How Panel speaks to a surface adapter: the program that is the only part of Panel to know a code host, or any other place a review is published (HLD: *Parts*, *Extensions*; DL-003). This is a public contract, versioned like the artifact: anyone may write an adapter against it, in any language, and a change that would break one is a new major version. Version 1.0 is a draft: it is final once the test kit an adapter runs to check it speaks this protocol, and the first adapters built on it, exist.
 
 ## Transport
 
@@ -64,13 +64,13 @@ initialize ─▶ read_change ─▶ [read_previous] ─▶ … review runs …
 
 ## Shapes
 
-[`surface-protocol.openrpc.json`](surface-protocol.openrpc.json), an [OpenRPC 1.3](https://spec.open-rpc.org) document beside this one, is the authority for every message: each method's parameters, result and errors, and every type as JSON Schema. Build and validate against it; it is enough without reading Panel's code. This document gives what the shapes mean and what an adapter must do with them. The artifact's own names are reused wherever the same thing crosses, such as a finding's `substance` and a shortfall's `hunks`.
+[`surface-protocol.openrpc.json`](surface-protocol.openrpc.json), an [OpenRPC 1.3](https://spec.open-rpc.org) document beside this one, is the authority for every message: each method's parameters, result and errors, and every type as JSON Schema. Build and validate against it; it is enough without reading Panel's code. This document gives what the shapes mean and what an adapter must do with them. The artifact's own names are reused wherever the same thing crosses, such as a finding's `substance` and a shortfall's `hunks`, and its rules with them: a finding always carries evidence, at least one citation or quote, and a line range never ends before it starts.
 
 ## Calls
 
 ### `initialize`
 
-Always first. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now. A capability whose methods belong to a later version than the one agreed, such as `previous_review` in a session at 1.0, is ignored, though what it needs is still checked.
+Always first. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs. A capability whose methods belong to a later version than the one agreed, such as `previous_review` in a session at 1.0, is ignored, though what it needs is still checked.
 
 ### `read_change`
 
@@ -78,11 +78,11 @@ The change as it stands and its description, plus what the adapter declared in `
 
 ### `still_stands`
 
-Asked just before `publish`. `now` is the change as the host holds it, present whenever the host still holds the change; one it no longer holds, closed or with its branch gone, does not stand and has no `now`. Panel publishes only when `stands` is true and `now` equals the change as reviewed (HLD: *Publication*, *Change and review*): a moved head, merge base or target means the review is outdated and publishes nothing. The target's tip moving alone moves none of them. An error counts as not standing: nothing is published.
+Asked just before `publish`. `now` is the change as the host holds it, present whenever the host still holds the change; one it no longer holds, closed or with its branch gone, does not stand and has no `now`. Panel publishes only when `stands` is true and `now` equals the change as reviewed (HLD: *Publication*, *Change and review*): a moved head, merge base or target means the review is outdated and publishes nothing. The target's tip moving alone moves none of them. An error publishes nothing and is a failed read, never an answer: Panel retries a retryable one within its bound, and otherwise the review fails, reported as failed rather than outdated.
 
 ### `publish`
 
-The whole review, once, as the host allows: staged, then made visible in one step where the host can (a pending review on GitHub, draft notes on GitLab). The adapter:
+The whole review, once, as the host allows: staged, then made visible in one step where the host can (a pending review on GitHub, draft notes on GitLab). It is bound to the change as given: the adapter attaches the review and every action to its head where the host allows, such as a review's or a check's commit, and otherwise checks the head just before publishing and answers `CouldNotPublish`, with `published` and `retryable` false, when the host holds a different one, so a push after `still_stands` never receives a verdict on code it did not see. The adapter:
 
 - lays out the summary, the verdict, the risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, the operator's trailer, and every finding with its citations and quotes, marking as security a finding composed from one a security lens raised (`merged_from`);
 - with `threads`, gives each finding a thread at its lines or file where it can and beside the summary otherwise, carrying the finding's `id` so a later review finds it;
@@ -90,7 +90,7 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 - with `previous_review`, records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review;
 - takes the `actions` given and no others. Actions are idempotent: taking one again leaves the host as taking it once does, so a retry never applies one twice.
 
-`key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and Panel retries within its bound; true, and the review is out and only an action failed.
+`key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and Panel retries within its bound when `retryable` says it may help; true, and the review is out and only an action failed.
 
 ### `read_previous` (1.1, with `previous_review`)
 
@@ -152,9 +152,7 @@ What an adapter must get right:
 - **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
 - **Keep Panel's identity exclusive.** The record of the last reviewed head is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
 - **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.
-- **Log to standard error only, and never the credential.** Standard output carries the protocol and nothing else. Panel passes the log on to its own, which front ends capture and may publish, so it never carries the credential or the values of the adapter's environment.
-
-To be settled before 1.0 is final: the test kit an adapter runs to check it speaks this protocol.
+- **Log to standard error only, and never the credential.** Standard output carries the protocol and nothing else. Panel passes the log on to its own, which front ends capture, such as a CI job's log readable by anyone who can see the job, so it never carries the credential or the values of the adapter's environment.
 
 ## Configuring an adapter
 
