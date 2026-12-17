@@ -264,6 +264,19 @@ func listExcluded(b *strings.Builder, excluded []review.Exclusion) {
 		seen = append(seen, exclusion.Hunk.Path)
 		fmt.Fprintf(b, "- %s: %s\n", surface.Code(exclusion.Hunk.Path), surface.Inline(exclusion.Reason))
 	}
+	var unmarked []string
+	for _, exclusion := range excluded {
+		if exclusion.Unmarked && !slices.Contains(unmarked, exclusion.Hunk.Path) {
+			unmarked = append(unmarked, exclusion.Hunk.Path)
+		}
+	}
+	switch len(unmarked) {
+	case 0:
+	case 1:
+		b.WriteString("\n1 of these was left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if it should be reviewed.\n")
+	default:
+		fmt.Fprintf(b, "\n%d of these were left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if they should be reviewed.\n", len(unmarked))
+	}
 	b.WriteString("\n")
 }
 

@@ -191,8 +191,14 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	if err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
-	if r.found, err = exclusion.Generated(ctx, c.reader, standing, hunks); err != nil {
+	if r.found, err = exclusion.Generated(ctx, c.reader, standing, request.BaseRevision, hunks); err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
+	}
+	var refused []review.RuleNotApplied
+	r.found, refused = exclusion.Configured(r.applied, hunks, r.found)
+	if len(refused) > 0 {
+		c.logger.WithContext(ctx).Warn("repository exclusions not applied: the rules never skip a lens on those files", logging.Problems(len(refused)))
+		r.applied.NotApplied = append(r.applied.NotApplied, refused...)
 	}
 	if r.gathered, err = gather(ctx, c.reader, r.trees, examinable(hunks, r.found.Excluded)); err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
@@ -349,12 +355,11 @@ func examinable(hunks []review.Hunk, excluded []review.Exclusion) []string {
 func leftOutRisks(leftOut []declare.LeftOut) []review.RiskFlag {
 	var risks []review.RiskFlag
 	for _, file := range leftOut {
-		// TODO: add that naming the generator in the repository's rules
-		// excludes such a file by rule, once the repository's rules are read.
 		risks = append(risks, review.RiskFlag{
 			Source:   review.RiskFromRules,
 			Category: "left_out_as_generated",
-			Reason:   fmt.Sprintf("%s was left out of the review as generated from %s, on the Scout's judgement", file.Path, file.Source),
+			Reason: fmt.Sprintf("%s was left out of the review as generated from %s, on the Scout's judgement; excluding its path in %s leaves it out by rule, unless the rules never skip a lens on it",
+				file.Path, file.Source, rules.File),
 		})
 	}
 	return risks

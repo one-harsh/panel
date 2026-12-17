@@ -85,7 +85,7 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 	require.NoError(t, err)
 	diff, err := reader.Diff(ctx, base, head, nil, repository.DiffContext{Lines: tools.ContextLines})
 	require.NoError(t, err)
-	found, err := exclusion.Generated(ctx, reader, standing, hunks)
+	found, err := exclusion.Generated(ctx, reader, standing, base, hunks)
 	require.NoError(t, err)
 	require.Len(t, found.Excluded, 1)
 	require.Len(t, found.MarkedByChange, 1)

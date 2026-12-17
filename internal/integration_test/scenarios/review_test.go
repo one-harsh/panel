@@ -113,7 +113,7 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(artifact.Plan.Excluded, func(e review.Exclusion) bool { return e.Hunk.Path == "gen/x_pb2.py" }))
 	assert.Equal(t, []review.RiskFlag{{
 		Source: review.RiskFromRules, Category: "left_out_as_generated",
-		Reason: "gen/x_pb2.py was left out of the review as generated from proto/x.proto, on the Scout's judgement",
+		Reason: "gen/x_pb2.py was left out of the review as generated from proto/x.proto, on the Scout's judgement; excluding its path in .panel.yaml leaves it out by rule, unless the rules never skip a lens on it",
 	}}, artifact.Risks)
 	assert.Empty(t, artifact.Coverage.Shortfalls)
 	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)

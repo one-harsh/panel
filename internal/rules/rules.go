@@ -7,6 +7,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -17,11 +19,24 @@ const File = ".panel.yaml"
 
 const version = 1
 
+const maxReasonBytes = 200
+
+const (
+	operatorLayer   = "the operator's rules"
+	repositoryLayer = "the repository's rules"
+)
+
 var builtIn = []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}
 
 type NeverSkip struct {
 	Paths  []string      `yaml:"paths"`
 	Lenses []review.Lens `yaml:"lenses"`
+}
+
+type Exclude struct {
+	Paths  []string `yaml:"paths"`
+	Reason string   `yaml:"reason"`
+	layer  string
 }
 
 // A repository's rules share the operator's schema, less what only the
@@ -31,6 +46,7 @@ type Repository struct {
 	Version   schemaVersion    `yaml:"version"`
 	Lenses    RepositoryLenses `yaml:"lenses"`
 	NeverSkip []NeverSkip      `yaml:"never_skip"`
+	Exclude   []Exclude        `yaml:"exclude"`
 }
 
 type schemaVersion int
@@ -56,6 +72,7 @@ type RepositoryLenses struct {
 type Operator struct {
 	Lenses    OperatorLenses `yaml:"lenses"`
 	NeverSkip []NeverSkip    `yaml:"never_skip"`
+	Exclude   []Exclude      `yaml:"exclude"`
 	Guidance  string         `yaml:"guidance"`
 }
 
@@ -67,6 +84,7 @@ type OperatorLenses struct {
 type Rules struct {
 	Lenses     []review.Lens
 	NeverSkip  []NeverSkip
+	Exclude    []Exclude
 	NotApplied []review.RuleNotApplied
 }
 
@@ -99,6 +117,9 @@ func Parse(data []byte) (Repository, error) {
 	if err := checkNeverSkip(parsed.NeverSkip, parsed.Lenses.Off); err != nil {
 		return Repository{}, err
 	}
+	if err := checkExclude(parsed.Exclude); err != nil {
+		return Repository{}, err
+	}
 	return parsed, nil
 }
 
@@ -112,7 +133,28 @@ func (o Operator) Check() error {
 	if len(remaining(o.Lenses.Off)) == 0 {
 		return errors.New("lenses.off turns off every lens, leaving nothing to examine a change")
 	}
-	return checkNeverSkip(o.NeverSkip, o.Lenses.Off)
+	if err := checkNeverSkip(o.NeverSkip, o.Lenses.Off); err != nil {
+		return err
+	}
+	return checkExclude(o.Exclude)
+}
+
+func checkExclude(entries []Exclude) error {
+	for i, entry := range entries {
+		field := fmt.Sprintf("exclude[%d]", i)
+		if len(entry.Paths) == 0 {
+			return fmt.Errorf("%s names no paths", field)
+		}
+		for _, pattern := range entry.Paths {
+			if err := checkPattern(pattern); err != nil {
+				return fmt.Errorf("%s.paths: %q %w", field, pattern, err)
+			}
+		}
+		if strings.IndexFunc(entry.Reason, unicode.IsControl) >= 0 {
+			return fmt.Errorf("%s.reason is one line, with no control characters", field)
+		}
+	}
+	return nil
 }
 
 func checkLenses(field string, lenses []review.Lens) error {
@@ -200,7 +242,87 @@ func Merge(operator Operator, repository Repository) Rules {
 			neverSkip = append(neverSkip, NeverSkip{Paths: slices.Clone(entry.Paths), Lenses: kept})
 		}
 	}
-	return Rules{Lenses: remaining(off), NeverSkip: neverSkip, NotApplied: notApplied}
+	var exclude []Exclude
+	for _, entry := range operator.Exclude {
+		entry.layer = operatorLayer
+		exclude = append(exclude, entry)
+	}
+	for _, entry := range repository.Exclude {
+		entry.layer = repositoryLayer
+		exclude = append(exclude, entry)
+	}
+	return Rules{Lenses: remaining(off), NeverSkip: neverSkip, Exclude: exclude, NotApplied: notApplied}
+}
+
+func (r Rules) Excludes(hunk review.Hunk) (reason string, refused *review.RuleNotApplied, excluded bool) {
+	entry, pattern, ok := r.exclusionOf(hunk.Path)
+	if !ok {
+		return "", nil, false
+	}
+	// Moving code into or out of an excluded path must not hide it.
+	if hunk.OldPath != "" {
+		if _, _, ok := r.exclusionOf(hunk.OldPath); !ok {
+			return "", nil, false
+		}
+	}
+	// A repository never loosens a mandatory rule.
+	for _, path := range []string{hunk.Path, hunk.OldPath} {
+		for _, lens := range r.Lenses {
+			if path == "" {
+				continue
+			}
+			if covering, forbidden := r.ForbidsSkip(lens, path); forbidden {
+				if asked, ok := r.repositoryExclusionOf(hunk); ok {
+					refused = &review.RuleNotApplied{File: File, Rule: "exclude: " + asked,
+						Reason: fmt.Sprintf("the rules never skip %s on %s", lens, Quote(covering))}
+				}
+				return "", refused, false
+			}
+		}
+	}
+	reason = fmt.Sprintf("excluded by %s (%s)", entry.layer, Quote(pattern))
+	if entry.Reason != "" {
+		reason += ": " + Quote(capped(entry.Reason))
+	}
+	return reason, nil, true
+}
+
+// A reason reaches the Scout's opening for every file it excludes, so a rule
+// cannot spend a review's tokens through it.
+func capped(reason string) string {
+	if len(reason) <= maxReasonBytes {
+		return reason
+	}
+	cut := maxReasonBytes
+	for cut > 0 && !utf8.RuneStart(reason[cut]) {
+		cut--
+	}
+	return reason[:cut] + "…"
+}
+
+// The repository's own ask, though an operator's exclusion matched first.
+func (r Rules) repositoryExclusionOf(hunk review.Hunk) (string, bool) {
+	for _, path := range []string{hunk.Path, hunk.OldPath} {
+		for _, entry := range r.Exclude {
+			for _, pattern := range entry.Paths {
+				if path != "" && entry.layer == repositoryLayer && match(pattern, path) {
+					return pattern, true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+func (r Rules) exclusionOf(path string) (Exclude, string, bool) {
+	for _, entry := range r.Exclude {
+		for _, pattern := range entry.Paths {
+			if match(pattern, path) {
+				return entry, pattern, true
+			}
+		}
+	}
+	return Exclude{}, "", false
 }
 
 func (r Rules) ForbidsSkip(lens review.Lens, path string) (string, bool) {

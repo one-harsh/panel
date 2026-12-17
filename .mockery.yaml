@@ -27,6 +27,9 @@ packages:
   github.com/one-harsh/panel/internal/rules/settings:
     interfaces:
       Source:
+  github.com/one-harsh/panel/internal/rules/exclusion:
+    interfaces:
+      Rules:
   github.com/one-harsh/panel/internal/inference/messages:
     interfaces:
       Sender:
