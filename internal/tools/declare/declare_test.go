@@ -51,11 +51,45 @@ func TestRecordFinding_RefusesACitationNotReadAndKeepsTheClaim(t *testing.T) {
 		finding(`[{"path":"a.go","start_line":3,"end_line":4},{"path":"b.go","start_line":1,"end_line":2}]`))
 
 	assert.ErrorContains(t, err, "you have not read b.go lines 1–2")
-	declared := s.Declared()
+	declared := s.Declared(t.Context())
 	assert.Empty(t, declared.Findings)
 	require.Len(t, declared.Unsupported, 1)
 	assert.Equal(t, []review.CodeRef{{Path: "b.go", StartLine: 1, EndLine: 2}}, declared.Unsupported[0].Unread)
 	assert.Equal(t, "p", declared.Unsupported[0].Substance.Problem)
+}
+
+// A refused claim rests on unread code only while that code stays unread: a
+// persona told to read it and record the finding again, that does, has lost
+// nothing, nor has one that drops the claim once it reads the code.
+func TestDeclared_ARefusedClaimCountsOnlyWhileItsCodeStaysUnread(t *testing.T) {
+	cited := `[{"path":"b.go","start_line":1,"end_line":2}]`
+	for name, tc := range map[string]struct {
+		read, again bool
+		findings    int
+		unsupported int
+	}{
+		"never read":                 {unsupported: 1},
+		"read, then recorded again":  {read: true, again: true, findings: 1},
+		"read, then dropped":         {read: true},
+		"recorded again, unread yet": {again: true, unsupported: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolset()
+			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))
+			require.Error(t, err)
+			if tc.read {
+				s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 5})
+			}
+			if tc.again {
+				_, _ = run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))
+			}
+
+			declared := s.Declared(t.Context())
+
+			assert.Len(t, declared.Findings, tc.findings)
+			assert.Len(t, declared.Unsupported, tc.unsupported)
+		})
+	}
 }
 
 func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
@@ -73,7 +107,7 @@ func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
 		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "a.go", StartLine: 3, EndLine: 4},
 		Substance: review.Substance{Problem: "p", Impact: "i", Remedy: "r"},
 		Citations: []review.CodeRef{{Path: "a.go", StartLine: 8, EndLine: 14}},
-	}}, s.Declared().Findings)
+	}}, s.Declared(t.Context()).Findings)
 }
 
 // Code read on one side supports a citation there and nowhere else, and a
@@ -101,7 +135,7 @@ func TestRecordFinding_ACitationIsCheckedOnTheSideItNames(t *testing.T) {
 		{Path: "b.go", StartLine: 2, EndLine: 3, At: review.SideMergeBase},
 		{Path: "a.go", StartLine: 1, EndLine: 2},
 		{Path: "AGENTS.md", StartLine: 2, EndLine: 2, At: review.SideBase},
-	}, s.Declared().Findings[0].Citations)
+	}, s.Declared(t.Context()).Findings[0].Citations)
 }
 
 func TestRecordFinding_RefusesAFindingItCannotUse(t *testing.T) {
@@ -126,7 +160,7 @@ func TestRecordFinding_RefusesAFindingItCannotUse(t *testing.T) {
 			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), input)
 
 			assert.Error(t, err)
-			assert.Equal(t, Declared{}, s.Declared(), "a malformed finding is neither recorded nor kept as a claim")
+			assert.Equal(t, Declared{}, s.Declared(t.Context()), "a malformed finding is neither recorded nor kept as a claim")
 		})
 	}
 }
@@ -142,7 +176,7 @@ func TestRecordFinding_RecordsAFindingThatRestsOnQuotesAlone(t *testing.T) {
 		`[{"source":"description","text":"ten or more items get 10 percent off"},{"source":"issue","reference":"#42","text":"should cost less"}]`))
 
 	require.NoError(t, err)
-	findings := s.Declared().Findings
+	findings := s.Declared(t.Context()).Findings
 	require.Len(t, findings, 1)
 	assert.Empty(t, findings[0].Citations)
 	assert.Equal(t, []review.Quote{
@@ -158,7 +192,7 @@ func TestRecordFinding_AQuoteMatchesDespiteSpacingCaseAndTypography(t *testing.T
 		`[{"source":"description","text":"TEN or more items   get 10 percent off."},{"source":"issue","reference":"#42","text":"Bulk discount Big orders"}]`))
 
 	require.NoError(t, err)
-	assert.Len(t, s.Declared().Findings, 1)
+	assert.Len(t, s.Declared(t.Context()).Findings, 1)
 }
 
 func TestRecordFinding_RefusesProseOverItsLimitNamingEveryFieldAndKeepsNothing(t *testing.T) {
@@ -176,7 +210,7 @@ func TestRecordFinding_RefusesProseOverItsLimitNamingEveryFieldAndKeepsNothing(t
 	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), input(words(61), words(62)))
 
 	require.ErrorContains(t, err, "not recorded: problem has 61 words, and the most is 60; remedy has 62 words, and the most is 60.")
-	assert.Equal(t, Declared{}, s.Declared())
+	assert.Equal(t, Declared{}, s.Declared(t.Context()))
 
 	_, err = run(t, s.RecordFinding(review.LensCorrectness, "p1"), input(words(60), words(60)))
 	assert.NoError(t, err)
@@ -193,7 +227,7 @@ func TestRecordFinding_AQuoteNotInTheChangesRecordIsAnsweredNotKept(t *testing.T
 			_, err := run(t, s.RecordFinding(review.LensIntentAndScope, "p1"), quoted(quotes))
 
 			assert.Error(t, err)
-			assert.Equal(t, Declared{}, s.Declared())
+			assert.Equal(t, Declared{}, s.Declared(t.Context()))
 		})
 	}
 }
@@ -206,11 +240,11 @@ func TestFinish_EndsWhatThePersonaMayDeclare(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Finished.", done)
 	assert.True(t, s.Finished())
-	assert.True(t, s.Declared().Finished)
+	assert.True(t, s.Declared(t.Context()).Finished)
 
 	_, err = run(t, s.Finish(), `{}`)
 	assert.ErrorIs(t, err, errFinished)
 	_, err = run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
 	assert.ErrorIs(t, err, errFinished)
-	assert.Empty(t, s.Declared().Findings)
+	assert.Empty(t, s.Declared(t.Context()).Findings)
 }

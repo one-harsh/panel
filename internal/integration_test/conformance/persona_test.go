@@ -131,7 +131,7 @@ func TestConformanceReuse_TwoLensesExamineAPartitionFromOneOpening(t *testing.T)
 		}, specialist.Box)
 		require.NoError(t, err)
 
-		declared := specialist.Declarations.Declared()
+		declared := specialist.Declarations.Declared(t.Context())
 		t.Logf("%s, turns %d: fresh %d, stored %d, reused %d, output %d", lens,
 			result.Turns, result.Usage.InputTokens, result.Usage.CacheWriteTokens, result.Usage.CachedTokens, result.Usage.OutputTokens)
 		for _, finding := range declared.Findings {

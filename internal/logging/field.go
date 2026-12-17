@@ -29,6 +29,7 @@ const (
 	KeyTool             = "tool"
 	KeyTurn             = "turn"
 	KeyProblems         = "problems"
+	KeyClaims           = "claims"
 	KeyGrantedTokens    = "granted_tokens"
 	KeyOvershootTokens  = "overshoot_tokens"
 )
@@ -107,6 +108,10 @@ func Turn(number int) Field {
 
 func Problems(count int) Field {
 	return contextlogging.IntField(KeyProblems, count)
+}
+
+func Claims(count int) Field {
+	return contextlogging.IntField(KeyClaims, count)
 }
 
 func Error(err error) Field {

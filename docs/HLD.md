@@ -170,7 +170,7 @@ A finding carries:
 - **its substance** — what is wrong, why it matters, how to fix it, and optionally a concrete proposed change;
 - **its evidence** — the code it rests on, all of which its Specialist read during the review, and quotes from the change's description or issues, each checked word for word against them; at least one of either.
 
-A claim resting on code its Specialist did not read is not a finding: it is never recorded as one, and is listed with what it claimed as a shortfall for that lens and partition (4.6).
+A claim resting on code its Specialist did not read is not a finding: it is never recorded as one, and unless its Specialist then reads that code, it is listed with what it claimed as a shortfall for that lens and partition (4.6).
 
 A finding keeps one identity across the reviews of its change.
 
@@ -199,7 +199,7 @@ A risk flag marks a change as needing a person's approval whatever its findings.
 
 ## 4.6 Coverage
 
-Coverage is complete when every planned assignment finished within budget, every changed hunk in the plan's scope (4.2) was read by at least one Specialist assigned to it, every mandatory lens examined each partition or was skipped there with a recorded reason, and no claim was refused as a finding (4.3). Whatever falls short is listed with its reason. Excluded hunks (4.2) are outside coverage, not short of it.
+Coverage is complete when every planned assignment finished within budget, every changed hunk in the plan's scope (4.2) was read by at least one Specialist assigned to it, every mandatory lens examined each partition or was skipped there with a recorded reason, and no refused claim still rests on unread code (4.3). Whatever falls short is listed with its reason. Excluded hunks (4.2) are outside coverage, not short of it.
 
 ## 4.7 Verdict
 

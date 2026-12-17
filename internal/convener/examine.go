@@ -196,7 +196,7 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 		return lensOutcome{err: fmt.Errorf("convener: %w", err)}
 	}
 	return lensOutcome{
-		declared: specialist.Declarations.Declared(),
+		declared: specialist.Declarations.Declared(ctx),
 		spent:    spent{persona: "specialist", lens: job.lens, partition: job.partition.ID, result: result, took: c.now().Sub(started)},
 	}
 }
