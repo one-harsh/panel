@@ -170,7 +170,7 @@ A finding carries:
 - **its substance** — what is wrong, why it matters, how to fix it, and optionally a concrete proposed change;
 - **its evidence** — the code it rests on, all of which its Specialist read during the review, and quotes from the change's description or issues, each checked word for word against them; at least one of either.
 
-A claim resting on code its Specialist did not read is not a finding: it is never recorded as one, and unless its Specialist then reads that code, it is listed with what it claimed as a shortfall for that lens and partition (4.6).
+A claim resting on code its Specialist did not read is not a finding: it is never recorded as one, and unless its Specialist then reads that code, it is listed with what it claimed as a shortfall for that lens and partition (4.6; DL-004).
 
 A finding keeps one identity across the reviews of its change.
 

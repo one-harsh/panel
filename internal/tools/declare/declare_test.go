@@ -62,23 +62,25 @@ func TestRecordFinding_RefusesACitationNotReadAndKeepsTheClaim(t *testing.T) {
 // persona told to read it and record the finding again, that does, has lost
 // nothing, nor has one that drops the claim once it reads the code.
 func TestDeclared_ARefusedClaimCountsOnlyWhileItsCodeStaysUnread(t *testing.T) {
-	cited := `[{"path":"b.go","start_line":1,"end_line":2}]`
+	cited := `[{"path":"b.go","start_line":1,"end_line":2},{"path":"c.go","start_line":1,"end_line":2}]`
 	for name, tc := range map[string]struct {
-		read, again bool
+		read        []string
+		again       bool
 		findings    int
 		unsupported int
 	}{
 		"never read":                 {unsupported: 1},
-		"read, then recorded again":  {read: true, again: true, findings: 1},
-		"read, then dropped":         {read: true},
+		"read, then recorded again":  {read: []string{"b.go", "c.go"}, again: true, findings: 1},
+		"read, then dropped":         {read: []string{"b.go", "c.go"}},
 		"recorded again, unread yet": {again: true, unsupported: 2},
+		"half of what it cited read": {read: []string{"b.go"}, unsupported: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newToolset()
 			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))
 			require.Error(t, err)
-			if tc.read {
-				s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 5})
+			for _, path := range tc.read {
+				s.reads.Mark(review.CodeRef{Path: path, StartLine: 1, EndLine: 5})
 			}
 			if tc.again {
 				_, _ = run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))

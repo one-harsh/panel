@@ -41,3 +41,17 @@
 **Costs.** Each protocol is another public contract, versioned like the artifact, and breaking one breaks everything built on it. Panel starts, watches and times out extension processes, and treats one that fails or does not answer as a failure of what it asked. An operator installs extensions beside Panel. Each call crosses a process boundary, which costs little at the few calls a review makes to a host or a sandbox.
 
 **Revisit if** an edge's needs cannot be met without breaking its protocol again and again; installing extensions proves a barrier that shipping them alongside Panel does not remove; or the model provider comes to need what only a process boundary gives, such as a credential the rest of Panel must not hold.
+
+## DL-004: A refused claim counts only while its code stays unread (2026-12-17)
+
+**Context.** A claim resting on code its Specialist did not read is refused, and the Specialist is told to read that code and record the finding again. Most do. Keeping every refusal as a shortfall made a review incomplete even when its Specialist read the code and recorded the same finding, or read it and saw nothing wrong.
+
+**Options.** Keep every refused claim as a shortfall; keep none, treating a refusal as an error the Specialist answers, as a misquote is; keep one only while the code it cited stays unread; or have the Specialist answer each refused claim explicitly, recording it again or withdrawing it with a reason, before it may finish.
+
+**Decision.** A refused claim counts as a shortfall only if, when its Specialist ends, some code it cited is still unread.
+
+**Why.** Reading is what a refusal asks for, and it is mechanical to check. A claim backed by reading has become a finding or been judged groundless by the one persona whose judgement it was, and deciding what the findings are is a persona's work. A claim never backed by reading is a concern nobody checked, so it still keeps the review from being approvable, and a claim the material baited a Specialist into fails safe. Keeping none would let that unchecked concern pass; keeping all made a review fall short for doing what it was told; an explicit answer needs a claim's identity across attempts and more of the model's turns, for a distinction reading already draws.
+
+**Costs.** A claim dropped after reading leaves only a log line, and one read for another reason and never recorded again is dropped the same way. A Specialist cut off before it reads still leaves the review incomplete, for a claim that may have been groundless.
+
+**Revisit if** replays show Specialists dropping real problems after reading, or claims left unread when only an explicit answer would have settled them.

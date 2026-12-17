@@ -18,7 +18,8 @@ import (
 var errFinished = errors.New("you have already finished; nothing more can be declared")
 
 // A claim resting on code its persona did not read is never a finding, and
-// nothing is silently lost: it is kept here, to be listed as a shortfall.
+// nothing is silently lost: it is kept here, and listed as a shortfall while
+// the code it cited stays unread.
 type Unsupported struct {
 	Anchor    review.Anchor
 	Severity  review.Severity

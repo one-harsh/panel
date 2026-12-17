@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/persona/charter"
 	"github.com/one-harsh/panel/internal/persona/kit"
@@ -196,7 +197,7 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 		return lensOutcome{err: fmt.Errorf("convener: %w", err)}
 	}
 	return lensOutcome{
-		declared: specialist.Declarations.Declared(ctx),
+		declared: specialist.Declarations.Declared(logging.Bind(ctx, logging.Lens(job.lens), logging.Partition(job.partition.ID))),
 		spent:    spent{persona: "specialist", lens: job.lens, partition: job.partition.ID, result: result, took: c.now().Sub(started)},
 	}
 }

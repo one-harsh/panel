@@ -17,15 +17,17 @@ import (
 )
 
 // A lens refused for citing code it had not read, and told to read it and
-// record the finding again, leaves the review complete if it does; a claim it
-// never backs by reading still makes the review incomplete.
+// record the finding again, leaves the review complete once it reads it,
+// whether it records the finding again or not; a claim it never backs by
+// reading still makes the review incomplete.
 func TestCommand_ARefusedClaimCountsOnlyIfItsCodeStaysUnread(t *testing.T) {
 	for name, tc := range map[string]struct {
-		reads    bool
-		outcome  review.Outcome
-		findings int
+		reads, again bool
+		outcome      review.Outcome
+		findings     int
 	}{
-		"read then recorded again": {reads: true, outcome: review.OutcomeBlocked, findings: 1},
+		"read then recorded again": {reads: true, again: true, outcome: review.OutcomeBlocked, findings: 1},
+		"read then dropped":        {reads: true, outcome: review.OutcomeApprovableClean},
 		"never read":               {outcome: review.OutcomeIncomplete},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -43,7 +45,7 @@ func TestCommand_ARefusedClaimCountsOnlyIfItsCodeStaysUnread(t *testing.T) {
 						return integration_test.Call("record_finding", finding("blocking", "app/pricing.py", 1, 2))
 					case turn.Number == 2 && tc.reads:
 						return integration_test.Call("read_file", `{"path":"app/pricing.py"}`)
-					case turn.Number == 3 && tc.reads:
+					case turn.Number == 3 && tc.again:
 						return found("blocking", "app/pricing.py", 1, 2)
 					}
 					return integration_test.Call("finish", `{}`)
