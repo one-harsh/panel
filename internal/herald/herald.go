@@ -338,27 +338,55 @@ func listUsage(b *strings.Builder, artifact review.Artifact) {
 	}
 }
 
+type usageRow struct {
+	persona                       string
+	fresh, stored, reused, output int
+	cost                          float64
+	priced                        bool
+	took                          time.Duration
+}
+
+// One row per persona: a lens's partitions are summed.
 func usagePerPersona(usage []review.PersonaUsage, currency string) surface.Section {
 	if len(usage) == 0 {
 		return surface.Section{}
 	}
+	var rows []*usageRow
+	for _, used := range usage {
+		i := slices.IndexFunc(rows, func(row *usageRow) bool { return row.persona == personaOf(used) })
+		if i < 0 {
+			rows = append(rows, &usageRow{persona: personaOf(used), priced: true})
+			i = len(rows) - 1
+		}
+		row := rows[i]
+		row.fresh += used.InputTokens
+		row.stored += used.CacheWriteTokens
+		row.reused += used.CachedTokens
+		row.output += used.OutputTokens
+		row.took += time.Duration(used.DurationMillis) * time.Millisecond
+		if used.EstimatedCost == nil {
+			row.priced = false
+		} else {
+			row.cost += *used.EstimatedCost
+		}
+	}
+
 	var b strings.Builder
 	b.WriteString("| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n")
-	for _, used := range usage {
+	for _, row := range rows {
 		cost := "not known"
-		if used.EstimatedCost != nil {
-			cost = money(*used.EstimatedCost, 3, currency)
+		if row.priced {
+			cost = money(row.cost, 3, currency)
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", personaOf(used),
-			grouped(used.InputTokens), grouped(used.CacheWriteTokens), grouped(used.CachedTokens), grouped(used.OutputTokens),
-			cost, duration(time.Duration(used.DurationMillis)*time.Millisecond))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", row.persona,
+			grouped(row.fresh), grouped(row.stored), grouped(row.reused), grouped(row.output), cost, duration(row.took))
 	}
 	return surface.Section{Title: "Usage per persona", Body: strings.TrimSuffix(b.String(), "\n")}
 }
 
 func personaOf(used review.PersonaUsage) string {
 	if used.Lens != "" {
-		return fmt.Sprintf("%s · %s", used.Lens, used.Partition)
+		return string(used.Lens)
 	}
 	return capitalized(used.Persona)
 }

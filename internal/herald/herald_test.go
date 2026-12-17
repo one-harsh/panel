@@ -124,7 +124,22 @@ func TestPublish_GivesEachPersonasUsageForAReaderWhoWantsIt(t *testing.T) {
 	assert.Equal(t, "Usage per persona", details.Title)
 	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
 		"| Scout | 10 | 20 | 30 | 40 | 0.012 | 2 seconds |\n"+
-		"| security · p2 | 1 | 0 | 0 | 0 | not known | 0 seconds |", details.Body)
+		"| security | 1 | 0 | 0 | 0 | not known | 0 seconds |", details.Body)
+}
+
+func TestPublish_SumsEachLensAcrossItsPartitions(t *testing.T) {
+	a := artifact()
+	half := 0.5
+	a.Usage = []review.PersonaUsage{
+		{Persona: "specialist", Lens: review.LensCorrectness, Partition: "p1", InputTokens: 1_000, OutputTokens: 10, EstimatedCost: &half, DurationMillis: 60_000},
+		{Persona: "specialist", Lens: review.LensTests, Partition: "p1", InputTokens: 5, EstimatedCost: &half},
+		{Persona: "specialist", Lens: review.LensCorrectness, Partition: "p2", InputTokens: 234, OutputTokens: 5, EstimatedCost: &half, DurationMillis: 30_000},
+	}
+	a.Currency = "$"
+
+	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
+		"| correctness | 1,234 | 0 | 0 | 15 | $1.000 | 90 seconds |\n"+
+		"| tests | 5 | 0 | 0 | 0 | $0.500 | 0 seconds |", published(t, a).Details.Body)
 }
 
 func TestGrouped(t *testing.T) {
