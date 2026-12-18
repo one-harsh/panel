@@ -816,7 +816,7 @@
           },
           "partition": {
             "type": "string",
-            "description": "Empty when the shortfall belongs to no partition."
+            "description": "The partition of the review's plan the shortfall falls in, such as p2; empty when it belongs to no partition."
           },
           "lens": {
             "type": "string"

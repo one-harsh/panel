@@ -531,7 +531,8 @@ type Shortfall struct {
 	// Lens corresponds to the JSON schema field "lens".
 	Lens *string `json:"lens,omitempty,omitzero"`
 
-	// Empty when the shortfall belongs to no partition.
+	// The partition of the review's plan the shortfall falls in, such as p2; empty
+	// when it belongs to no partition.
 	Partition string `json:"partition"`
 
 	// Reason corresponds to the JSON schema field "reason".

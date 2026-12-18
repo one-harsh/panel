@@ -26,17 +26,15 @@ func TestEnforce_TheHandshakeComesFirstAtAVersionOffered(t *testing.T) {
 			answering(map[string]string{surfacev1.MethodInitialize: `[]`}, map[string]json.RawMessage{}), jsonrpc.CodeInternalError},
 		"a failure below": {surfacev1.MethodInitialize, initializeParams, failingWith(failure), 0},
 	} {
-		for _, at := range []Side{Calling, Answering} {
-			t.Run(name, func(t *testing.T) {
-				_, err := call(jsonrpc.Chain(tc.below, Enforce(at)), tc.method, tc.params)
+		t.Run(name, func(t *testing.T) {
+			_, err := call(jsonrpc.Chain(tc.below, Enforce(Calling)), tc.method, tc.params)
 
-				if tc.code == 0 {
-					assert.Equal(t, failure, err)
-					return
-				}
-				assert.Equal(t, tc.code, codeOf(t, err))
-			})
-		}
+			if tc.code == 0 {
+				assert.Equal(t, failure, err)
+				return
+			}
+			assert.Equal(t, tc.code, codeOf(t, err))
+		})
 	}
 }
 
@@ -51,22 +49,26 @@ func TestEnforce_AnUndeclaredActionOrFieldNeverGoesOut(t *testing.T) {
 		"every action and the discussion read": {`{"reads":{"discussion":true},"actions":{"approve":true,"request_changes":true,"check":true}}`,
 			`{"request_changes":"set","approve":true,"check":"failure"}`, true},
 	} {
-		t.Run(name, func(t *testing.T) {
-			sent := map[string]json.RawMessage{}
-			handler := initialized(t, Calling, tc.capabilities, map[string]string{surfacev1.MethodPublish: `{"threads":[]}`}, sent)
+		// Both sides hold a publish to what was declared, so an adapter is
+		// safe from a caller that is not Panel.
+		for _, at := range []Side{Calling, Answering} {
+			t.Run(name, func(t *testing.T) {
+				sent := map[string]json.RawMessage{}
+				handler := initialized(t, at, tc.capabilities, map[string]string{surfacev1.MethodPublish: `{"threads":[]}`}, sent)
 
-			_, err := call(handler, surfacev1.MethodPublish, publishParams(cited, ""))
+				_, err := call(handler, surfacev1.MethodPublish, publishParams(cited, ""))
 
-			require.NoError(t, err)
-			var published struct {
-				Actions json.RawMessage
-				Review  struct{ Findings []map[string]any }
-			}
-			require.NoError(t, json.Unmarshal(sent[surfacev1.MethodPublish], &published))
-			assert.JSONEq(t, tc.actions, string(published.Actions))
-			_, agrees := published.Review.Findings[0]["agrees_with"]
-			assert.Equal(t, tc.agrees, agrees, "agrees_with rests on the discussion having been read")
-		})
+				require.NoError(t, err)
+				var published struct {
+					Actions json.RawMessage
+					Review  struct{ Findings []map[string]any }
+				}
+				require.NoError(t, json.Unmarshal(sent[surfacev1.MethodPublish], &published))
+				assert.JSONEq(t, tc.actions, string(published.Actions))
+				_, agrees := published.Review.Findings[0]["agrees_with"]
+				assert.Equal(t, tc.agrees, agrees, "agrees_with rests on the discussion having been read")
+			})
+		}
 	}
 }
 

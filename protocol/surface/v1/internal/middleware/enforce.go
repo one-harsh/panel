@@ -19,8 +19,9 @@ func broken(code int, format string, args ...any) error {
 
 // What the contract's schema cannot say: nothing but initialize until it is
 // answered, at a version that was offered; no undeclared action goes out; and
-// a read is present exactly when it was declared. Each call to Enforce holds
-// one session.
+// a read is present exactly when it was declared. Both sides hold to it, so an
+// adapter is protected from a caller that is not Panel. Each call to Enforce
+// holds one session.
 func Enforce(at Side) jsonrpc.Middleware {
 	var mu sync.Mutex
 	var declared *surfacev1.Capabilities
@@ -32,7 +33,7 @@ func Enforce(at Side) jsonrpc.Middleware {
 			if call.Method != surfacev1.MethodInitialize && agreed == nil {
 				return nil, broken(jsonrpc.CodeInvalidRequest, "%s cannot be called before initialize is answered", call.Method)
 			}
-			if at == Calling && call.Method == surfacev1.MethodPublish {
+			if call.Method == surfacev1.MethodPublish {
 				var err error
 				if call.Params, err = undeclaredLeft(call.Params, *agreed); err != nil {
 					return nil, broken(jsonrpc.CodeInvalidParams, "publish's parameters: %v", err)
@@ -91,8 +92,8 @@ func undeclaredLeft(params json.RawMessage, declared surfacev1.Capabilities) (js
 
 // Not offered is a field left out and absent is an empty one, and neither is
 // taken for the other: the calling side drops what was not declared and
-// refuses a declared read left out; the answering side sends a declared read
-// with nothing in it as empty.
+// refuses a declared read left out. The answering side sends a declared read
+// left out as empty, since a Go adapter's empty list is omitted.
 func readsDeclared(result json.RawMessage, declared surfacev1.Capabilities, at Side) (json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(result, &fields); err != nil {
