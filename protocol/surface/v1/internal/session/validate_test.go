@@ -1,20 +1,17 @@
-package middleware
+package session
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/protocol/jsonrpc"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 func TestValidate_EveryMessageAgainstTheContract(t *testing.T) {
-	validate, err := Validate()
-	require.NoError(t, err)
+	s := newSession(t, Calling)
 	for name, tc := range map[string]struct {
 		method, params, result string
 		code                   int
@@ -37,27 +34,18 @@ func TestValidate_EveryMessageAgainstTheContract(t *testing.T) {
 			`{"change":` + aChange + `,"description":"","discussion":[{"id":"1","author":"a","role":"author","body":"b","at":"yesterday"}]}`, jsonrpc.CodeInternalError, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			sent := map[string]json.RawMessage{}
-
-			_, err := call(jsonrpc.Chain(answering(map[string]string{tc.method: tc.result}, sent), validate), tc.method, tc.params)
+			err := s.validParams(tc.method, json.RawMessage(tc.params))
+			sent := err == nil
+			if sent {
+				err = s.validResult(tc.method, json.RawMessage(tc.result))
+			}
 
 			if tc.code == 0 {
 				assert.NoError(t, err)
 			} else {
 				assert.Equal(t, tc.code, codeOf(t, err), "parameters refused are the caller's; a result refused, the adapter failing")
 			}
-			_, went := sent[tc.method]
-			assert.Equal(t, tc.sent, went)
+			assert.Equal(t, tc.sent, sent)
 		})
 	}
-}
-
-func TestValidate_AnErrorFromBelowPassesUnchanged(t *testing.T) {
-	validate, err := Validate()
-	require.NoError(t, err)
-	failure := errors.New("down")
-
-	_, got := call(jsonrpc.Chain(failingWith(failure), validate), surfacev1.MethodReadChange, `{}`)
-
-	assert.Equal(t, failure, got)
 }

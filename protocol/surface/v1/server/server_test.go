@@ -30,18 +30,13 @@ var change = surfacev1.Change{Repository: "acme/shop", Head: head, Target: "main
 func served(t *testing.T, adapter Adapter, requests ...string) []map[string]any {
 	t.Helper()
 	var out bytes.Buffer
-	var scoped []string
-	require.NoError(t, Serve(context.Background(), strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, adapter, func(ctx context.Context, call *jsonrpc.Call) (context.Context, func(error)) {
-		scoped = append(scoped, call.Method)
-		return ctx, func(error) {}
-	}))
+	require.NoError(t, Serve(context.Background(), strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, adapter))
 	var answers []map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		var answer map[string]any
 		require.NoError(t, json.Unmarshal([]byte(line), &answer))
 		answers = append(answers, answer)
 	}
-	assert.Len(t, scoped, len(requests), "every call is scoped")
 	return answers
 }
 
@@ -73,15 +68,16 @@ func TestServe_AnAdapterIsHeldToTheContractAndToWhatItDeclared(t *testing.T) {
 	assert.Equal(t, -32602.0, answers[5]["error"].(map[string]any)["code"], "publish's parameters checked before the adapter is reached")
 }
 
-func TestServe_APanickingAdapterAnswersAnInternalError(t *testing.T) {
+func TestServe_ARefusedHandshakeUnlocksNothing(t *testing.T) {
 	adapter := NewMockAdapter(t)
-	adapter.EXPECT().Initialize(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, surfacev1.InitializeParams) (surfacev1.InitializeResult, error) {
-		panic("adapter bug")
-	})
+	adapter.EXPECT().Initialize(mock.Anything, mock.Anything).
+		Return(surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{Threads: &surfacev1.CapabilitiesThreads{Replies: yes()}}}, nil)
 
-	answers := served(t, adapter, initializeRequest)
+	answers := served(t, adapter, initializeRequest, `{"jsonrpc":"2.0","id":2,"method":"read_change","params":{}}`)
 
-	assert.Equal(t, map[string]any{"code": -32603.0, "message": "internal error"}, answers[0]["error"])
+	require.Len(t, answers, 2)
+	assert.Equal(t, -32603.0, answers[0]["error"].(map[string]any)["code"], "a declaration that breaks the contract is the adapter failing")
+	assert.Equal(t, -32600.0, answers[1]["error"].(map[string]any)["code"], "nothing but initialize until a declaration has passed the contract")
 }
 
 func TestSession_BothSidesOverOnePairOfStreams(t *testing.T) {
@@ -97,10 +93,10 @@ func TestSession_BothSidesOverOnePairOfStreams(t *testing.T) {
 	toPanel, fromAdapter := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(context.Background(), toAdapter, fromAdapter, adapter, unscoped)
+		done <- Serve(context.Background(), toAdapter, fromAdapter, adapter)
 		_ = fromAdapter.Close()
 	}()
-	calling, err := client.New(jsonrpc.NewStream(toPanel, fromPanel), unscoped, client.Options{Timeout: time.Second})
+	calling, err := client.New(jsonrpc.NewStream(toPanel, fromPanel), client.Options{Timeout: time.Second})
 	require.NoError(t, err)
 
 	_, err = calling.Initialize(context.Background(), surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: "acme/shop", Change: "42"})
@@ -113,14 +109,10 @@ func TestSession_BothSidesOverOnePairOfStreams(t *testing.T) {
 		},
 		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesSet, Approve: true, Check: surfacev1.ActionsCheckFailure},
 	})
-	require.NoError(t, fromPanel.Close())
+	require.NoError(t, calling.Close(context.Background()))
 
 	require.NoError(t, err)
 	assert.Equal(t, surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckFailure}, asked.Actions,
 		"undeclared actions arrive as leave and false")
 	assert.NoError(t, <-done, "the adapter stops serving once its input ends")
-}
-
-func unscoped(ctx context.Context, _ *jsonrpc.Call) (context.Context, func(error)) {
-	return ctx, func(error) {}
 }

@@ -1,8 +1,7 @@
-package middleware
+package session
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,33 +11,24 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-func TestEnforce_TheHandshakeComesFirstAtAVersionOffered(t *testing.T) {
-	failure := errors.New("down")
+func TestDeclared_TheHandshakeComesFirstAtAVersionOffered(t *testing.T) {
 	for name, tc := range map[string]struct {
-		method, params string
-		below          jsonrpc.Handler
-		code           int
+		method, params, answer string
+		code                   int
 	}{
-		"anything before initialize": {surfacev1.MethodReadChange, `{}`, failingWith(failure), jsonrpc.CodeInvalidRequest},
-		"a version not offered": {surfacev1.MethodInitialize, initializeParams,
-			answering(map[string]string{surfacev1.MethodInitialize: `{"version":"1.1","capabilities":{}}`}, map[string]json.RawMessage{}), jsonrpc.CodeInternalError},
-		"an answer it cannot read": {surfacev1.MethodInitialize, initializeParams,
-			answering(map[string]string{surfacev1.MethodInitialize: `[]`}, map[string]json.RawMessage{}), jsonrpc.CodeInternalError},
-		"a failure below": {surfacev1.MethodInitialize, initializeParams, failingWith(failure), 0},
+		"anything before initialize": {surfacev1.MethodReadChange, `{}`, ``, jsonrpc.CodeInvalidRequest},
+		"a version not offered":      {surfacev1.MethodInitialize, initializeParams, `{"version":"1.1","capabilities":{}}`, jsonrpc.CodeInternalError},
+		"an answer it cannot read":   {surfacev1.MethodInitialize, initializeParams, `[]`, jsonrpc.CodeInternalError},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := call(jsonrpc.Chain(tc.below, Enforce(Calling)), tc.method, tc.params)
+			_, _, err := exchange(newSession(t, Calling), tc.method, tc.params, tc.answer)
 
-			if tc.code == 0 {
-				assert.Equal(t, failure, err)
-				return
-			}
 			assert.Equal(t, tc.code, codeOf(t, err))
 		})
 	}
 }
 
-func TestEnforce_AnUndeclaredActionOrFieldNeverGoesOut(t *testing.T) {
+func TestDeclared_AnUndeclaredActionOrFieldNeverGoesOut(t *testing.T) {
 	for name, tc := range map[string]struct {
 		capabilities string
 		actions      string
@@ -51,19 +41,18 @@ func TestEnforce_AnUndeclaredActionOrFieldNeverGoesOut(t *testing.T) {
 	} {
 		// Both sides hold a publish to what was declared, so an adapter is
 		// safe from a caller that is not Panel.
-		for _, at := range []Side{Calling, Answering} {
+		for _, side := range []Side{Calling, Answering} {
 			t.Run(name, func(t *testing.T) {
-				sent := map[string]json.RawMessage{}
-				handler := initialized(t, at, tc.capabilities, map[string]string{surfacev1.MethodPublish: `{"threads":[]}`}, sent)
+				s := initialized(t, side, tc.capabilities)
 
-				_, err := call(handler, surfacev1.MethodPublish, publishParams(cited, ""))
+				sent, _, err := exchange(s, surfacev1.MethodPublish, publishParams(cited, ""), `{"threads":[]}`)
 
 				require.NoError(t, err)
 				var published struct {
 					Actions json.RawMessage
 					Review  struct{ Findings []map[string]any }
 				}
-				require.NoError(t, json.Unmarshal(sent[surfacev1.MethodPublish], &published))
+				require.NoError(t, json.Unmarshal(sent, &published))
 				assert.JSONEq(t, tc.actions, string(published.Actions))
 				_, agrees := published.Review.Findings[0]["agrees_with"]
 				assert.Equal(t, tc.agrees, agrees, "agrees_with rests on the discussion having been read")
@@ -72,20 +61,19 @@ func TestEnforce_AnUndeclaredActionOrFieldNeverGoesOut(t *testing.T) {
 	}
 }
 
-func TestEnforce_PublishParametersItCannotReadNeverGoOut(t *testing.T) {
-	sent := map[string]json.RawMessage{}
-	handler := initialized(t, Calling, `{}`, nil, sent)
+func TestDeclared_PublishParametersItCannotReadNeverGoOut(t *testing.T) {
+	s := initialized(t, Calling, `{}`)
 
-	_, err := call(handler, surfacev1.MethodPublish, `[]`)
+	sent, _, err := exchange(s, surfacev1.MethodPublish, `[]`, ``)
 
 	assert.Equal(t, jsonrpc.CodeInvalidParams, codeOf(t, err))
-	assert.NotContains(t, sent, surfacev1.MethodPublish)
+	assert.Nil(t, sent)
 }
 
-func TestEnforce_AReadIsPresentExactlyWhenDeclared(t *testing.T) {
+func TestDeclared_AReadIsPresentExactlyWhenDeclared(t *testing.T) {
 	change := `{"change":` + aChange + `,"description":"d"`
 	for name, tc := range map[string]struct {
-		at                   Side
+		side                 Side
 		capabilities, answer string
 		want                 string
 	}{
@@ -97,9 +85,9 @@ func TestEnforce_AReadIsPresentExactlyWhenDeclared(t *testing.T) {
 			change + `,"discussion":[]}`, change + `,"issues":[],"checks":[]}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			handler := initialized(t, tc.at, tc.capabilities, map[string]string{surfacev1.MethodReadChange: tc.answer}, map[string]json.RawMessage{})
+			s := initialized(t, tc.side, tc.capabilities)
 
-			result, err := call(handler, surfacev1.MethodReadChange, `{}`)
+			_, result, err := exchange(s, surfacev1.MethodReadChange, `{}`, tc.answer)
 
 			if tc.want == "" {
 				assert.Equal(t, jsonrpc.CodeInternalError, codeOf(t, err))

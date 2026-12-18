@@ -89,7 +89,7 @@ The six invariants, in short:
 | `internal/inference` | The seam to a model provider |
 | `internal/repository` | Reading the repository under review at a revision |
 | `internal/surface` | The seam to wherever reviews are published; `markdown` keeps a review as one document, and `terminal` renders that document |
-| `protocol` | The surface protocol in Go, a module of its own any adapter can import: `jsonrpc` is the wire; `surface/v1` holds version 1's contract, the types generated from it, and its methods and errors, with `client` and `server` composing each side of a session from the layers in `middleware` |
+| `protocol` | The surface protocol in Go, a module of its own any adapter can import: `jsonrpc` is the wire; `surface/v1` holds version 1's contract, the types generated from it, and its methods and errors, with `client` and `server` each running a call through the session's checks in order |
 | `internal/rules` | The three layers of rules, and operator settings in `settings` |
 | `internal/logging` | Panel's log field keys and its one entry point to logging |
 | `internal/integration_test` | The harness and scenarios that drive a review end to end; `conformance` checks Panel against a real model, and `seeded` measures how good its reviews are |
