@@ -34,6 +34,7 @@ type Survey struct {
 	Excluded         []review.Exclusion
 	MarkedByChange   []review.Exclusion
 	Rules            rules.Rules
+	Flagged          []string
 }
 
 type Surveyed struct {
@@ -86,7 +87,7 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 	}
 	return Surveyed{
 		opening:    []inference.Segment{{Text: strings.Join(parts, "\n\n")}},
-		assignment: scoutAssignment(s.Rules),
+		assignment: scoutAssignment(s.Rules, s.Flagged),
 		hunks:      hunks,
 	}, nil
 }
@@ -100,12 +101,23 @@ func (s Surveyed) Assignment() string {
 }
 
 // The rules stand in the assignment rather than among what the Scout
-// evaluates, since it must follow them; a review under the default rules is
-// given exactly the assignment it always was.
-func scoutAssignment(applied rules.Rules) string {
-	if applied.Default() {
+// evaluates, since it must follow them; a review under the default rules that
+// flag nothing is given exactly the assignment it always was.
+func scoutAssignment(applied rules.Rules, flagged []string) string {
+	if applied.Default() && len(flagged) == 0 {
 		return `<assignment role="scout"/>`
 	}
+	var sections []string
+	if !applied.Default() {
+		sections = append(sections, ruleLines(applied))
+	}
+	if len(flagged) > 0 {
+		sections = append(sections, "The rules already flag this change for a person; raise none of these again:\n- "+strings.Join(flagged, "\n- "))
+	}
+	return `<assignment role="scout">` + "\n" + strings.Join(sections, "\n\n") + "\n</assignment>"
+}
+
+func ruleLines(applied rules.Rules) string {
 	lines := []string{"This review's rules:"}
 	if off := applied.Off(); len(off) > 0 {
 		verb, them := "is", "it"
@@ -119,7 +131,7 @@ func scoutAssignment(applied rules.Rules) string {
 		lines = append(lines, fmt.Sprintf("- Never skip %s on a partition holding a file matching %s: assign it there.",
 			listed(entry.Lenses, "or"), quoted(entry.Paths)))
 	}
-	return `<assignment role="scout">` + "\n" + strings.Join(lines, "\n") + "\n</assignment>"
+	return strings.Join(lines, "\n")
 }
 
 func quoted(patterns []string) string {

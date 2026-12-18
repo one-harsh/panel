@@ -52,6 +52,12 @@ func TestCommand_AChangeToTheRulesOrSettingsNeedsAPerson(t *testing.T) {
 	}
 	assert.Equal(t, []string{"repository_rules_changed", "operator_settings_changed", "named_by_rules"}, categories)
 	assert.Equal(t, review.OutcomeNeedsPerson, artifact.Verdict.Outcome)
+	assert.NotEmpty(t, m.Requests(`<assignment role="scout">
+The rules already flag this change for a person; raise none of these again:
+- It edits this repository's rules.
+- It edits the operator's settings for this review.
+- It edits a file the operator's rules name ".github/workflows/*.yml" as needing a person: "runs the review".
+</assignment>`), "the Scout is told what the rules flag, so it raises none of it again")
 	assert.True(t, slices.ContainsFunc(artifact.Plan.Excluded, func(e review.Exclusion) bool { return e.Hunk.Path == ".github/workflows/review.yml" }),
 		"a file the rules exclude still raises its flag")
 	for _, reason := range []string{

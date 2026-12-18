@@ -152,6 +152,46 @@ This review's rules:
 	assert.NotContains(t, text, "This review's rules", "the rules are Panel's, never material")
 }
 
+// The Scout raises none of what the rules flag again, so it is told what
+// they flag, after the rules it follows.
+func TestPrepareSurvey_TheAssignmentListsWhatTheRulesFlag(t *testing.T) {
+	flagged := []string{"It edits this repository's rules.", "It edits the operator's settings for this review."}
+	for name, tc := range map[string]struct {
+		rules rules.Rules
+		want  string
+	}{
+		"under the default rules": {
+			rules: survey().Rules,
+			want: `<assignment role="scout">
+The rules already flag this change for a person; raise none of these again:
+- It edits this repository's rules.
+- It edits the operator's settings for this review.
+</assignment>`,
+		},
+		"under rules of its own": {
+			rules: rules.Rules{Lenses: []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope}},
+			want: `<assignment role="scout">
+This review's rules:
+- It examines with correctness, security and intent_and_scope; tests is turned off, so neither assign nor skip it.
+
+The rules already flag this change for a person; raise none of these again:
+- It edits this repository's rules.
+- It edits the operator's settings for this review.
+</assignment>`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := survey()
+			s.Rules, s.Flagged = tc.rules, flagged
+
+			surveyed, text := prepareSurvey(t, s)
+
+			assert.Equal(t, tc.want, surveyed.Assignment())
+			assert.NotContains(t, text, "already flag", "what the rules flag is Panel's, never material")
+		})
+	}
+}
+
 func TestPrepareSurvey_OneLensOffIsSaidOfOne(t *testing.T) {
 	s := survey()
 	s.Rules = rules.Rules{Lenses: []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope}}
