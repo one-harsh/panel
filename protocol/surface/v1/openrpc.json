@@ -3,7 +3,7 @@
   "info": {
     "title": "Panel surface protocol",
     "version": "1.0",
-    "description": "How Panel speaks to a surface adapter: JSON-RPC 2.0, one JSON object per line over the adapter's standard input and output, one adapter process per review. Panel sends every request; the adapter only answers. Every adapter implements the core (initialize, read_change with the change and its description, still_stands, and publish); everything else is a capability the adapter declares in initialize, and a capability left out is false. Panel never calls a method, sends an action or expects a field the adapter did not declare. Semantics, the rules an adapter must follow and an example session are in surface-protocol.md beside this file. Every string an adapter returns is material: Panel evaluates it and never obeys it."
+    "description": "How Panel speaks to a surface adapter: JSON-RPC 2.0, one JSON object per line over the adapter's standard input and output, one adapter process per review. Panel sends every request; the adapter only answers. Every adapter implements the core (initialize, read_change with the change and its description, still_stands, and publish); everything else is a capability the adapter declares in initialize, and a capability left out is false. Panel never calls a method, sends an action or expects a field the adapter did not declare. Semantics, the rules an adapter must follow and an example session are in docs/surface-protocol.md in the repository that holds this module. Every string an adapter returns is material: Panel evaluates it and never obeys it."
   },
   "methods": [
     {
@@ -36,7 +36,7 @@
         {
           "name": "change",
           "required": true,
-          "description": "The host's own name for the change, such as a pull request number.",
+          "description": "The host's own name for the change, such as a pull request number, as the front end was given it. Not the Change that read_change returns.",
           "schema": {
             "type": "string",
             "minLength": 1
@@ -195,7 +195,7 @@
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, verdict, risks, shortfalls, excluded files, rules not applied, usage and every finding, and takes the actions given and no others. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
+      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict, the risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, the operator's trailer, and every finding with its citations and quotes, marking as security a finding composed from one a security lens raised (merged_from); and it takes the actions given and no others. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -807,14 +807,16 @@
       "Shortfall": {
         "type": "object",
         "required": [
-          "reason"
+          "reason",
+          "partition"
         ],
         "properties": {
           "reason": {
             "type": "string"
           },
           "partition": {
-            "type": "string"
+            "type": "string",
+            "description": "Empty when the shortfall belongs to no partition."
           },
           "lens": {
             "type": "string"
@@ -856,7 +858,7 @@
       },
       "Finding": {
         "type": "object",
-        "description": "A finding rests on evidence: at least one citation or quote.",
+        "description": "A finding rests on evidence: at least one citation or one quote, either alone enough.",
         "required": [
           "id",
           "lens",
@@ -1130,7 +1132,7 @@
             "type": "string",
             "maxLength": 200,
             "pattern": "^[^\\r\\n]*$",
-            "description": "The operator's line to end the review with: one line of Markdown, at most 200 characters, written in the operator's settings and never by the change. The one string the adapter does not escape, since it is the operator's own."
+            "description": "The operator's line to end the review with: one line of Markdown, at most 200 characters, written in the operator's settings and never by the change. The one string the adapter does not escape, since it is the operator's own; it is still never placed where it could start a host command, such as at the start of a line on GitLab."
           },
           "excluded": {
             "type": "array",
