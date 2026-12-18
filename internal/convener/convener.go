@@ -397,7 +397,7 @@ func (c ruleChanges) told() []string {
 	// Scout's task without limit, one risk entry at a time.
 	for i, reason := range c.reasons {
 		if i == maxToldReasons {
-			told = append(told, fmt.Sprintf("It edits %d more files the rules name as needing a person.", len(c.reasons)-i))
+			told = append(told, fmt.Sprintf("The rules name files for %d more reasons.", len(c.reasons)-i))
 			break
 		}
 		told = append(told, "It edits a file "+reason+".")

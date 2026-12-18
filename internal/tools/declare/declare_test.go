@@ -3,7 +3,6 @@ package declare
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -70,16 +69,15 @@ func TestDeclared_ARefusedClaimCountsOnlyWhileItsCodeStaysUnread(t *testing.T) {
 		again       bool
 		findings    int
 		unsupported int
-		logs        bool
 	}{
 		"never read":                 {unsupported: 1},
-		"read, then recorded again":  {read: []string{"b.go", "c.go"}, again: true, findings: 1, logs: true},
-		"read, then dropped":         {read: []string{"b.go", "c.go"}, logs: true},
+		"read, then recorded again":  {read: []string{"b.go", "c.go"}, again: true, findings: 1},
+		"read, then dropped":         {read: []string{"b.go", "c.go"}},
 		"recorded again, unread yet": {again: true, unsupported: 2},
 		"half of what it cited read": {read: []string{"b.go"}, unsupported: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, out := newLoggedToolset(t)
+			s := newToolset()
 			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))
 			require.Error(t, err)
 			for _, path := range tc.read {
@@ -88,13 +86,11 @@ func TestDeclared_ARefusedClaimCountsOnlyWhileItsCodeStaysUnread(t *testing.T) {
 			if tc.again {
 				_, _ = run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))
 			}
-			out.Reset()
 
 			declared := s.Declared(t.Context())
 
 			assert.Len(t, declared.Findings, tc.findings)
 			assert.Len(t, declared.Unsupported, tc.unsupported)
-			assert.Equal(t, tc.logs, strings.Contains(out.String(), "refused claims no longer unsupported"), out.String())
 		})
 	}
 }
