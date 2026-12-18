@@ -393,11 +393,19 @@ func (c ruleChanges) told() []string {
 	if len(c.settings) > 0 {
 		told = append(told, "It edits the operator's settings for this review.")
 	}
-	for _, reason := range c.reasons {
+	// What Panel reads is data: a repository's rules could otherwise grow the
+	// Scout's task without limit, one risk entry at a time.
+	for i, reason := range c.reasons {
+		if i == maxToldReasons {
+			told = append(told, fmt.Sprintf("It edits %d more files the rules name as needing a person.", len(c.reasons)-i))
+			break
+		}
 		told = append(told, "It edits a file "+reason+".")
 	}
 	return told
 }
+
+const maxToldReasons = 10
 
 // Rules decide that a person approves a review that left out some of the
 // target's guidance: which guidance counts toward the cap depends on the files
