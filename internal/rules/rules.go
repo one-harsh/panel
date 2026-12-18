@@ -300,7 +300,7 @@ func (r Rules) Risks(path string) []string {
 			if !match(pattern, path) {
 				continue
 			}
-			reason := fmt.Sprintf("%s name %s as needing a person", entry.layer, Quote(pattern))
+			reason := fmt.Sprintf("%s name %s as needing a person", entry.layer, Quote(capped(pattern)))
 			if entry.Reason != "" {
 				reason += ": " + Quote(capped(entry.Reason))
 			}

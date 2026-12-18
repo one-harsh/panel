@@ -115,6 +115,7 @@ type reviewing struct {
 	trees    tools.Trees
 	hunks    []review.Hunk
 	applied  rules.Rules
+	changed  ruleChanges
 	found    exclusion.Found
 	gathered gathered
 	surveyed opening.Surveyed
@@ -196,6 +197,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		return nil, fmt.Errorf("convener: %w", err)
 	}
 	r.hunks = hunks
+	r.changed = changedRules(hunks, c.settingsInRepository, r.applied)
 	if r.found, err = exclusion.Generated(ctx, c.reader, standing, request.BaseRevision, hunks); err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
@@ -214,7 +216,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 
 	r.surveyed, err = opening.PrepareSurvey(opening.Survey{
 		OperatorGuidance: c.operator.Guidance, Guidance: r.gathered.guidance, Notes: r.gathered.notes, Listing: r.gathered.listing, Readme: r.gathered.readme, Change: change,
-		Diff: diff, Hunks: hunks, Excluded: r.found.Excluded, MarkedByChange: r.found.MarkedByChange, Rules: r.applied,
+		Diff: diff, Hunks: hunks, Excluded: r.found.Excluded, MarkedByChange: r.found.MarkedByChange, Rules: r.applied, Flagged: r.changed.told(),
 	})
 	if errors.Is(err, opening.ErrTooLarge) {
 		// HLD-Deviation (the Scout plans every review, from a map above a
@@ -274,7 +276,7 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 }
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
-	risks := slices.Concat(changedRuleRisks(r.hunks, c.settingsInRepository, r.applied), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied))
+	risks := slices.Concat(r.changed.risks(), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied))
 	coverage := review.Coverage{Shortfalls: r.shortfalls}
 	verdict := c.gate.Decide(r.findings, risks, coverage)
 	finished := c.now()
@@ -323,10 +325,15 @@ func (c *Convener) rules(ctx context.Context, base review.Revision) (rules.Rules
 	return applied, nil
 }
 
-func changedRuleRisks(hunks []review.Hunk, settingsInRepository string, applied rules.Rules) []review.RiskFlag {
-	var repositoryRules, settings []string
-	named := map[string][]string{}
-	var reasons []string
+type ruleChanges struct {
+	repositoryRules []string
+	settings        []string
+	reasons         []string
+	named           map[string][]string
+}
+
+func changedRules(hunks []review.Hunk, settingsInRepository string, applied rules.Rules) ruleChanges {
+	c := ruleChanges{named: map[string][]string{}}
 	note := func(files []string, file string) []string {
 		if slices.Contains(files, file) {
 			return files
@@ -340,37 +347,65 @@ func changedRuleRisks(hunks []review.Hunk, settingsInRepository string, applied 
 				continue
 			}
 			if file == rules.File || path.Base(file) == guidanceName {
-				repositoryRules = note(repositoryRules, file)
+				c.repositoryRules = note(c.repositoryRules, file)
 			}
 			if file == settingsInRepository {
-				settings = note(settings, file)
+				c.settings = note(c.settings, file)
 			}
 			for _, reason := range applied.Risks(file) {
-				if _, seen := named[reason]; !seen {
-					reasons = append(reasons, reason)
+				if _, seen := c.named[reason]; !seen {
+					c.reasons = append(c.reasons, reason)
 				}
-				named[reason] = note(named[reason], file)
+				c.named[reason] = note(c.named[reason], file)
 			}
 		}
 	}
+	return c
+}
+
+func (c ruleChanges) risks() []review.RiskFlag {
 	var risks []review.RiskFlag
 	// A change cannot rewrite the rules it is reviewed under: Panel never
 	// approves one that alters them.
-	if len(repositoryRules) > 0 {
+	if len(c.repositoryRules) > 0 {
 		risks = append(risks, review.RiskFlag{Source: review.RiskFromRules, Category: "repository_rules_changed",
 			Reason: fmt.Sprintf("the change edits %s, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it",
-				strings.Join(repositoryRules, ", "))})
+				strings.Join(c.repositoryRules, ", "))})
 	}
-	if len(settings) > 0 {
+	if len(c.settings) > 0 {
 		risks = append(risks, review.RiskFlag{Source: review.RiskFromRules, Category: "operator_settings_changed",
-			Reason: fmt.Sprintf("the change edits %s, the operator's settings for this review, which only the operator sets", settings[0])})
+			Reason: fmt.Sprintf("the change edits %s, the operator's settings for this review, which only the operator sets", c.settings[0])})
 	}
-	for _, reason := range reasons {
+	for _, reason := range c.reasons {
 		risks = append(risks, review.RiskFlag{Source: review.RiskFromRules, Category: "named_by_rules",
-			Reason: fmt.Sprintf("the change edits %s, and %s", strings.Join(named[reason], ", "), reason)})
+			Reason: fmt.Sprintf("the change edits %s, and %s", strings.Join(c.named[reason], ", "), reason)})
 	}
 	return risks
 }
+
+// The Scout is told what the rules flag so it does not raise it again, in
+// Panel's words alone: the change's paths are material, never instructions.
+func (c ruleChanges) told() []string {
+	var told []string
+	if len(c.repositoryRules) > 0 {
+		told = append(told, "It edits this repository's rules.")
+	}
+	if len(c.settings) > 0 {
+		told = append(told, "It edits the operator's settings for this review.")
+	}
+	// What Panel reads is data: a repository's rules could otherwise grow the
+	// Scout's task without limit, one risk entry at a time.
+	for i, reason := range c.reasons {
+		if i == maxToldReasons {
+			told = append(told, fmt.Sprintf("The rules name files for %d more reasons.", len(c.reasons)-i))
+			break
+		}
+		told = append(told, "It edits a file "+reason+".")
+	}
+	return told
+}
+
+const maxToldReasons = 10
 
 // Rules decide that a person approves a review that left out some of the
 // target's guidance: which guidance counts toward the cap depends on the files

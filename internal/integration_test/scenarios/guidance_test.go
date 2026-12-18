@@ -42,7 +42,11 @@ func TestCommand_EveryPersonaFollowsTheTargetsGuidanceNeverTheChanges(t *testing
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath}, &bytes.Buffer{}, &stderr, wired(m.Provider, s))
 
 	require.Equal(t, 0, code, stderr.String())
-	scout := m.Requests(integration_test.ScoutTask)
+	// The change edits REVIEW.md, which the rules flag, so the Scout is told.
+	scout := m.Requests(`<assignment role="scout">
+The rules already flag this change for a person; raise none of these again:
+- It edits this repository's rules.
+</assignment>`)
 	lens := m.Requests(integration_test.LensTask(review.LensCorrectness, "p1"))
 	require.NotEmpty(t, scout)
 	require.NotEmpty(t, lens)
