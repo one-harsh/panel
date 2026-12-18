@@ -29,7 +29,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 | `reads` | issues, discussion and checks in `read_change` | adapters whose host has them |
 | `threads` | a finding's own thread on lines, on a file, or about the whole change; replies; resolving and reopening | adapters whose host has threads |
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
-| `previous_review` | `read_previous`, and closures published on threads (1.1) with `threads.replies` and `threads.resolving` | adapters whose host keeps Panel's threads and record |
+| `previous_review` | `read_previous`, and closures published on threads (1.1): as replies with `threads.replies`, resolved or reopened with `threads.resolving` too | adapters whose host keeps Panel's threads and record |
 | `conversation` | `read_message` and `answer` (1.2) | adapters on which Panel can be addressed |
 
 Three rules make it work:

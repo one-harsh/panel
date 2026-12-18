@@ -141,6 +141,20 @@ func TestStream_ACallNotAnsweredInTimeEndsTheStream(t *testing.T) {
 	assert.ErrorIs(t, again, ErrBroken, "a late answer would answer what is no longer asked")
 }
 
+func TestStream_ACallTheOtherSideDoesNotReadEndsTheStreamInTime(t *testing.T) {
+	fromPeer, _ := io.Pipe()
+	_, toPeer := io.Pipe()
+	defer func() { _ = fromPeer.Close(); _ = toPeer.Close() }()
+	stream := NewStream(fromPeer, toPeer)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+
+	_, err := stream.RoundTrip(ctx, &Call{ID: json.RawMessage("1"), Method: "publish"})
+
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.ErrorIs(t, err, ErrBroken)
+}
+
 func serve(t *testing.T, input string, handler Handler) []map[string]any {
 	t.Helper()
 	var out bytes.Buffer

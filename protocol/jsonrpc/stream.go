@@ -38,11 +38,22 @@ func (s *Stream) RoundTrip(ctx context.Context, call *Call) (json.RawMessage, er
 	s.waiting[id] = answer
 	s.mu.Unlock()
 
-	s.writing.Lock()
-	err := writeLine(s.w, request{JSONRPC: version, ID: call.ID, Method: call.Method, Params: call.Params})
-	s.writing.Unlock()
-	if err != nil {
-		s.fail(fmt.Errorf("%w: writing %s: %w", ErrBroken, call.Method, err))
+	// A call is bounded by its deadline even while the other side stops
+	// reading, so the write is waited on beside it.
+	written := make(chan error, 1)
+	go func() {
+		s.writing.Lock()
+		defer s.writing.Unlock()
+		written <- writeLine(s.w, request{JSONRPC: version, ID: call.ID, Method: call.Method, Params: call.Params})
+	}()
+	select {
+	case err := <-written:
+		if err != nil {
+			s.fail(fmt.Errorf("%w: writing %s: %w", ErrBroken, call.Method, err))
+			return nil, s.brokenErr()
+		}
+	case <-ctx.Done():
+		s.fail(fmt.Errorf("%w: %s was not sent in time: %w", ErrBroken, call.Method, ctx.Err()))
 		return nil, s.brokenErr()
 	}
 

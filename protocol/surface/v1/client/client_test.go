@@ -104,6 +104,12 @@ func TestClient_WhatFailsACall(t *testing.T) {
 	}
 }
 
+func TestNew_RefusesACallWithoutATimeout(t *testing.T) {
+	_, err := New(NewMockTransport(t), unscoped, Options{})
+
+	assert.ErrorContains(t, err, "a call's timeout must be positive")
+}
+
 func unscoped(ctx context.Context, _ *jsonrpc.Call) (context.Context, func(error)) {
 	return ctx, func(error) {}
 }

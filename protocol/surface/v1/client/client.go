@@ -32,6 +32,9 @@ type Client struct {
 // before the rest of an answer is checked; Scoped sits outside Recover so a
 // panic is a call's outcome like any other.
 func New(transport Transport, scope jsonrpc.Scope, options Options) (*Client, error) {
+	if options.Timeout <= 0 {
+		return nil, fmt.Errorf("a call's timeout must be positive, not %s", options.Timeout)
+	}
 	validate, err := middleware.Validate()
 	if err != nil {
 		return nil, err

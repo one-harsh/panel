@@ -425,8 +425,7 @@ type Publication struct {
 	// The operator's line to end the review with: one line of Markdown, at most 200
 	// characters, written in the operator's settings and never by the change. The one
 	// string the adapter does not escape, since it is the operator's own; it is still
-	// never placed where it could start a host command, such as at the start of a
-	// line on GitLab.
+	// never placed where it could start a command on the host.
 	Trailer *string `json:"trailer,omitempty,omitzero"`
 
 	// Usage corresponds to the JSON schema field "usage".
