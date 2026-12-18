@@ -7,6 +7,7 @@ version: 3
 
 vars:
   GO_TEST_FLAGS: -race -count=1
+  WORKSPACE: '{{.ROOT_DIR}}/tmp/go.work'
   # --match 'v*' skips rolling tags; with no v* tag describe falls back to the
   # short SHA. A tag name is untrusted text, so anything outside the describe
   # character set collapses to "dev" before it can reach a command line.
@@ -76,18 +77,56 @@ tasks:
     cmds:
       - task: lint
       - task: generate:mocks:check
+      - task: protocol:generate:check
+
+  protocol:generate:
+    desc: Generate the protocol's Go types from its contract, protocol/surface/v1/openrpc.json
+    summary: |
+      go-jsonschema reads JSON Schema, not OpenRPC, so schemagen gathers the
+      contract's shapes and each method's parameters and result into one
+      schema for it.
+    cmds:
+      - |
+        schema=$(mktemp)
+        trap 'rm -f "$schema"' EXIT
+        go -C protocol run ./internal/schemagen surface/v1/openrpc.json "$schema"
+        go tool go-jsonschema --only-models --tags json --capitalization ID --capitalization MS -p surfacev1 -o protocol/surface/v1/types.gen.go "$schema"
+
+  protocol:generate:check:
+    desc: Verify the protocol's generated code is current
+    cmds:
+      - |
+        fingerprint() { find protocol -name '*.gen.go' | sort | xargs cat | cksum; }
+        before=$(fingerprint)
+        task protocol:generate
+        after=$(fingerprint)
+        if [ "$before" != "$after" ]; then
+          echo "the protocol's generated code was stale; it has been regenerated"
+          exit 1
+        fi
 
   generate:mocks:
     desc: Generate configured mocks for the code using mockery
+    deps: [workspace]
+    env:
+      GOWORK: '{{.WORKSPACE}}'
     cmds:
-      - find internal/ -type f -name 'mock_*.go' -delete
+      - find internal/ protocol/ -type f -name 'mock_*.go' -delete
       - go tool mockery --config .mockery.yaml
+
+  # Tools that read both modules' packages, mockery and coverage, run in a
+  # workspace of the two, kept in tmp/ so no build ever uses it.
+  workspace:
+    internal: true
+    cmds:
+      - mkdir -p tmp
+      - printf 'go %s\n\nuse (\n\t..\n\t../protocol\n)\n' "$(awk '/^go /{print $2}' go.mod)" > tmp/go.work
 
   generate:mocks:check:
     desc: Verify the generated mocks are current
     cmds:
       - |
-        fingerprint() { find internal -type f -name 'mock_*.go' | sort | while read -r f; do echo "$f"; cat "$f"; done | cksum; }
+        fingerprint() { find internal protocol -type f -name 'mock_*.go' | sort | while read -r f; do echo "$f"; cat "$f"; done | cksum; }
         before=$(fingerprint)
         task generate:mocks
         after=$(fingerprint)
@@ -125,14 +164,16 @@ tasks:
         fi
 
   vet:
-    desc: Run go vet
+    desc: Run go vet on Panel and the protocol module
     cmds:
       - go vet ./...
+      - go -C protocol vet ./...
 
   lint:golangci:
-    desc: "Run golangci-lint v2 (go run, pinned; must match .golangci.yml v2)"
+    desc: "Run golangci-lint v2 on Panel and the protocol module (go run, pinned; must match .golangci.yml v2)"
     cmds:
       - sh -c 'go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
+      - sh -c 'cd protocol && go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
     env:
       GOLANGCI_LINT_VERSION: '{{.GOLANGCI_LINT_VERSION}}'
 
@@ -143,22 +184,30 @@ tasks:
       - task: test:integration
 
   test:unit:
-    desc: Run unit tests (every package outside the integration harness)
+    desc: Run unit tests (every package outside the integration harness, and the protocol module's)
     cmds:
       - go test {{.GO_TEST_FLAGS}} $(go list ./... | grep -v /internal/integration_test)
+      - go -C protocol test {{.GO_TEST_FLAGS}} ./...
 
   test:cover:
     desc: Unit-test coverage of hand-written code, gated at MIN_COVERAGE
+    deps: [workspace]
     vars:
       MIN_COVERAGE: "85"
-      # Left out of the figure: generated mocks, test files, package
-      # descriptions, and the integration harness.
-      EXCLUDE_RE: '/mock_[^/]+\.go:|_test\.go:|/doc\.go:|/internal/integration_test/'
+      # Left out of the figure: generated code and mocks, the protocol's
+      # generator (task protocol:generate:check proves it), test files,
+      # package descriptions, and the integration harness.
+      EXCLUDE_RE: '/mock_[^/]+\.go:|_test\.go:|\.gen\.go:|/doc\.go:|/internal/integration_test/|/internal/schemagen/'
     cmds:
       - |
         PKGS=$(go list ./... | grep -v /internal/integration_test)
         go test {{.GO_TEST_FLAGS}} -coverprofile=coverage.out -covermode=atomic $PKGS
+        # The protocol module is tested within itself, as it is published, and
+        # counted with the rest.
+        go -C protocol test {{.GO_TEST_FLAGS}} -coverprofile=../coverage.protocol.out -covermode=atomic ./...
+        tail -n +2 coverage.protocol.out >> coverage.out
         grep -Ev '{{.EXCLUDE_RE}}' coverage.out > coverage.filtered.out
+        export GOWORK={{.WORKSPACE}}
         echo
         echo "=== Per-function coverage (hand-written code) ==="
         go tool cover -func=coverage.filtered.out | awk '/^total:/ {next} {print}'
@@ -212,9 +261,10 @@ tasks:
       - task: build:panel
 
   build:check:
-    desc: Compile-check the whole module (no artifacts)
+    desc: Compile-check Panel and the protocol module (no artifacts)
     cmds:
       - CGO_ENABLED=0 go build ./...
+      - CGO_ENABLED=0 go -C protocol build ./...
 
   build:panel:
     desc: Build the panel binary into bin/
@@ -229,11 +279,12 @@ tasks:
       - ./bin/panel {{.CLI_ARGS}}
 
   tidy:
-    desc: Tidy module dependencies
+    desc: Tidy module dependencies, Panel's and the protocol module's
     cmds:
       - go mod tidy
+      - go -C protocol mod tidy
 
   clean:
     desc: Remove build artifacts
     cmds:
-      - rm -rf bin/ coverage.out coverage.filtered.out
+      - rm -rf bin/ coverage.out coverage.filtered.out coverage.protocol.out

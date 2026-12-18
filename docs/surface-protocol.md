@@ -1,12 +1,12 @@
 # Surface protocol, version 1
 
-The shapes: [`surface-protocol.openrpc.json`](surface-protocol.openrpc.json).
+The shapes: [`protocol/surface/v1/openrpc.json`](../protocol/surface/v1/openrpc.json).
 
 How Panel speaks to a surface adapter: the program that is the only part of Panel to know a code host, or any other place a review is published (HLD: *Parts*, *Extensions*; DL-003). This is a public contract, versioned like the artifact: anyone may write an adapter against it, in any language, and a change that would break one is a new major version. Version 1.0 is a draft: it is final once the test kit an adapter runs to check it speaks this protocol, and the first adapters built on it, exist.
 
 ## Transport
 
-Panel starts the adapter as a program of its own, once per review, and speaks [JSON-RPC 2.0](https://www.jsonrpc.org/specification) to it: one JSON object per line on the adapter's standard input, one per line on its standard output. Panel sends requests and the adapter answers each; the adapter never sends a request of its own. Whatever the adapter writes to standard error is its log, which Panel passes on to its own.
+Panel starts the adapter as a program of its own, once per review, and speaks [JSON-RPC 2.0](https://www.jsonrpc.org/specification) to it: one JSON object per line on the adapter's standard input, one per line on its standard output. Panel sends requests and the adapter answers each; the adapter never sends a request of its own. Whatever the adapter writes to standard error is its log, which Panel passes on to its own as untrusted text: bounded in size, with the value of every variable Panel passed through `environment` masked wherever it appears.
 
 Panel times out every call. An adapter that exits, answers what was not asked, or does not answer in time has failed at what it was asked, and the review fails or falls short as that request's failure says below. Panel closes the adapter's standard input when the review is done; the adapter then exits.
 
@@ -29,7 +29,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 | `reads` | issues, discussion and checks in `read_change` | adapters whose host has them |
 | `threads` | a finding's own thread on lines, on a file, or about the whole change; replies; resolving and reopening | adapters whose host has threads |
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
-| `previous_review` | `read_previous`, and closures published on threads (1.1) | adapters whose host keeps Panel's threads and record |
+| `previous_review` | `read_previous`, and closures published on threads (1.1): as replies with `threads.replies`, resolved or reopened with `threads.resolving` too | adapters whose host keeps Panel's threads and record |
 | `conversation` | `read_message` and `answer` (1.2) | adapters on which Panel can be addressed |
 
 Three rules make it work:
@@ -50,6 +50,7 @@ Other features do less when a capability is missing, and are not mistakes:
 
 - A finding's `agrees_with` is filled only with `reads.discussion`, since Panel matches only comments it has read. With `threads.replies` the adapter replies on each of those comments; without it, only the finding's thread links to them.
 - With `conversation` but no `threads.replies`, Panel answers general questions in comments of their own and cannot answer on a finding's thread.
+- With `previous_review` but no `threads.resolving`, Panel records a closure as a reply only, and resolves or reopens no thread.
 
 A new capability arrives in a minor version, optional, and an adapter that does not know it simply does not declare it.
 
@@ -64,13 +65,13 @@ initialize ─▶ read_change ─▶ [read_previous] ─▶ … review runs …
 
 ## Shapes
 
-[`surface-protocol.openrpc.json`](surface-protocol.openrpc.json), an [OpenRPC 1.3](https://spec.open-rpc.org) document beside this one, is the authority for every message: each method's parameters, result and errors, and every type as JSON Schema. Build and validate against it; it is enough without reading Panel's code. This document gives what the shapes mean and what an adapter must do with them. The artifact's own names are reused wherever the same thing crosses, such as a finding's `substance` and a shortfall's `hunks`, and its rules with them. A finding always carries evidence, at least one citation or quote, which the schema enforces. A line range never ends before it starts; JSON Schema cannot compare two fields, so the schema states this in words, and Panel never sends a range that breaks it.
+[`protocol/surface/v1/openrpc.json`](../protocol/surface/v1/openrpc.json), an [OpenRPC 1.3](https://spec.open-rpc.org) document in the protocol module, which embeds it and generates its Go types from it, is the authority for every message: each method's parameters, result and errors, and every type as JSON Schema. Build and validate against it; it is enough without reading Panel's code. This document gives what the shapes mean and what an adapter must do with them. The artifact's own names are reused wherever the same thing crosses, such as a finding's `substance` and a shortfall's `hunks` and `partition`, the part of the review's plan it falls in, and its rules with them. A finding always carries evidence, at least one citation or one quote, either alone enough, which the schema enforces. A line range never ends before it starts; JSON Schema cannot compare two fields, so the schema states this in words, and Panel never sends a range that breaks it.
 
 ## Calls
 
 ### `initialize`
 
-Always first. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs. A capability whose methods belong to a later version than the one agreed, such as `previous_review` in a session at 1.0, is ignored, though what it needs is still checked.
+Always first. `change` is the host's own name for the change, such as a pull request number, as the front end was given it; it is not the `Change` that `read_change` returns. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs. A capability whose methods belong to a later version than the one agreed, such as `previous_review` in a session at 1.0, is ignored, though what it needs is still checked.
 
 ### `read_change`
 
@@ -148,7 +149,7 @@ A minimal adapter answers `initialize` with `"capabilities":{}`, returns only th
 What an adapter must get right:
 
 - **Never act beyond the request.** Publish exactly the review it is given, once; take the actions it is told and no others.
-- **Escape for the host.** Every string the adapter renders may come from the change or its host: those in a `Publication`, paths included, and the change's repository and target. A path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written.
+- **Escape for the host.** Every string the adapter renders may come from the change or its host: those in a `Publication`, paths included, and the change's repository and target. A path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written, but never where it could start a host command, such as at the start of a line on GitLab.
 - **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
 - **Keep Panel's identity exclusive.** The record of the last reviewed head is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
 - **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.
@@ -158,7 +159,7 @@ What an adapter must get right:
 
 The `surfaces` setting and `--surface` flag below, and the terminal adapter's move onto this protocol, arrive with the protocol's implementation in Panel; this section describes them as designed.
 
-Only the operator's settings name an adapter. A repository never can: choosing which program runs, with a credential in reach, is the operator's alone.
+Only the operator's settings name an adapter. A repository never can: choosing which program runs, with a credential in reach, is the operator's alone. So the settings belong where only the operator writes, since whoever writes them chooses what runs.
 
 ```yaml
 surfaces:
@@ -175,11 +176,11 @@ surfaces:
 
 An adapter takes its credential in either of two ways:
 
-- **From a variable** listed in `environment`, as CI hands a secret to a job.
-- **From the adapter's own configuration**, such as a file named in `command`.
+- **From a file**, the way to prefer: named in the adapter's own configuration or in `command`, read once when the adapter starts, then deleted.
+- **From a variable** listed in `environment`, as CI hands a secret to a job: the convenient way, at a cost, since the value stays in the shell of Panel's CI step and in Panel's own environment for the step. An adapter given a variable can restart itself without it, so its own environment no longer holds it.
 
 Either way, Panel never acts with it, logs it or publishes it, and nothing a persona can read reaches it: a persona's tools read the repository at a revision, never Panel's environment or files. Neither way keeps it from another program running as the same user as Panel. An operator who needs that runs the adapter apart, under an identity or on a machine of its own, and names as `command` a program that relays the protocol to it; Panel sees no difference.
 
 ## The terminal adapter
 
-Built with Panel and holding no credential, it is the minimal adapter: it declares no capability, takes the change from local revisions and the description from a file or the branch's commit messages, and publishes the review as a report to the terminal or a Markdown file. A re-review at the terminal reconciles against a previous artifact its caller hands in.
+Built with Panel and holding no credential, it is the minimal adapter: it declares no capability, takes the change from local revisions and the description from a file or the branch's commit messages, and publishes the review as a report to the terminal or a Markdown file. A re-review at the terminal reconciles against a previous artifact its caller hands in. Its move onto this protocol arrives later; until it does, Panel lays out the terminal's report itself.
