@@ -1,5 +1,5 @@
 // Package jsonrpc is JSON-RPC 2.0 over a pair of streams, one JSON object per
-// line, and the chain of middleware every call passes through on either side.
+// line.
 package jsonrpc
 
 import (
@@ -10,8 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
-	"sync/atomic"
 )
 
 const version = "2.0"
@@ -35,21 +33,6 @@ type Call struct {
 }
 
 type Handler func(ctx context.Context, call *Call) (json.RawMessage, error)
-
-// Such as a logger bound once to the call's method and id, and what to log
-// once its outcome is known.
-type Scope func(ctx context.Context, call *Call) (context.Context, func(err error))
-
-type Middleware func(next Handler) Handler
-
-// The first layer given is the outermost: it sees the call first and its
-// outcome last.
-func Chain(handler Handler, layers ...Middleware) Handler {
-	for i := len(layers) - 1; i >= 0; i-- {
-		handler = layers[i](handler)
-	}
-	return handler
-}
 
 type Error struct {
 	Code    int             `json:"code"`
@@ -105,25 +88,6 @@ func writeLine(w io.Writer, value any) error {
 	}
 	_, err = w.Write(append(encoded, '\n'))
 	return err
-}
-
-type Client struct {
-	handler Handler
-	last    atomic.Int64
-}
-
-func NewClient(transport Handler, layers ...Middleware) *Client {
-	return &Client{handler: Chain(transport, layers...)}
-}
-
-// Each call gets the next id before any layer sees it, so every layer knows
-// the call by the id that goes on the wire.
-func (c *Client) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	encoded, err := json.Marshal(params)
-	if err != nil {
-		return nil, fmt.Errorf("jsonrpc: encoding %s: %w", method, err)
-	}
-	return c.handler(ctx, &Call{ID: json.RawMessage(strconv.FormatInt(c.last.Add(1), 10)), Method: method, Params: encoded})
 }
 
 // A handler's error that is not an Error is answered as an internal error, so

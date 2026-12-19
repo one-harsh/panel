@@ -155,6 +155,40 @@ func TestStream_ACallTheOtherSideDoesNotReadEndsTheStreamInTime(t *testing.T) {
 	assert.ErrorIs(t, err, ErrBroken)
 }
 
+func TestStream_ClosingEndsTheOtherSidesInput(t *testing.T) {
+	toPeer, fromPanel := io.Pipe()
+	fromPeer, _ := io.Pipe()
+	defer func() { _ = fromPeer.Close() }()
+	stream := NewStream(fromPeer, fromPanel)
+
+	require.NoError(t, stream.Close(context.Background()))
+	_, read := toPeer.Read(make([]byte, 1))
+	_, err := stream.RoundTrip(context.Background(), &Call{ID: json.RawMessage("1"), Method: "publish"})
+
+	assert.ErrorIs(t, read, io.EOF)
+	assert.ErrorIs(t, err, ErrBroken, "nothing more is asked once the session is over")
+}
+
+func TestStream_ClosingFailsTheCallWaiting(t *testing.T) {
+	stream, done := peer(t, func(map[string]any) string { return "" })
+	defer done()
+	failed := make(chan error, 1)
+	go func() {
+		_, err := stream.RoundTrip(context.Background(), &Call{ID: json.RawMessage("1"), Method: "publish"})
+		failed <- err
+	}()
+	time.Sleep(10 * time.Millisecond)
+
+	require.NoError(t, stream.Close(context.Background()))
+
+	select {
+	case err := <-failed:
+		assert.ErrorIs(t, err, ErrBroken)
+	case <-time.After(time.Second):
+		t.Fatal("the call waiting was not failed when the session closed")
+	}
+}
+
 func serve(t *testing.T, input string, handler Handler) []map[string]any {
 	t.Helper()
 	var out bytes.Buffer
@@ -213,21 +247,4 @@ func TestServe_AHandlersOwnErrorIsAnsweredButNoOtherDetail(t *testing.T) {
 
 	assert.Equal(t, map[string]any{"code": -32004.0, "message": "could not publish", "data": map[string]any{"published": false}}, answers[0]["error"])
 	assert.Equal(t, map[string]any{"code": -32603.0, "message": "internal error"}, answers[1]["error"])
-}
-
-func TestClient_EachCallCarriesTheNextID(t *testing.T) {
-	var ids []string
-	client := NewClient(func(_ context.Context, call *Call) (json.RawMessage, error) {
-		ids = append(ids, string(call.ID))
-		assert.JSONEq(t, `{"versions":["1.0"]}`, string(call.Params))
-		return json.RawMessage(`{"version":"1.0"}`), nil
-	})
-
-	first, err := client.Call(context.Background(), "initialize", map[string][]string{"versions": {"1.0"}})
-	require.NoError(t, err)
-	_, err = client.Call(context.Background(), "initialize", map[string][]string{"versions": {"1.0"}})
-	require.NoError(t, err)
-
-	assert.Equal(t, []string{"1", "2"}, ids)
-	assert.JSONEq(t, `{"version":"1.0"}`, string(first))
 }

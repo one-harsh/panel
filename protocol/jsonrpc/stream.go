@@ -14,14 +14,14 @@ var ErrBroken = errors.New("jsonrpc: the stream is broken")
 
 type Stream struct {
 	writing sync.Mutex
-	w       io.Writer
+	w       io.WriteCloser
 
 	mu      sync.Mutex
 	waiting map[string]chan response
 	broken  error
 }
 
-func NewStream(r io.Reader, w io.Writer) *Stream {
+func NewStream(r io.Reader, w io.WriteCloser) *Stream {
 	s := &Stream{w: w, waiting: map[string]chan response{}}
 	go s.read(bufio.NewReader(r))
 	return s
@@ -72,6 +72,13 @@ func (s *Stream) RoundTrip(ctx context.Context, call *Call) (json.RawMessage, er
 		s.fail(fmt.Errorf("%w: %s was not answered: %w", ErrBroken, call.Method, ctx.Err()))
 		return nil, s.brokenErr()
 	}
+}
+
+// A call still waiting when the session closes would wait out its deadline
+// for an answer that cannot come, so closing fails the stream first.
+func (s *Stream) Close(context.Context) error {
+	s.fail(fmt.Errorf("%w: the session was closed", ErrBroken))
+	return s.w.Close()
 }
 
 func (s *Stream) brokenErr() error {

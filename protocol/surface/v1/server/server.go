@@ -9,19 +9,8 @@ import (
 
 	"github.com/one-harsh/panel/protocol/jsonrpc"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
-	"github.com/one-harsh/panel/protocol/surface/v1/internal/middleware"
+	"github.com/one-harsh/panel/protocol/surface/v1/internal/session"
 )
-
-// Outermost first: Scoped, Recover, MapErrors, Validate, Enforce, so an
-// adapter's own result is held to what it declared before it is checked.
-func Serve(ctx context.Context, r io.Reader, w io.Writer, adapter Adapter, scope jsonrpc.Scope) error {
-	validate, err := middleware.Validate()
-	if err != nil {
-		return err
-	}
-	chain := []jsonrpc.Middleware{middleware.Scoped(scope), middleware.Recover(), middleware.MapErrors(middleware.Answering), validate, middleware.Enforce(middleware.Answering)}
-	return jsonrpc.Serve(ctx, r, w, jsonrpc.Chain(dispatch(adapter), chain...))
-}
 
 type Adapter interface {
 	Initialize(ctx context.Context, params surfacev1.InitializeParams) (surfacev1.InitializeResult, error)
@@ -30,36 +19,52 @@ type Adapter interface {
 	Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error)
 }
 
-func dispatch(adapter Adapter) jsonrpc.Handler {
-	return func(ctx context.Context, call *jsonrpc.Call) (json.RawMessage, error) {
-		switch call.Method {
-		case surfacev1.MethodInitialize:
-			var params surfacev1.InitializeParams
-			if err := decode(call, &params); err != nil {
-				return nil, err
-			}
-			return encode(adapter.Initialize(ctx, params))
-		case surfacev1.MethodReadChange:
-			return encode(adapter.ReadChange(ctx))
-		case surfacev1.MethodStillStands:
-			var params surfacev1.StillStandsParams
-			if err := decode(call, &params); err != nil {
-				return nil, err
-			}
-			return encode(adapter.StillStands(ctx, params))
-		case surfacev1.MethodPublish:
-			var params surfacev1.PublishParams
-			if err := decode(call, &params); err != nil {
-				return nil, err
-			}
-			return encode(adapter.Publish(ctx, params))
-		}
-		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: call.Method + " is not a method of the protocol"}
+func Serve(ctx context.Context, r io.Reader, w io.Writer, adapter Adapter) error {
+	s, err := session.New(session.Answering)
+	if err != nil {
+		return err
 	}
+	return jsonrpc.Serve(ctx, r, w, func(ctx context.Context, call *jsonrpc.Call) (json.RawMessage, error) {
+		params, err := s.Params(call.Method, call.Params)
+		if err != nil {
+			return nil, err
+		}
+		result, err := dispatch(ctx, adapter, call.Method, params)
+		if err != nil {
+			return nil, session.ToWire(err)
+		}
+		return s.Result(call.Method, params, result)
+	})
 }
 
-func decode(call *jsonrpc.Call, params any) error {
-	if err := json.Unmarshal(call.Params, params); err != nil {
+func dispatch(ctx context.Context, adapter Adapter, method string, raw json.RawMessage) (json.RawMessage, error) {
+	switch method {
+	case surfacev1.MethodInitialize:
+		var params surfacev1.InitializeParams
+		if err := decode(raw, &params); err != nil {
+			return nil, err
+		}
+		return encode(adapter.Initialize(ctx, params))
+	case surfacev1.MethodReadChange:
+		return encode(adapter.ReadChange(ctx))
+	case surfacev1.MethodStillStands:
+		var params surfacev1.StillStandsParams
+		if err := decode(raw, &params); err != nil {
+			return nil, err
+		}
+		return encode(adapter.StillStands(ctx, params))
+	case surfacev1.MethodPublish:
+		var params surfacev1.PublishParams
+		if err := decode(raw, &params); err != nil {
+			return nil, err
+		}
+		return encode(adapter.Publish(ctx, params))
+	}
+	return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: method + " is not a method of the protocol"}
+}
+
+func decode(raw json.RawMessage, params any) error {
+	if err := json.Unmarshal(raw, params); err != nil {
 		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: err.Error()}
 	}
 	return nil

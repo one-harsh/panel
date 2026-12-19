@@ -1,8 +1,7 @@
-package middleware
+package session
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -83,30 +82,22 @@ func valid(schema *jsonschema.Schema, raw json.RawMessage) error {
 }
 
 // Parameters that break the contract are the caller's mistake and never go
-// down; a result that does is the answering side having failed at what it
-// was asked.
-func Validate() (jsonrpc.Middleware, error) {
-	s, err := compiled()
-	if err != nil {
-		return nil, fmt.Errorf("the protocol's contract: %w", err)
+// out; a result that does is the answering side having failed at what it was
+// asked.
+func (s *Session) validParams(method string, params json.RawMessage) error {
+	schema, known := s.schemas.params[method]
+	if !known {
+		return &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: method + " is not a method of the protocol"}
 	}
-	return func(next jsonrpc.Handler) jsonrpc.Handler {
-		return func(ctx context.Context, call *jsonrpc.Call) (json.RawMessage, error) {
-			params, known := s.params[call.Method]
-			if !known {
-				return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: call.Method + " is not a method of the protocol"}
-			}
-			if err := valid(params, call.Params); err != nil {
-				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("%s's parameters break the protocol: %v", call.Method, err)}
-			}
-			result, err := next(ctx, call)
-			if err != nil {
-				return nil, err
-			}
-			if err := valid(s.results[call.Method], result); err != nil {
-				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: fmt.Sprintf("%s's result breaks the protocol: %v", call.Method, err)}
-			}
-			return result, nil
-		}
-	}, nil
+	if err := valid(schema, params); err != nil {
+		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("%s's parameters break the protocol: %v", method, err)}
+	}
+	return nil
+}
+
+func (s *Session) validResult(method string, result json.RawMessage) error {
+	if err := valid(s.schemas.results[method], result); err != nil {
+		return &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: fmt.Sprintf("%s's result breaks the protocol: %v", method, err)}
+	}
+	return nil
 }
