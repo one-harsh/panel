@@ -24,6 +24,12 @@ packages:
   github.com/one-harsh/panel/internal/surface:
     interfaces:
       Surface:
+  github.com/one-harsh/panel/internal/surface/adapter:
+    interfaces:
+      Conn:
+  github.com/one-harsh/panel/internal/herald:
+    interfaces:
+      Adapter:
   github.com/one-harsh/panel/internal/rules/settings:
     interfaces:
       Source:

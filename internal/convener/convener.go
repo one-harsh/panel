@@ -98,8 +98,21 @@ type Convener struct {
 	now                  func() time.Time
 }
 
-func New(runner Runner, gate Gate, reader repository.Reader, model settings.Model, budget settings.Budget, cacheLifetime time.Duration, operator rules.Operator, settingsInRepository string, logger *logging.Logger) *Convener {
-	return &Convener{runner: runner, gate: gate, reader: reader, model: model, budget: budget, cacheLifetime: cacheLifetime, operator: operator, settingsInRepository: settingsInRepository, logger: logger, now: time.Now}
+type Config struct {
+	Runner               Runner
+	Gate                 Gate
+	Reader               repository.Reader
+	Model                settings.Model
+	Budget               settings.Budget
+	CacheLifetime        time.Duration
+	Operator             rules.Operator
+	SettingsInRepository string
+	Logger               *logging.Logger
+}
+
+func New(config Config) *Convener {
+	return &Convener{runner: config.Runner, gate: config.Gate, reader: config.Reader, model: config.Model, budget: config.Budget,
+		cacheLifetime: config.CacheLifetime, operator: config.Operator, settingsInRepository: config.SettingsInRepository, logger: config.Logger, now: time.Now}
 }
 
 func closingReserve(tokenCap int) int {

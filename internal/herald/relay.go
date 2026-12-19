@@ -1,0 +1,118 @@
+package herald
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/review"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+type Adapter interface {
+	StillStands(ctx context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error)
+	Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error)
+}
+
+// All off, as for a guest, a verdict is stated in the review and acted on not
+// at all.
+type OperatorActions struct {
+	Approve        bool
+	RequestChanges bool
+	Check          bool
+}
+
+type Retry struct {
+	Attempts int
+	Backoff  time.Duration
+}
+
+var ErrOutdated = errors.New("herald: the change has moved since it was reviewed, so nothing was published")
+
+type Relay struct {
+	adapter Adapter
+	trailer string
+	actions OperatorActions
+	retries Retry
+	logger  *logging.Logger
+}
+
+func NewRelay(adapter Adapter, trailer string, actions OperatorActions, retry Retry, logger *logging.Logger) *Relay {
+	return &Relay{adapter: adapter, trailer: trailer, actions: actions, retries: retry, logger: logger}
+}
+
+// A review publishes once, and only while its change still stands as
+// reviewed, so the adapter is asked just before each attempt. A retry carries
+// the same key, so the adapter finishes or discards what an earlier attempt
+// staged rather than publishing twice.
+func (r *Relay) Publish(ctx context.Context, artifact review.Artifact) error {
+	log := r.logger.WithContext(ctx)
+	change := changeOf(artifact.Change)
+	params := surfacev1.PublishParams{
+		Key:     keyOf(artifact),
+		Change:  change,
+		Review:  publicationOf(artifact, r.trailer),
+		Actions: actionsFor(artifact.Verdict.Outcome, r.actions),
+	}
+	err := r.retry(ctx, log, func(attempt int) error {
+		if err := r.stands(ctx, log, change); err != nil {
+			return err
+		}
+		_, err := r.adapter.Publish(ctx, params)
+		if err == nil {
+			log.Info("review published", logging.Outcome(artifact.Verdict.Outcome), logging.Attempt(attempt))
+		}
+		return err
+	})
+	if err == nil || errors.Is(err, ErrOutdated) {
+		return err
+	}
+	return fmt.Errorf("herald: %w", err)
+}
+
+// A failed read is never an answer: an error here publishes nothing and
+// fails the review rather than reporting it outdated.
+func (r *Relay) stands(ctx context.Context, log *logging.BoundLogger, change surfacev1.Change) error {
+	standing, err := r.adapter.StillStands(ctx, surfacev1.StillStandsParams{Change: change})
+	if err != nil {
+		return fmt.Errorf("whether the change still stands could not be read: %w", err)
+	}
+	if standing.Stands && standing.Now != nil && *standing.Now == change {
+		return nil
+	}
+	log.Warn("review outdated: the change moved while it was reviewed, so it was not published")
+	return ErrOutdated
+}
+
+func (r *Relay) retry(ctx context.Context, log *logging.BoundLogger, try func(attempt int) error) error {
+	for attempt := 1; ; attempt++ {
+		err := try(attempt)
+		if err == nil || !surfacev1.Retryable(err) || attempt >= r.retries.Attempts {
+			return err
+		}
+		log.Warn("review not published; trying again", logging.Attempt(attempt), logging.Error(err))
+		timer := time.NewTimer(r.retries.Backoff << (attempt - 1))
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		}
+	}
+}
+
+// The key is the same for every attempt at one review, and for that review
+// published again from its artifact later.
+func keyOf(artifact review.Artifact) string {
+	sum := sha256.New()
+	for _, part := range []string{artifact.Change.Repository, string(artifact.Change.Standing.Head), string(artifact.Change.Standing.MergeBase),
+		artifact.Change.Standing.Target, artifact.StartedAt.UTC().Format(time.RFC3339Nano)} {
+		sum.Write([]byte(part))
+		sum.Write([]byte{0})
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}

@@ -6,6 +6,7 @@ require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.19.0
 	github.com/charmbracelet/glamour v1.0.0
 	github.com/one-harsh/context-logging v0.1.4
+	github.com/one-harsh/panel/protocol v0.0.0
 	github.com/stretchr/testify v1.11.1
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -57,6 +58,7 @@ require (
 	github.com/rs/zerolog v1.34.0 // indirect
 	github.com/sagikazarmark/locafero v0.12.0 // indirect
 	github.com/sanity-io/litter v1.5.8 // indirect
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
 	github.com/sosodev/duration v1.4.0 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
@@ -95,3 +97,5 @@ tool (
 	github.com/atombender/go-jsonschema
 	github.com/vektra/mockery/v2
 )
+
+replace github.com/one-harsh/panel/protocol => ./protocol

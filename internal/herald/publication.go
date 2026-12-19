@@ -1,0 +1,148 @@
+package herald
+
+import (
+	"github.com/one-harsh/panel/internal/review"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+func changeOf(change review.Change) surfacev1.Change {
+	return surfacev1.Change{
+		Repository: change.Repository,
+		Head:       surfacev1.Revision(change.Standing.Head),
+		Target:     change.Standing.Target,
+		MergeBase:  surfacev1.Revision(change.Standing.MergeBase),
+	}
+}
+
+// Rules decide the verdict, and the actions follow from it and from what the
+// operator enabled. Withholding approval on needs a person or incomplete is
+// what sends the change to a person.
+func actionsFor(outcome review.Outcome, actions OperatorActions) surfacev1.Actions {
+	taken := surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}
+	approvable := outcome == review.OutcomeApprovableClean || outcome == review.OutcomeApprovableWithAdvisories
+	if actions.RequestChanges {
+		taken.RequestChanges = surfacev1.ActionsRequestChangesWithdraw
+		if outcome == review.OutcomeBlocked {
+			taken.RequestChanges = surfacev1.ActionsRequestChangesSet
+		}
+	}
+	taken.Approve = actions.Approve && approvable
+	if actions.Check {
+		switch {
+		case outcome == review.OutcomeBlocked:
+			taken.Check = surfacev1.ActionsCheckFailure
+		case approvable:
+			taken.Check = surfacev1.ActionsCheckSuccess
+		}
+	}
+	return taken
+}
+
+func optional[T comparable](value T) *T {
+	var zero T
+	if value == zero {
+		return nil
+	}
+	return &value
+}
+
+// The review in Panel's own terms, never rendered text: the adapter lays it
+// out and escapes it for its host. Nothing is silently lost, so every finding,
+// shortfall, exclusion and rule not applied crosses whole.
+func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publication {
+	publication := surfacev1.Publication{
+		Verdict:         surfacev1.Verdict{Outcome: surfacev1.Outcome(artifact.Verdict.Outcome), Holds: []surfacev1.Outcome{}},
+		Summary:         artifact.Summary,
+		Risks:           []surfacev1.Risk{},
+		Shortfalls:      []surfacev1.Shortfall{},
+		Findings:        []surfacev1.Finding{},
+		Excluded:        []surfacev1.Exclusion{},
+		RulesNotApplied: []surfacev1.RuleNotApplied{},
+		Usage:           []surfacev1.PersonaUsage{},
+		Currency:        optional(artifact.Currency),
+		Trailer:         optional(trailer),
+	}
+	for _, holds := range artifact.Verdict.Holds {
+		publication.Verdict.Holds = append(publication.Verdict.Holds, surfacev1.Outcome(holds))
+	}
+	for _, risk := range artifact.Risks {
+		publication.Risks = append(publication.Risks, surfacev1.Risk{Source: surfacev1.RiskSource(risk.Source), Category: optional(risk.Category), Reason: risk.Reason})
+	}
+	for _, shortfall := range artifact.Coverage.Shortfalls {
+		publication.Shortfalls = append(publication.Shortfalls, surfacev1.Shortfall{
+			Reason: shortfall.Reason, Partition: string(shortfall.Partition), Lens: optional(string(shortfall.Lens)),
+			Hunks: hunksOf(shortfall.Hunks), Claim: optional(shortfall.Claim),
+		})
+	}
+	for _, finding := range artifact.Findings {
+		publication.Findings = append(publication.Findings, findingOf(finding))
+	}
+	for _, exclusion := range artifact.Plan.Excluded {
+		publication.Excluded = append(publication.Excluded, surfacev1.Exclusion{Hunk: hunkOf(exclusion.Hunk), Reason: exclusion.Reason, Unmarked: optional(exclusion.Unmarked)})
+	}
+	for _, rule := range artifact.RulesNotApplied {
+		publication.RulesNotApplied = append(publication.RulesNotApplied, surfacev1.RuleNotApplied{File: rule.File, Rule: rule.Rule, Reason: rule.Reason})
+	}
+	for _, used := range artifact.Usage {
+		usage := surfacev1.PersonaUsage{
+			Persona: used.Persona, Lens: optional(string(used.Lens)), Partition: optional(string(used.Partition)),
+			InputTokens: used.InputTokens, CachedTokens: used.CachedTokens, CacheWriteTokens: used.CacheWriteTokens,
+			OutputTokens: used.OutputTokens, DurationMS: int(used.DurationMillis),
+		}
+		if used.EstimatedCost != nil {
+			cost := *used.EstimatedCost
+			usage.EstimatedCost = &cost
+		}
+		publication.Usage = append(publication.Usage, usage)
+	}
+	for _, lost := range artifact.Lost {
+		publication.Lost = append(publication.Lost, string(lost))
+	}
+	return publication
+}
+
+func findingOf(finding review.Finding) surfacev1.Finding {
+	out := surfacev1.Finding{
+		ID: string(finding.ID), Lens: string(finding.Lens), Severity: surfacev1.FindingSeverity(finding.Severity),
+		Anchor: anchorOf(finding.Anchor), Substance: substanceOf(finding.Substance), RecursOf: optional(string(finding.RecursOf)),
+	}
+	for _, citation := range finding.Citations {
+		out.Citations = append(out.Citations, surfacev1.CodeRef{
+			Path: citation.Path, StartLine: citation.StartLine, EndLine: citation.EndLine, At: optional(surfacev1.CodeRefAt(citation.At)),
+		})
+	}
+	for _, quote := range finding.Quotes {
+		out.Quotes = append(out.Quotes, surfacev1.Quote{Source: surfacev1.QuoteSource(quote.Source), Reference: optional(quote.Reference), Text: quote.Text})
+	}
+	for _, origin := range finding.MergedFrom {
+		out.MergedFrom = append(out.MergedFrom, surfacev1.Origin{
+			ID: string(origin.ID), Lens: string(origin.Lens), Severity: surfacev1.OriginSeverity(origin.Severity),
+			Anchor: anchorOf(origin.Anchor), Substance: substanceOf(origin.Substance),
+		})
+	}
+	return out
+}
+
+func anchorOf(anchor review.Anchor) surfacev1.Anchor {
+	out := surfacev1.Anchor{Kind: surfacev1.AnchorKind(anchor.Kind), Path: optional(anchor.Path)}
+	if anchor.Kind == review.AnchorLines {
+		out.StartLine, out.EndLine = &anchor.StartLine, &anchor.EndLine
+	}
+	return out
+}
+
+func substanceOf(substance review.Substance) surfacev1.Substance {
+	return surfacev1.Substance{Problem: substance.Problem, Impact: substance.Impact, Remedy: substance.Remedy, Proposal: optional(substance.Proposal)}
+}
+
+func hunksOf(hunks []review.Hunk) []surfacev1.Hunk {
+	var out []surfacev1.Hunk
+	for _, hunk := range hunks {
+		out = append(out, hunkOf(hunk))
+	}
+	return out
+}
+
+func hunkOf(hunk review.Hunk) surfacev1.Hunk {
+	return surfacev1.Hunk{Path: hunk.Path, OldPath: optional(hunk.OldPath), OldStart: hunk.OldStart, OldLines: hunk.OldLines, NewStart: hunk.NewStart, NewLines: hunk.NewLines}
+}

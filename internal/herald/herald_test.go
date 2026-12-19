@@ -16,6 +16,7 @@ import (
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/surface"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 var (
@@ -413,4 +414,278 @@ func TestDuration(t *testing.T) {
 	} {
 		assert.Equal(t, want, duration(d), d)
 	}
+}
+
+const (
+	reviewedHead = "9f2c0000000000000000000000000000000000aa"
+	reviewedBase = "41ab0000000000000000000000000000000000bb"
+)
+
+func onAHost() review.Artifact {
+	a := artifact()
+	a.Change = review.Change{Repository: "acme/shop", Standing: review.Standing{Head: reviewedHead, MergeBase: reviewedBase, Target: "main"}}
+	a.Currency = "EUR"
+	a.Lost = []review.FindingID{"p0-tests-1"}
+	cited, quoted := merged, advisory
+	cited.Citations = []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 3}, {Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideBase}}
+	quoted.Quotes = []review.Quote{{Source: review.QuoteIssue, Reference: "#12", Text: "Totals must add up."}}
+	a.Findings = []review.Finding{quoted, cited}
+	return a
+}
+
+var asReviewed = surfacev1.Change{Repository: "acme/shop", Head: reviewedHead, Target: "main", MergeBase: reviewedBase}
+
+func standing(stands bool, now *surfacev1.Change) surfacev1.StillStandsResult {
+	return surfacev1.StillStandsResult{Stands: stands, Now: now}
+}
+
+var noRetryWait = Retry{Attempts: 3}
+
+func TestPublicationOf_TheReviewInPanelsOwnTermsWithNothingLeftOut(t *testing.T) {
+	publication := publicationOf(onAHost(), "powered by [Panel](https://example.com)")
+
+	encoded, err := json.Marshal(publication)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"verdict": {"outcome": "blocked", "holds": ["blocked", "needs_a_person", "incomplete"]},
+		"summary": "One unrounded amount matters most.",
+		"risks": [
+			{"source": "scout", "reason": "Drops the orders table."},
+			{"source": "rules", "reason": "gen/x_pb2.py was left out on the Scout's judgement"}
+		],
+		"shortfalls": [
+			{"reason": "its budget ran out", "partition": "p2", "lens": "security", "hunks": [
+				{"path": "app/orders.py", "old_start": 0, "old_lines": 0, "new_start": 1, "new_lines": 3},
+				{"path": "app/orders.py", "old_start": 0, "old_lines": 0, "new_start": 9, "new_lines": 2},
+				{"path": "app/discount.py", "old_start": 0, "old_lines": 0, "new_start": 1, "new_lines": 4}]},
+			{"reason": "its budget ran out", "partition": "p2", "lens": "tests", "hunks": [
+				{"path": "tests/test_orders.py", "old_start": 0, "old_lines": 0, "new_start": 1, "new_lines": 5}]},
+			{"reason": "a claim cited code its lens had not read", "partition": "p2", "lens": "tests", "claim": "Y is unused."},
+			{"reason": "the Synthesizer did not finish", "partition": ""}
+		],
+		"findings": [
+			{"id": "p2-tests-1", "lens": "tests", "severity": "advisory", "anchor": {"kind": "change"},
+			 "substance": {"problem": "Nothing tests Y.", "impact": "Y can break unseen.", "remedy": "Test Y."},
+			 "quotes": [{"source": "issue", "reference": "#12", "text": "Totals must add up."}]},
+			{"id": "p1-correctness-1", "lens": "correctness", "severity": "blocking",
+			 "anchor": {"kind": "lines", "path": "app/orders.py", "start_line": 2, "end_line": 3},
+			 "substance": {"problem": "The amount is not rounded.", "impact": "Totals drift.", "remedy": "Round it.", "proposal": "amount = round(price * quantity, 2)\n"},
+			 "citations": [{"path": "app/orders.py", "start_line": 2, "end_line": 3}, {"path": "AGENTS.md", "start_line": 1, "end_line": 1, "at": "base"}],
+			 "merged_from": [
+				{"id": "p1-correctness-1", "lens": "correctness", "severity": "advisory", "anchor": {"kind": ""}, "substance": {"problem": "", "impact": "", "remedy": ""}},
+				{"id": "p1-security-1", "lens": "security", "severity": "blocking", "anchor": {"kind": ""},
+				 "substance": {"problem": "A buyer can be credited.", "impact": "Money moves the wrong way.", "remedy": ""}}]}
+		],
+		"excluded": [
+			{"hunk": {"path": "gen/x_pb2.py", "old_start": 0, "old_lines": 0, "new_start": 1, "new_lines": 2}, "reason": "generated: protoc"},
+			{"hunk": {"path": "gen/x_pb2.py", "old_start": 0, "old_lines": 0, "new_start": 9, "new_lines": 1}, "reason": "generated: protoc"}
+		],
+		"rules_not_applied": [{"file": ".panel.yaml", "rule": "lenses.off: security", "reason": "the operator has not released the security lens, so it examines every change"}],
+		"usage": [
+			{"persona": "scout", "input_tokens": 10, "cached_tokens": 30, "cache_write_tokens": 20, "output_tokens": 40, "estimated_cost": 0.0123, "duration_ms": 1500},
+			{"persona": "specialist", "lens": "security", "partition": "p2", "input_tokens": 1, "cached_tokens": 0, "cache_write_tokens": 0, "output_tokens": 0, "duration_ms": 500}
+		],
+		"currency": "EUR",
+		"trailer": "powered by [Panel](https://example.com)",
+		"lost": ["p0-tests-1"]
+	}`, string(encoded))
+}
+
+func TestPublicationOf_AnEmptyReviewStillCarriesEveryList(t *testing.T) {
+	encoded, err := json.Marshal(publicationOf(review.Artifact{Verdict: review.Verdict{Outcome: review.OutcomeApprovableClean}}, ""))
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"verdict":{"outcome":"approvable_clean","holds":[]},"summary":"","risks":[],"shortfalls":[],"findings":[],`+
+		`"excluded":[],"rules_not_applied":[],"usage":[]}`, string(encoded))
+}
+
+func TestActionsFor_OnlyWhatTheVerdictCallsForAndTheOperatorEnabled(t *testing.T) {
+	all := OperatorActions{Approve: true, RequestChanges: true, Check: true}
+	for name, tc := range map[string]struct {
+		outcome review.Outcome
+		actions OperatorActions
+		want    surfacev1.Actions
+	}{
+		"blocked":                         {review.OutcomeBlocked, all, surfacev1.Actions{RequestChanges: "set", Check: "failure"}},
+		"needs a person":                  {review.OutcomeNeedsPerson, all, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
+		"incomplete":                      {review.OutcomeIncomplete, all, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
+		"approvable with advisories":      {review.OutcomeApprovableWithAdvisories, all, surfacev1.Actions{RequestChanges: "withdraw", Approve: true, Check: "success"}},
+		"approvable clean":                {review.OutcomeApprovableClean, all, surfacev1.Actions{RequestChanges: "withdraw", Approve: true, Check: "success"}},
+		"nothing enabled, as for a guest": {review.OutcomeApprovableClean, OperatorActions{}, surfacev1.Actions{RequestChanges: "leave", Check: "none"}},
+		"only requesting changes enabled": {review.OutcomeBlocked, OperatorActions{RequestChanges: true}, surfacev1.Actions{RequestChanges: "set", Check: "none"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, actionsFor(tc.outcome, tc.actions))
+		})
+	}
+}
+
+func TestKeyOf_TheSameForOneReviewAndAnotherForAnother(t *testing.T) {
+	a := onAHost()
+	later := onAHost()
+	later.StartedAt = a.StartedAt.Add(time.Minute)
+
+	assert.Equal(t, keyOf(a), keyOf(onAHost()))
+	assert.NotEqual(t, keyOf(a), keyOf(later))
+	assert.Len(t, keyOf(a), 64)
+}
+
+func TestRelay_PublishesOnlyOnceTheChangeStillStands(t *testing.T) {
+	adapter := NewMockAdapter(t)
+	now := asReviewed
+	asked := adapter.EXPECT().StillStands(mock.Anything, surfacev1.StillStandsParams{Change: asReviewed}).Return(standing(true, &now), nil).Once()
+	var params surfacev1.PublishParams
+	adapter.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, p surfacev1.PublishParams) (surfacev1.PublishResult, error) {
+		params = p
+		return surfacev1.PublishResult{}, nil
+	}).Once().NotBefore(asked)
+	var out bytes.Buffer
+	logger, err := logging.New(logging.Config{Output: &out})
+	require.NoError(t, err)
+
+	err = NewRelay(adapter, "trailer", OperatorActions{RequestChanges: true}, noRetryWait, logger).Publish(t.Context(), onAHost())
+
+	require.NoError(t, err)
+	assert.Equal(t, keyOf(onAHost()), params.Key)
+	assert.Equal(t, asReviewed, params.Change)
+	assert.Equal(t, surfacev1.Actions{RequestChanges: "set", Check: "none"}, params.Actions)
+	assert.Len(t, params.Review.Findings, 2)
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
+	assert.Equal(t, "review published", entry["msg"])
+	assert.Equal(t, "blocked", entry[logging.KeyOutcome])
+}
+
+func TestRelay_AnOutdatedReviewPublishesNothing(t *testing.T) {
+	moved := asReviewed
+	moved.Head = "aaaa0000000000000000000000000000000000aa"
+	retargeted := asReviewed
+	retargeted.Target = "release"
+	same := asReviewed
+	for name, answer := range map[string]surfacev1.StillStandsResult{
+		"the host says it does not stand":     standing(false, &same),
+		"the head moved":                      standing(true, &moved),
+		"the target moved":                    standing(true, &retargeted),
+		"the host no longer holds the change": standing(false, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			adapter := NewMockAdapter(t)
+			adapter.EXPECT().StillStands(mock.Anything, surfacev1.StillStandsParams{Change: asReviewed}).Return(answer, nil).Once()
+
+			err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+
+			assert.ErrorIs(t, err, ErrOutdated)
+		})
+	}
+}
+
+func TestRelay_AFailedReadOfStandingIsAFailureNeverAnAnswer(t *testing.T) {
+	adapter := NewMockAdapter(t)
+	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, &surfacev1.NotPermitted{Message: "no"}).Once()
+
+	err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+
+	assert.NotErrorIs(t, err, ErrOutdated)
+	assert.ErrorContains(t, err, "whether the change still stands could not be read")
+}
+
+func TestRelay_ARetryableReadOfStandingUsesAnAttempt(t *testing.T) {
+	now := asReviewed
+	retryable := &surfacev1.CouldNotRead{Message: "timeout", Retryable: true}
+
+	adapter := NewMockAdapter(t)
+	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, retryable).Once()
+	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Once()
+	adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, nil).Once()
+	require.NoError(t, NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost()))
+
+	exhausted := NewMockAdapter(t)
+	exhausted.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, retryable).Times(3)
+	err := NewRelay(exhausted, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+	assert.ErrorIs(t, err, retryable)
+	assert.ErrorContains(t, err, "herald: whether the change still stands could not be read: could not be read")
+}
+
+func TestRelay_ReadsAndPublicationsShareOneBoundOfAttempts(t *testing.T) {
+	now := asReviewed
+	adapter := NewMockAdapter(t)
+	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, &surfacev1.CouldNotRead{Retryable: true}).Once()
+	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Twice()
+	adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Retryable: true}).Twice()
+
+	err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+
+	assert.ErrorContains(t, err, "herald: could not publish")
+}
+
+func TestRelay_AChangeThatMovedAfterAFailedPublicationEndsItAtOnce(t *testing.T) {
+	now := asReviewed
+	moved := asReviewed
+	moved.Head = "aaaa0000000000000000000000000000000000aa"
+	adapter := NewMockAdapter(t)
+	first := adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Once()
+	failed := adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Retryable: true}).Once().NotBefore(first)
+	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &moved), nil).Once().NotBefore(failed)
+
+	err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+
+	assert.Equal(t, ErrOutdated, err)
+}
+
+func TestRelay_APublicationIsRetriedOnlyWhileNothingIsVisibleAndTheAdapterSaysItMayHelp(t *testing.T) {
+	now := asReviewed
+	for name, tc := range map[string]struct {
+		failures  []error
+		publishes int
+		want      string
+	}{
+		"retryable, then published": {[]error{&surfacev1.CouldNotPublish{Retryable: true}}, 2, ""},
+		"retryable until the bound": {[]error{&surfacev1.CouldNotPublish{Retryable: true}, &surfacev1.CouldNotPublish{Retryable: true},
+			&surfacev1.CouldNotPublish{Retryable: true}}, 3, "herald: could not publish"},
+		"not retryable":                      {[]error{&surfacev1.CouldNotPublish{}}, 1, "herald: could not publish"},
+		"visible, and only an action failed": {[]error{&surfacev1.CouldNotPublish{Published: true, Retryable: true}}, 1, "herald: could not publish"},
+		"not permitted":                      {[]error{&surfacev1.NotPermitted{Message: "read-only"}}, 1, "not permitted: read-only"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			adapter := NewMockAdapter(t)
+			adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Times(tc.publishes)
+			var keys []string
+			attempt := 0
+			adapter.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, p surfacev1.PublishParams) (surfacev1.PublishResult, error) {
+				keys = append(keys, p.Key)
+				attempt++
+				if attempt <= len(tc.failures) {
+					return surfacev1.PublishResult{}, tc.failures[attempt-1]
+				}
+				return surfacev1.PublishResult{}, nil
+			}).Times(tc.publishes)
+
+			err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+
+			if tc.want == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, tc.want)
+			}
+			for _, key := range keys {
+				assert.Equal(t, keyOf(onAHost()), key, "every attempt carries the same key")
+			}
+		})
+	}
+}
+
+func TestRelay_AReviewGivenUpOnWhileWaitingToRetryPublishesNothingMore(t *testing.T) {
+	now := asReviewed
+	ctx, cancel := context.WithCancel(t.Context())
+	adapter := NewMockAdapter(t)
+	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Once()
+	adapter.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, surfacev1.PublishParams) (surfacev1.PublishResult, error) {
+		cancel()
+		return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Retryable: true}
+	}).Once()
+	retry := Retry{Attempts: 3, Backoff: time.Hour}
+
+	err := NewRelay(adapter, "", OperatorActions{}, retry, logging.Nop()).Publish(ctx, onAHost())
+
+	assert.ErrorIs(t, err, context.Canceled)
 }

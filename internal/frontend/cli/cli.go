@@ -26,8 +26,11 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules/settings"
 	"github.com/one-harsh/panel/internal/surface"
+	"github.com/one-harsh/panel/internal/surface/adapter"
 	"github.com/one-harsh/panel/internal/surface/markdown"
 	"github.com/one-harsh/panel/internal/surface/terminal"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+	"github.com/one-harsh/panel/protocol/surface/v1/client"
 )
 
 const (
@@ -36,22 +39,30 @@ const (
 	exitMisuse   = 2
 )
 
-const exitStatus = "Exit status: 0 when a review was recorded, whatever its verdict; 1 when nothing was reviewed; " +
-	"2 when the command was misused."
+const exitStatus = "Exit status: 0 when a review was recorded, whatever its verdict, and published unless its change moved " +
+	"while it was reviewed; 1 when nothing was reviewed, or publishing it failed; 2 when the command was misused."
 
-// Builds the provider and the surface once the operator's settings are known.
-// Run passes the one that reads them; a caller with its own, such as a
-// scenario with a mocked provider and surface, passes it to RunWith.
-type Wire func(operator settings.Settings, stdout io.Writer, logger *logging.Logger) (inference.Provider, surface.Surface)
+// The outermost seams, built once the operator's settings are known: the
+// model provider, the built-in terminal surface, and how a configured surface
+// adapter is started. Run passes the one that reads the settings; a caller
+// with its own, such as a scenario with a mocked provider and surface, passes
+// it to RunWith.
+type Wiring struct {
+	Provider inference.Provider
+	Terminal surface.Surface
+	Adapter  func(ctx context.Context, surface settings.Surface, logger *logging.Logger) (*client.Client, error)
+}
+
+type Wire func(operator settings.Settings, stdout io.Writer, logger *logging.Logger) Wiring
 
 func Run(version string, args []string, stdout, stderr io.Writer) int {
 	return RunWith(version, args, stdout, stderr, wire)
 }
 
-func wire(operator settings.Settings, stdout io.Writer, logger *logging.Logger) (inference.Provider, surface.Surface) {
+func wire(operator settings.Settings, stdout io.Writer, logger *logging.Logger) Wiring {
 	declared := operator.Providers[operator.Model.Provider]
 	provider := messages.New(messages.NewSender(messages.Config{BaseURL: declared.BaseURL, APIKey: declared.Credential.Reveal()}), logger)
-	return provider, terminal.New(stdout, isTerminal(stdout))
+	return Wiring{Provider: provider, Terminal: terminal.New(stdout, isTerminal(stdout)), Adapter: adapter.Start}
 }
 
 func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire) int {
@@ -63,7 +74,7 @@ func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire
 	}
 	showVersion := flags.Bool("version", false, "print the version and exit")
 	if err := flags.Parse(args); err != nil {
-		return exitFor(err)
+		return exitForParsing(err)
 	}
 	switch {
 	case *showVersion:
@@ -80,85 +91,65 @@ func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire
 }
 
 func reviewCommand(version string, args []string, stdout, stderr io.Writer, build Wire) int {
-	flags := flag.NewFlagSet("panel review", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	flags.Usage = func() {
-		fmt.Fprintln(stderr, "usage: panel review [flags] [head]")
-		flags.PrintDefaults()
-		fmt.Fprintln(stderr, "\n"+exitStatus)
+	o, err := parseReview(args, stderr)
+	if err != nil {
+		return exitForParsing(err)
 	}
-	var o options
-	flags.StringVar(&o.target, "target", "main", "the branch the change is reviewed against")
-	flags.BoolVar(&o.staged, "staged", false, "review what is staged too, as if it were committed")
-	flags.StringVar(&o.description, "description", "", "a file describing the change; the branch's commit messages otherwise")
-	flags.StringVar(&o.artifact, "artifact", "", "a file to write the review's artifact to, as JSON")
-	flags.StringVar(&o.report, "report", "", "a file to write the review to, as Markdown")
-	settingsPath := flags.String("settings", "", "the operator's settings file; "+settings.PathEnv+" otherwise")
-	level := flags.String("log-level", "warn", "the least severe log line written to stderr")
-	if err := flags.Parse(args); err != nil {
-		return exitFor(err)
-	}
-	switch flags.NArg() {
-	case 0:
-		o.head = "HEAD"
-	case 1:
-		o.head = flags.Arg(0)
-	default:
-		flags.Usage()
-		// Flags stop at the first argument that is not one, so a flag written
-		// after the head reads as a second head; saying so names the mistake.
-		if extra := flags.Arg(1); strings.HasPrefix(extra, "-") {
-			fmt.Fprintf(stderr, "panel: flags go before the head, so %q was read as a second head\n", extra)
-		} else {
-			fmt.Fprintln(stderr, "panel: review one head at a time")
+	report := func(err error) int {
+		code, line := exitFor(err)
+		if line != "" {
+			fmt.Fprintln(stderr, line)
 		}
-		return exitMisuse
-	}
-
-	fail := func(code int, err error) int {
-		fmt.Fprintf(stderr, "panel: %v\n", err)
 		return code
 	}
-	logger, err := logging.New(logging.Config{Level: *level, Output: stderr, Version: version})
+	logger, err := logging.New(logging.Config{Level: o.logLevel, Output: stderr, Version: version})
 	if err != nil {
-		return fail(exitMisuse, err)
+		return report(misuse{err})
 	}
-	path, err := settings.Locate(*settingsPath, settings.OS{})
+	path, err := settings.Locate(o.settings, settings.OS{})
 	if err != nil {
-		return fail(exitMisuse, err)
+		return report(misuse{err})
 	}
 	operator, err := settings.Load(path, settings.OS{})
 	if err != nil {
-		return fail(exitMisuse, err)
+		return report(misuse{err})
 	}
-	provider, publishTo := build(operator, stdout, logger)
+	if err := o.validate(operator); err != nil {
+		return report(misuse{err})
+	}
+	wiring := build(operator, stdout, logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	here, err := os.Getwd()
 	if err != nil {
-		return fail(exitNotDone, err)
+		return report(err)
 	}
 	top, err := repository.NewGit(here, repository.Exec{}, logger).Toplevel(ctx)
 	if err != nil {
-		return fail(exitNotDone, err)
+		return report(err)
 	}
 	git := repository.NewGit(top, repository.Exec{}, logger)
 	settingsInRepository, err := within(top, path)
 	if err != nil {
-		return fail(exitNotDone, err)
+		return report(err)
 	}
-	p, err := prepare(ctx, git, git, top, o, stderr)
-	switch {
-	case errors.As(err, &misuse{}):
-		return fail(exitMisuse, err)
-	case err != nil:
-		return fail(exitNotDone, err)
+	if o.surface != "" {
+		ctx = logging.Bind(ctx, logging.Surface(string(o.surface)))
+	}
+	source, err := newSource(ctx, sourceConfig{options: o, operator: operator, wiring: wiring, git: git, top: top, logger: logger, stdout: stdout, stderr: stderr})
+	if err != nil {
+		return report(err)
+	}
+	defer func() { _ = source.Close(context.WithoutCancel(ctx)) }()
+	request, publisher, err := source.Read(ctx)
+	if err != nil {
+		return report(err)
 	}
 
-	transcript, path, err := openTranscript(operator, p.request.Change.Standing.Head, time.Now())
+	transcript, transcriptPath, err := openTranscript(operator, request.Change.Standing.Head, time.Now())
 	if err != nil {
-		return fail(exitNotDone, err)
+		return report(err)
 	}
 	if transcript != nil {
 		defer func() { _ = transcript.Close() }()
@@ -167,20 +158,27 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if transcript != nil {
 		recorded = transcript
 	}
-	reviewer := convener.New(persona.NewRunner(provider, recorded, logger), gate.Gate{}, git, operator.Model, operator.Budget, operator.Providers[operator.Model.Provider].CacheLifetime, operator.Rules, settingsInRepository, logger)
-	artifact, err := reviewer.Review(ctx, p.request)
+	reviewer := convener.New(convener.Config{
+		Runner:               persona.NewRunner(wiring.Provider, recorded, logger),
+		Gate:                 gate.Gate{},
+		Reader:               git,
+		Model:                operator.Model,
+		Budget:               operator.Budget,
+		CacheLifetime:        operator.Providers[operator.Model.Provider].CacheLifetime,
+		Operator:             operator.Rules,
+		SettingsInRepository: settingsInRepository,
+		Logger:               logger,
+	})
+	artifact, err := reviewer.Review(ctx, request)
 	if err != nil {
-		return fail(exitNotDone, err)
+		return report(err)
 	}
 	var publishers []Publisher
 	if o.report != "" {
 		publishers = append(publishers, herald.New(markdown.New(reportFile{o.report}), operator.Trailer, logger))
 	}
-	publishers = append(publishers, herald.New(publishTo, operator.Trailer, logger))
-	if err := finish(ctx, git, publishers, artifact, p, o, path, stdout); err != nil {
-		return fail(exitNotDone, err)
-	}
-	return exitReviewed
+	ctx = logging.Bind(ctx, logging.Review(artifact.Change)...)
+	return report(record(ctx, artifact, append(publishers, publisher), o, transcriptPath, stdout))
 }
 
 func within(top, file string) (string, error) {
@@ -224,8 +222,30 @@ func openTranscript(operator settings.Settings, head review.Revision, started ti
 	return file, path, nil
 }
 
+const outdatedNotice = "panel: the review is outdated and was not published: the change moved on its surface while it was reviewed"
+
+// The one place a failure becomes what the person running the command sees:
+// its exit status and its line on stderr.
+func exitFor(err error) (int, string) {
+	var failed *surfacev1.CouldNotPublish
+	switch {
+	case err == nil:
+		return exitReviewed, ""
+	// An outdated review is a correct review of a change that has since
+	// moved: publishing nothing is the design, not a failure, and the change
+	// is reviewed again as it now stands.
+	case errors.Is(err, herald.ErrOutdated):
+		return exitReviewed, outdatedNotice
+	case errors.As(err, &misuse{}):
+		return exitMisuse, "panel: " + err.Error()
+	case errors.As(err, &failed) && failed.Published:
+		return exitNotDone, "panel: the review is published, but an action it called for was not taken: " + err.Error()
+	}
+	return exitNotDone, "panel: " + err.Error()
+}
+
 // Asking for help is not a mistake.
-func exitFor(parsing error) int {
+func exitForParsing(parsing error) int {
 	if errors.Is(parsing, flag.ErrHelp) {
 		return exitReviewed
 	}

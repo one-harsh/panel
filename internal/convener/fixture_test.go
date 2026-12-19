@@ -182,7 +182,16 @@ func newConvener(t *testing.T, runner *MockRunner, reader repository.Reader, tok
 }
 
 func newConvenerUnder(t *testing.T, runner *MockRunner, reader repository.Reader, tokenCap int, operator rules.Operator) *Convener {
-	c := New(runner, NewMockGate(t), reader, settings.Model{Name: "some-model", Prices: prices, Effort: "medium"}, settings.Budget{TokenCap: tokenCap}, settings.DefaultCacheLifetime, operator, "", logging.Nop())
+	c := New(Config{
+		Runner:        runner,
+		Gate:          NewMockGate(t),
+		Reader:        reader,
+		Model:         settings.Model{Name: "some-model", Prices: prices, Effort: "medium"},
+		Budget:        settings.Budget{TokenCap: tokenCap},
+		CacheLifetime: settings.DefaultCacheLifetime,
+		Operator:      operator,
+		Logger:        logging.Nop(),
+	})
 	c.now = func() time.Time { return fixed }
 	return c
 }

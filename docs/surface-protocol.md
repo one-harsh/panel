@@ -157,8 +157,6 @@ What an adapter must get right:
 
 ## Configuring an adapter
 
-The `surfaces` setting and `--surface` flag below, and the terminal adapter's move onto this protocol, arrive with the protocol's implementation in Panel; this section describes them as designed.
-
 Only the operator's settings name an adapter. A repository never can: choosing which program runs, with a credential in reach, is the operator's alone. So the settings belong where only the operator writes, since whoever writes them chooses what runs.
 
 ```yaml

@@ -94,8 +94,16 @@ func runCase(t *testing.T, provider inference.Provider, operator settings.Settin
 	require.NoError(t, err)
 
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	reviewer := convener.New(persona.NewRunner(provider, transcript, logging.Nop()), gate.Gate{}, reader,
-		operator.Model, operator.Budget, operator.Providers[operator.Model.Provider].CacheLifetime, operator.Rules, "", logging.Nop())
+	reviewer := convener.New(convener.Config{
+		Runner:        persona.NewRunner(provider, transcript, logging.Nop()),
+		Gate:          gate.Gate{},
+		Reader:        reader,
+		Model:         operator.Model,
+		Budget:        operator.Budget,
+		CacheLifetime: operator.Providers[operator.Model.Provider].CacheLifetime,
+		Operator:      operator.Rules,
+		Logger:        logging.Nop(),
+	})
 	began := time.Now()
 	artifact, err := reviewer.Review(t.Context(), convener.Request{
 		Change:       review.Change{Repository: name, Standing: standing, Description: expect.Description},
