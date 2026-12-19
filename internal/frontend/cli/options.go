@@ -41,6 +41,9 @@ func parseReview(args []string, stderr io.Writer) (options, error) {
 	flags.StringVar(&o.artifact, "artifact", "", "a file to write the review's artifact to, as JSON")
 	flags.StringVar(&o.report, "report", "", "a file to write the review to, as Markdown")
 	flags.Func("surface", "the surface adapter, named in the operator's settings, to read the change from and publish to", func(name string) error {
+		if name == "" {
+			return errors.New("names a surface from the operator's settings")
+		}
 		o.surface = settings.SurfaceName(name)
 		return nil
 	})

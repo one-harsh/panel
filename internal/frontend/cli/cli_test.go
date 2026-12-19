@@ -23,6 +23,7 @@ func TestRun_TheVersionOrAMistakenCommand(t *testing.T) {
 		"an unknown command":     {[]string{"approve"}, exitMisuse, "", "panel: \"approve\" is not a command; try panel review\n"},
 		"an unknown flag":        {[]string{"--colour"}, exitMisuse, "", "flag provided but not defined: -colour"},
 		"an unknown review flag": {[]string{"review", "--colour"}, exitMisuse, "", "flag provided but not defined: -colour"},
+		"an empty surface":       {[]string{"review", "--surface="}, exitMisuse, "", `invalid value "" for flag -surface: names a surface from the operator's settings`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
