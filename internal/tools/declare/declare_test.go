@@ -35,11 +35,56 @@ func finding(citations string) string {
 
 func TestToolset_EveryToolDeclaresAndTakesAJSONObject(t *testing.T) {
 	s := newToolset()
-	for _, tool := range []tools.Tool{s.RecordFinding(review.LensCorrectness, "p1"), s.Finish()} {
+	for _, tool := range []tools.Tool{s.RecordFinding(review.LensCorrectness, "p1"), s.WithdrawFinding(), s.Finish()} {
 		assert.Equal(t, tools.KindDeclare, tool.Kind, tool.Definition.Name)
 		var schema map[string]any
 		require.NoError(t, json.Unmarshal(tool.Definition.InputSchema, &schema), tool.Definition.Name)
 		assert.Equal(t, "object", schema["type"], tool.Definition.Name)
+	}
+}
+
+// A persona takes back its own finding rather than recording another to
+// correct it, and an id is never given twice.
+func TestWithdrawFinding_TakesBackOnlyARecordedFinding(t *testing.T) {
+	cited := `[{"path":"a.go","start_line":3,"end_line":4}]`
+	for name, tc := range map[string]struct {
+		id, reason string
+		finished   bool
+		refusal    string
+		left       []review.FindingID
+	}{
+		"its own finding":       {id: "p1-correctness-1", reason: "the caller checks first", left: []review.FindingID{"p1-correctness-2", "p1-correctness-3"}},
+		"no such finding":       {id: "p1-correctness-9", reason: "r", refusal: `none of your findings is recorded as "p1-correctness-9"`, left: []review.FindingID{"p1-correctness-1", "p1-correctness-2"}},
+		"no reason":             {id: "p1-correctness-1", reason: " ", refusal: "say why the finding is wrong", left: []review.FindingID{"p1-correctness-1", "p1-correctness-2"}},
+		"after it has finished": {id: "p1-correctness-1", reason: "r", finished: true, refusal: errFinished.Error(), left: []review.FindingID{"p1-correctness-1", "p1-correctness-2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolset()
+			record := s.RecordFinding(review.LensCorrectness, "p1")
+			for range 2 {
+				_, err := run(t, record, finding(cited))
+				require.NoError(t, err)
+			}
+			if tc.finished {
+				_, err := run(t, s.Finish(), `{}`)
+				require.NoError(t, err)
+			}
+
+			_, err := run(t, s.WithdrawFinding(), `{"id":"`+tc.id+`","reason":"`+tc.reason+`"}`)
+			if tc.refusal != "" {
+				assert.EqualError(t, err, tc.refusal)
+			} else {
+				require.NoError(t, err)
+				_, err = run(t, record, finding(cited))
+				require.NoError(t, err)
+			}
+
+			var ids []review.FindingID
+			for _, f := range s.Declared(t.Context()).Findings {
+				ids = append(ids, f.ID)
+			}
+			assert.Equal(t, tc.left, ids)
+		})
 	}
 }
 

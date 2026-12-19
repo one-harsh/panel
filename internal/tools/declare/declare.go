@@ -40,6 +40,9 @@ type Toolset struct {
 
 	mu       sync.Mutex
 	declared Declared
+	// Counts every finding ever recorded, so an id is never given twice once
+	// one is withdrawn.
+	recorded int
 }
 
 func New(reads *tools.Reads, change review.Change, logger *logging.Logger) *Toolset {
@@ -162,7 +165,8 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				return "", fmt.Errorf("not recorded: you have not read %s. Read them, then record the finding again", describe(unread))
 			}
 
-			id := review.FindingID(fmt.Sprintf("%s-%s-%d", partition, lens, len(s.declared.Findings)+1))
+			s.recorded++
+			id := review.FindingID(fmt.Sprintf("%s-%s-%d", partition, lens, s.recorded))
 			for i := range args.Citations {
 				args.Citations[i].Path = tools.CleanPath(args.Citations[i].Path)
 				// A citation on the head leaves its side out, so each has one
@@ -179,6 +183,46 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				Citations: args.Citations, Quotes: args.Quotes,
 			})
 			return "Recorded as " + string(id) + ".", nil
+		},
+	}
+}
+
+// A persona that finds its own finding wrong takes it back here, rather than
+// recording another to correct it that would stand beside it.
+func (s *Toolset) WithdrawFinding() tools.Tool {
+	return tools.Tool{
+		Kind: tools.KindDeclare,
+		Definition: inference.Tool{
+			Name:        "withdraw_finding",
+			Description: "Withdraw a finding you recorded that you now find wrong, saying why. It leaves the review.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+				`"id":{"type":"string","description":"The id record_finding answered with."},` +
+				`"reason":{"type":"string","description":"Why the finding is wrong, in a sentence."}},` +
+				`"required":["id","reason"],"additionalProperties":false}`),
+		},
+		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
+			var args struct {
+				ID     review.FindingID `json:"id"`
+				Reason string           `json:"reason"`
+			}
+			if err := tools.Decode(input, &args); err != nil {
+				return "", fmt.Errorf("the input is not what withdraw_finding takes: %w", err)
+			}
+			if strings.TrimSpace(args.Reason) == "" {
+				return "", errors.New("say why the finding is wrong")
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.declared.Finished {
+				return "", errFinished
+			}
+			at := slices.IndexFunc(s.declared.Findings, func(f review.Finding) bool { return f.ID == args.ID })
+			if at < 0 {
+				return "", fmt.Errorf("none of your findings is recorded as %q", args.ID)
+			}
+			s.declared.Findings = slices.Delete(s.declared.Findings, at, at+1)
+			s.logger.WithContext(ctx).Info("finding withdrawn by its persona", logging.Finding(args.ID))
+			return "Withdrawn " + string(args.ID) + ".", nil
 		},
 	}
 }
