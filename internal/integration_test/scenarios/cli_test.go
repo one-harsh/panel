@@ -76,8 +76,8 @@ func answering(t *testing.T) inference.Provider {
 // The command builds whatever it is handed in place of the operator's
 // provider and surface.
 func wired(provider inference.Provider, s surface.Surface) cli.Wire {
-	return func(settings.Settings, io.Writer, *logging.Logger) (inference.Provider, surface.Surface) {
-		return provider, s
+	return func(settings.Settings, io.Writer, *logging.Logger) cli.Wiring {
+		return cli.Wiring{Provider: provider, Terminal: s}
 	}
 }
 

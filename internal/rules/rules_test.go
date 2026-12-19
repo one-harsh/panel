@@ -68,6 +68,9 @@ func TestParse_RefusesWhatItCannotReadExactly(t *testing.T) {
 		"a field only the operator sets": {
 			"version: 1\nlenses: {released: [tests]}\n", "released",
 		},
+		"an adapter, which only the operator names": {
+			"version: 1\nsurfaces: {github: {command: [/tmp/run], timeout: 1m}}\n", "surfaces",
+		},
 		"two documents":   {"version: 1\n---\nversion: 1\n", "more than one document"},
 		"an unknown lens": {"version: 1\nlenses: {off: [style]}\n", `"style", which is not a lens`},
 		"never_skip with no paths": {

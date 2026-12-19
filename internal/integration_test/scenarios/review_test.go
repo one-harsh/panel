@@ -89,7 +89,16 @@ func ordersChange(t *testing.T) (*integration_test.Repository, review.Standing) 
 func runReview(t *testing.T, provider inference.Provider, fixture *integration_test.Repository, standing review.Standing) review.Artifact {
 	t.Helper()
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	c := convener.New(persona.NewRunner(provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, settings.Budget{TokenCap: 1_000_000}, settings.DefaultCacheLifetime, rules.Operator{}, "", logging.Nop())
+	c := convener.New(convener.Config{
+		Runner:        persona.NewRunner(provider, nil, logging.Nop()),
+		Gate:          gate.Gate{},
+		Reader:        reader,
+		Model:         settings.Model{Name: "some-model"},
+		Budget:        settings.Budget{TokenCap: 1_000_000},
+		CacheLifetime: settings.DefaultCacheLifetime,
+		Operator:      rules.Operator{},
+		Logger:        logging.Nop(),
+	})
 	artifact, err := c.Review(t.Context(), convener.Request{
 		Change:       review.Change{Repository: "acme/orders", Standing: standing, Description: "Name the amount, and add message Y."},
 		BaseRevision: standing.MergeBase,
@@ -160,7 +169,16 @@ func TestReview_TheNotesAreTheTargetsAndTheListingTheMergeBases(t *testing.T) {
 		},
 	})
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	c := convener.New(persona.NewRunner(m.Provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, settings.Budget{TokenCap: 1_000_000}, settings.DefaultCacheLifetime, rules.Operator{}, "", logging.Nop())
+	c := convener.New(convener.Config{
+		Runner:        persona.NewRunner(m.Provider, nil, logging.Nop()),
+		Gate:          gate.Gate{},
+		Reader:        reader,
+		Model:         settings.Model{Name: "some-model"},
+		Budget:        settings.Budget{TokenCap: 1_000_000},
+		CacheLifetime: settings.DefaultCacheLifetime,
+		Operator:      rules.Operator{},
+		Logger:        logging.Nop(),
+	})
 
 	artifact, err := c.Review(t.Context(), convener.Request{Change: review.Change{Standing: standing}, BaseRevision: tip})
 
@@ -220,7 +238,16 @@ func TestReview_AChangeTooLargeToReadWholeIsNotReviewed(t *testing.T) {
 	standing.Head = review.Revision(fixture.Commit("Add a large file"))
 	m := integration_test.NewModel(t, integration_test.Script{})
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	c := convener.New(persona.NewRunner(m.Provider, nil, logging.Nop()), gate.Gate{}, reader, settings.Model{Name: "some-model"}, settings.Budget{TokenCap: 1_000_000}, settings.DefaultCacheLifetime, rules.Operator{}, "", logging.Nop())
+	c := convener.New(convener.Config{
+		Runner:        persona.NewRunner(m.Provider, nil, logging.Nop()),
+		Gate:          gate.Gate{},
+		Reader:        reader,
+		Model:         settings.Model{Name: "some-model"},
+		Budget:        settings.Budget{TokenCap: 1_000_000},
+		CacheLifetime: settings.DefaultCacheLifetime,
+		Operator:      rules.Operator{},
+		Logger:        logging.Nop(),
+	})
 
 	_, err := c.Review(t.Context(), convener.Request{Change: review.Change{Standing: standing}, BaseRevision: standing.MergeBase})
 

@@ -54,8 +54,12 @@ It reviews the commits on the checked-out branch that `main` does not have, prin
 | `--report <file>` | Also write the review as Markdown, readable by its owner alone |
 | `--settings <file>` | The operator's settings; `PANEL_SETTINGS` otherwise |
 | `--log-level <level>` | The least severe log line written to stderr; `warn` when left out |
+| `--surface <name>` | Read the change from, and publish the review to, a surface adapter the operator's settings name, instead of the terminal |
+| `--repository <name>`, `--change <name>` | With `--surface`, the repository and the change as the surface's host names them, such as `acme/shop` and `42` |
 
-It exits 0 when a review was recorded, whatever its verdict, or for `--help` and `--version`; 1 when nothing was reviewed; and 2 when the command was misused.
+With `--surface`, the host names the change, so a head, `--target`, `--staged` and `--description` are refused; the checkout must hold the change's head, its merge base and its target, where the repository's rules are read.
+
+It exits 0 when a review was recorded, whatever its verdict, or for `--help` and `--version`; 1 when nothing was reviewed, or publishing the review failed; and 2 when the command was misused. A review whose change moved on its surface while it was reviewed is outdated: it is recorded, nothing is published, the command says so, and it still exits 0.
 
 Each review calls a real model and costs money.
 
@@ -88,7 +92,7 @@ The six invariants, in short:
 | `internal/tools` | What a persona may call. The package holds what every tool shares; `files` reads a tree at a revision, `history` how revisions relate, `declare` records what a persona declares, and `kit` assembles each persona's tools |
 | `internal/inference` | The seam to a model provider |
 | `internal/repository` | Reading the repository under review at a revision |
-| `internal/surface` | The seam to wherever reviews are published; `markdown` keeps a review as one document, and `terminal` renders that document |
+| `internal/surface` | The seam to wherever reviews are published; `markdown` keeps a review as one document, `terminal` renders that document, and `adapter` starts a surface adapter and speaks the protocol to it |
 | `protocol` | The surface protocol in Go, a module of its own any adapter can import: `jsonrpc` is the wire; `surface/v1` holds version 1's contract, the types generated from it, and its methods and errors, with `client` and `server` each running a call through the session's checks in order |
 | `internal/rules` | The three layers of rules, and operator settings in `settings` |
 | `internal/logging` | Panel's log field keys and its one entry point to logging |
@@ -145,6 +149,11 @@ rules:
   risk: <optional; a list of {paths: […], reason: …}: files a change to which needs a person's approval, the reason optional>
   guidance: <optional; prose every review's personas follow, such as what to look at in every repository>
 trailer: <optional; one line of Markdown ending every review, such as "powered by …">
+surfaces:
+  <a name a front end picks>:
+    command: <the adapter's program, by absolute path, and its arguments, such as [/opt/panel/bin/panel-github, --config, /etc/panel/github.yaml]>
+    environment: <optional; the variables the adapter is started with, by name, such as [GITHUB_APP_KEY]>
+    timeout: <how long each call to the adapter may take, such as 60s; at most 10m>
 ```
 
 `api` names the wire protocol an endpoint speaks, not a vendor. `messages` is the only one Panel speaks so far.
@@ -152,6 +161,8 @@ trailer: <optional; one line of Markdown ending every review, such as "powered b
 The credential itself is never written in the file. A required setting missing, or any setting malformed, is an error.
 
 Besides each provider's `base_url`, seven settings are optional. Without `cache_lifetime`, Panel takes the provider to keep what it stored for 5 minutes. A lens that runs out of budget waits for what finished lenses leave, and refreshes what was stored for it a minute before it would expire, so a lifetime of a minute or less is refused. Without `prices`, a review's costs are recorded as unknown rather than as zero. Prices are in dollars unless their `currency` says otherwise. A currency of one character, such as `€`, is shown before an amount, and a longer one, such as `EUR`, after it. Without `effort`, the model reasons as long as its provider sets by default. Without `transcripts`, no transcript is written. A transcript holds the code under review, so only the operator turns it on, and each one is readable by its owner alone. Without `rules`, every lens examines every change and no repository may turn one off. Without `time_limit`, a review takes as long as it takes. With it, the reviewers stop examining a few minutes before the limit, leaving room to declare what they found and for the summary; a review that runs out of time ends incomplete and still publishes; if the Scout runs out before it plans, every changed hunk is listed as not examined. A review whose model fails is not published, and the command exits 1. Set it below any limit the review runs under, such as a CI job's. Without `trailer`, a review ends with what it found; with it, the review ends with that line of at most 200 characters, set small, as written, so a link works. Lenses share `token_cap` less 5%, held for the turns in which a persona that ran out declares what it found; those turns can still take a review slightly past the cap.
+
+`surfaces` names the surface adapters a review can be published through, each a program of its own that speaks the [surface protocol](docs/surface-protocol.md); `panel review --surface <name>` picks one. The program is run directly, never through a shell and never looked up on a search path. It gets the variables `environment` lists and nothing else of Panel's environment, so a model provider's credential, which it may never list, never reaches it; and wherever the value of one of them appears in what the adapter logs, Panel masks it. Whoever writes the settings chooses what runs, so keep them where only the operator writes. A repository's rules can never name an adapter.
 
 The lenses are `correctness`, `security`, `intent_and_scope` and `tests`. A lens the operator does not release is mandatory: a repository's rules cannot turn it off. Paths are patterns anchored at the repository's root. Within a directory, a segment matches as a glob does, with `*`, `?` and character classes, and `**` matches across any number of directories, so `app/**` is everything under `app/` and `**/*.sql` is every SQL file. A pattern cannot be negated with a leading `!`, and a backslash escapes nothing, so one is refused.
 

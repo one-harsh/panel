@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -93,13 +95,35 @@ type Transcripts struct {
 	Directory string `yaml:"directory"`
 }
 
+type SurfaceName string
+
+func (n SurfaceName) valid() bool {
+	return surfaceName.MatchString(string(n))
+}
+
+// Whoever writes the settings chooses which program runs with a credential in
+// reach, so an adapter is named here and never by a repository.
+type Surface struct {
+	// Run directly, never through a shell, and never looked up on a search
+	// path, which would come from Panel's environment.
+	Command []string `yaml:"command"`
+	// The adapter gets these variables and nothing else of Panel's
+	// environment, so the model's credential never reaches it.
+	Environment []string      `yaml:"environment"`
+	Timeout     time.Duration `yaml:"timeout"`
+}
+
+// TODO: the longest a call to an adapter may take is a first guess.
+const maxSurfaceTimeout = 10 * time.Minute
+
 type Settings struct {
-	Providers   map[string]Provider `yaml:"providers"`
-	Model       Model               `yaml:"model"`
-	Budget      Budget              `yaml:"budget"`
-	Transcripts *Transcripts        `yaml:"transcripts"`
-	Rules       rules.Operator      `yaml:"rules"`
-	Trailer     string              `yaml:"trailer"`
+	Providers   map[string]Provider     `yaml:"providers"`
+	Model       Model                   `yaml:"model"`
+	Budget      Budget                  `yaml:"budget"`
+	Transcripts *Transcripts            `yaml:"transcripts"`
+	Rules       rules.Operator          `yaml:"rules"`
+	Trailer     string                  `yaml:"trailer"`
+	Surfaces    map[SurfaceName]Surface `yaml:"surfaces"`
 }
 
 const maxTrailerRunes = 200
@@ -207,6 +231,48 @@ func check(loaded Settings) error {
 	}
 	if err := loaded.Rules.Check(); err != nil {
 		return fmt.Errorf("rules.%w", err)
+	}
+	credentials := map[string]bool{}
+	for _, provider := range loaded.Providers {
+		credentials[provider.CredentialEnv] = true
+	}
+	for name, surface := range loaded.Surfaces {
+		if !name.valid() {
+			return fmt.Errorf("surfaces: %q is not a name a front end can pick; use letters, digits, '.', '_' and '-'", name)
+		}
+		if err := checkSurface(surface, credentials); err != nil {
+			return fmt.Errorf("surfaces.%s.%w", name, err)
+		}
+	}
+	return nil
+}
+
+var (
+	surfaceName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
+
+func checkSurface(surface Surface, credentials map[string]bool) error {
+	if len(surface.Command) == 0 || surface.Command[0] == "" {
+		return errors.New("command is required: the adapter's program, by absolute path, and its arguments")
+	}
+	if !filepath.IsAbs(surface.Command[0]) {
+		return fmt.Errorf("command starts with %q, which is not an absolute path: the program is run directly and never looked up", surface.Command[0])
+	}
+	seen := map[string]bool{}
+	for _, name := range surface.Environment {
+		switch {
+		case !variableName.MatchString(name):
+			return fmt.Errorf("environment lists %q, which is not a variable's name", name)
+		case seen[name]:
+			return fmt.Errorf("environment lists %s twice", name)
+		case credentials[name]:
+			return fmt.Errorf("environment lists %s, which holds a model provider's credential; an adapter never gets it", name)
+		}
+		seen[name] = true
+	}
+	if surface.Timeout <= 0 || surface.Timeout > maxSurfaceTimeout {
+		return fmt.Errorf("timeout is required, longer than zero and at most %s: it bounds each call to the adapter", maxSurfaceTimeout)
 	}
 	return nil
 }

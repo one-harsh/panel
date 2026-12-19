@@ -1,0 +1,280 @@
+package scenarios
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/frontend/cli"
+	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/integration_test"
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules/settings"
+	"github.com/one-harsh/panel/internal/surface"
+	"github.com/one-harsh/panel/internal/surface/adapter"
+	"github.com/one-harsh/panel/protocol/jsonrpc"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+	"github.com/one-harsh/panel/protocol/surface/v1/client"
+)
+
+const hostCredential = "ghs_scenario-credential"
+
+// A code host's adapter behind the surface seam's mockery mock: each method
+// answered as the scenario scripts it, raw, as an adapter would write it.
+type host struct {
+	conn   *adapter.MockConn
+	mu     sync.Mutex
+	calls  []string
+	params map[string][]map[string]any
+}
+
+type answer func(attempt int) (string, error)
+
+func result(raw string) answer { return func(int) (string, error) { return raw, nil } }
+
+func hostAnswering(t *testing.T, answers map[string]answer) *host {
+	t.Helper()
+	h := &host{conn: adapter.NewMockConn(t), params: map[string][]map[string]any{}}
+	h.conn.EXPECT().RoundTrip(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, call *jsonrpc.Call) (json.RawMessage, error) {
+		var params map[string]any
+		require.NoError(t, json.Unmarshal(call.Params, &params))
+		h.mu.Lock()
+		h.calls = append(h.calls, call.Method)
+		h.params[call.Method] = append(h.params[call.Method], params)
+		attempt := len(h.params[call.Method])
+		h.mu.Unlock()
+		respond, ok := answers[call.Method]
+		if !ok {
+			t.Errorf("the adapter was asked %s, which the scenario does not expect", call.Method)
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: call.Method}
+		}
+		raw, err := respond(attempt)
+		if err != nil {
+			return nil, err
+		}
+		return json.RawMessage(raw), nil
+	}).Maybe()
+	h.conn.EXPECT().Close(mock.Anything).Return(nil).Once()
+	return h
+}
+
+func (h *host) asked() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.calls...)
+}
+
+func (h *host) sent(method string) []map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.params[method]
+}
+
+// The command wired to the scenario's model and adapter; the built-in
+// terminal is a mock no call is expected of, so publishing to it fails.
+func wiredToHost(t *testing.T, provider inference.Provider, h *host) cli.Wire {
+	return func(settings.Settings, io.Writer, *logging.Logger) cli.Wiring {
+		return cli.Wiring{
+			Provider: provider,
+			Terminal: surface.NewMockSurface(t),
+			Adapter: func(_ context.Context, configured settings.Surface, logger *logging.Logger) (*client.Client, error) {
+				assert.Equal(t, []string{"/opt/panel/bin/panel-github", "--config", "/etc/panel/github.yaml"}, configured.Command)
+				return adapter.Connect(h.conn, configured, logger)
+			},
+		}
+	}
+}
+
+func onTheHost(t *testing.T) (*integration_test.Repository, string, string) {
+	t.Helper()
+	fixture := featureBranch(t)
+	settingsPath, _ := operatorSettingsWith(t, "trailer: powered by Panel\nsurfaces:\n  github:\n"+
+		"    command: [/opt/panel/bin/panel-github, --config, /etc/panel/github.yaml]\n"+
+		"    environment: [PANEL_SCENARIO_GITHUB_KEY]\n    timeout: 30s\n")
+	t.Setenv("PANEL_SCENARIO_GITHUB_KEY", hostCredential)
+	t.Chdir(fixture.Dir)
+	change := `{"repository":"acme/shop","head":"` + fixture.Git("rev-parse", "feature") + `","target":"main","merge_base":"` + fixture.Git("rev-parse", "main") + `"}`
+	return fixture, settingsPath, change
+}
+
+func reviewOnHost(t *testing.T, settingsPath string, provider inference.Provider, h *host, more ...string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	args := append([]string{"review", "--settings", settingsPath, "--surface", "github", "--repository", "acme/shop", "--change", "42"}, more...)
+	code := cli.RunWith("v1", args, &stdout, &stderr, wiredToHost(t, provider, h))
+	return code, stdout.String(), stderr.String()
+}
+
+func readChange(change string) answer {
+	return result(`{"change":` + change + `,"description":"Name the amount\n\nSo the total reads plainly.","issues":[{"reference":"#12","title":"Totals","body":"Totals must read plainly."}]}`)
+}
+
+func stands(change string) answer { return result(`{"stands":true,"now":` + change + `}`) }
+
+const declaringEverything = `{"version":"1.0","capabilities":{"reads":{"issues":true},"threads":{"lines":true,"files":true,"replies":true,"resolving":true},` +
+	`"actions":{"approve":true,"request_changes":true,"check":true}}}`
+
+func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(t *testing.T) {
+	for name, declared := range map[string]string{
+		"an adapter declaring every action":  declaringEverything,
+		"an adapter declaring no capability": `{"version":"1.0","capabilities":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture, settingsPath, change := onTheHost(t)
+			h := hostAnswering(t, map[string]answer{
+				surfacev1.MethodInitialize:  result(declared),
+				surfacev1.MethodReadChange:  readChange(change),
+				surfacev1.MethodStillStands: stands(change),
+				surfacev1.MethodPublish:     result(`{"threads":[{"finding":"p1-correctness-1","thread":"PRRT_1"}]}`),
+			})
+			artifactPath := filepath.Join(t.TempDir(), "review.json")
+
+			code, stdout, stderr := reviewOnHost(t, settingsPath, answering(t), h, "--artifact", artifactPath)
+
+			require.Equal(t, 0, code, stderr)
+			assert.True(t, strings.HasPrefix(stdout, "\nTranscript: "), "nothing of the review goes to the terminal when it goes to a surface: %q", stdout)
+			assert.Equal(t, []string{"initialize", "read_change", "still_stands", "publish"}, h.asked())
+			assert.Equal(t, map[string]any{"versions": []any{"1.0"}, "repository": "acme/shop", "change": "42"}, h.sent("initialize")[0])
+
+			var artifact review.Artifact
+			require.NoError(t, json.Unmarshal([]byte(read(t, filepath.Dir(artifactPath), "review.json")), &artifact))
+			assert.Equal(t, "acme/shop", artifact.Change.Repository)
+			assert.Equal(t, fixture.Git("rev-parse", "feature"), string(artifact.Change.Standing.Head))
+			assert.Equal(t, "Name the amount\n\nSo the total reads plainly.", artifact.Change.Description, "the description is the host's")
+			if declared == declaringEverything {
+				assert.Equal(t, []review.Issue{{Reference: "#12", Title: "Totals", Body: "Totals must read plainly."}}, artifact.Change.Issues)
+			} else {
+				assert.Empty(t, artifact.Change.Issues, "issues not offered are never read")
+			}
+			assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
+
+			publish := h.sent("publish")[0]
+			assert.Equal(t, map[string]any{"request_changes": "leave", "approve": false, "check": "none"}, publish["actions"],
+				"a repository the operator has not configured is a guest, where nothing is acted on")
+			assert.Equal(t, h.sent("still_stands")[0]["change"], publish["change"])
+			assert.Len(t, publish["key"], 64)
+			published := publish["review"].(map[string]any)
+			assert.Equal(t, map[string]any{"outcome": "blocked", "holds": []any{"blocked", "needs_a_person"}}, published["verdict"])
+			assert.Equal(t, "One unrounded amount.", published["summary"], "the summary as the Synthesizer wrote it, never rendered")
+			assert.Equal(t, "powered by Panel", published["trailer"])
+			findings := published["findings"].([]any)
+			require.Len(t, findings, len(artifact.Findings), "every finding crosses")
+			first := findings[0].(map[string]any)
+			assert.Equal(t, string(artifact.Findings[0].ID), first["id"])
+			assert.NotEmpty(t, first["citations"])
+			assert.Len(t, first["merged_from"], 2)
+			assert.Len(t, published["excluded"], len(artifact.Plan.Excluded))
+			assert.Len(t, published["risks"], len(artifact.Risks))
+		})
+	}
+}
+
+func TestSurface_AnIncoherentDeclarationIsRefusedAtInitializeAndNothingIsReviewed(t *testing.T) {
+	_, settingsPath, _ := onTheHost(t)
+	h := hostAnswering(t, map[string]answer{
+		surfacev1.MethodInitialize: result(`{"version":"1.0","capabilities":{"threads":{"replies":true,"resolving":true}}}`),
+	})
+
+	code, _, stderr := reviewOnHost(t, settingsPath, inference.NewMockProvider(t), h)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "surface adapter: initialize: initialize's result breaks the protocol")
+	assert.Contains(t, stderr, "/capabilities/threads", "the refusal names what is incoherent")
+	assert.Equal(t, []string{"initialize"}, h.asked(), "an adapter refused is asked nothing more, and closed")
+}
+
+func TestSurface_NothingIsPublishedForAChangeThatNoLongerStands(t *testing.T) {
+	notStanding := func(change string) answer { return result(`{"stands":false,"now":` + change + `}`) }
+	retargeted := func(change string) answer {
+		return result(`{"stands":true,"now":` + strings.Replace(change, `"target":"main"`, `"target":"release"`, 1) + `}`)
+	}
+	unreadable := func(string) answer {
+		return func(int) (string, error) {
+			return "", &jsonrpc.Error{Code: surfacev1.CodeNotPermitted, Message: "token " + hostCredential + " cannot read pulls"}
+		}
+	}
+	const outdated = "panel: the review is outdated and was not published: the change moved on its surface while it was reviewed\n"
+	for name, tc := range map[string]struct {
+		standing func(change string) answer
+		code     int
+		want     string
+	}{
+		"the host says it does not stand": {notStanding, 0, outdated},
+		"the change was retargeted":       {retargeted, 0, outdated},
+		"the host could not say": {unreadable, 1,
+			"whether the change still stands could not be read: surface adapter: still_stands: not permitted: token [masked] cannot read pulls"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, settingsPath, change := onTheHost(t)
+			h := hostAnswering(t, map[string]answer{
+				surfacev1.MethodInitialize:  result(declaringEverything),
+				surfacev1.MethodReadChange:  readChange(change),
+				surfacev1.MethodStillStands: tc.standing(change),
+			})
+			artifactPath := filepath.Join(t.TempDir(), "review.json")
+
+			code, _, stderr := reviewOnHost(t, settingsPath, answering(t), h, "--artifact", artifactPath)
+
+			assert.Equal(t, tc.code, code, "an outdated review is no failure; a failed read is")
+			assert.Contains(t, stderr, tc.want)
+			assert.NotContains(t, stderr, hostCredential)
+			assert.NotContains(t, h.asked(), "publish")
+			_, err := os.Stat(artifactPath)
+			assert.NoError(t, err, "the review is recorded, though not published")
+		})
+	}
+}
+
+func TestSurface_APublicationThatFailsIsRetriedOnlyAsTheProtocolAllows(t *testing.T) {
+	couldNotPublish := func(published, retryable bool) error {
+		data, _ := json.Marshal(map[string]bool{"published": published, "retryable": retryable})
+		return &jsonrpc.Error{Code: surfacev1.CodeCouldNotPublish, Message: "the host failed", Data: data}
+	}
+	for name, tc := range map[string]struct {
+		first     error
+		code      int
+		publishes int
+		want      string
+	}{
+		"nothing visible, and trying again may help": {couldNotPublish(false, true), 0, 2, ""},
+		"nothing visible, and trying again will not": {couldNotPublish(false, false), 1, 1, "could not publish: the host failed"},
+		"visible, and only an action failed":         {couldNotPublish(true, true), 1, 1, "the review is published, but an action it called for was not taken"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, settingsPath, change := onTheHost(t)
+			h := hostAnswering(t, map[string]answer{
+				surfacev1.MethodInitialize:  result(declaringEverything),
+				surfacev1.MethodReadChange:  readChange(change),
+				surfacev1.MethodStillStands: stands(change),
+				surfacev1.MethodPublish: func(attempt int) (string, error) {
+					if attempt == 1 {
+						return "", tc.first
+					}
+					return `{"threads":[]}`, nil
+				},
+			})
+
+			code, _, stderr := reviewOnHost(t, settingsPath, answering(t), h)
+
+			assert.Equal(t, tc.code, code, stderr)
+			if tc.want != "" {
+				assert.Contains(t, stderr, tc.want)
+			}
+			publishes := h.sent("publish")
+			require.Len(t, publishes, tc.publishes)
+			assert.Len(t, h.sent("still_stands"), tc.publishes, "the change is asked after just before each attempt")
+			assert.Equal(t, publishes[0]["key"], publishes[len(publishes)-1]["key"], "a retry carries the same key")
+		})
+	}
+}

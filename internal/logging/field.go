@@ -32,6 +32,13 @@ const (
 	KeyClaims           = "claims"
 	KeyGrantedTokens    = "granted_tokens"
 	KeyOvershootTokens  = "overshoot_tokens"
+	KeySurface          = "surface"
+	KeyMethod           = "method"
+	KeyRequest          = "request"
+	KeyAttempt          = "attempt"
+	KeyLine             = "line"
+	KeyBytes            = "bytes"
+	KeyVariable         = "variable"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -112,6 +119,34 @@ func Problems(count int) Field {
 
 func Claims(count int) Field {
 	return contextlogging.IntField(KeyClaims, count)
+}
+
+func Surface(name string) Field {
+	return contextlogging.StringField(KeySurface, name)
+}
+
+// A protocol call is known by its method and the id it carries on the wire.
+func Call(method, request string) []Field {
+	return []Field{
+		contextlogging.StringField(KeyMethod, method),
+		contextlogging.StringField(KeyRequest, request),
+	}
+}
+
+func Attempt(number int) Field {
+	return contextlogging.IntField(KeyAttempt, number)
+}
+
+func Line(text string) Field {
+	return contextlogging.StringField(KeyLine, text)
+}
+
+func Bytes(count int) Field {
+	return contextlogging.IntField(KeyBytes, count)
+}
+
+func Variable(name string) Field {
+	return contextlogging.StringField(KeyVariable, name)
 }
 
 func Error(err error) Field {

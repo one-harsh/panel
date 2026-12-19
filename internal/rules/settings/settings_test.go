@@ -39,6 +39,11 @@ rules:
     - {paths: ["billing/**"], lenses: [correctness]}
   guidance: Flag any new dependency.
 trailer: powered by [GraphN](https://graphn.ai)
+surfaces:
+  github:
+    command: [/opt/panel/bin/panel-github, --config, /etc/panel/github.yaml]
+    environment: [GITHUB_APP_KEY, HTTPS_PROXY]
+    timeout: 60s
 `
 
 const (
@@ -102,6 +107,11 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 		NeverSkip: []rules.NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{review.LensCorrectness}}},
 		Guidance:  "Flag any new dependency.",
 	}, loaded.Rules)
+	assert.Equal(t, map[SurfaceName]Surface{"github": {
+		Command:     []string{"/opt/panel/bin/panel-github", "--config", "/etc/panel/github.yaml"},
+		Environment: []string{"GITHUB_APP_KEY", "HTTPS_PROXY"},
+		Timeout:     time.Minute,
+	}}, loaded.Surfaces)
 }
 
 func TestLoad_TheBaseURLIsOptional(t *testing.T) {
@@ -205,6 +215,39 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 			"rules.never_skip[0] names tests, which lenses.off turns off",
 		},
 		"an unknown rule": {oneProvider + itsModel + aBudget + "rules: {cross_check: false}\n", "cross_check"},
+		"a surface with no command": {
+			oneProvider + itsModel + aBudget + "surfaces: {github: {timeout: 1m}}\n", "surfaces.github.command is required",
+		},
+		"a surface whose program would be looked up": {
+			oneProvider + itsModel + aBudget + "surfaces: {github: {command: [panel-github], timeout: 1m}}\n",
+			`surfaces.github.command starts with "panel-github", which is not an absolute path`,
+		},
+		"a surface run through a relative path": {
+			oneProvider + itsModel + aBudget + "surfaces: {github: {command: [./bin/panel-github], timeout: 1m}}\n", "not an absolute path",
+		},
+		"a surface with no timeout": {
+			oneProvider + itsModel + aBudget + "surfaces: {github: {command: [/bin/a]}}\n", "surfaces.github.timeout is required",
+		},
+		"a surface timeout past the bound": {
+			oneProvider + itsModel + aBudget + "surfaces: {github: {command: [/bin/a], timeout: 11m}}\n", "at most 10m0s",
+		},
+		"a surface passed a variable that is no name": {
+			oneProvider + itsModel + aBudget + "surfaces: {github: {command: [/bin/a], timeout: 1m, environment: [\"A=B\"]}}\n",
+			`surfaces.github.environment lists "A=B", which is not a variable's name`,
+		},
+		"a surface passed a variable twice": {
+			oneProvider + itsModel + aBudget + "surfaces: {github: {command: [/bin/a], timeout: 1m, environment: [A, A]}}\n", "lists A twice",
+		},
+		"a surface passed the model's credential": {
+			oneProvider + itsModel + aBudget + "surfaces: {github: {command: [/bin/a], timeout: 1m, environment: [KEY]}}\n",
+			"surfaces.github.environment lists KEY, which holds a model provider's credential",
+		},
+		"a surface no front end could name": {
+			oneProvider + itsModel + aBudget + "surfaces: {\"git hub\": {command: [/bin/a], timeout: 1m}}\n", `"git hub" is not a name a front end can pick`,
+		},
+		"an unknown surface setting": {
+			oneProvider + itsModel + aBudget + "surfaces: {github: {command: [/bin/a], timeout: 1m, shell: true}}\n", "shell",
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
