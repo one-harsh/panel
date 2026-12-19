@@ -121,14 +121,14 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 
 	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), found.Excluded, found.MarkedByChange, defaults, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
-		Persona:         "scout",
-		Model:           model.Name,
-		Effort:          model.Effort,
-		Charter:         charter.Scout(),
-		Opening:         surveyed.Opening(),
-		Task:            surveyed.Assignment(),
-		MaxOutputTokens: 16_000,
-		Budget:          persona.Budget{Tokens: 200_000},
+		Persona:       "scout",
+		Model:         model.Name,
+		Effort:        model.Effort,
+		Charter:       charter.Scout(),
+		Opening:       surveyed.Opening(),
+		Task:          surveyed.Assignment(),
+		OutputCeiling: 16_000,
+		Budget:        persona.Budget{Tokens: 200_000},
 	}, scout.Box)
 	require.NoError(t, err)
 	require.NoError(t, transcript.Close())

@@ -180,19 +180,19 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 	}
 	started := c.now()
 	result, err := c.runner.Run(ctx, persona.Assignment{
-		Persona:         "specialist",
-		Lens:            job.lens,
-		Partition:       job.partition.ID,
-		Model:           c.model.Name,
-		Charter:         charter.Specialists(),
-		Opening:         job.prepared.Opening(),
-		Task:            task,
-		MaxOutputTokens: lensOutputTokens,
-		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: share, Until: until},
-		Answered:        answered,
-		Pool:            seat,
-		KeepAlive:       c.cacheLifetime - settings.KeepAliveMargin,
+		Persona:       "specialist",
+		Lens:          job.lens,
+		Partition:     job.partition.ID,
+		Model:         c.model.Name,
+		Charter:       charter.Specialists(),
+		Opening:       job.prepared.Opening(),
+		Task:          task,
+		OutputCeiling: c.outputCeiling,
+		Effort:        c.model.Effort,
+		Budget:        persona.Budget{Tokens: share, Until: until},
+		Answered:      answered,
+		Pool:          seat,
+		KeepAlive:     c.cacheLifetime - settings.KeepAliveMargin,
 	}, specialist.Box)
 	if err != nil {
 		return lensOutcome{err: fmt.Errorf("convener: %w", err)}

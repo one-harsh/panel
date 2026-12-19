@@ -13,6 +13,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules/settings"
 )
 
 var (
@@ -59,18 +60,18 @@ func TestCompose_ASynthesizerThatDoesNotFinishLeavesTheFindingsUnmerged(t *testi
 	assert.Equal(t, "synthesizer", r.used[0].persona)
 	assert.Equal(t, `<assignment role="synthesizer"/>`, given.Task)
 	assert.Equal(t, persona.Budget{Tokens: 44_000, Until: fixed.Add(time.Minute)}, given.Budget)
-	assert.Equal(t, 9_600, given.MaxOutputTokens)
+	assert.Equal(t, settings.DefaultMaxOutputTokens, given.OutputCeiling)
 }
 
-func TestCompose_TheSynthesizersReplyAndBudgetGrowWithTheFindings(t *testing.T) {
+func TestCompose_TheSynthesizersBudgetGrowsWithTheFindings(t *testing.T) {
 	for name, tc := range map[string]struct {
-		findings, spare, budget, reply int
+		findings, spare, budget int
 	}{
-		"one finding":                       {1, 500_000, 42_000, 8_800},
-		"twenty-one findings":               {21, 500_000, 82_000, 24_800},
-		"more than the ceiling allows":      {40, 500_000, 120_000, synthesizerOutputCeiling},
-		"no more than the Specialists left": {21, 5_000, 45_000, 24_800},
-		"nothing left past what is held":    {21, 0, synthesizerTokens, 24_800},
+		"one finding":                       {1, 500_000, 42_000},
+		"twenty-one findings":               {21, 500_000, 82_000},
+		"forty findings":                    {40, 500_000, 120_000},
+		"no more than the Specialists left": {21, 5_000, 45_000},
+		"nothing left past what is held":    {21, 0, synthesizerTokens},
 	} {
 		t.Run(name, func(t *testing.T) {
 			runner := NewMockRunner(t)
@@ -92,7 +93,6 @@ func TestCompose_TheSynthesizersReplyAndBudgetGrowWithTheFindings(t *testing.T) 
 
 			require.NoError(t, err)
 			assert.Equal(t, persona.Budget{Tokens: tc.budget}, given.Budget)
-			assert.Equal(t, tc.reply, given.MaxOutputTokens)
 		})
 	}
 }

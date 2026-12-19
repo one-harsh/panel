@@ -7,6 +7,9 @@ providers:
     api: messages
     base_url: https://model.graphn.ai
     credential_env: REVIEW_API_KEY
+    # GraphN accepts any output limit without saying what it keeps, so 32,000
+    # holds until a long reply shows its real ceiling.
+    max_output_tokens: 32000
 model:
   # Chosen on the seeded set over the cheaper deepseek-v4.1-flash, which
   # finished slower in practice: it wrote more and was refused more.

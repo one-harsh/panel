@@ -54,9 +54,14 @@ type Provider struct {
 	CredentialEnv string        `yaml:"credential_env"`
 	Credential    Secret        `yaml:"-" json:"-"`
 	CacheLifetime time.Duration `yaml:"cache_lifetime"`
+	// The most one reply may hold, reasoning included.
+	MaxOutputTokens int `yaml:"max_output_tokens"`
 }
 
 const DefaultCacheLifetime = 5 * time.Minute
+
+// What the messages API allows one reply; a second API brings its own.
+const DefaultMaxOutputTokens = 128_000
 
 const KeepAliveMargin = time.Minute
 
@@ -160,9 +165,9 @@ func Load(path string, source Source) (Settings, error) {
 	}
 
 	// A missing or malformed setting fails here, so nothing downstream guards
-	// against a setting that was never given. Two have defaults: a provider's
-	// cache lifetime, as most endpoints keep a store 5 minutes, and the
-	// currency prices are in.
+	// against a setting that was never given. Three have defaults: a
+	// provider's cache lifetime, as most endpoints keep a store 5 minutes, its
+	// output ceiling, the most its API allows, and the currency prices are in.
 	if err := check(loaded); err != nil {
 		return Settings{}, fmt.Errorf("settings %s: %w", path, err)
 	}
@@ -172,8 +177,11 @@ func Load(path string, source Source) (Settings, error) {
 	for name, provider := range loaded.Providers {
 		if provider.CacheLifetime == 0 {
 			provider.CacheLifetime = DefaultCacheLifetime
-			loaded.Providers[name] = provider
 		}
+		if provider.MaxOutputTokens == 0 {
+			provider.MaxOutputTokens = DefaultMaxOutputTokens
+		}
+		loaded.Providers[name] = provider
 	}
 
 	// Only the provider the model runs on has to be reachable: a provider
@@ -290,6 +298,9 @@ func checkProvider(provider Provider) error {
 	}
 	if provider.CacheLifetime != 0 && provider.CacheLifetime <= KeepAliveMargin {
 		return fmt.Errorf("cache_lifetime must be longer than %s: a waiting persona refreshes what was stored for it %s before it expires", KeepAliveMargin, KeepAliveMargin)
+	}
+	if provider.MaxOutputTokens < 0 {
+		return errors.New("max_output_tokens cannot be negative")
 	}
 	if provider.BaseURL != "" {
 		base, err := url.Parse(provider.BaseURL)

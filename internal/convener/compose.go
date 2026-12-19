@@ -36,14 +36,14 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 	synthesizer := kit.NewSynthesizer(findings, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("synthesizer"), logging.Model(c.model.Name)), persona.Assignment{
-		Persona:         "synthesizer",
-		Model:           c.model.Name,
-		Charter:         charter.Synthesizer(),
-		Opening:         synthesized.Opening(),
-		Task:            synthesized.Assignment(),
-		MaxOutputTokens: min(synthesizerOutputTokens+synthesizerOutputPerFinding*len(findings), synthesizerOutputCeiling),
-		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Until: r.until.synthesis},
+		Persona:       "synthesizer",
+		Model:         c.model.Name,
+		Charter:       charter.Synthesizer(),
+		Opening:       synthesized.Opening(),
+		Task:          synthesized.Assignment(),
+		OutputCeiling: c.outputCeiling,
+		Effort:        c.model.Effort,
+		Budget:        persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Until: r.until.synthesis},
 	}, synthesizer.Box)
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)

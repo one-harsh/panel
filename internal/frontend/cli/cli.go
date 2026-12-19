@@ -165,6 +165,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		Model:                operator.Model,
 		Budget:               operator.Budget,
 		CacheLifetime:        operator.Providers[operator.Model.Provider].CacheLifetime,
+		OutputCeiling:        operator.Providers[operator.Model.Provider].MaxOutputTokens,
 		Operator:             operator.Rules,
 		SettingsInRepository: settingsInRepository,
 		Logger:               logger,

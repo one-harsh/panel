@@ -23,6 +23,7 @@ providers:
     base_url: https://models.example.com
     credential_env: PANEL_MODEL_KEY
     cache_lifetime: 1h
+    max_output_tokens: 64000
 model:
   name: some-model
   provider: main
@@ -101,6 +102,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	assert.Equal(t, "https://models.example.com", provider.BaseURL)
 	assert.Equal(t, "s3cret", provider.Credential.Reveal())
 	assert.Equal(t, time.Hour, provider.CacheLifetime)
+	assert.Equal(t, 64_000, provider.MaxOutputTokens)
 	assert.Equal(t, "powered by [GraphN](https://graphn.ai)", loaded.Trailer)
 	assert.Equal(t, rules.Operator{
 		Lenses:    rules.OperatorLenses{Off: []review.Lens{review.LensIntentAndScope}, Released: []review.Lens{review.LensTests}},
@@ -124,6 +126,7 @@ func TestLoad_TheBaseURLIsOptional(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, loaded.Providers["main"].BaseURL)
 	assert.Equal(t, 5*time.Minute, loaded.Providers["main"].CacheLifetime, "most endpoints keep a store 5 minutes")
+	assert.Equal(t, DefaultMaxOutputTokens, loaded.Providers["main"].MaxOutputTokens, "left out, a reply may hold as much as the API allows")
 	assert.Nil(t, loaded.Transcripts, "transcripts are off unless the operator turns them on")
 	assert.Equal(t, rules.Operator{}, loaded.Rules, "without rules, every lens is mandatory and none is held to any path")
 }
@@ -179,6 +182,7 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"a trailer of two lines":                   {oneProvider + itsModel + aBudget + "trailer: \"one\\ntwo\"\n", "trailer is one line"},
 		"a trailer too long":                       {oneProvider + itsModel + aBudget + "trailer: " + strings.Repeat("x", 201) + "\n", "trailer is one line of at most 200 characters"},
 		"a cache lifetime too short to keep alive": {"providers:\n  main: {api: messages, credential_env: KEY, cache_lifetime: 1m}\n" + itsModel + aBudget, "providers.main.cache_lifetime must be longer than 1m0s"},
+		"a negative output ceiling":                {"providers:\n  main: {api: messages, credential_env: KEY, max_output_tokens: -1}\n" + itsModel + aBudget, "providers.main.max_output_tokens cannot be negative"},
 		"a time limit not a duration":              {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: soon}\n", "cannot unmarshal !!str `soon` into time.Duration"},
 		"no providers":                             {itsModel + aBudget, "providers"},
 		"a provider with no api": {
