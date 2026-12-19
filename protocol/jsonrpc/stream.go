@@ -74,7 +74,10 @@ func (s *Stream) RoundTrip(ctx context.Context, call *Call) (json.RawMessage, er
 	}
 }
 
+// A call still waiting when the session closes would wait out its deadline
+// for an answer that cannot come, so closing fails the stream first.
 func (s *Stream) Close(context.Context) error {
+	s.fail(fmt.Errorf("%w: the session was closed", ErrBroken))
 	return s.w.Close()
 }
 

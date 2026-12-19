@@ -78,7 +78,7 @@ func (c *Client) exchange(ctx context.Context, method string, id json.RawMessage
 	// Only this call's own deadline is a timeout: a caller that gave up first
 	// sees its own reason.
 	if err != nil && ctx.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded) {
-		return &TimeoutError{Method: method, Limit: c.options.Timeout, Err: err}
+		return &TimeoutError{Method: method, Limit: c.options.Timeout, Err: session.FromWire(err)}
 	}
 	if err != nil {
 		return session.FromWire(err)

@@ -155,6 +155,23 @@ func TestClient_OnlyItsOwnDeadlineIsATimeout(t *testing.T) {
 	assert.NotErrorAs(t, gaveUp, &timeout)
 }
 
+func TestClient_ATimeoutCarriesTheContractsError(t *testing.T) {
+	refusedAtTheDeadline := func(ctx context.Context) (json.RawMessage, error) {
+		<-ctx.Done()
+		return nil, &jsonrpc.Error{Code: surfacev1.CodeNoSharedVersion, Message: "only 2.0"}
+	}
+	client, err := New(transportAnswering(t, map[string]func(context.Context) (json.RawMessage, error){surfacev1.MethodInitialize: refusedAtTheDeadline}),
+		Options{Timeout: 5 * time.Millisecond})
+	require.NoError(t, err)
+
+	_, err = client.Initialize(t.Context(), initialize)
+
+	var timeout *TimeoutError
+	var refused *surfacev1.NoSharedVersion
+	assert.ErrorAs(t, err, &timeout)
+	assert.ErrorAs(t, err, &refused, "what the timeout wraps is read back through the contract")
+}
+
 func TestClient_ClosingClosesTheTransport(t *testing.T) {
 	transport := NewMockTransport(t)
 	transport.EXPECT().Close(mock.Anything).Return(nil).Once()

@@ -169,6 +169,26 @@ func TestStream_ClosingEndsTheOtherSidesInput(t *testing.T) {
 	assert.ErrorIs(t, err, ErrBroken, "nothing more is asked once the session is over")
 }
 
+func TestStream_ClosingFailsTheCallWaiting(t *testing.T) {
+	stream, done := peer(t, func(map[string]any) string { return "" })
+	defer done()
+	failed := make(chan error, 1)
+	go func() {
+		_, err := stream.RoundTrip(context.Background(), &Call{ID: json.RawMessage("1"), Method: "publish"})
+		failed <- err
+	}()
+	time.Sleep(10 * time.Millisecond)
+
+	require.NoError(t, stream.Close(context.Background()))
+
+	select {
+	case err := <-failed:
+		assert.ErrorIs(t, err, ErrBroken)
+	case <-time.After(time.Second):
+		t.Fatal("the call waiting was not failed when the session closed")
+	}
+}
+
 func serve(t *testing.T, input string, handler Handler) []map[string]any {
 	t.Helper()
 	var out bytes.Buffer
