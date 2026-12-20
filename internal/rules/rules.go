@@ -108,6 +108,15 @@ func Parse(data []byte) (Repository, error) {
 		if errors.Is(err, io.EOF) {
 			return Repository{}, fmt.Errorf("the file holds no rules; it needs at least version: %d", version)
 		}
+		// The parser names the types it decodes into, which mean nothing to
+		// whoever wrote the file, and the error reaches a review's risks.
+		if typed := (*yaml.TypeError)(nil); errors.As(err, &typed) {
+			problems := make([]string, len(typed.Errors))
+			for i, problem := range typed.Errors {
+				problems[i], _, _ = strings.Cut(problem, " in type ")
+			}
+			return Repository{}, errors.New(strings.Join(problems, "; "))
+		}
 		return Repository{}, err
 	}
 	if err := decoder.Decode(&Repository{}); !errors.Is(err, io.EOF) {

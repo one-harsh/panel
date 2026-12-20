@@ -110,6 +110,23 @@ func TestPublish_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 	assert.NotContains(t, summary, "Nothing tests Y", "an advisory finding's thread says what it is")
 }
 
+func TestPublish_WhatTheRulesBlockOnIsSaidWithTheVerdictNotAmongTheRisks(t *testing.T) {
+	a := review.Artifact{
+		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeNeedsPerson}},
+		Risks: []review.RiskFlag{
+			{Source: review.RiskFromRules, Category: "repository_rules_changed", Reason: "the change edits .panel.yaml"},
+			{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: ".panel.yaml does not parse at the change's head: line 3: field lens not found"},
+		},
+	}
+
+	summary := published(t, a).Summary
+
+	assert.True(t, strings.HasPrefix(summary, "# Blocked\n\nAlso needs a person.\n\n"+
+		"**Blocked by Panel's rules:** \\.panel\\.yaml does not parse at the change's head: line 3: field lens not found.\n\n"), summary)
+	assert.Contains(t, summary, "## Risks\n\n- the change edits \\.panel\\.yaml *— raised by Panel's rules*\n\n")
+	assert.Equal(t, 1, strings.Count(summary, "does not parse"), "said once, with the verdict")
+}
+
 func TestPublish_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
 	a := artifact()
 	a.Usage = a.Usage[:1]

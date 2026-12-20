@@ -7,6 +7,14 @@ const (
 	RiskFromScout RiskSource = "scout"
 )
 
+// Rules decide the verdict: rules the change leaves unreadable block it, as a
+// blocking finding does, since merged they would fail every later review.
+const RulesUnreadable = "repository_rules_unreadable"
+
+func (r RiskFlag) Blocks() bool {
+	return r.Source == RiskFromRules && r.Category == RulesUnreadable
+}
+
 type RiskFlag struct {
 	Source   RiskSource `json:"source"`
 	Category string     `json:"category,omitempty"`

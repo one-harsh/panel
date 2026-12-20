@@ -86,6 +86,36 @@ func TestDecide_EveryCombination(t *testing.T) {
 	}
 }
 
+func TestDecide_RulesTheChangeLeavesUnreadableBlockItWithoutABlockingFinding(t *testing.T) {
+	unreadable := review.RiskFlag{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: ".panel.yaml does not parse at the change's head"}
+	blocked, person, incomplete := review.OutcomeBlocked, review.OutcomeNeedsPerson, review.OutcomeIncomplete
+	for name, tc := range map[string]struct {
+		findings []review.Finding
+		risks    []review.RiskFlag
+		short    bool
+		want     []review.Outcome
+	}{
+		"alone":                       {risks: []review.RiskFlag{unreadable}, want: []review.Outcome{blocked, person}},
+		"beside the change it flags":  {risks: []review.RiskFlag{aRisk, unreadable}, want: []review.Outcome{blocked, person}},
+		"with only advisories open":   {findings: []review.Finding{open(review.SeverityAdvisory)}, risks: []review.RiskFlag{unreadable}, want: []review.Outcome{blocked, person}},
+		"beside a blocking finding":   {findings: []review.Finding{open(review.SeverityBlocking)}, risks: []review.RiskFlag{unreadable}, want: []review.Outcome{blocked, person}},
+		"with coverage short":         {risks: []review.RiskFlag{unreadable}, short: true, want: []review.Outcome{blocked, person, incomplete}},
+		"the category from the Scout": {risks: []review.RiskFlag{{Source: review.RiskFromScout, Category: review.RulesUnreadable, Reason: "r"}}, want: []review.Outcome{person}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var coverage review.Coverage
+			if tc.short {
+				coverage.Shortfalls = append(coverage.Shortfalls, aShortfall)
+			}
+
+			verdict := Gate{}.Decide(tc.findings, tc.risks, coverage)
+
+			assert.Equal(t, tc.want[0], verdict.Outcome)
+			assert.Equal(t, tc.want, verdict.Holds)
+		})
+	}
+}
+
 func TestDecide_ClosedFindingsDoNotCount(t *testing.T) {
 	causes := []review.ClosureCause{
 		review.ClosureFixed,

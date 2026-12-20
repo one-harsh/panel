@@ -2,6 +2,7 @@ package convener
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/persona"
+	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules"
 )
@@ -158,6 +160,65 @@ func TestChangedRules_FlagEveryChangeToTheRules(t *testing.T) {
 			assert.Equal(t, tc.want, changedRules(tc.hunks, ".github/panel.yaml", applied).risks())
 		})
 	}
+}
+
+// A change cannot rewrite the rules it is reviewed under, yet rules it leaves
+// unreadable would fail every review once merged, so they block it; a read
+// that fails at the head fails the review, as one at the base does.
+func TestRulesAtHead_RulesTheChangeLeavesUnreadableBlockIt(t *testing.T) {
+	changed := review.RiskFlag{Source: review.RiskFromRules, Category: "repository_rules_changed",
+		Reason: "the change edits .panel.yaml, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it"}
+	unreadable := func(why string) review.RiskFlag {
+		return review.RiskFlag{Source: review.RiskFromRules, Category: review.RulesUnreadable,
+			Reason: ".panel.yaml " + why + "; merged, it would fail every later review of this repository"}
+	}
+	for name, tc := range map[string]struct {
+		hunks   []review.Hunk
+		content string
+		err     error
+		read    bool
+		want    []review.RiskFlag
+	}{
+		"rules that parse": {hunks: []review.Hunk{{Path: ".panel.yaml"}}, content: "version: 1\n", read: true, want: []review.RiskFlag{changed}},
+		"rules that do not parse": {
+			hunks: []review.Hunk{{Path: ".panel.yaml"}}, content: "version: 7\n", read: true,
+			want: []review.RiskFlag{changed, unreadable("does not parse at the change's head: version 7 is not one this Panel reads; it reads version 1")},
+		},
+		"rules the change deletes": {hunks: []review.Hunk{{Path: ".panel.yaml"}}, err: repository.ErrNotFound, read: true, want: []review.RiskFlag{changed}},
+		"rules that are no file": {
+			hunks: []review.Hunk{{Path: ".panel.yaml"}}, err: repository.ErrNotAFile, read: true,
+			want: []review.RiskFlag{changed, unreadable("is not a file at the change's head")},
+		},
+		"only guidance": {
+			hunks: []review.Hunk{{Path: "app/REVIEW.md"}},
+			want: []review.RiskFlag{{Source: review.RiskFromRules, Category: "repository_rules_changed",
+				Reason: "the change edits app/REVIEW.md, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it"}},
+		},
+		"nothing the rules name": {hunks: []review.Hunk{{Path: "app/orders.py"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := repository.NewMockReader(t)
+			if tc.read {
+				reader.EXPECT().File(mock.Anything, head, ".panel.yaml").Return([]byte(tc.content), tc.err).Once()
+			}
+			c := newConvener(t, NewMockRunner(t), reader, 500_000)
+
+			got, err := c.rulesAtHead(t.Context(), head, changedRules(tc.hunks, "", rules.Merge(rules.Operator{}, rules.Repository{Version: 1})))
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.risks())
+		})
+	}
+}
+
+func TestRulesAtHead_ARulesFileThatCannotBeReadAtTheHeadFailsTheReview(t *testing.T) {
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().File(mock.Anything, head, ".panel.yaml").Return(nil, errors.New("git exited 128")).Once()
+	c := newConvener(t, NewMockRunner(t), reader, 500_000)
+
+	_, err := c.rulesAtHead(t.Context(), head, changedRules([]review.Hunk{{Path: ".panel.yaml"}}, "", rules.Merge(rules.Operator{}, rules.Repository{Version: 1})))
+
+	assert.ErrorContains(t, err, ".panel.yaml at the change's head: git exited 128")
 }
 
 // What Panel reads is data: the Scout is told what the rules flag in Panel's

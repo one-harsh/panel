@@ -51,6 +51,13 @@ risk:
 
 // Rules that cannot be read exactly as written fail the review, so each of
 // these must be refused, never read as some looser rule.
+func TestParse_SaysWhatIsWrongInTheFilesTermsNeverTheParsersTypes(t *testing.T) {
+	_, err := Parse([]byte("version: 1\nnever_skips: []\nlense: x\n"))
+
+	require.Error(t, err)
+	assert.Equal(t, "line 2: field never_skips not found; line 3: field lense not found", err.Error())
+}
+
 func TestParse_RefusesWhatItCannotReadExactly(t *testing.T) {
 	cases := map[string]struct {
 		file string

@@ -59,7 +59,7 @@ func compose(artifact review.Artifact) surface.Publication {
 	})
 
 	var b strings.Builder
-	verdict(&b, artifact.Verdict)
+	verdict(&b, artifact.Verdict, artifact.Risks)
 	if artifact.Summary != "" {
 		fmt.Fprintf(&b, "%s\n\n", surface.Inline(artifact.Summary))
 	}
@@ -84,7 +84,7 @@ func rank(severity review.Severity) int {
 	return 1
 }
 
-func verdict(b *strings.Builder, v review.Verdict) {
+func verdict(b *strings.Builder, v review.Verdict, risks []review.RiskFlag) {
 	fmt.Fprintf(b, "# %s\n\n", outcomes[v.Outcome])
 	var also []string
 	for _, holds := range v.Holds {
@@ -94,6 +94,13 @@ func verdict(b *strings.Builder, v review.Verdict) {
 	}
 	if len(also) > 0 {
 		fmt.Fprintf(b, "Also %s.\n\n", strings.Join(also, ", "))
+	}
+	// What the rules block on is no risk for a person to weigh but a fact
+	// Panel checked, so it is said with the verdict it decides.
+	for _, risk := range risks {
+		if risk.Blocks() {
+			fmt.Fprintf(b, "**Blocked by Panel's rules:** %s.\n\n", surface.Inline(risk.Reason))
+		}
 	}
 }
 
@@ -190,6 +197,7 @@ func listFindings(b *strings.Builder, findings []review.Finding) {
 }
 
 func listRisks(b *strings.Builder, risks []review.RiskFlag) {
+	risks = slices.DeleteFunc(slices.Clone(risks), review.RiskFlag.Blocks)
 	if len(risks) == 0 {
 		return
 	}
