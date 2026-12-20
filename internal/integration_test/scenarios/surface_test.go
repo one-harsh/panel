@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -168,6 +169,8 @@ func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(
 			assert.Equal(t, map[string]any{"outcome": "blocked", "holds": []any{"blocked", "needs_a_person"}}, published["verdict"])
 			assert.Equal(t, "One unrounded amount.", published["summary"], "the summary as the Synthesizer wrote it, never rendered")
 			assert.Equal(t, "powered by Panel", published["trailer"])
+			assert.Equal(t, artifact.StartedAt.Format(time.RFC3339Nano), published["started_at"], "the review's times cross as the artifact holds them")
+			assert.Equal(t, artifact.FinishedAt.Format(time.RFC3339Nano), published["finished_at"])
 			findings := published["findings"].([]any)
 			require.Len(t, findings, len(artifact.Findings), "every finding crosses")
 			first := findings[0].(map[string]any)

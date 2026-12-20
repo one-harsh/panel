@@ -392,9 +392,9 @@ type Placement struct {
 }
 
 // The review in Panel's terms, for the adapter to lay out for its host. Every
-// string in it but the trailer, paths included, may come from the change and is
-// rendered so it starts nothing on the host; so are the change's repository and
-// target wherever the adapter renders them.
+// string in it but the trailer and the review's times, paths included, may come
+// from the change and is rendered so it starts nothing on the host; so are the
+// change's repository and target wherever the adapter renders them.
 type Publication struct {
 	// The currency of estimated_cost.
 	Currency *string `json:"currency,omitempty,omitzero"`
