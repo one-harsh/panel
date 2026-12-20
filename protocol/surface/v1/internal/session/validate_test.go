@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,8 +25,16 @@ func TestValidate_EveryMessageAgainstTheContract(t *testing.T) {
 		"a finding resting on nothing":          {surfacev1.MethodPublish, publishParams(``, ""), ``, jsonrpc.CodeInvalidParams, false},
 		"a shortfall in no partition":           {surfacev1.MethodPublish, publishParams(cited, `,"shortfalls":[{"reason":"r"}]`), ``, jsonrpc.CodeInvalidParams, false},
 		"no versions offered":                   {surfacev1.MethodInitialize, `{"versions":[],"repository":"a","change":"1"}`, ``, jsonrpc.CodeInvalidParams, false},
-		"a method still drafted in the guide":   {"read_previous", `{}`, ``, jsonrpc.CodeMethodNotFound, false},
-		"a review started at no time":           {surfacev1.MethodPublish, publishParams(cited, `,"started_at":"yesterday"`), ``, jsonrpc.CodeInvalidParams, false},
+		"an outcome the contract does not list": {surfacev1.MethodPublish,
+			strings.Replace(publishParams(cited, ""), `"outcome":"blocked"`, `"outcome":"maybe"`, 1), ``, jsonrpc.CodeInvalidParams, false},
+		"a held outcome the contract does not list": {surfacev1.MethodPublish,
+			strings.Replace(publishParams(cited, ""), `"holds":["blocked"]`, `"holds":["blocked","maybe"]`, 1), ``, jsonrpc.CodeInvalidParams, false},
+		"a severity the contract does not list": {surfacev1.MethodPublish,
+			strings.Replace(publishParams(cited, ""), `"severity":"blocking"`, `"severity":"urgent"`, 1), ``, jsonrpc.CodeInvalidParams, false},
+		"lines with no place": {surfacev1.MethodPublish,
+			strings.Replace(publishParams(cited, ""), `"anchor":{"kind":"change"}`, `"anchor":{"kind":"lines"}`, 1), ``, jsonrpc.CodeInvalidParams, false},
+		"a method still drafted in the guide": {"read_previous", `{}`, ``, jsonrpc.CodeMethodNotFound, false},
+		"a review started at no time":         {surfacev1.MethodPublish, publishParams(cited, `,"started_at":"yesterday"`), ``, jsonrpc.CodeInvalidParams, false},
 		"a review with its start and end": {surfacev1.MethodPublish, publishParams(cited, `,"started_at":"2026-12-10T12:00:00Z","finished_at":"2026-12-10T12:00:28Z"`),
 			`{"threads":[]}`, 0, true},
 		"an incoherent declaration": {surfacev1.MethodInitialize, initializeParams, `{"version":"1.0","capabilities":{"threads":{"replies":true}}}`,

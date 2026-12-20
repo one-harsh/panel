@@ -3,6 +3,7 @@ package report
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -95,6 +96,20 @@ func TestTerminal_LaysOutTheSummaryThenEachThreadUnderItsPlace(t *testing.T) {
 		next := strings.Index(report[max(at, 0):], part)
 		require.GreaterOrEqual(t, next, 0, part)
 		at = max(at, 0) + next
+	}
+}
+
+func TestTerminal_WrapsAtTheWidthItIsGiven(t *testing.T) {
+	for _, width := range []int{40, 72} {
+		report, err := Terminal(publication(), false, width)
+		require.NoError(t, err)
+
+		widest := 0
+		for _, line := range strings.Split(report, "\n") {
+			widest = max(widest, utf8.RuneCountInString(strings.TrimRight(line, " ")))
+		}
+		assert.LessOrEqual(t, widest, width)
+		assert.Greater(t, widest, width/2, "the report fills the width it is given")
 	}
 }
 

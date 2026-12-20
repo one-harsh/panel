@@ -77,6 +77,9 @@ func rank(severity surfacev1.FindingSeverity) int {
 }
 
 func verdict(b *strings.Builder, v surfacev1.Verdict) {
+	// The protocol's session refuses a publish whose outcome the contract does
+	// not list, before it reaches the adapter, and a new outcome is a new
+	// major version, so every outcome laid out here has its heading.
 	fmt.Fprintf(b, "# %s\n\n", outcomes[v.Outcome])
 	var also []string
 	for _, holds := range v.Holds {
@@ -434,6 +437,8 @@ func duration(d time.Duration) string {
 	return fmt.Sprintf("%.1f minutes", d.Minutes())
 }
 
+// TODO: lay out each finding's citations and quotes, and the findings lost to
+// reconciliation, which the surface protocol's guide asks of an adapter.
 func threadOf(finding surfacev1.Finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s**%s\n\n", severityOf(finding), tagged(labelsOf(finding)))
