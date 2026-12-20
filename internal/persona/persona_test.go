@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -473,6 +474,7 @@ func TestRun_ARefusalOrAReplyPastTheOutputLimitIsAShortfall(t *testing.T) {
 			f := newFixture(t)
 			response := reply(1, call("c1", "read_file", `{}`))
 			response.Stop = stop
+			response.Usage.OutputTokens = 1000
 			f.replies(response)
 
 			got := f.run(t, assignment(), nil)
@@ -547,6 +549,27 @@ func TestRun_AReplyCutOffByTheAllowanceClosesWithoutAShortfall(t *testing.T) {
 		text("Examine partition p1."),
 		text("Your budget is spent: from now on, nothing but record_finding and finish will run. Declare what you have found, and end your work."),
 	}}}, f.requests[1].Messages, "the cut-off reply is dropped, its call never run")
+}
+
+func TestRun_AReplyTheProviderStopsShortOfTheLimitIsAShortfall(t *testing.T) {
+	for name, budget := range map[string]int{
+		"below the ceiling, asked for what the allowance had left": 500,
+		"at the ceiling": 5000,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			a := assignment()
+			a.Budget = Budget{Tokens: budget}
+			f.replies(cutOff(400))
+
+			got := f.run(t, a, nil)
+
+			limit := min(budget, a.OutputCeiling)
+			assert.Equal(t, fmt.Sprintf("the provider cut a reply off at 400 tokens, below the output limit of %d", limit), got.Shortfall)
+			assert.False(t, got.RanOut)
+			assert.Len(t, f.requests, 1, "no allowance lifts a ceiling of the provider's, so nothing is asked again")
+		})
+	}
 }
 
 func TestRun_ACancelledReviewIsAnErrorNotAShortfall(t *testing.T) {

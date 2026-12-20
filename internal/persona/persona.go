@@ -365,9 +365,17 @@ func (r *run) turn(ctx context.Context, limit int) (bool, error) {
 		// A reply cut off by what the allowance had left is the allowance
 		// running out mid-reply, not a shortfall. Its tool calls may be
 		// incomplete, so it is dropped, and the loop goes on to spent.
-		if r.spentWhat == "" && limit < r.assignment.OutputCeiling {
+		// Only a reply that wrote all it was allowed was cut off by the
+		// allowance: one stopped short of it met a ceiling of the provider's
+		// below max_output_tokens, which no allowance would lift.
+		written := response.Usage.OutputTokens
+		if r.spentWhat == "" && limit < r.assignment.OutputCeiling && written >= limit {
 			r.log.Info("reply cut off by the allowance", logging.Turn(turn), logging.OutputLimit(limit))
 			return false, nil
+		}
+		if written < limit {
+			r.shortfall(fmt.Sprintf("the provider cut a reply off at %d tokens, below the output limit of %d", written, limit))
+			return true, nil
 		}
 		r.shortfall(fmt.Sprintf("a reply ran past the output limit of %d tokens", limit))
 		return true, nil
