@@ -348,9 +348,32 @@ func TestRecordFinding_NamingWhatNoLongerStandsSaysWhatBecameOfIt(t *testing.T) 
 
 			assert.EqualError(t, err, "not recorded: "+tc.answer)
 			_, err = run(t, s.RetractFinding(), `{"id":"`+tc.named+`","reason":"wrong"}`)
-			assert.Error(t, err, "what no longer stands is never retracted")
+			assert.EqualError(t, err, tc.answer, "retracting it is answered the same way")
 		})
 	}
+}
+
+// A claim whose code was read since it was refused loses nothing when the
+// finding carrying it is retracted, so it is neither listed nor logged as
+// counting again.
+func TestRetractFinding_AClaimWhoseCodeWasReadSinceDoesNotCountAgain(t *testing.T) {
+	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
+	s, out := newLoggedToolset(t)
+	record := s.RecordFinding(review.LensCorrectness, "p1")
+	_, err := run(t, record, finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
+	require.Error(t, err)
+	s.reads.Mark(review.CodeRef{Path: "c.go", StartLine: 1, EndLine: 2})
+	_, err = run(t, record, naming(finding(`[{"path":"c.go","start_line":1,"end_line":2}]`), "p1-correctness-refused-1"))
+	require.NoError(t, err)
+	out.Reset()
+
+	_, err = run(t, s.RetractFinding(), `{"id":"p1-correctness-1","reason":"the caller checks first"}`)
+
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], "finding retracted by its persona")
+	assert.Empty(t, s.Declared(t.Context()).Unsupported)
 }
 
 // Each refused claim is weighed on its own code: one whose code was read stops
