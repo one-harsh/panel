@@ -32,7 +32,7 @@ func TestRecord_PublishesWritesTheArtifactAndSaysWhereTheTranscriptIs(t *testing
 	o.artifact = filepath.Join(t.TempDir(), "review.json")
 	var out bytes.Buffer
 
-	err := record(t.Context(), artifact, []Publisher{publishing(t)}, o, "/var/lib/panel/t.jsonl", &out)
+	err := record(t.Context(), artifact, publishing(t), o, "/var/lib/panel/t.jsonl", &out)
 
 	require.NoError(t, err)
 	assert.Equal(t, "\nTranscript: /var/lib/panel/t.jsonl\n", out.String())
@@ -48,7 +48,7 @@ func TestRecord_AnOutdatedReviewStillNamesItsTranscript(t *testing.T) {
 	publisher.EXPECT().Publish(mock.Anything, artifact).Return(fmt.Errorf("publishing: %w", herald.ErrOutdated)).Once()
 	var out bytes.Buffer
 
-	err := record(t.Context(), artifact, []Publisher{publisher}, committed(), "/var/lib/panel/t.jsonl", &out)
+	err := record(t.Context(), artifact, publisher, committed(), "/var/lib/panel/t.jsonl", &out)
 
 	assert.ErrorIs(t, err, herald.ErrOutdated)
 	assert.Equal(t, "\nTranscript: /var/lib/panel/t.jsonl\n", out.String())
@@ -80,7 +80,7 @@ func TestRecord_APublisherThatFailsIsAnError(t *testing.T) {
 	publisher := NewMockPublisher(t)
 	publisher.EXPECT().Publish(mock.Anything, artifact).Return(errors.New("the terminal is gone")).Once()
 
-	err := record(t.Context(), artifact, []Publisher{publisher}, committed(), "", &bytes.Buffer{})
+	err := record(t.Context(), artifact, publisher, committed(), "", &bytes.Buffer{})
 
 	assert.ErrorContains(t, err, "the terminal is gone")
 }
@@ -89,7 +89,7 @@ func TestRecord_AnArtifactThatCannotBeWrittenIsAnErrorAndNothingIsPublished(t *t
 	o := committed()
 	o.artifact = filepath.Join(t.TempDir(), "missing", "review.json")
 
-	err := record(t.Context(), artifact, []Publisher{NewMockPublisher(t)}, o, "", &bytes.Buffer{})
+	err := record(t.Context(), artifact, NewMockPublisher(t), o, "", &bytes.Buffer{})
 
 	assert.ErrorContains(t, err, "the artifact")
 }
@@ -98,7 +98,7 @@ func TestRecord_TheArtifactIsItsOwnersAlone(t *testing.T) {
 	o := committed()
 	o.artifact = filepath.Join(t.TempDir(), "review.json")
 
-	require.NoError(t, record(t.Context(), artifact, []Publisher{publishing(t)}, o, "", &bytes.Buffer{}))
+	require.NoError(t, record(t.Context(), artifact, publishing(t), o, "", &bytes.Buffer{}))
 
 	info, err := os.Stat(o.artifact)
 	require.NoError(t, err)
@@ -110,31 +110,4 @@ func TestTranscriptName_SortsByTimeAndNamesTheCommit(t *testing.T) {
 
 	assert.Equal(t, "20261211T030412Z-a4d73d6e1f2b.jsonl", transcriptName(started, head))
 	assert.Equal(t, "20261211T030412Z-short.jsonl", transcriptName(started, "short"))
-}
-
-func TestRecord_PublishesToEachInTurnAndStopsAtOneThatFails(t *testing.T) {
-	report, source := NewMockPublisher(t), NewMockPublisher(t)
-	report.EXPECT().Publish(mock.Anything, artifact).Return(errors.New("the disk is full")).Once()
-
-	err := record(t.Context(), artifact, []Publisher{report, source}, committed(), "", &bytes.Buffer{})
-
-	assert.ErrorContains(t, err, "the disk is full")
-}
-
-func TestReportFile_IsWrittenWholeAndItsOwnersAlone(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "review.md")
-
-	written, err := reportFile{path}.Write([]byte("# Blocked\n"))
-
-	require.NoError(t, err)
-	assert.Equal(t, 10, written)
-	content, err := os.ReadFile(path)
-	require.NoError(t, err)
-	assert.Equal(t, "# Blocked\n", string(content))
-	info, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-
-	_, err = reportFile{filepath.Join(t.TempDir(), "missing", "review.md")}.Write([]byte("x"))
-	assert.ErrorContains(t, err, "the report")
 }

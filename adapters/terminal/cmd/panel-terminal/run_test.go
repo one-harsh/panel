@@ -26,13 +26,23 @@ var whole = []string{
 }
 
 func TestParse_TheChangeIsHandedOverWhole(t *testing.T) {
-	given, err := parse(append(whole, "--terminal", "--width", "72", "--report", "r"), io.Discard)
+	given, err := parse(append(whole, "--terminal", "--width", "72", "--background", "light", "--report", "r"), io.Discard)
 
 	require.NoError(t, err)
 	assert.Equal(t, adapter.Given{
 		Change:      surfacev1.Change{Repository: "shop", Head: head, MergeBase: mergeBase, Target: "main"},
 		Description: "d", Out: "o", Terminal: true, Width: 72, Report: "r",
 	}, given)
+}
+
+func TestParse_ADarkBackgroundUnlessToldOtherwise(t *testing.T) {
+	unsaid, err := parse(whole, io.Discard)
+	require.NoError(t, err)
+	dark, err := parse(append(whole, "--background", "dark"), io.Discard)
+	require.NoError(t, err)
+
+	assert.True(t, unsaid.Dark)
+	assert.True(t, dark.Dark)
 }
 
 func TestParse_PlainAndWrappedAtAHundredColumnsUnlessToldOtherwise(t *testing.T) {
@@ -58,6 +68,9 @@ func TestParse_RefusesWhatItCannotUse(t *testing.T) {
 
 	_, err = parse(append(whole, "--width", "0"), io.Discard)
 	assert.ErrorContains(t, err, "at least one column")
+
+	_, err = parse(append(whole, "--background", "sepia"), io.Discard)
+	assert.ErrorContains(t, err, "light or dark")
 
 	_, err = parse(append(whole, "--unknown"), io.Discard)
 	assert.Error(t, err)

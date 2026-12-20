@@ -48,8 +48,8 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 
 func parse(args []string, errOut io.Writer) (adapter.Given, error) {
 	var (
-		given      adapter.Given
-		head, base string
+		given                  adapter.Given
+		head, base, background string
 	)
 	flags := flag.NewFlagSet("panel-terminal", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -61,6 +61,7 @@ func parse(args []string, errOut io.Writer) (adapter.Given, error) {
 	flags.StringVar(&given.Out, "out", "", "a file to lay the review out in")
 	flags.BoolVar(&given.Terminal, "terminal", false, "lay the review out styled for a terminal")
 	flags.IntVar(&given.Width, "width", 100, "the columns the review is wrapped to")
+	flags.StringVar(&background, "background", "dark", "with --terminal, the terminal's background: light or dark")
 	flags.StringVar(&given.Report, "report", "", "a file to write the review to, as Markdown")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -87,6 +88,13 @@ func parse(args []string, errOut io.Writer) (adapter.Given, error) {
 	}
 	if given.Width <= 0 {
 		return adapter.Given{}, fmt.Errorf("--width is %d, and a review needs at least one column", given.Width)
+	}
+	switch background {
+	case "dark":
+		given.Dark = true
+	case "light":
+	default:
+		return adapter.Given{}, fmt.Errorf("--background is %q, and a terminal's background is light or dark", background)
 	}
 	return given, nil
 }

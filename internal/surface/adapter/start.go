@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
+	"time"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/rules/settings"
@@ -16,7 +19,7 @@ func Start(ctx context.Context, surface settings.Surface, logger *logging.Logger
 	if err != nil {
 		return nil, err
 	}
-	calling, err := connect(process, surface, mask, logger)
+	calling, err := connect(process, surface.Timeout, mask, logger)
 	if err != nil {
 		_ = process.Close(context.WithoutCancel(ctx))
 		return nil, err
@@ -24,17 +27,54 @@ func Start(ctx context.Context, surface settings.Surface, logger *logging.Logger
 	return calling, nil
 }
 
+// Panel's own terminal adapter holds no credential, so it is given what a
+// program laying out text for a terminal reads, and nothing it says needs
+// masking.
+var terminalEnvironment = []string{"PATH", "HOME", "TERM", "COLORTERM", "NO_COLOR", "COLORFGBG"}
+
+// TODO: the bound on each call to the terminal adapter is a first guess;
+// measurement settles it.
+const terminalTimeout = 30 * time.Second
+
+// Its warnings go to Panel's standard error as it wrote them, since it is
+// Panel's own program and the person running the review reads them there.
+func StartTerminal(ctx context.Context, command []string, stderr io.Writer, logger *logging.Logger) (*client.Client, error) {
+	log := logger.WithContext(ctx)
+	process, err := run(program{command: command, env: present(terminalEnvironment), stderr: stderr, flush: func() {}, timeout: terminalTimeout}, log)
+	if err != nil {
+		return nil, err
+	}
+	calling, err := connect(process, terminalTimeout, masker{}, logger)
+	if err != nil {
+		_ = process.Close(context.WithoutCancel(ctx))
+		return nil, err
+	}
+	return calling, nil
+}
+
+// A variable a terminal leaves unset is no anomaly, so it is left out
+// without a word.
+func present(names []string) []string {
+	env := []string{}
+	for _, name := range names {
+		if value, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+value)
+		}
+	}
+	return env
+}
+
 // A scenario's seam: it hands over a connection of its own in place of a
 // started program.
 func Connect(conn Conn, surface settings.Surface, logger *logging.Logger) (*client.Client, error) {
-	return connect(conn, surface, newMasker(surface.Environment), logger)
+	return connect(conn, surface.Timeout, newMasker(surface.Environment), logger)
 }
 
 // Every word an adapter sent, its errors' messages included, reaches Panel's
 // output only as masked, untrusted text.
-func connect(conn Conn, surface settings.Surface, mask masker, logger *logging.Logger) (*client.Client, error) {
+func connect(conn Conn, timeout time.Duration, mask masker, logger *logging.Logger) (*client.Client, error) {
 	return client.New(conn, client.Options{
-		Timeout: surface.Timeout,
+		Timeout: timeout,
 		Observe: func(ctx context.Context, method string, id json.RawMessage, err error) error {
 			log := logger.WithContext(logging.Bind(ctx, logging.Call(method, string(id))...))
 			if err != nil {

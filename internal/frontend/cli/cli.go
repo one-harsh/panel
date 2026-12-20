@@ -25,10 +25,7 @@ import (
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules/settings"
-	"github.com/one-harsh/panel/internal/surface"
 	"github.com/one-harsh/panel/internal/surface/adapter"
-	"github.com/one-harsh/panel/internal/surface/markdown"
-	"github.com/one-harsh/panel/internal/surface/terminal"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 	"github.com/one-harsh/panel/protocol/surface/v1/client"
 )
@@ -43,26 +40,27 @@ const exitStatus = "Exit status: 0 when a review was recorded, whatever its verd
 	"while it was reviewed; 1 when nothing was reviewed, or publishing it failed; 2 when the command was misused."
 
 // The outermost seams, built once the operator's settings are known: the
-// model provider, the built-in terminal surface, and how a configured surface
-// adapter is started. Run passes the one that reads the settings; a caller
-// with its own, such as a scenario with a mocked provider and surface, passes
-// it to RunWith.
+// model provider, how the built-in terminal adapter is started with the
+// arguments that hand it the change, and how a configured surface adapter is
+// started. Run passes the one that reads the settings; a caller with its own,
+// such as a scenario with a mocked provider and adapter, passes it to
+// RunWith.
 type Wiring struct {
 	Provider inference.Provider
-	Terminal surface.Surface
+	Terminal Launcher
 	Adapter  func(ctx context.Context, surface settings.Surface, logger *logging.Logger) (*client.Client, error)
 }
 
-type Wire func(operator settings.Settings, stdout io.Writer, logger *logging.Logger) Wiring
+type Wire func(operator settings.Settings, stderr io.Writer, logger *logging.Logger) Wiring
 
 func Run(version string, args []string, stdout, stderr io.Writer) int {
 	return RunWith(version, args, stdout, stderr, wire)
 }
 
-func wire(operator settings.Settings, stdout io.Writer, logger *logging.Logger) Wiring {
+func wire(operator settings.Settings, stderr io.Writer, logger *logging.Logger) Wiring {
 	declared := operator.Providers[operator.Model.Provider]
 	provider := messages.New(messages.NewSender(messages.Config{BaseURL: declared.BaseURL, APIKey: declared.Credential.Reveal()}), logger)
-	return Wiring{Provider: provider, Terminal: terminal.New(stdout, isTerminal(stdout)), Adapter: adapter.Start}
+	return Wiring{Provider: provider, Terminal: besidePanel{executable: os.Executable, stderr: stderr}, Adapter: adapter.Start}
 }
 
 func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire) int {
@@ -117,7 +115,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if err := o.validate(operator); err != nil {
 		return report(misuse{err})
 	}
-	wiring := build(operator, stdout, logger)
+	wiring := build(operator, stderr, logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -137,7 +135,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if o.surface != "" {
 		ctx = logging.Bind(ctx, logging.Surface(string(o.surface)))
 	}
-	source, err := newSource(ctx, sourceConfig{options: o, operator: operator, wiring: wiring, git: git, top: top, logger: logger, stdout: stdout, stderr: stderr})
+	source, err := newSource(ctx, sourceConfig{options: o, operator: operator, wiring: wiring, git: git, top: top, display: displayFor(stdout), logger: logger, stdout: stdout, stderr: stderr})
 	if err != nil {
 		return report(err)
 	}
@@ -174,12 +172,8 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if err != nil {
 		return report(err)
 	}
-	var publishers []Publisher
-	if o.report != "" {
-		publishers = append(publishers, herald.New(markdown.New(reportFile{o.report}), operator.Trailer, logger))
-	}
 	ctx = logging.Bind(ctx, logging.Review(artifact.Change)...)
-	return report(record(ctx, artifact, append(publishers, publisher), o, transcriptPath, stdout))
+	return report(record(ctx, artifact, publisher, o, transcriptPath, stdout))
 }
 
 func within(top, file string) (string, error) {

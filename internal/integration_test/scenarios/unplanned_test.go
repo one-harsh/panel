@@ -14,6 +14,7 @@ import (
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/review"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 func TestCommand_AReviewWhoseScoutRanOutStillPublishes(t *testing.T) {
@@ -47,6 +48,9 @@ func TestCommand_AReviewWhoseScoutRanOutStillPublishes(t *testing.T) {
 	assert.Equal(t, "the Scout did not plan the review (its budget ran out before it finished)", artifact.Coverage.Shortfalls[0].Reason)
 	assert.NotEmpty(t, artifact.Coverage.Shortfalls[0].Hunks, "every changed hunk is listed as not examined")
 	assert.Equal(t, review.OutcomeIncomplete, artifact.Verdict.Outcome)
-	assert.Contains(t, publication.Summary, "the Scout did not plan the review")
+	published := publication.publication()
+	require.Len(t, published.Shortfalls, 1)
+	assert.Equal(t, artifact.Coverage.Shortfalls[0].Reason, published.Shortfalls[0].Reason)
+	assert.Equal(t, surfacev1.OutcomeIncomplete, published.Verdict.Outcome)
 	assert.Empty(t, m.Requests(integration_test.LensTask(review.LensCorrectness, "p1")), "with no plan, no lens runs")
 }

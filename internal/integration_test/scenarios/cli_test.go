@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -21,7 +23,10 @@ import (
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules/settings"
-	"github.com/one-harsh/panel/internal/surface"
+	"github.com/one-harsh/panel/internal/surface/adapter"
+	"github.com/one-harsh/panel/protocol/jsonrpc"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+	"github.com/one-harsh/panel/protocol/surface/v1/client"
 )
 
 // A branch off main, as a person reviewing their own work would have one.
@@ -74,21 +79,109 @@ func answering(t *testing.T) inference.Provider {
 }
 
 // The command builds whatever it is handed in place of the operator's
-// provider and surface.
-func wired(provider inference.Provider, s surface.Surface) cli.Wire {
+// provider and the built-in terminal adapter.
+func wired(provider inference.Provider, launcher cli.Launcher) cli.Wire {
 	return func(settings.Settings, io.Writer, *logging.Logger) cli.Wiring {
-		return cli.Wiring{Provider: provider, Terminal: s}
+		return cli.Wiring{Provider: provider, Terminal: launcher}
 	}
 }
 
-func publishedTo(t *testing.T) (*surface.MockSurface, *surface.Publication) {
-	s := surface.NewMockSurface(t)
-	var got surface.Publication
-	s.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, p surface.Publication) error {
-		got = p
-		return nil
+// panel-terminal behind the surface seam's mockery mock, answering as the
+// built-in does for the change it was handed: it lays a review out as its
+// outcome on one line, and keeps what it was handed and sent.
+type builtIn struct {
+	t         *testing.T
+	conn      *adapter.MockConn
+	mu        sync.Mutex
+	args      []string
+	asked     []string
+	published []surfacev1.PublishParams
+	refuse    bool
+	fail      error
+}
+
+func publishedTo(t *testing.T) (cli.Launcher, *builtIn) {
+	t.Helper()
+	b := &builtIn{t: t, conn: adapter.NewMockConn(t)}
+	launcher := cli.NewMockLauncher(t)
+	launcher.EXPECT().Launch(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, args []string, logger *logging.Logger) (*client.Client, error) {
+		b.mu.Lock()
+		b.args = args
+		b.mu.Unlock()
+		return adapter.Connect(b.conn, settings.Surface{Timeout: time.Minute}, logger)
 	}).Once()
-	return s, &got
+	b.conn.EXPECT().RoundTrip(mock.Anything, mock.Anything).RunAndReturn(b.answer).Maybe()
+	b.conn.EXPECT().Close(mock.Anything).Return(nil).Once()
+	return launcher, b
+}
+
+// The value given for a flag panel-terminal was handed, or "" when it was
+// not handed.
+func (b *builtIn) handed(flag string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i, arg := range b.args {
+		if arg == flag && i+1 < len(b.args) {
+			return b.args[i+1]
+		}
+	}
+	return ""
+}
+
+func (b *builtIn) change() surfacev1.Change {
+	return surfacev1.Change{Repository: b.handed("--repository"), Head: surfacev1.Revision(b.handed("--head")),
+		MergeBase: surfacev1.Revision(b.handed("--merge-base")), Target: b.handed("--target")}
+}
+
+func (b *builtIn) answer(_ context.Context, call *jsonrpc.Call) (json.RawMessage, error) {
+	b.mu.Lock()
+	b.asked = append(b.asked, call.Method)
+	b.mu.Unlock()
+	change := b.change()
+	switch call.Method {
+	case surfacev1.MethodInitialize:
+		var params surfacev1.InitializeParams
+		require.NoError(b.t, json.Unmarshal(call.Params, &params))
+		if b.refuse || params.Repository != change.Repository || params.Change != string(change.Head) {
+			return nil, &jsonrpc.Error{Code: surfacev1.CodeNotThisAdapters, Message: "this adapter was handed another change"}
+		}
+		return json.RawMessage(`{"version":"1.0","capabilities":{}}`), nil
+	case surfacev1.MethodReadChange:
+		description, err := os.ReadFile(b.handed("--description"))
+		require.NoError(b.t, err)
+		return json.Marshal(surfacev1.ReadChangeResult{Change: change, Description: string(description)})
+	case surfacev1.MethodStillStands:
+		return json.Marshal(surfacev1.StillStandsResult{Stands: true, Now: &change})
+	case surfacev1.MethodPublish:
+		var params surfacev1.PublishParams
+		require.NoError(b.t, json.Unmarshal(call.Params, &params))
+		b.mu.Lock()
+		b.published = append(b.published, params)
+		b.mu.Unlock()
+		if b.fail != nil {
+			return nil, b.fail
+		}
+		require.NoError(b.t, os.WriteFile(b.handed("--out"), []byte(string(params.Review.Verdict.Outcome)+"\n"), 0o600))
+		return json.RawMessage(`{"threads":[]}`), nil
+	}
+	b.t.Errorf("panel-terminal was asked %s, which it does not answer", call.Method)
+	return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: call.Method}
+}
+
+// The one publication panel-terminal was sent.
+func (b *builtIn) publication() surfacev1.Publication {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	require.Len(b.t, b.published, 1)
+	return b.published[0].Review
+}
+
+func riskReasons(publication surfacev1.Publication) []string {
+	var reasons []string
+	for _, risk := range publication.Risks {
+		reasons = append(reasons, risk.Reason)
+	}
+	return reasons
 }
 
 func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *testing.T) {
@@ -96,23 +189,15 @@ func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *t
 	settingsPath, transcripts := operatorSettingsWith(t, "trailer: powered by [GraphN](https://graphn.ai)\n")
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
 	reportPath := filepath.Join(t.TempDir(), "review.md")
-	s, publication := publishedTo(t)
+	launcher, terminal := publishedTo(t)
 	t.Chdir(fixture.Dir)
 	var stdout, stderr bytes.Buffer
 
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath, "--report", reportPath}, &stdout, &stderr,
-		wired(answering(t), s))
+		wired(answering(t), launcher))
 
 	require.Equal(t, 0, code, stderr.String())
 	assert.Empty(t, stderr.String(), "a clean branch warns of nothing")
-	report := read(t, filepath.Dir(reportPath), "review.md")
-	assert.True(t, strings.HasPrefix(report, "# Blocked"))
-	assert.Contains(t, report, "## Blocking (1)\n\n### `app/orders.py:2–3`")
-	assert.True(t, strings.HasSuffix(report, "\n\n<sub>powered by [GraphN](https://graphn.ai)</sub>\n"), "the operator's trailer ends the report")
-	assert.Equal(t, "powered by [GraphN](https://graphn.ai)", publication.Trailer)
-	assert.True(t, strings.HasPrefix(publication.Summary, "# Blocked"))
-	require.Len(t, publication.Threads, 1)
-
 	written, err := os.ReadFile(artifactPath)
 	require.NoError(t, err)
 	var artifact review.Artifact
@@ -122,9 +207,18 @@ func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *t
 	assert.Equal(t, "Name the amount\n\nSo the total reads plainly.", artifact.Change.Description)
 	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
 	require.NotEmpty(t, artifact.Findings)
-	for _, finding := range artifact.Findings {
-		assert.NotContains(t, report, string(finding.ID), "an identifier is Panel's bookkeeping, not the reader's")
-	}
+
+	assert.Equal(t, []string{"initialize", "read_change", "still_stands", "publish"}, terminal.asked)
+	assert.Equal(t, surfacev1.Change{Repository: artifact.Change.Repository, Head: surfacev1.Revision(artifact.Change.Standing.Head),
+		MergeBase: surfacev1.Revision(artifact.Change.Standing.MergeBase), Target: "main"}, terminal.change(), "panel-terminal is handed the change Panel obtained")
+	assert.Equal(t, reportPath, terminal.handed("--report"), "the report is panel-terminal's to write")
+	assert.NotContains(t, terminal.args, "--terminal", "standard output is no terminal")
+	assert.NoDirExists(t, filepath.Dir(terminal.handed("--description")), "what Panel handed over is removed")
+	publication := terminal.publication()
+	assert.Equal(t, "powered by [GraphN](https://graphn.ai)", *publication.Trailer)
+	assert.Equal(t, "One unrounded amount.", publication.Summary, "the summary as the Synthesizer wrote it, never rendered")
+	assert.Equal(t, surfacev1.OutcomeBlocked, publication.Verdict.Outcome)
+	require.Len(t, publication.Findings, len(artifact.Findings), "every finding crosses")
 
 	entries, err := os.ReadDir(transcripts)
 	require.NoError(t, err)
@@ -134,7 +228,7 @@ func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *t
 	info, err := os.Stat(transcript)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "a transcript holds the code under review")
-	assert.Equal(t, "\nTranscript: "+transcript+"\n", stdout.String())
+	assert.Equal(t, "blocked\n\nTranscript: "+transcript+"\n", stdout.String(), "the report as panel-terminal laid it out, then the transcript")
 }
 
 func TestCommand_ReviewsWhatIsStagedAndLeavesTheCheckoutAsItWas(t *testing.T) {
@@ -145,12 +239,12 @@ func TestCommand_ReviewsWhatIsStagedAndLeavesTheCheckoutAsItWas(t *testing.T) {
 	index := read(t, fixture.Dir, ".git/index")
 	settingsPath, _ := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
-	s, _ := publishedTo(t)
+	launcher, terminal := publishedTo(t)
 	t.Chdir(fixture.Dir)
 	var stderr bytes.Buffer
 
 	code := cli.RunWith("v1", []string{"review", "--staged", "--settings", settingsPath, "--artifact", artifactPath}, &bytes.Buffer{}, &stderr,
-		wired(answering(t), s))
+		wired(answering(t), launcher))
 
 	require.Equal(t, 0, code, stderr.String())
 	assert.Equal(t, "panel: changes that are not staged are not reviewed\n", stderr.String())
@@ -162,6 +256,7 @@ func TestCommand_ReviewsWhatIsStagedAndLeavesTheCheckoutAsItWas(t *testing.T) {
 	assert.NotEqual(t, fixture.Git("rev-parse", "HEAD"), snapshot, "what was reviewed is the staged work")
 	assert.Equal(t, "def total(price, quantity):\n    return round(price * quantity, 2)", fixture.Git("show", snapshot+":app/orders.py"))
 	assert.Equal(t, index, read(t, fixture.Dir, ".git/index"), "the index is untouched")
+	assert.Equal(t, snapshot, terminal.handed("--head"), "panel-terminal is handed what was reviewed")
 }
 
 func TestCommand_NothingIsReviewedAgainstATargetThatIsNotThere(t *testing.T) {
@@ -171,7 +266,7 @@ func TestCommand_NothingIsReviewedAgainstATargetThatIsNotThere(t *testing.T) {
 	var stderr bytes.Buffer
 
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--target", "trunk"}, &bytes.Buffer{}, &stderr,
-		wired(inference.NewMockProvider(t), surface.NewMockSurface(t)))
+		wired(inference.NewMockProvider(t), cli.NewMockLauncher(t)))
 
 	assert.Equal(t, 2, code)
 	assert.Equal(t, "panel: there is no \"trunk\" to review against; name the branch with --target\n", stderr.String())
@@ -183,12 +278,12 @@ func TestCommand_ReviewsTheWholeChangeFromASubdirectory(t *testing.T) {
 	fixture := featureBranch(t)
 	settingsPath, _ := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
-	s, publication := publishedTo(t)
+	launcher, terminal := publishedTo(t)
 	t.Chdir(filepath.Join(fixture.Dir, "app"))
 	var stderr bytes.Buffer
 
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath}, &bytes.Buffer{}, &stderr,
-		wired(answering(t), s))
+		wired(answering(t), launcher))
 
 	require.Equal(t, 0, code, stderr.String())
 	written, err := os.ReadFile(artifactPath)
@@ -196,7 +291,7 @@ func TestCommand_ReviewsTheWholeChangeFromASubdirectory(t *testing.T) {
 	var artifact review.Artifact
 	require.NoError(t, json.Unmarshal(written, &artifact))
 	assert.Empty(t, artifact.Coverage.Shortfalls, "every lens read its partition's change")
-	assert.Len(t, publication.Threads, 1)
+	assert.Len(t, terminal.publication().Findings, len(artifact.Findings))
 	top, err := filepath.EvalSymlinks(fixture.Dir)
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Base(top), artifact.Change.Repository)
@@ -208,7 +303,7 @@ func TestCommand_OutsideACheckoutNothingIsReviewed(t *testing.T) {
 	var stderr bytes.Buffer
 
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath}, &bytes.Buffer{}, &stderr,
-		wired(inference.NewMockProvider(t), surface.NewMockSurface(t)))
+		wired(inference.NewMockProvider(t), cli.NewMockLauncher(t)))
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "panel: the checkout's top level")
@@ -226,12 +321,13 @@ func TestCommand_AReviewThatCouldNotBeDoneExitsOneAndLeavesNothingBehind(t *test
 	var stdout, stderr bytes.Buffer
 
 	reportPath := filepath.Join(t.TempDir(), "review.md")
+	launcher, terminal := publishedTo(t)
 
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath, "--report", reportPath}, &stdout, &stderr,
-		wired(provider, surface.NewMockSurface(t)))
+		wired(provider, launcher))
 
 	assert.Equal(t, 1, code)
-	assert.NoFileExists(t, reportPath)
+	assert.Empty(t, terminal.published, "panel-terminal is sent nothing to publish")
 	assert.Contains(t, stderr.String(), "panel: convener: the Scout did not plan the review: its model request failed: the model is unreachable")
 	assert.NoFileExists(t, artifactPath)
 	assert.Empty(t, stdout.String())
@@ -243,11 +339,11 @@ func TestCommand_ReviewsWithTranscriptsOffAsTheyAreByDefault(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("providers: {main: {api: messages, credential_env: PANEL_SCENARIO_KEY}}\n"+
 		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n"), 0o600))
 	t.Setenv("PANEL_SCENARIO_KEY", "unused")
-	s, _ := publishedTo(t)
+	launcher, _ := publishedTo(t)
 	t.Chdir(fixture.Dir)
 	var stdout, stderr bytes.Buffer
 
-	code := cli.RunWith("v1", []string{"review", "--settings", path}, &stdout, &stderr, wired(answering(t), s))
+	code := cli.RunWith("v1", []string{"review", "--settings", path}, &stdout, &stderr, wired(answering(t), launcher))
 
 	require.Equal(t, 0, code, stderr.String())
 	assert.NotContains(t, stdout.String(), "Transcript:")
@@ -283,10 +379,63 @@ func TestCommand_ABranchWithNothingAheadOfItsTargetIsNotReviewed(t *testing.T) {
 	settingsPath, _ := operatorSettings(t)
 	t.Chdir(fixture.Dir)
 	var stderr bytes.Buffer
+	launcher, terminal := publishedTo(t)
 
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath}, &bytes.Buffer{}, &stderr,
-		wired(inference.NewMockProvider(t), surface.NewMockSurface(t)))
+		wired(inference.NewMockProvider(t), launcher))
 
 	assert.Equal(t, 1, code)
+	assert.Empty(t, terminal.published)
 	assert.Contains(t, stderr.String(), "panel: convener: nothing to review: "+fixture.Git("rev-parse", "main")[:12]+" adds nothing to main")
+}
+
+// The built-in is Panel's own program: one that is not there is said before
+// anything is spent on the model, with the way around it.
+func TestCommand_WithNoPanelTerminalNothingIsReviewed(t *testing.T) {
+	fixture := featureBranch(t)
+	settingsPath, _ := operatorSettings(t)
+	missing := filepath.Join(t.TempDir(), "panel-terminal")
+	t.Chdir(fixture.Dir)
+	var stdout, stderr bytes.Buffer
+
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath}, &stdout, &stderr,
+		func(_ settings.Settings, stderr io.Writer, _ *logging.Logger) cli.Wiring {
+			return cli.Wiring{Provider: inference.NewMockProvider(t), Terminal: cli.TerminalAt(missing, stderr)}
+		})
+
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "panel: there is no panel-terminal at "+missing+" to show the review: build it beside panel, or publish to a surface adapter with --surface\n", stderr.String())
+	assert.Empty(t, stdout.String())
+}
+
+func TestCommand_WhatPanelTerminalRefusesOrFailsAtIsSaid(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refuse bool
+		fail   error
+		code   int
+		want   string
+	}{
+		"it refuses the change, as misuse": {refuse: true, code: 2, want: "panel: surface adapter: initialize: "},
+		"it fails to publish":              {fail: &jsonrpc.Error{Code: surfacev1.CodeCouldNotPublish, Message: "the disk is full"}, code: 1, want: "could not publish: the disk is full"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := featureBranch(t)
+			settingsPath, _ := operatorSettings(t)
+			launcher, terminal := publishedTo(t)
+			terminal.refuse, terminal.fail = tc.refuse, tc.fail
+			provider := answering(t)
+			if tc.refuse {
+				provider = inference.NewMockProvider(t)
+			}
+			t.Chdir(fixture.Dir)
+			var stdout, stderr bytes.Buffer
+
+			code := cli.RunWith("v1", []string{"review", "--settings", settingsPath}, &stdout, &stderr, wired(provider, launcher))
+
+			assert.Equal(t, tc.code, code)
+			assert.Contains(t, stderr.String(), tc.want)
+			assert.NotContains(t, stdout.String(), "blocked", "nothing is shown of a review not published")
+			assert.NoDirExists(t, filepath.Dir(terminal.handed("--description")), "what Panel handed over is removed on every path")
+		})
+	}
 }

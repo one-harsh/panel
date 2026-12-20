@@ -92,6 +92,9 @@ func (o options) validate(operator settings.Settings) error {
 			return fmt.Errorf("--%s names a change from local revisions; with --surface, the surface names the change", name)
 		}
 	}
+	if o.given["report"] {
+		return errors.New("--report writes the review the terminal shows; with --surface, the review is published to the surface")
+	}
 	switch {
 	case len(o.heads) > 0:
 		return errors.New("a head names a change from local revisions; with --surface, the surface names the change")

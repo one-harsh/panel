@@ -66,8 +66,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # Panel shows its review through panel-terminal, which it finds beside
+      # its own executable.
       - name: Build Panel from the default branch
-        run: go build -o "$RUNNER_TEMP/panel" ./cmd/panel
+        run: |
+          go build -o "$RUNNER_TEMP/panel" ./cmd/panel
+          go -C adapters/terminal build -o "$RUNNER_TEMP/panel-terminal" ./cmd/panel-terminal
 
       # The token that writes to pull requests reaches only the steps that call
       # gh, never Panel, which reads what the pull request holds.

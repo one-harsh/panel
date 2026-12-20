@@ -6,7 +6,6 @@ import (
 
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/glamour/styles"
-	"github.com/muesli/termenv"
 
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
@@ -21,17 +20,15 @@ func (Layout) Markdown(publication surfacev1.Publication, collapsed bool) string
 }
 
 // Styled only when the report goes to a terminal: redirected to a file or a
-// CI log, it is plain text with no escape codes in it.
-func (l Layout) Terminal(publication surfacev1.Publication, styled bool, width int) (string, error) {
+// CI log, it is plain text with no escape codes in it. Whether the terminal
+// is dark is the caller's to say, since only the caller can ask it.
+func (l Layout) Terminal(publication surfacev1.Publication, styled, dark bool, width int) (string, error) {
 	style := glamour.WithStandardStyle(styles.NoTTYStyle)
-	if styled {
-		// Glamour's own choice turns plain whenever standard output is not a
-		// terminal, which the caller has already decided: only the background
-		// is left to choose.
+	switch {
+	case styled && dark:
+		style = glamour.WithStandardStyle(styles.DarkStyle)
+	case styled:
 		style = glamour.WithStandardStyle(styles.LightStyle)
-		if termenv.HasDarkBackground() {
-			style = glamour.WithStandardStyle(styles.DarkStyle)
-		}
 	}
 	renderer, err := glamour.NewTermRenderer(style, glamour.WithWordWrap(width))
 	if err != nil {

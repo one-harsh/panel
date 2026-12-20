@@ -287,8 +287,8 @@ tasks:
       - CGO_ENABLED=0 go -C adapters/terminal build -o ../../bin/panel-terminal ./cmd/panel-terminal
 
   run:
-    desc: Build panel and run it (pass arguments after --)
-    deps: [build:panel]
+    desc: Build panel and panel-terminal, and run panel (pass arguments after --)
+    deps: [build]
     cmds:
       - ./bin/panel {{.CLI_ARGS}}
 

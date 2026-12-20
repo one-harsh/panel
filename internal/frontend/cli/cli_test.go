@@ -56,6 +56,8 @@ func TestValidate_WhatAReviewCannotBeAskedFor(t *testing.T) {
 			"--change names the change on a surface; name the surface with --surface"},
 		"a surface and a local target": {with(onSurface, func(o *options) { o.given["target"] = true }),
 			"--target names a change from local revisions; with --surface, the surface names the change"},
+		"a surface and a report": {with(onSurface, func(o *options) { o.given["report"] = true }),
+			"--report writes the review the terminal shows; with --surface, the review is published to the surface"},
 		"a surface and a head": {with(onSurface, func(o *options) { o.heads = []string{"HEAD"} }),
 			"a head names a change from local revisions; with --surface, the surface names the change"},
 		"a surface with no change named": {with(onSurface, func(o *options) { o.change = "" }), "--surface needs --repository and --change"},

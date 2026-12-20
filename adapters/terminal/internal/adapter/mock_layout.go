@@ -67,9 +67,9 @@ func (_c *MockLayout_Markdown_Call) RunAndReturn(run func(surfacev1.Publication,
 	return _c
 }
 
-// Terminal provides a mock function with given fields: publication, styled, width
-func (_m *MockLayout) Terminal(publication surfacev1.Publication, styled bool, width int) (string, error) {
-	ret := _m.Called(publication, styled, width)
+// Terminal provides a mock function with given fields: publication, styled, dark, width
+func (_m *MockLayout) Terminal(publication surfacev1.Publication, styled bool, dark bool, width int) (string, error) {
+	ret := _m.Called(publication, styled, dark, width)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Terminal")
@@ -77,17 +77,17 @@ func (_m *MockLayout) Terminal(publication surfacev1.Publication, styled bool, w
 
 	var r0 string
 	var r1 error
-	if rf, ok := ret.Get(0).(func(surfacev1.Publication, bool, int) (string, error)); ok {
-		return rf(publication, styled, width)
+	if rf, ok := ret.Get(0).(func(surfacev1.Publication, bool, bool, int) (string, error)); ok {
+		return rf(publication, styled, dark, width)
 	}
-	if rf, ok := ret.Get(0).(func(surfacev1.Publication, bool, int) string); ok {
-		r0 = rf(publication, styled, width)
+	if rf, ok := ret.Get(0).(func(surfacev1.Publication, bool, bool, int) string); ok {
+		r0 = rf(publication, styled, dark, width)
 	} else {
 		r0 = ret.Get(0).(string)
 	}
 
-	if rf, ok := ret.Get(1).(func(surfacev1.Publication, bool, int) error); ok {
-		r1 = rf(publication, styled, width)
+	if rf, ok := ret.Get(1).(func(surfacev1.Publication, bool, bool, int) error); ok {
+		r1 = rf(publication, styled, dark, width)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -103,14 +103,15 @@ type MockLayout_Terminal_Call struct {
 // Terminal is a helper method to define mock.On call
 //   - publication surfacev1.Publication
 //   - styled bool
+//   - dark bool
 //   - width int
-func (_e *MockLayout_Expecter) Terminal(publication interface{}, styled interface{}, width interface{}) *MockLayout_Terminal_Call {
-	return &MockLayout_Terminal_Call{Call: _e.mock.On("Terminal", publication, styled, width)}
+func (_e *MockLayout_Expecter) Terminal(publication interface{}, styled interface{}, dark interface{}, width interface{}) *MockLayout_Terminal_Call {
+	return &MockLayout_Terminal_Call{Call: _e.mock.On("Terminal", publication, styled, dark, width)}
 }
 
-func (_c *MockLayout_Terminal_Call) Run(run func(publication surfacev1.Publication, styled bool, width int)) *MockLayout_Terminal_Call {
+func (_c *MockLayout_Terminal_Call) Run(run func(publication surfacev1.Publication, styled bool, dark bool, width int)) *MockLayout_Terminal_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(surfacev1.Publication), args[1].(bool), args[2].(int))
+		run(args[0].(surfacev1.Publication), args[1].(bool), args[2].(bool), args[3].(int))
 	})
 	return _c
 }
@@ -120,7 +121,7 @@ func (_c *MockLayout_Terminal_Call) Return(_a0 string, _a1 error) *MockLayout_Te
 	return _c
 }
 
-func (_c *MockLayout_Terminal_Call) RunAndReturn(run func(surfacev1.Publication, bool, int) (string, error)) *MockLayout_Terminal_Call {
+func (_c *MockLayout_Terminal_Call) RunAndReturn(run func(surfacev1.Publication, bool, bool, int) (string, error)) *MockLayout_Terminal_Call {
 	_c.Call.Return(run)
 	return _c
 }

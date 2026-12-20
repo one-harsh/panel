@@ -100,10 +100,10 @@ func TestPublish_LaysTheReviewOutForTheTerminalAndAsMarkdownWhenAskedFor(t *test
 	for name, styled := range map[string]bool{"styled": true, "plain": false} {
 		t.Run(name, func(t *testing.T) {
 			g := given(t)
-			g.Terminal = styled
+			g.Terminal, g.Dark = styled, true
 			g.Report = filepath.Join(t.TempDir(), "report.md")
 			layout := NewMockLayout(t)
-			layout.EXPECT().Terminal(review, styled, 80).Return("laid out", nil)
+			layout.EXPECT().Terminal(review, styled, true, 80).Return("laid out", nil)
 			layout.EXPECT().Markdown(review, true).Return("# Approvable\n")
 
 			published, err := New(g, layout).Publish(context.Background(), surfacev1.PublishParams{Change: change, Review: review})
@@ -140,7 +140,7 @@ func TestPublish_AReviewOfAnotherChangeIsNeverLaidOut(t *testing.T) {
 func TestPublish_NoMarkdownUnlessAskedFor(t *testing.T) {
 	g := given(t)
 	layout := NewMockLayout(t)
-	layout.EXPECT().Terminal(surfacev1.Publication{}, false, 80).Return("laid out", nil)
+	layout.EXPECT().Terminal(surfacev1.Publication{}, false, false, 80).Return("laid out", nil)
 
 	_, err := New(g, layout).Publish(context.Background(), surfacev1.PublishParams{Change: change})
 
@@ -152,7 +152,7 @@ func TestPublish_AFileNotWrittenIsPublicationFallingShort(t *testing.T) {
 
 	t.Run("the layout fails", func(t *testing.T) {
 		layout := NewMockLayout(t)
-		layout.EXPECT().Terminal(surfacev1.Publication{}, false, 80).Return("", errors.New("no renderer"))
+		layout.EXPECT().Terminal(surfacev1.Publication{}, false, false, 80).Return("", errors.New("no renderer"))
 
 		_, err := New(given(t), layout).Publish(context.Background(), surfacev1.PublishParams{Change: change})
 
@@ -164,7 +164,7 @@ func TestPublish_AFileNotWrittenIsPublicationFallingShort(t *testing.T) {
 		g := given(t)
 		g.Out = unwritable
 		layout := NewMockLayout(t)
-		layout.EXPECT().Terminal(surfacev1.Publication{}, false, 80).Return("laid out", nil)
+		layout.EXPECT().Terminal(surfacev1.Publication{}, false, false, 80).Return("laid out", nil)
 
 		_, err := New(g, layout).Publish(context.Background(), surfacev1.PublishParams{Change: change})
 
@@ -176,7 +176,7 @@ func TestPublish_AFileNotWrittenIsPublicationFallingShort(t *testing.T) {
 		g := given(t)
 		g.Report = unwritable
 		layout := NewMockLayout(t)
-		layout.EXPECT().Terminal(surfacev1.Publication{}, false, 80).Return("laid out", nil)
+		layout.EXPECT().Terminal(surfacev1.Publication{}, false, false, 80).Return("laid out", nil)
 		layout.EXPECT().Markdown(surfacev1.Publication{}, true).Return("# Approvable\n")
 
 		_, err := New(g, layout).Publish(context.Background(), surfacev1.PublishParams{Change: change})

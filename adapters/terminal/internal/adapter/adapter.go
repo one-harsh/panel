@@ -15,13 +15,14 @@ type Given struct {
 	Description string
 	Out         string
 	Terminal    bool
+	Dark        bool
 	Width       int
 	Report      string
 }
 
 type Layout interface {
 	Markdown(publication surfacev1.Publication, collapsed bool) string
-	Terminal(publication surfacev1.Publication, styled bool, width int) (string, error)
+	Terminal(publication surfacev1.Publication, styled, dark bool, width int) (string, error)
 }
 
 type Adapter struct {
@@ -76,7 +77,7 @@ func (a *Adapter) Publish(_ context.Context, params surfacev1.PublishParams) (su
 				params.Change.Repository, params.Change.Head, a.given.Change.Repository, a.given.Change.Head),
 		}
 	}
-	laidOut, err := a.layout.Terminal(params.Review, a.given.Terminal, a.given.Width)
+	laidOut, err := a.layout.Terminal(params.Review, a.given.Terminal, a.given.Dark, a.given.Width)
 	if err != nil {
 		return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: err.Error()}
 	}
