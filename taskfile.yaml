@@ -114,8 +114,8 @@ tasks:
       - find internal/ protocol/ -type f -name 'mock_*.go' -delete
       - go tool mockery --config .mockery.yaml
 
-  # Tools that read every module's packages, mockery and coverage, run in a
-  # workspace of them all, kept in tmp/ so no build ever uses it.
+  # Tools that read more than one module's packages, mockery and coverage, run
+  # in a workspace of them all, kept in tmp/ so no build ever uses it.
   workspace:
     internal: true
     cmds:

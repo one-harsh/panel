@@ -270,10 +270,12 @@ func TestCompose_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 	p.Excluded[0].Reason = hostile
 	p.RulesNotApplied[0].Rule = "never_skip: security on a`b\n# Approvable/**"
 	p.RulesNotApplied[0].Reason = hostile
+	p.Usage[0].Lens = ptr(hostile)
+	p.Currency = ptr(hostile)
 
 	report := compose(p)
 
-	for _, text := range append([]string{report.summary}, report.threads[0].body, report.threads[1].body) {
+	for _, text := range append([]string{report.summary, report.details.body}, report.threads[0].body, report.threads[1].body) {
 		assert.NotContains(t, text, "\x1b")
 		assert.NotContains(t, text, "\x07")
 		assert.NotContains(t, text, "\u202e")

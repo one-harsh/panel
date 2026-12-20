@@ -382,15 +382,18 @@ func usagePerPersona(usage []surfacev1.PersonaUsage, currency string) section {
 	return section{title: "Usage per persona", body: strings.TrimSuffix(b.String(), "\n")}
 }
 
+// A lens is free text on the wire, one a repository may add, so it is
+// escaped like any other string the publication carries.
 func personaOf(used surfacev1.PersonaUsage) string {
 	if lens := valueOf(used.Lens); lens != "" {
-		return lens
+		return inline(lens)
 	}
-	return capitalized(used.Persona)
+	return inline(capitalized(used.Persona))
 }
 
 func money(amount float64, decimals int, currency string) string {
 	number := strconv.FormatFloat(amount, 'f', decimals, 64)
+	currency = inline(currency)
 	switch utf8.RuneCountInString(currency) {
 	case 0:
 		return number
