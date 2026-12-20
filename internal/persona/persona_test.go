@@ -572,6 +572,21 @@ func TestRun_AReplyTheProviderStopsShortOfTheLimitIsAShortfall(t *testing.T) {
 	}
 }
 
+func TestRun_AClosingReplyCutOffAtItsLimitIsAShortfallNotTheBudgetRunningOut(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil).Once()
+	a := assignment()
+	a.OutputCeiling = 100_000
+	a.Budget.Tokens = 1
+	f.replies(reply(1, call("c1", "record_finding", `{}`)), cutOff(closingOutputTokens))
+
+	got := f.run(t, a, nil)
+
+	assert.Equal(t, fmt.Sprintf("a reply ran past the output limit of %d tokens", closingOutputTokens), got.Shortfall)
+	require.Len(t, f.requests, 2, "a closing reply cut off is never dropped and asked again")
+	assert.Equal(t, closingOutputTokens, f.requests[1].MaxOutputTokens)
+}
+
 func TestRun_ACancelledReviewIsAnErrorNotAShortfall(t *testing.T) {
 	f := newFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())

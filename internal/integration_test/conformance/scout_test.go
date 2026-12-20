@@ -127,7 +127,7 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 		Charter:       charter.Scout(),
 		Opening:       surveyed.Opening(),
 		Task:          surveyed.Assignment(),
-		OutputCeiling: 16_000,
+		OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
 		Budget:        persona.Budget{Tokens: 200_000},
 	}, scout.Box)
 	require.NoError(t, err)

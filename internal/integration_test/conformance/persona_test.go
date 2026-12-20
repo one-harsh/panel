@@ -126,7 +126,7 @@ func TestConformanceReuse_TwoLensesExamineAPartitionFromOneOpening(t *testing.T)
 			Charter:       charter.Specialists(),
 			Opening:       prepared.Opening(),
 			Task:          task,
-			OutputCeiling: 16_000,
+			OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
 			Budget:        persona.Budget{Tokens: 200_000},
 		}, specialist.Box)
 		require.NoError(t, err)
