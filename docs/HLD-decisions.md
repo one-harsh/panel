@@ -80,7 +80,7 @@
 
 **Options.** Keep the index locating only and take the record from editable comments; have each re-check declare severity afresh; keep each finding's record in an index only Panel's identity can write, and treat a finding whose record lives elsewhere as lost.
 
-**Decision.** The index may carry each finding's structural record — its id, lens, severity, members, anchor, and closure with the head it counted at. It is trusted only where the surface keeps it in a record Panel's own identity alone can write; anywhere else the index only locates, as DL-002 holds, and a finding whose record cannot be trusted is lost to reconciliation, so it is raised again if it still holds.
+**Decision.** The index may carry each finding's structural record — its id, lens, severity, members and anchor; a finding's status stays on its thread, the only place a closure counts. The record is trusted only where the surface keeps it in a record Panel's own identity alone can write, or where the caller hands in the previous artifact, since the caller runs the review; anywhere else the index only locates, as DL-002 holds, and a finding whose record cannot be trusted is lost to reconciliation, so it is raised again if it still holds.
 
 **Why.** Tampering still costs only extra work: an edited index widens the review and never closes, hides or softens a finding. Declaring severity afresh would let a finding's severity drift between reviews of unchanged code, the noise reconciliation exists to remove.
 

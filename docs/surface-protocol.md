@@ -89,12 +89,12 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 - lays out the summary, the verdict with any risk the rules block on (`blocks`), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (`started_at` to `finished_at`) where both are given, the operator's trailer, and every finding with its citations and quotes, marking as security a finding composed from one a security lens raised (`merged_from`);
 - with `threads`, gives each finding a thread at its lines or file where it can and beside the summary otherwise, carrying the finding's `id` so a later review finds it;
 - with `threads.replies`, replies on each person's comment in a finding's `agrees_with` with a link to the finding's thread, and links back from it;
-- with `previous_review`, records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review;
+- with `previous_review`, records which head the review covered, whether it was complete, and each finding's record (its id, lens, severity, members and anchor) where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review;
 - takes the `actions` given and no others. Actions are idempotent: taking one again leaves the host as taking it once does, so a retry never applies one twice.
 
 `key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and Panel retries within its bound when `retryable` says it may help; true, and the review is out and only an action failed.
 
-From 1.1, a draft until it joins the OpenRPC document: `published` true with `retryable` true means part of the review is visible and the rest can still be posted under the same `key`, as when a host takes a review's threads in one step and its comments about the whole change after it. The adapter posts only what is missing, and Panel retries within its bound. `publish` also carries `closed`: every finding that closed at this review or earlier, each with its `id`, its `cause`, who closed it (`by`) and the head at which it counted (`at`), so a surface without threads can say what closed; `findings` keeps only what is open. Panel sends `closed` only in a 1.1 session.
+From 1.1, a draft until it joins the OpenRPC document: in a 1.1 session, `published` true with `retryable` true no longer means only an action failed. It means part of the review is visible and the rest can still be posted under the same `key`, as when a host takes a review's threads in one step and its comments about the whole change after it. The adapter posts only what is missing, and Panel retries within its bound. `publish` also carries `closed`: every finding that closed at this review or earlier, each with its `id`, its `cause`, who closed it (`by`) and the head at which it counted (`at`), so a surface without threads can say what closed; `findings` keeps only what is open. Panel sends `closed` only in a 1.1 session.
 
 ### `read_previous` (1.1, with `previous_review`)
 
@@ -112,22 +112,22 @@ A draft; it joins the OpenRPC document with version 1.1.
                  "record": FindingRecord | null } ] }   // null: located only
 ```
 
-`last_reviewed` comes only from a record Panel's own identity wrote; any other record, or none, is `null`, and the review covers the whole change. `threads` is every thread Panel opened, whether or not the index names it (DL-002). `resolved_by: "host"` is a thread the host resolved on its own, such as GitLab resolving an outdated thread after a push, which closes nothing; `resolved_by: "panel"` is a thread Panel resolved itself. `complete` comes from the same record as `last_reviewed`, and a review narrows only from a complete one. Each index entry's `record` — the finding's id, lens, severity, members, anchor, and closure with the head it counted at — is given only where the adapter reads it from a record Panel's own identity alone can write; otherwise it is `null`, the finding is located only, and it is lost to reconciliation (DL-006). An error fails the review.
+`last_reviewed` comes only from a record Panel's own identity wrote; any other record, or none, is `null`, and the review covers the whole change. `threads` is every thread Panel opened, whether or not the index names it (DL-002). `resolved_by: "host"` is a thread the host resolved on its own, such as GitLab resolving an outdated thread after a push, which closes nothing; `resolved_by: "panel"` is a thread Panel resolved itself. `complete` comes from the same record as `last_reviewed`, and a review narrows only from a complete one. Each index entry's `record` — the finding's id, lens, severity, members and anchor; its status comes from its thread — is given only where the adapter reads it from a record Panel's own identity alone can write; otherwise it is `null`, the finding is located only, and it is lost to reconciliation (DL-006). An error fails the review.
 
 ### `notify_failure` (1.1, with `failure_notice`)
 
 A draft; it joins the OpenRPC document with version 1.1.
 
 ```jsonc
-→ { "change": Change, "reason": string }
+→ { "change": Change, "reason": string }   // Panel's own words, never text from the failure
 ← {}
 ```
 
-Sent when a run fails and has no review to publish (HLD: *Publication*). The adapter shows that Panel could not review this change, with `reason` as plain text, in a way that never reads as a review: no verdict, no findings, and no approval or request for changes. Where it sets a check, its conclusion fails when the check is among the actions enabled for the repository, so a failed run never passes as approvable, and is neutral otherwise. An error is logged and changes nothing else: the run has already failed.
+Sent when a run fails and has no review to publish (HLD: *Publication*). The adapter shows that Panel could not review this change, with `reason` as plain text, in a way that never reads as a review: no verdict, no findings, and no approval or request for changes. `reason` is Panel's own account, such as that the review ran out of time, and never quotes the failure, which the change under review can shape. Where it sets a check, its conclusion fails when the check is among the actions enabled for the repository, so a failed run never passes as approvable, and is neutral otherwise. An error is logged and changes nothing else: the run has already failed.
 
 ### Replies, resolving and reopening (1.1, with `threads.replies` and `threads.resolving`)
 
-`publish` gains, per finding, the closure Panel recorded at this review, and the adapter replies on the thread, resolves it or reopens it accordingly. Specified with re-review.
+The closures Panel recorded at this review arrive in `publish`'s `closed` list, and the adapter replies on each one's thread and resolves it; an open finding whose author resolved its thread arrives marked to reopen, with Panel's reason. Specified with re-review.
 
 ### `read_message` and `answer` (1.2, with `conversation`)
 
@@ -167,7 +167,7 @@ What an adapter must get right:
 - **Never act beyond the request.** Publish exactly the review it is given, once; take the actions it is told and no others.
 - **Escape for the host.** Every string the adapter renders may come from the change or its host: those in a `Publication`, paths included, and the change's repository and target. A path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written, but never where it could start a host command, such as at the start of a line on GitLab.
 - **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
-- **Keep Panel's identity exclusive.** The record of the last reviewed head is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
+- **Keep Panel's identity exclusive.** The record of the last reviewed head, whether that review was complete, and each finding's record are trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
 - **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.
 - **Log to standard error only, and never the credential.** Standard output carries the protocol and nothing else. Panel passes the log on to its own, which front ends capture, such as a CI job's log readable by anyone who can see the job, so it never carries the credential or the values of the adapter's environment.
 
