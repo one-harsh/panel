@@ -28,6 +28,8 @@
 
 **Revisit if** anything comes to depend on the index's content rather than on what it locates — a closure, a severity, a verdict.
 
+**Revised by:** DL-006
+
 ## DL-003: Panel's edges are programs of their own (2026-12-11)
 
 **Context.** Panel meets the outside world at a few edges: code hosts, each needing its own adapter, client and credential, and multiplying across public, self-hosted and private hosts; and a sandbox, where the code under review runs and must hold nothing worth stealing.
@@ -71,3 +73,17 @@
 **Costs.** Each refused claim carries an identity across attempts, which DL-004 avoided, and the model must name it; a Specialist that forgets leaves the review incomplete, which fails safe. A refused claim its Specialist could not read and would have taken back still keeps the review from being approvable. A finding retracted or replaced is kept whole in the artifact with its reason or its replacement, but not published, so a real problem a Specialist talks itself out of reaches a person only through the artifact.
 
 **Revisit if** replays show findings naming refused claims they do not carry, or Specialists retracting real problems.
+
+## DL-006: An index Panel alone can write carries each finding's record (2026-12-20)
+
+**Context.** A re-review needs each earlier finding's lens, severity and members. Under DL-002 the index only locates, so these would come from published comments that anyone with write access can edit, letting an edit downgrade a blocker: the case DL-002 names as the reason to revisit it. Some surfaces offer a record only Panel's identity can write.
+
+**Options.** Keep the index locating only and take the record from editable comments; have each re-check declare severity afresh; keep each finding's record in an index only Panel's identity can write, and treat a finding whose record lives elsewhere as lost.
+
+**Decision.** The index may carry each finding's structural record — its id, lens, severity, members, anchor, and closure with the head it counted at. It is trusted only where the surface keeps it in a record Panel's own identity alone can write; anywhere else the index only locates, as DL-002 holds, and a finding whose record cannot be trusted is lost to reconciliation, so it is raised again if it still holds.
+
+**Why.** Tampering still costs only extra work: an edited index widens the review and never closes, hides or softens a finding. Declaring severity afresh would let a finding's severity drift between reviews of unchanged code, the noise reconciliation exists to remove.
+
+**Costs.** Surfaces without an identity-only record get no carried severity: their earlier findings are raised again rather than reconciled. A record has a size limit, beyond which the review widens to the whole change.
+
+**Revisit if** a surface needs carried findings without an identity-only record, or reviews regularly carry more findings than a record holds.

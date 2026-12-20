@@ -30,6 +30,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 | `threads` | a finding's own thread on lines, on a file, or about the whole change; replies; resolving and reopening | adapters whose host has threads |
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
 | `previous_review` | `read_previous`, and closures published on threads (1.1): as replies with `threads.replies`, resolved or reopened with `threads.resolving` too | adapters whose host keeps Panel's threads and record |
+| `failure_notice` | `notify_failure` (1.1): a notice that a run failed, never a review | adapters whose host can show one without it reading as a review |
 | `conversation` | `read_message` and `answer` (1.2) | adapters on which Panel can be addressed |
 
 Three rules make it work:
@@ -93,6 +94,8 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 
 `key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and Panel retries within its bound when `retryable` says it may help; true, and the review is out and only an action failed.
 
+From 1.1, a draft until it joins the OpenRPC document: `published` true with `retryable` true means part of the review is visible and the rest can still be posted under the same `key`, as when a host takes a review's threads in one step and its comments about the whole change after it. The adapter posts only what is missing, and Panel retries within its bound. `publish` also carries `closed`: every finding that closed at this review or earlier, each with its `id`, its `cause`, who closed it (`by`) and the head at which it counted (`at`), so a surface without threads can say what closed; `findings` keeps only what is open. Panel sends `closed` only in a 1.1 session.
+
 ### `read_previous` (1.1, with `previous_review`)
 
 A draft; it joins the OpenRPC document with version 1.1.
@@ -102,12 +105,25 @@ A draft; it joins the OpenRPC document with version 1.1.
 ← { "last_reviewed": Revision | null,   // only from a record Panel's identity wrote
     "threads": [ { "thread": string, "finding": string | null,
                    "anchor": Anchor, "resolved": bool,
-                   "resolved_by": "author" | "person" | "host" | null,
+                   "resolved_by": "author" | "person" | "host" | "panel" | null,
                    "comments": [ Comment ] } ],
-    "index": [ { "finding": string, "thread": string } ] }
+    "complete": bool,                    // whether the review at last_reviewed was complete
+    "index": [ { "finding": string, "thread": string,
+                 "record": FindingRecord | null } ] }   // null: located only
 ```
 
-`last_reviewed` comes only from a record Panel's own identity wrote; any other record, or none, is `null`, and the review covers the whole change. `threads` is every thread Panel opened, whether or not the index names it (DL-002). `resolved_by: "host"` is a thread the host resolved on its own, such as GitLab resolving an outdated thread after a push, which closes nothing. An error fails the review.
+`last_reviewed` comes only from a record Panel's own identity wrote; any other record, or none, is `null`, and the review covers the whole change. `threads` is every thread Panel opened, whether or not the index names it (DL-002). `resolved_by: "host"` is a thread the host resolved on its own, such as GitLab resolving an outdated thread after a push, which closes nothing; `resolved_by: "panel"` is a thread Panel resolved itself. `complete` comes from the same record as `last_reviewed`, and a review narrows only from a complete one. Each index entry's `record` — the finding's id, lens, severity, members, anchor, and closure with the head it counted at — is given only where the adapter reads it from a record Panel's own identity alone can write; otherwise it is `null`, the finding is located only, and it is lost to reconciliation (DL-006). An error fails the review.
+
+### `notify_failure` (1.1, with `failure_notice`)
+
+A draft; it joins the OpenRPC document with version 1.1.
+
+```jsonc
+→ { "change": Change, "reason": string }
+← {}
+```
+
+Sent when a run fails and has no review to publish (HLD: *Publication*). The adapter shows that Panel could not review this change, with `reason` as plain text, in a way that never reads as a review: no verdict, no findings, and no approval or request for changes. Where it sets a check, its conclusion fails when the check is among the actions enabled for the repository, so a failed run never passes as approvable, and is neutral otherwise. An error is logged and changes nothing else: the run has already failed.
 
 ### Replies, resolving and reopening (1.1, with `threads.replies` and `threads.resolving`)
 
