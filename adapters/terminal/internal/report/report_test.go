@@ -81,14 +81,14 @@ func TestMarkdown_ComposesThePublicationIntoOneDocument(t *testing.T) {
 	p := publication()
 	p.Trailer = ptr("powered by GLM 5.3")
 
-	assert.Equal(t, document(compose(p), "powered by GLM 5.3", true), Markdown(p, true))
-	assert.Equal(t, document(compose(p), "powered by GLM 5.3", false), Markdown(p, false))
+	assert.Equal(t, document(compose(p), "powered by GLM 5.3", true), Layout{}.Markdown(p, true))
+	assert.Equal(t, document(compose(p), "powered by GLM 5.3", false), Layout{}.Markdown(p, false))
 }
 
 const wrapAt = 100
 
 func TestTerminal_LaysOutTheSummaryThenEachThreadUnderItsPlace(t *testing.T) {
-	report, err := Terminal(publication(), false, wrapAt)
+	report, err := Layout{}.Terminal(publication(), false, wrapAt)
 	require.NoError(t, err)
 
 	at := -1
@@ -101,7 +101,7 @@ func TestTerminal_LaysOutTheSummaryThenEachThreadUnderItsPlace(t *testing.T) {
 
 func TestTerminal_WrapsAtTheWidthItIsGiven(t *testing.T) {
 	for _, width := range []int{40, 72} {
-		report, err := Terminal(publication(), false, width)
+		report, err := Layout{}.Terminal(publication(), false, width)
 		require.NoError(t, err)
 
 		widest := 0
@@ -114,14 +114,14 @@ func TestTerminal_WrapsAtTheWidthItIsGiven(t *testing.T) {
 }
 
 func TestTerminal_AReportThatIsNotForATerminalCarriesNoEscapeCodes(t *testing.T) {
-	report, err := Terminal(publication(), false, wrapAt)
+	report, err := Layout{}.Terminal(publication(), false, wrapAt)
 	require.NoError(t, err)
 
 	assert.NotContains(t, report, controlSequence)
 }
 
 func TestTerminal_ATerminalReportIsStyled(t *testing.T) {
-	report, err := Terminal(publication(), true, wrapAt)
+	report, err := Layout{}.Terminal(publication(), true, wrapAt)
 	require.NoError(t, err)
 
 	assert.Contains(t, report, controlSequence, "styled, the report carries a terminal's styling")
@@ -134,7 +134,7 @@ func TestTerminal_NothingInAPublicationDrivesTheTerminal(t *testing.T) {
 	hostile.Findings[0].Substance.Problem = "Body" + red
 	hostile.Findings[1].Substance.Proposal = ptr("x := 1" + red + bell)
 	for _, styled := range []bool{false, true} {
-		report, err := Terminal(hostile, styled, wrapAt)
+		report, err := Layout{}.Terminal(hostile, styled, wrapAt)
 		require.NoError(t, err)
 
 		assert.NotContains(t, report, clearScreen)
@@ -154,7 +154,7 @@ func TestTerminal_NoNumericReferenceIsDecodedIntoAControlCharacter(t *testing.T)
 	hostile.Summary = "x &#27;[2J &#x1b;]52;c;e30=&#7; y"
 	hostile.Findings[1].Substance.Proposal = ptr("x &#27;[2J &#x1b;]52;c;e30=&#7; y")
 	for _, styled := range []bool{false, true} {
-		report, err := Terminal(hostile, styled, wrapAt)
+		report, err := Layout{}.Terminal(hostile, styled, wrapAt)
 		require.NoError(t, err)
 
 		assert.NotContains(t, report, clearScreen)
@@ -169,7 +169,7 @@ func TestTerminal_EscapedStructureReadsWithoutBackslashes(t *testing.T) {
 	p := publication()
 	p.Summary = "Fine. # not a heading [x](y) <b> a_b *c* `d` {e} f|g !h +i -j"
 
-	report, err := Terminal(p, false, wrapAt)
+	report, err := Layout{}.Terminal(p, false, wrapAt)
 	require.NoError(t, err)
 
 	assert.Contains(t, report, "Fine. # not a heading [x](y) <b> a_b *c* `d` {e} f|g !h +i -j")
@@ -179,7 +179,7 @@ func TestTerminal_LaysOutTheDetailsPlainly(t *testing.T) {
 	p := publication()
 	p.Currency = ptr("$")
 
-	report, err := Terminal(p, false, wrapAt)
+	report, err := Layout{}.Terminal(p, false, wrapAt)
 	require.NoError(t, err)
 
 	assert.Contains(t, report, "Usage per persona")
@@ -191,7 +191,7 @@ func TestTerminal_EndsWithTheTrailer(t *testing.T) {
 	p := publication()
 	p.Trailer = ptr("powered by GLM 5.3")
 
-	report, err := Terminal(p, false, wrapAt)
+	report, err := Layout{}.Terminal(p, false, wrapAt)
 	require.NoError(t, err)
 
 	assert.Contains(t, report, "powered by GLM 5.3")

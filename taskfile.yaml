@@ -111,7 +111,7 @@ tasks:
     env:
       GOWORK: '{{.WORKSPACE}}'
     cmds:
-      - find internal/ protocol/ -type f -name 'mock_*.go' -delete
+      - find internal/ protocol/ adapters/ -type f -name 'mock_*.go' -delete
       - go tool mockery --config .mockery.yaml
 
   # Tools that read more than one module's packages, mockery and coverage, run
@@ -126,7 +126,7 @@ tasks:
     desc: Verify the generated mocks are current
     cmds:
       - |
-        fingerprint() { find internal protocol -type f -name 'mock_*.go' | sort | while read -r f; do echo "$f"; cat "$f"; done | cksum; }
+        fingerprint() { find internal protocol adapters -type f -name 'mock_*.go' | sort | while read -r f; do echo "$f"; cat "$f"; done | cksum; }
         before=$(fingerprint)
         task generate:mocks
         after=$(fingerprint)
@@ -186,11 +186,11 @@ tasks:
       - task: test:integration
 
   test:unit:
-    desc: Run unit tests (every package outside the integration harness, the protocol module's and the terminal adapter's)
+    desc: Run unit tests (every package outside the integration harness and the terminal adapter's contract test, the protocol module's and the terminal adapter's)
     cmds:
       - go test {{.GO_TEST_FLAGS}} $(go list ./... | grep -v /internal/integration_test)
       - go -C protocol test {{.GO_TEST_FLAGS}} ./...
-      - go -C adapters/terminal test {{.GO_TEST_FLAGS}} ./...
+      - go -C adapters/terminal test {{.GO_TEST_FLAGS}} $(go -C adapters/terminal list ./... | grep -v /internal/contract_test)
 
   test:cover:
     desc: Unit-test coverage of hand-written code, gated at MIN_COVERAGE
@@ -200,7 +200,7 @@ tasks:
       # Left out of the figure: generated code and mocks, the protocol's
       # generator (task protocol:generate:check proves it), test files,
       # package descriptions, and the integration harness.
-      EXCLUDE_RE: '/mock_[^/]+\.go:|_test\.go:|\.gen\.go:|/doc\.go:|/internal/integration_test/|/internal/schemagen/'
+      EXCLUDE_RE: '/mock_[^/]+\.go:|_test\.go:|\.gen\.go:|/doc\.go:|/internal/integration_test/|/internal/contract_test/|/internal/schemagen/'
     cmds:
       - |
         PKGS=$(go list ./... | grep -v /internal/integration_test)
@@ -209,7 +209,7 @@ tasks:
         # themselves, as they are published, and counted with the rest.
         go -C protocol test {{.GO_TEST_FLAGS}} -coverprofile=../coverage.protocol.out -covermode=atomic ./...
         tail -n +2 coverage.protocol.out >> coverage.out
-        go -C adapters/terminal test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.terminal.out -covermode=atomic ./...
+        go -C adapters/terminal test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.terminal.out -covermode=atomic $(go -C adapters/terminal list ./... | grep -v /internal/contract_test)
         tail -n +2 coverage.terminal.out >> coverage.out
         grep -Ev '{{.EXCLUDE_RE}}' coverage.out > coverage.filtered.out
         export GOWORK={{.WORKSPACE}}
@@ -222,9 +222,10 @@ tasks:
         awk -v t="$TOTAL" -v m="{{.MIN_COVERAGE}}" 'BEGIN { if (t+0 < m+0) { print "FAIL: coverage below gate"; exit 1 } print "OK"; exit 0 }'
 
   test:integration:
-    desc: Run integration scenarios end to end through real orchestration
+    desc: Run integration scenarios end to end through real orchestration, and the terminal adapter's contract test over pipes
     cmds:
       - go test {{.GO_TEST_FLAGS}} -timeout 15m ./internal/integration_test/...
+      - go -C adapters/terminal test {{.GO_TEST_FLAGS}} ./internal/contract_test/...
 
   test:conformance:
     desc: Run the conformance lane against a real model (needs PANEL_SETTINGS; every run costs money). RUN='^TestConformanceReuse_', with PANEL_SETTINGS naming settings for Claude, runs the checks of Panel's cache marks, which only a provider that honours the marks can run
@@ -260,10 +261,11 @@ tasks:
         go test -count=1 -v -timeout 60m -run '^TestSeeded$' ./internal/integration_test/seeded/...
 
   build:
-    desc: Compile-check the whole module, then build the binary
+    desc: Compile-check every module, then build panel and panel-terminal into bin/
     cmds:
       - task: build:check
       - task: build:panel
+      - task: build:terminal
 
   build:check:
     desc: Compile-check Panel, the protocol module and the terminal adapter's module (no artifacts)
@@ -277,6 +279,12 @@ tasks:
     cmds:
       - mkdir -p bin
       - CGO_ENABLED=0 go build -ldflags "-X main.version={{.VERSION}}" -o bin/panel ./cmd/panel
+
+  build:terminal:
+    desc: Build the terminal adapter, panel-terminal, into bin/ beside panel
+    cmds:
+      - mkdir -p bin
+      - CGO_ENABLED=0 go -C adapters/terminal build -o ../../bin/panel-terminal ./cmd/panel-terminal
 
   run:
     desc: Build panel and run it (pass arguments after --)
