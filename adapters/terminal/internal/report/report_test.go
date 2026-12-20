@@ -40,11 +40,11 @@ func TestDocument_AGroupWithNoThreadsHasNoHeading(t *testing.T) {
 }
 
 func TestDocument_NothingInItCanDriveAReadersTerminal(t *testing.T) {
-	document := document(composed{summary: "# Blocked\n\nx\x1b[2J \u009b31m\x07 y"}, "", true)
+	document := document(composed{summary: "# Blocked\n\nx" + clearScreen + " " + controlSequenceByte + "31m" + bell + " y"}, "", true)
 
-	assert.NotContains(t, document, "\x1b")
-	assert.NotContains(t, document, "\x07")
-	assert.NotContains(t, document, "\u009b")
+	assert.NotContains(t, document, escape)
+	assert.NotContains(t, document, bell)
+	assert.NotContains(t, document, controlSequenceByte)
 }
 
 func TestDocument_AProposalsCodeIsKeptAsWritten(t *testing.T) {
@@ -71,10 +71,10 @@ func TestDocument_TheTrailerEndsTheReview(t *testing.T) {
 		summary: "# Approvable, with advisories",
 		threads: []thread{{severity: surfacev1.FindingSeverityAdvisory, anchor: wholeChange, body: "Z"}},
 	}
-	trailer := "powered by [GraphN](https://graphn.ai)\x07"
+	trailer := "powered by [GraphN](https://graphn.ai)" + bell
 
-	assert.True(t, strings.HasSuffix(document(report, trailer, true), "Z\n\n<sub>powered by [GraphN](https://graphn.ai)\ufffd</sub>\n"))
-	assert.True(t, strings.HasSuffix(document(report, trailer, false), "Z\n\n*powered by [GraphN](https://graphn.ai)\ufffd*\n"))
+	assert.True(t, strings.HasSuffix(document(report, trailer, true), "Z\n\n<sub>powered by [GraphN](https://graphn.ai)"+replaced+"</sub>\n"))
+	assert.True(t, strings.HasSuffix(document(report, trailer, false), "Z\n\n*powered by [GraphN](https://graphn.ai)"+replaced+"*\n"))
 }
 
 func TestMarkdown_ComposesThePublicationIntoOneDocument(t *testing.T) {
@@ -117,31 +117,32 @@ func TestTerminal_AReportThatIsNotForATerminalCarriesNoEscapeCodes(t *testing.T)
 	report, err := Terminal(publication(), false, wrapAt)
 	require.NoError(t, err)
 
-	assert.NotContains(t, report, "\x1b[")
+	assert.NotContains(t, report, controlSequence)
 }
 
 func TestTerminal_ATerminalReportIsStyled(t *testing.T) {
 	report, err := Terminal(publication(), true, wrapAt)
 	require.NoError(t, err)
 
-	assert.Contains(t, report, "The amount is not rounded.")
+	assert.Contains(t, report, controlSequence, "styled, the report carries a terminal's styling")
+	assert.Contains(t, stripped(report), "The amount is not rounded.")
 }
 
 func TestTerminal_NothingInAPublicationDrivesTheTerminal(t *testing.T) {
 	hostile := publication()
-	hostile.Summary = "See below.\x1b[2J\x1b[H\x1b]52;c;cm0gLXJmIH4=\x07\u009b31m"
-	hostile.Findings[0].Substance.Problem = "Body\x1b[31m"
-	hostile.Findings[1].Substance.Proposal = ptr("x := 1\x1b[31m\x07")
+	hostile.Summary = "See below." + clearScreen + cursorHome + clipboardAttack + controlSequenceByte + "31m"
+	hostile.Findings[0].Substance.Problem = "Body" + red
+	hostile.Findings[1].Substance.Proposal = ptr("x := 1" + red + bell)
 	for _, styled := range []bool{false, true} {
 		report, err := Terminal(hostile, styled, wrapAt)
 		require.NoError(t, err)
 
-		assert.NotContains(t, report, "\x1b[2J")
-		assert.NotContains(t, report, "\x1b]52;")
-		assert.NotContains(t, report, "\x07")
-		assert.NotContains(t, report, "\u009b")
+		assert.NotContains(t, report, clearScreen)
+		assert.NotContains(t, report, clipboardWrite)
+		assert.NotContains(t, report, bell)
+		assert.NotContains(t, report, controlSequenceByte)
 		if !styled {
-			assert.NotContains(t, report, "\x1b", "a report for a file or a log has no escape codes at all")
+			assert.NotContains(t, report, escape, "a report for a file or a log has no escape codes at all")
 		}
 	}
 }
@@ -156,9 +157,9 @@ func TestTerminal_NoNumericReferenceIsDecodedIntoAControlCharacter(t *testing.T)
 		report, err := Terminal(hostile, styled, wrapAt)
 		require.NoError(t, err)
 
-		assert.NotContains(t, report, "\x1b[2J")
-		assert.NotContains(t, report, "\x1b]52")
-		assert.NotContains(t, report, "\x07")
+		assert.NotContains(t, report, clearScreen)
+		assert.NotContains(t, report, clipboardWrite)
+		assert.NotContains(t, report, bell)
 	}
 }
 

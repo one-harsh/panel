@@ -340,6 +340,7 @@ func listUsage(b *strings.Builder, publication surfacev1.Publication) {
 }
 
 type usageRow struct {
+	sent                          [2]string
 	persona                       string
 	fresh, stored, reused, output int
 	cost                          float64
@@ -354,9 +355,11 @@ func usagePerPersona(usage []surfacev1.PersonaUsage, currency string) section {
 	}
 	var rows []*usageRow
 	for _, used := range usage {
-		i := slices.IndexFunc(rows, func(row *usageRow) bool { return row.persona == personaOf(used) })
+		// Rows are told apart by what was sent, not by how it is shown: two
+		// lenses whose escaped names read the same are still two.
+		i := slices.IndexFunc(rows, func(row *usageRow) bool { return row.sent == sentAs(used) })
 		if i < 0 {
-			rows = append(rows, &usageRow{persona: personaOf(used), priced: true})
+			rows = append(rows, &usageRow{sent: sentAs(used), persona: personaOf(used), priced: true})
 			i = len(rows) - 1
 		}
 		row := rows[i]
@@ -383,6 +386,10 @@ func usagePerPersona(usage []surfacev1.PersonaUsage, currency string) section {
 			grouped(row.fresh), grouped(row.stored), grouped(row.reused), grouped(row.output), cost, duration(row.took))
 	}
 	return section{title: "Usage per persona", body: strings.TrimSuffix(b.String(), "\n")}
+}
+
+func sentAs(used surfacev1.PersonaUsage) [2]string {
+	return [2]string{used.Persona, valueOf(used.Lens)}
 }
 
 // A lens is free text on the wire, one a repository may add, so it is

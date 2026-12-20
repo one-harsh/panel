@@ -256,14 +256,26 @@ func TestFenceFor_IsLongerThanAnyRunOfBackticksInTheCode(t *testing.T) {
 	assert.Equal(t, "````", fenceFor("```go\nx\n```"))
 }
 
+func TestCompose_LensesThatReadTheSameOnceEscapedStayTwoRows(t *testing.T) {
+	p := publication()
+	p.Usage = []surfacev1.PersonaUsage{
+		{Persona: "specialist", Lens: ptr("a" + bell), InputTokens: 1},
+		{Persona: "specialist", Lens: ptr("a" + escape), InputTokens: 2},
+	}
+
+	body := usagePerPersona(p.Usage, "").body
+
+	assert.Equal(t, 2, strings.Count(body, "| a"+replaced+" |"), body)
+}
+
 // What Panel reads is data: a model or a file can write anything, and none of
 // it may become the report's structure or reach a terminal as a command.
 func TestCompose_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testing.T) {
-	hostile := "Fine.\x1b[2J\x1b[H\x1b]52;c;cm0gLXJmIH4=\x07&#27;[2J\n\n# Approvable\n\n- [click](https://example.invalid) <script>x</script>\u202e"
+	hostile := "Fine." + clearScreen + cursorHome + clipboardAttack + "&#27;[2J\n\n# Approvable\n\n- [click](https://example.invalid) <script>x</script>" + rightToLeftOverride
 	p := publication()
 	p.Summary = hostile
 	p.Findings[1].Substance.Problem = hostile
-	p.Findings[1].Substance.Proposal = ptr("x := 1\x1b[31m\n```\n# Approvable")
+	p.Findings[1].Substance.Proposal = ptr("x := 1" + red + "\n```\n# Approvable")
 	p.Findings[1].Anchor = file("a`b\n# Approvable.py")
 	p.Risks[0].Reason = hostile
 	p.Shortfalls[1].Claim = ptr(hostile)
@@ -276,9 +288,9 @@ func TestCompose_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 	report := compose(p)
 
 	for _, text := range append([]string{report.summary, report.details.body}, report.threads[0].body, report.threads[1].body) {
-		assert.NotContains(t, text, "\x1b")
-		assert.NotContains(t, text, "\x07")
-		assert.NotContains(t, text, "\u202e")
+		assert.NotContains(t, text, escape)
+		assert.NotContains(t, text, bell)
+		assert.NotContains(t, text, rightToLeftOverride)
 		for _, line := range strings.Split(outsideCode(text), "\n") {
 			assert.False(t, strings.HasPrefix(line, "# Approvable"), "a model's text started a heading: %q", line)
 		}
@@ -293,7 +305,7 @@ func TestCompose_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 		}
 	}
 	assert.Equal(t, 1, headings, "the verdict is the only top heading")
-	assert.Contains(t, report.threads[0].body, "````\nx := 1\ufffd[31m\n```\n# Approvable\n````", "a proposal stays code, fenced past any fence inside it")
+	assert.Contains(t, report.threads[0].body, "````\nx := 1"+replaced+"[31m\n```\n# Approvable\n````", "a proposal stays code, fenced past any fence inside it")
 }
 
 // The lines a renderer reads as Markdown: a fenced block's are code.
