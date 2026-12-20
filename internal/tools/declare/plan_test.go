@@ -69,7 +69,8 @@ func validPlan() submittedPlan {
 	first, skips := allLenses(review.LensTests)
 	second, _ := allLenses()
 	plan := submittedPlan{
-		Intent: "Bump x, add w, and add field y to X.",
+		Intent:  "Bump x, add w, and add field y to X.",
+		Product: "The README says x is a client of the X service, regenerated from its schema.",
 		Partitions: []submittedPartition{
 			{
 				Hunks:       []string{"h1", "[h4]"},
@@ -141,8 +142,9 @@ func TestSubmitPlan_AcceptsAPlanThatPlacesEveryBlockAndNumbersItsPartitions(t *t
 	all, _ := allLenses()
 	assert.Equal(t, Planned{
 		Plan: review.Plan{
-			Intent: "Bump x, add w, and add field y to X.",
-			Scope:  review.ScopeWhole,
+			Intent:  "Bump x, add w, and add field y to X.",
+			Product: "The README says x is a client of the X service, regenerated from its schema.",
+			Scope:   review.ScopeWhole,
 			Partitions: []review.Partition{
 				{
 					ID:          "p1",
@@ -219,6 +221,7 @@ func TestSubmitPlan_RefusesAPlanItCannotAcceptAndSaysWhy(t *testing.T) {
 		}, "no partition places h3"},
 		"a risk with no reason": {func(p *submittedPlan) { p.Risks[0].Reason = " " }, "a risk has no reason"},
 		"a long intent":         {func(p *submittedPlan) { p.Intent = words(301) }, "intent has 301 words, and the most is 300"},
+		"a long product":        {func(p *submittedPlan) { p.Product = words(101) }, "product has 101 words, and the most is 100"},
 		"long connections": {func(p *submittedPlan) { p.Partitions[1].Connections = words(301) },
 			"partition 2's connections has 301 words, and the most is 300"},
 		"a long question": {func(p *submittedPlan) { p.Partitions[0].Questions = append(p.Partitions[0].Questions, words(301)) },

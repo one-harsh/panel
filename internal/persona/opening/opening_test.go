@@ -14,6 +14,7 @@ import (
 func plan() review.Plan {
 	return review.Plan{
 		Intent:      "Add an order total with a bulk discount.",
+		Product:     "The README says pricing is shared by every checkout.",
 		Scope:       review.ScopeWhole,
 		ScopeReason: "it changes a helper every caller shares",
 		Partitions: []review.Partition{{
@@ -99,7 +100,7 @@ func TestPrepare_RunsFromWhatTheReviewSharesToWhatThePartitionShares(t *testing.
 		`kind="project_notes">`+"\nAGENTS.md, at the base revision\n\nRun task ci",
 		`kind="root_listing">`+"\nREADME.md\ngo.mod\npricing\n",
 		`kind="description">`, `kind="issue">`+"\n#42: Bulk discount\n\nTen or more.",
-		`kind="plan">`, "Intent: Add an order total", "Scope: whole, because it changes a helper every caller shares", "p1, examined by correctness, security",
+		`kind="plan">`, "Product: The README says pricing is shared by every checkout.\nIntent: Add an order total", "Scope: whole, because it changes a helper every caller shares", "p1, examined by correctness, security",
 		"pricing/pricing.go @@ -8,0 +9,10 @@", "tests is not examined here: no tests exist",
 		"Excluded:", "pricing/mock_store.go @@ -0,0 +1,400 @@: generated",
 	)

@@ -61,6 +61,16 @@ func (s *Toolset) Declared(ctx context.Context) Declared {
 	if backed := len(s.declared.Unsupported) - len(unsupported); backed > 0 {
 		s.logger.WithContext(ctx).Info("refused claims no longer unsupported: their code was read after", logging.Claims(backed))
 	}
+	// Nor while a finding stands where it pointed: its persona recorded it
+	// again on what it had read, and the finding carries it. Withdrawn, the
+	// finding no longer stands, and the claim counts again.
+	before := len(unsupported)
+	unsupported = slices.DeleteFunc(unsupported, func(claim Unsupported) bool {
+		return slices.ContainsFunc(s.declared.Findings, func(finding review.Finding) bool { return finding.Anchor == claim.Anchor })
+	})
+	if carried := before - len(unsupported); carried > 0 {
+		s.logger.WithContext(ctx).Info("refused claims no longer unsupported: a finding was recorded where they pointed", logging.Claims(carried))
+	}
 	return Declared{
 		Findings:    slices.Clone(s.declared.Findings),
 		Unsupported: unsupported,
@@ -151,6 +161,9 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			if s.declared.Finished {
 				return "", errFinished
 			}
+			if args.Anchor.Path != "" {
+				args.Anchor.Path = tools.CleanPath(args.Anchor.Path)
+			}
 			var unread []review.CodeRef
 			for _, citation := range args.Citations {
 				if !s.reads.Covers(citation) {
@@ -174,9 +187,6 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				if args.Citations[i].At == review.SideHead {
 					args.Citations[i].At = ""
 				}
-			}
-			if args.Anchor.Path != "" {
-				args.Anchor.Path = tools.CleanPath(args.Anchor.Path)
 			}
 			s.declared.Findings = append(s.declared.Findings, review.Finding{
 				ID: id, Lens: lens, Severity: args.Severity, Anchor: args.Anchor, Substance: substance,

@@ -3,6 +3,7 @@ package declare
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -130,6 +131,41 @@ func TestDeclared_ARefusedClaimCountsOnlyWhileItsCodeStaysUnread(t *testing.T) {
 			}
 			if tc.again {
 				_, _ = run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))
+			}
+
+			declared := s.Declared(t.Context())
+
+			assert.Len(t, declared.Findings, tc.findings)
+			assert.Len(t, declared.Unsupported, tc.unsupported)
+		})
+	}
+}
+
+// A claim refused for code its Specialist never read, then recorded where it
+// pointed on what was read, is carried by that finding while it stands.
+func TestDeclared_ARefusedClaimCountsOnlyWhileNoFindingStandsWhereItPointed(t *testing.T) {
+	elsewhere := `{"severity":"advisory","anchor":{"kind":"lines","path":"a.go","start_line":7,"end_line":8},` +
+		`"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":7,"end_line":8}]}`
+	for name, tc := range map[string]struct {
+		again       string
+		withdraw    bool
+		findings    int
+		unsupported int
+	}{
+		"recorded where it pointed":         {again: finding(`[{"path":"a.go","start_line":3,"end_line":4}]`), findings: 1},
+		"recorded there, then withdrawn":    {again: finding(`[{"path":"a.go","start_line":3,"end_line":4}]`), withdraw: true, unsupported: 1},
+		"a finding recorded somewhere else": {again: elsewhere, findings: 1, unsupported: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolset()
+			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
+			require.Error(t, err)
+			recorded, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), tc.again)
+			require.NoError(t, err)
+			if tc.withdraw {
+				id := strings.TrimSuffix(strings.TrimPrefix(recorded, "Recorded as "), ".")
+				_, err = run(t, s.WithdrawFinding(), `{"id":"`+id+`","reason":"wrong"}`)
+				require.NoError(t, err)
 			}
 
 			declared := s.Declared(t.Context())

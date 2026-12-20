@@ -207,6 +207,9 @@ func cutNote(text string, most int) (string, bool) {
 
 func describePlan(p review.Plan) string {
 	var b strings.Builder
+	if p.Product != "" {
+		fmt.Fprintf(&b, "Product: %s\n", p.Product)
+	}
 	fmt.Fprintf(&b, "Intent: %s\nScope: %s", p.Intent, p.Scope)
 	if p.ScopeReason != "" {
 		fmt.Fprintf(&b, ", because %s", p.ScopeReason)
