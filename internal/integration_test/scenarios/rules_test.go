@@ -120,7 +120,7 @@ func TestCommand_RulesThatCannotBeReadReviewNothing(t *testing.T) {
 // merged they would fail every review after it.
 func TestCommand_AChangeThatLeavesTheRulesUnreadableIsReviewedUnderTheTargetsAndBlocked(t *testing.T) {
 	fixture := featureBranchOff(t, map[string]string{".panel.yaml": "version: 1\nexclude: [{paths: [\"gen/**\"]}]\n"})
-	fixture.Write(".panel.yaml", "version: 1\nexclude: [{paths: [\"gen/**\"]}]\nlens: {off: [tests]}\n")
+	fixture.Write(".panel.yaml", "version: 1\nlens: {off: [tests]}\n")
 	fixture.Commit("Turn off the tests lens")
 	settingsPath, _ := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
@@ -140,11 +140,11 @@ func TestCommand_AChangeThatLeavesTheRulesUnreadableIsReviewedUnderTheTargetsAnd
 		{Source: review.RiskFromRules, Category: "repository_rules_changed",
 			Reason: "the change edits .panel.yaml, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it"},
 		{Source: review.RiskFromRules, Category: review.RulesUnreadable,
-			Reason: ".panel.yaml does not parse at the change's head: line 3: field lens not found; merged, it would fail every later review of this repository"},
+			Reason: ".panel.yaml does not parse at the change's head: line 2: field lens not found; merged, it would fail every later review of this repository"},
 	}, artifact.Risks)
 	assert.True(t, slices.ContainsFunc(artifact.Plan.Excluded, func(e review.Exclusion) bool { return e.Hunk.Path == "gen/x_pb2.py" }),
 		"the target's rules govern the review")
 	assert.Equal(t, review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeNeedsPerson}}, artifact.Verdict,
 		"no blocking finding: the rules block it")
-	assert.Contains(t, publication.Summary, "**Blocked by Panel's rules:** "+`\.panel\.yaml does not parse at the change's head: line 3: field lens not found`)
+	assert.Contains(t, publication.Summary, "**Blocked by Panel's rules:** "+`\.panel\.yaml does not parse at the change's head: line 2: field lens not found`)
 }

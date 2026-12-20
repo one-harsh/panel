@@ -127,6 +127,18 @@ func TestPublish_WhatTheRulesBlockOnIsSaidWithTheVerdictNotAmongTheRisks(t *test
 	assert.Equal(t, 1, strings.Count(summary, "does not parse"), "said once, with the verdict")
 }
 
+func TestPublish_OnlyARiskTheRulesRaiseIsSaidWithTheVerdict(t *testing.T) {
+	a := review.Artifact{
+		Verdict: review.Verdict{Outcome: review.OutcomeNeedsPerson, Holds: []review.Outcome{review.OutcomeNeedsPerson}},
+		Risks:   []review.RiskFlag{{Source: review.RiskFromScout, Category: review.RulesUnreadable, Reason: "the rules look odd"}},
+	}
+
+	summary := published(t, a).Summary
+
+	assert.NotContains(t, summary, "Blocked by Panel's rules")
+	assert.Contains(t, summary, "## Risks\n\n- the rules look odd *— raised by the Scout*")
+}
+
 func TestPublish_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
 	a := artifact()
 	a.Usage = a.Usage[:1]

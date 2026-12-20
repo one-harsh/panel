@@ -52,10 +52,14 @@ risk:
 // The error reaches a review's risks, read by whoever wrote the file.
 func TestParse_SaysWhatIsWrongInTheFilesTermsNeverTheParsersTypes(t *testing.T) {
 	for name, tc := range map[string]struct{ in, want string }{
-		"unknown fields":     {"version: 1\nnever_skips: []\nlense: x\n", "line 2: field never_skips not found; line 3: field lense not found"},
-		"text for a list":    {"version: 1\nnever_skip: x\n", "line 2: found text `x` where a list belongs"},
-		"a mapping for list": {"version: 1\nexclude: {a: 1}\n", "line 2: found a mapping where a list belongs"},
-		"a mapping for text": {"version: 1\nrisk: [{paths: [{a: b}]}]\n", "line 2: found a mapping where text belongs"},
+		"unknown fields":          {"version: 1\nnever_skips: []\nlense: x\n", "line 2: field never_skips not found; line 3: field lense not found"},
+		"text for a list":         {"version: 1\nnever_skip: x\n", "line 2: found text `x`, which this field does not take"},
+		"a mapping for a list":    {"version: 1\nexclude: {a: 1}\n", "line 2: found a mapping, which this field does not take"},
+		"a mapping for a lens":    {"version: 1\nlenses: {off: [{a: b}]}\n", "line 2: found a mapping, which this field does not take"},
+		"the parser's words":      {"version: 1\nnever_skip: a in type b into c\n", "line 2: found text `a in ty...`, which this field does not take"},
+		"a field named like them": {"version: 1\n\"x not found in type y\": 1\n", "line 2: field x not found in type y not found"},
+		"a backtick in the value": {"version: 1\nnever_skip: \"a`b\"\n", "line 2: found text `a`b`, which this field does not take"},
+		"more than it says":       {"version: 1\na: 1\nb: 1\nc: 1\nd: 1\ne: 1\n", "line 2: field a not found; line 3: field b not found; line 4: field c not found; and 2 more"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.in))
@@ -63,6 +67,8 @@ func TestParse_SaysWhatIsWrongInTheFilesTermsNeverTheParsersTypes(t *testing.T) 
 			require.Error(t, err)
 			assert.Equal(t, tc.want, err.Error())
 			assert.NotContains(t, err.Error(), "rules.")
+			assert.NotContains(t, err.Error(), "review.")
+			assert.NotContains(t, err.Error(), "[]")
 		})
 	}
 }

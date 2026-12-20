@@ -112,9 +112,12 @@ func Parse(data []byte) (Repository, error) {
 		// The parser names the types it decodes into, which mean nothing to
 		// whoever wrote the file, and the error reaches a review's risks.
 		if typed := (*yaml.TypeError)(nil); errors.As(err, &typed) {
-			problems := make([]string, len(typed.Errors))
-			for i, problem := range typed.Errors {
-				problems[i] = inFilesTerms(problem)
+			problems := make([]string, 0, shownProblems+1)
+			for _, problem := range typed.Errors[:min(len(typed.Errors), shownProblems)] {
+				problems = append(problems, inFilesTerms(problem))
+			}
+			if more := len(typed.Errors) - shownProblems; more > 0 {
+				problems = append(problems, fmt.Sprintf("and %d more", more))
 			}
 			return Repository{}, errors.New(strings.Join(problems, "; "))
 		}
@@ -449,32 +452,47 @@ func joined(lenses []review.Lens) string {
 }
 
 var (
-	misplaced = regexp.MustCompile("^(line [0-9]+): cannot unmarshal !!([a-z]+)( `[^`]*`)? into (.+)$")
-	kinds     = map[string]string{"str": "text", "map": "a mapping", "seq": "a list", "int": "a number", "float": "a number", "bool": "true or false", "null": "nothing"}
+	located = regexp.MustCompile(`^(line [0-9]+): `)
+	kinds   = map[string]string{"str": "text", "map": "a mapping", "seq": "a list", "int": "a number", "float": "a number", "bool": "true or false", "null": "nothing"}
 )
 
+// shownProblems bounds what a file can make a review's risks say about it.
+const shownProblems = 3
+
+// Each problem is rebuilt from its parts rather than trimmed: the parser's
+// message ends in the type it decodes into, and a field or value the file
+// wrote can hold any text, the parser's own words included. What the field
+// takes is never guessed from a type's name.
 func inFilesTerms(problem string) string {
-	if unknown, _, found := strings.Cut(problem, " in type "); found {
-		return unknown
+	line := located.FindStringSubmatch(problem)
+	if line == nil {
+		return "a value cannot be read as written"
 	}
-	parts := misplaced.FindStringSubmatch(problem)
-	if parts == nil {
-		return problem
+	rest := strings.TrimPrefix(problem, line[0])
+	if field, ok := strings.CutPrefix(rest, "field "); ok {
+		if at := strings.LastIndex(field, " not found in type "); at >= 0 {
+			return fmt.Sprintf("%s: field %s not found", line[1], shortened(field[:at]))
+		}
 	}
-	found, ok := kinds[parts[2]]
-	if !ok {
-		found = "a value"
+	if value, ok := strings.CutPrefix(rest, "cannot unmarshal !!"); ok {
+		if at := strings.LastIndex(value, " into "); at >= 0 {
+			tag, written, _ := strings.Cut(value[:at], " ")
+			found, known := kinds[tag]
+			if !known {
+				found = "a value"
+			}
+			if written != "" {
+				found += " " + shortened(written)
+			}
+			return fmt.Sprintf("%s: found %s, which this field does not take", line[1], found)
+		}
 	}
-	want := "a mapping"
-	switch into := parts[4]; {
-	case strings.HasPrefix(into, "[]"):
-		want = "a list"
-	case into == "string":
-		want = "text"
-	case into == "bool":
-		want = "true or false"
-	case strings.HasPrefix(into, "int"), strings.HasPrefix(into, "uint"), strings.HasPrefix(into, "float"):
-		want = "a number"
+	return line[1] + ": a value cannot be read as written"
+}
+
+func shortened(text string) string {
+	if runes := []rune(text); len(runes) > 60 {
+		return string(runes[:60]) + "…"
 	}
-	return fmt.Sprintf("%s: found %s%s where %s belongs", parts[1], found, parts[3], want)
+	return text
 }
