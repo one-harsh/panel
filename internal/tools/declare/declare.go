@@ -19,8 +19,12 @@ var errFinished = errors.New("you have already finished; nothing more can be dec
 
 // A claim resting on code its persona did not read is never a finding, and
 // nothing is silently lost: it is kept here, and listed as a shortfall while
-// the code it cited stays unread.
+// the code it cited stays unread and no finding names it (DL-004, DL-005).
 type Unsupported struct {
+	ID string
+	// A refused correction still replaces the finding it corrected once it
+	// is recorded, so the two never stand side by side.
+	Corrects  review.FindingID
 	Anchor    review.Anchor
 	Severity  review.Severity
 	Substance review.Substance
@@ -40,9 +44,10 @@ type Toolset struct {
 
 	mu       sync.Mutex
 	declared Declared
-	// Counts every finding ever recorded, so an id is never given twice once
-	// one is withdrawn.
+	// Count every finding ever recorded and every claim ever refused, so an
+	// id is never given twice once one is retracted or replaced.
 	recorded int
+	refused  int
 }
 
 func New(reads *tools.Reads, change review.Change, logger *logging.Logger) *Toolset {
@@ -60,16 +65,6 @@ func (s *Toolset) Declared(ctx context.Context) Declared {
 	})
 	if backed := len(s.declared.Unsupported) - len(unsupported); backed > 0 {
 		s.logger.WithContext(ctx).Info("refused claims no longer unsupported: their code was read after", logging.Claims(backed))
-	}
-	// Nor while a finding stands where it pointed: its persona recorded it
-	// again on what it had read, and the finding carries it. Withdrawn, the
-	// finding no longer stands, and the claim counts again.
-	before := len(unsupported)
-	unsupported = slices.DeleteFunc(unsupported, func(claim Unsupported) bool {
-		return slices.ContainsFunc(s.declared.Findings, func(finding review.Finding) bool { return finding.Anchor == claim.Anchor })
-	})
-	if carried := before - len(unsupported); carried > 0 {
-		s.logger.WithContext(ctx).Info("refused claims no longer unsupported: a finding was recorded where they pointed", logging.Claims(carried))
 	}
 	return Declared{
 		Findings:    slices.Clone(s.declared.Findings),
@@ -96,7 +91,8 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				"review, through the material you were given or your read tools; a finding citing code you have not read is not " +
 				"recorded. Cite lines on the side you read them: code read at the merge base is cited with at merge_base, and the " +
 				"project's notes, read at the base revision, with at base. " +
-				"Copy a quote's words exactly from the description or the issue it names.",
+				"Copy a quote's words exactly from the description or the issue it names. " +
+				"A finding that takes the place of one you declared before names it in replaces.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"severity":{"type":"string","enum":["blocking","advisory"]},` +
 				`"anchor":{"type":"object","properties":{` +
@@ -115,7 +111,10 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				`"source":{"type":"string","enum":["description","issue"]},` +
 				`"reference":{"type":"string","description":"The issue quoted, as the material names it; only for an issue."},` +
 				`"text":{"type":"string","description":"The words, copied exactly."}},` +
-				`"required":["source","text"],"additionalProperties":false}}},` +
+				`"required":["source","text"],"additionalProperties":false}},` +
+				`"replaces":{"type":"string","description":"The id of what this finding takes the place of, and only then: a finding you recorded ` +
+				`and are correcting, or a claim refused for code you had not read that you record again now you have read it. What it names leaves ` +
+				`the review once this finding is recorded. To take one back without replacing it, use retract_finding."}},` +
 				`"required":["severity","anchor","problem","impact","remedy"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -128,6 +127,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				Proposal  string           `json:"proposal"`
 				Citations []review.CodeRef `json:"citations"`
 				Quotes    []review.Quote   `json:"quotes"`
+				Replaces  string           `json:"replaces"`
 			}
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what record_finding takes: %w", err)
@@ -161,6 +161,10 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			if s.declared.Finished {
 				return "", errFinished
 			}
+			replacedFinding, replacedClaim := s.find(args.Replaces)
+			if args.Replaces != "" && replacedFinding < 0 && replacedClaim < 0 {
+				return "", fmt.Errorf("not recorded: none of your findings or refused claims is %q", args.Replaces)
+			}
 			if args.Anchor.Path != "" {
 				args.Anchor.Path = tools.CleanPath(args.Anchor.Path)
 			}
@@ -171,11 +175,23 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				}
 			}
 			if len(unread) > 0 {
-				s.declared.Unsupported = append(s.declared.Unsupported, Unsupported{
-					Anchor: args.Anchor, Severity: args.Severity, Substance: substance, Unread: unread,
-				})
-				s.logger.WithContext(ctx).Info("finding refused: it cites code not read")
-				return "", fmt.Errorf("not recorded: you have not read %s. Read them, then record the finding again", describe(unread))
+				s.refused++
+				claim := Unsupported{
+					ID: fmt.Sprintf("%s-%s-refused-%d", partition, lens, s.refused), Anchor: args.Anchor, Severity: args.Severity,
+					Substance: substance, Unread: unread,
+				}
+				switch {
+				case replacedFinding >= 0:
+					claim.Corrects = review.FindingID(args.Replaces)
+				case replacedClaim >= 0:
+					// Refused again, a claim stays one claim, not two.
+					claim.Corrects = s.declared.Unsupported[replacedClaim].Corrects
+					s.declared.Unsupported = slices.Delete(s.declared.Unsupported, replacedClaim, replacedClaim+1)
+				}
+				s.declared.Unsupported = append(s.declared.Unsupported, claim)
+				s.logger.WithContext(ctx).Info("finding refused: it cites code not read", logging.Claim(claim.ID))
+				return "", fmt.Errorf("not recorded, and kept as the refused claim %s: you have not read %s. Read them, then record "+
+					"the finding again naming %s in replaces", claim.ID, describe(unread), claim.ID)
 			}
 
 			s.recorded++
@@ -192,19 +208,36 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				ID: id, Lens: lens, Severity: args.Severity, Anchor: args.Anchor, Substance: substance,
 				Citations: args.Citations, Quotes: args.Quotes,
 			})
+			// Nothing is silently lost: only what the persona names leaves,
+			// never a declaration that merely sits where the new one points.
+			switch {
+			case replacedFinding >= 0:
+				s.declared.Findings = slices.Delete(s.declared.Findings, replacedFinding, replacedFinding+1)
+				s.logger.WithContext(ctx).Info("finding replaced by its persona", logging.Finding(review.FindingID(args.Replaces)))
+				return fmt.Sprintf("Recorded as %s, in place of %s.", id, args.Replaces), nil
+			case replacedClaim >= 0:
+				corrects := s.declared.Unsupported[replacedClaim].Corrects
+				s.declared.Unsupported = slices.Delete(s.declared.Unsupported, replacedClaim, replacedClaim+1)
+				s.logger.WithContext(ctx).Info("refused claim recorded again by its persona", logging.Claim(args.Replaces))
+				if at := slices.IndexFunc(s.declared.Findings, func(f review.Finding) bool { return f.ID == corrects }); corrects != "" && at >= 0 {
+					s.declared.Findings = slices.Delete(s.declared.Findings, at, at+1)
+					s.logger.WithContext(ctx).Info("finding replaced by its persona", logging.Finding(corrects))
+				}
+				return fmt.Sprintf("Recorded as %s, in place of %s.", id, args.Replaces), nil
+			}
 			return "Recorded as " + string(id) + ".", nil
 		},
 	}
 }
 
-// A persona that finds its own finding wrong takes it back here, rather than
-// recording another to correct it that would stand beside it.
-func (s *Toolset) WithdrawFinding() tools.Tool {
+// Retracting is not the closure "withdrawn", which is Panel persuaded on a
+// finding's thread; this is a Specialist taking back its own before it finishes.
+func (s *Toolset) RetractFinding() tools.Tool {
 	return tools.Tool{
 		Kind: tools.KindDeclare,
 		Definition: inference.Tool{
-			Name:        "withdraw_finding",
-			Description: "Withdraw a finding you recorded that you now find wrong, saying why. It leaves the review.",
+			Name:        "retract_finding",
+			Description: "Retract a finding you recorded that you now find wrong, saying why. It leaves the review.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"id":{"type":"string","description":"The id record_finding answered with."},` +
 				`"reason":{"type":"string","description":"Why the finding is wrong, in a sentence."}},` +
@@ -216,7 +249,7 @@ func (s *Toolset) WithdrawFinding() tools.Tool {
 				Reason string           `json:"reason"`
 			}
 			if err := tools.Decode(input, &args); err != nil {
-				return "", fmt.Errorf("the input is not what withdraw_finding takes: %w", err)
+				return "", fmt.Errorf("the input is not what retract_finding takes: %w", err)
 			}
 			if strings.TrimSpace(args.Reason) == "" {
 				return "", errors.New("say why the finding is wrong")
@@ -226,15 +259,28 @@ func (s *Toolset) WithdrawFinding() tools.Tool {
 			if s.declared.Finished {
 				return "", errFinished
 			}
-			at := slices.IndexFunc(s.declared.Findings, func(f review.Finding) bool { return f.ID == args.ID })
-			if at < 0 {
+			// A refused claim is never retracted: dropped unread, it would be
+			// a concern nobody checked (DL-005).
+			finding, _ := s.find(string(args.ID))
+			if finding < 0 {
 				return "", fmt.Errorf("none of your findings is recorded as %q", args.ID)
 			}
-			s.declared.Findings = slices.Delete(s.declared.Findings, at, at+1)
-			s.logger.WithContext(ctx).Info("finding withdrawn by its persona", logging.Finding(args.ID))
-			return "Withdrawn " + string(args.ID) + ".", nil
+			// What stands when the Specialist first finishes is what it
+			// raised, so a retraction before then leaves only this log.
+			s.declared.Findings = slices.Delete(s.declared.Findings, finding, finding+1)
+			s.logger.WithContext(ctx).Info("finding retracted by its persona", logging.Finding(args.ID), logging.Reason(args.Reason))
+			return "Retracted " + string(args.ID) + ".", nil
 		},
 	}
+}
+
+func (s *Toolset) find(id string) (finding, claim int) {
+	if id == "" {
+		return -1, -1
+	}
+	finding = slices.IndexFunc(s.declared.Findings, func(f review.Finding) bool { return string(f.ID) == id })
+	claim = slices.IndexFunc(s.declared.Unsupported, func(c Unsupported) bool { return c.ID == id })
+	return finding, claim
 }
 
 func validFinding(severity review.Severity, anchor review.Anchor, problem, impact, remedy string, citations []review.CodeRef, quotes []review.Quote) error {

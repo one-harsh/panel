@@ -16,9 +16,9 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 )
 
-// A Specialist that finds its own blocking finding wrong withdraws it, and
+// A Specialist that finds its own blocking finding wrong retracts it, and
 // the review no longer holds it: the finding neither stands nor blocks.
-func TestCommand_AWithdrawnFindingLeavesTheReview(t *testing.T) {
+func TestCommand_ARetractedFindingLeavesTheReview(t *testing.T) {
 	fixture := featureBranchOff(t, map[string]string{"app/pricing.py": "RATE = 10\nFLOOR = 1\n"})
 	settingsPath, _ := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
@@ -34,7 +34,7 @@ func TestCommand_AWithdrawnFindingLeavesTheReview(t *testing.T) {
 			case 2:
 				return integration_test.Call("record_finding", finding("blocking", "app/pricing.py", 1, 2))
 			case 3:
-				return integration_test.Call("withdraw_finding", `{"id":"`+string(partition)+`-correctness-1","reason":"the floor is applied by the caller"}`)
+				return integration_test.Call("retract_finding", `{"id":"`+string(partition)+`-correctness-1","reason":"the floor is applied by the caller"}`)
 			}
 			return integration_test.Call("finish", `{}`)
 		},

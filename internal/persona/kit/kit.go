@@ -82,7 +82,7 @@ func NewSpecialist(reader repository.Reader, change review.Change, base review.R
 			past.Blame(),
 			past.ShowCommit(),
 			declarations.RecordFinding(lens, partition),
-			declarations.WithdrawFinding(),
+			declarations.RetractFinding(),
 			declarations.Finish(),
 		}, declarations.Finished),
 		Reads:        reads,

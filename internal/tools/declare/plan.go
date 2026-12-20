@@ -177,7 +177,7 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 
 	excludedBy := p.generatedDecisions(submitted.Generated, fail)
 	placed := map[string]string{}
-	plan := review.Plan{Intent: submitted.Intent, Product: submitted.Product, Scope: review.ScopeWhole, Excluded: slices.Clone(p.excluded)}
+	plan := review.Plan{Intent: submitted.Intent, Product: strings.TrimSpace(submitted.Product), Scope: review.ScopeWhole, Excluded: slices.Clone(p.excluded)}
 	for i, partition := range submitted.Partitions {
 		id := review.PartitionID("p" + strconv.Itoa(i+1))
 		where := fmt.Sprintf("partition %d", i+1)
