@@ -31,19 +31,10 @@ const (
 	lensTokens        = 100_000
 	synthesizerTokens = 40_000
 
-	scoutOutputTokens       = 16_000
-	lensOutputTokens        = 16_000
-	synthesizerOutputTokens = 8_000
-
-	// The Synthesizer answers about every finding at once, and a fixed limit
-	// cut off its reply to 21 of them, so its reply and its budget grow with
-	// the findings: the reply by well over the most a model has written for
-	// one, the budget by enough for two full replies. The growth comes only
-	// from what the Scout and Specialists left of the cap.
+	// The Synthesizer answers about every finding at once, so its budget
+	// grows with the findings. The growth comes only from what the Scout and
+	// Specialists left of the cap.
 	synthesizerTokensPerFinding = 2_000
-	synthesizerOutputPerFinding = 800
-	// No more than a provider takes for one reply.
-	synthesizerOutputCeiling = 32_000
 
 	// Enough to keep a review moving without bursting past a provider's
 	// limits on requests at once.
@@ -92,6 +83,7 @@ type Convener struct {
 	model                settings.Model
 	budget               settings.Budget
 	cacheLifetime        time.Duration
+	outputCeiling        int
 	operator             rules.Operator
 	settingsInRepository string
 	logger               *logging.Logger
@@ -105,6 +97,7 @@ type Config struct {
 	Model                settings.Model
 	Budget               settings.Budget
 	CacheLifetime        time.Duration
+	OutputCeiling        int
 	Operator             rules.Operator
 	SettingsInRepository string
 	Logger               *logging.Logger
@@ -112,7 +105,7 @@ type Config struct {
 
 func New(config Config) *Convener {
 	return &Convener{runner: config.Runner, gate: config.Gate, reader: config.Reader, model: config.Model, budget: config.Budget,
-		cacheLifetime: config.CacheLifetime, operator: config.Operator, settingsInRepository: config.SettingsInRepository, logger: config.Logger, now: time.Now}
+		cacheLifetime: config.CacheLifetime, outputCeiling: config.OutputCeiling, operator: config.Operator, settingsInRepository: config.SettingsInRepository, logger: config.Logger, now: time.Now}
 }
 
 func closingReserve(tokenCap int) int {
@@ -254,14 +247,14 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	scout := kit.NewScout(c.reader, r.trees, r.surveyed.Hunks(), r.found.Excluded, r.found.MarkedByChange, r.applied, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("scout"), logging.Model(c.model.Name)), persona.Assignment{
-		Persona:         "scout",
-		Model:           c.model.Name,
-		Charter:         charter.Scout(),
-		Opening:         r.surveyed.Opening(),
-		Task:            r.surveyed.Assignment(),
-		MaxOutputTokens: scoutOutputTokens,
-		Effort:          c.model.Effort,
-		Budget:          persona.Budget{Tokens: min(scoutTokens, c.budget.TokenCap-synthesizerTokens), Until: r.until.examining},
+		Persona:       "scout",
+		Model:         c.model.Name,
+		Charter:       charter.Scout(),
+		Opening:       r.surveyed.Opening(),
+		Task:          r.surveyed.Assignment(),
+		OutputCeiling: c.outputCeiling,
+		Effort:        c.model.Effort,
+		Budget:        persona.Budget{Tokens: min(scoutTokens, c.budget.TokenCap-synthesizerTokens), Until: r.until.examining},
 	}, scout.Box)
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)

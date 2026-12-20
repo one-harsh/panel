@@ -24,6 +24,9 @@ const (
 	// has. They are not charged to the budget: declaring is the way out, and
 	// what it found is lost without it.
 	closingTurns = 3
+	// A closing turn is charged outside the allowance, so the allowance
+	// cannot size its reply.
+	closingOutputTokens = 16_000
 	// A turn that calls no tool declares nothing. The first is answered with a
 	// reminder; the second ends the persona.
 	silentTurns = 2
@@ -57,12 +60,12 @@ type Assignment struct {
 	// Who the persona is, sent where the model takes its instructions. The
 	// opening, which carries the material it examines, starts its first
 	// message, and the task follows.
-	Charter         instruction.Text
-	Opening         []inference.Segment
-	Task            string
-	MaxOutputTokens int
-	Effort          string
-	Budget          Budget
+	Charter       instruction.Text
+	Opening       []inference.Segment
+	Task          string
+	OutputCeiling int
+	Effort        string
+	Budget        Budget
 	// Called once, when the first answer arrives: by then the opening is
 	// stored, so personas sharing it can start and reuse it.
 	Answered func()
@@ -94,7 +97,7 @@ func (a Assignment) check() error {
 		return errors.New("persona: an assignment carries its charter")
 	case strings.TrimSpace(a.Task) == "":
 		return errors.New("persona: an assignment carries its task")
-	case a.MaxOutputTokens <= 0 || a.Budget.Tokens <= 0:
+	case a.OutputCeiling <= 0 || a.Budget.Tokens <= 0:
 		return errors.New("persona: an assignment's output limit and budget must be greater than zero")
 	case a.Pool != nil && a.KeepAlive <= 0:
 		return errors.New("persona: an assignment that may wait for more budget keeps what was stored for it alive")
@@ -215,7 +218,8 @@ func (r *run) examine(ctx context.Context) (Result, error) {
 		if notice := r.allowance.notice(r.runner.now(), r.declareTools()); notice != "" {
 			r.talk.say(notice)
 		}
-		if ended, err := r.turn(ctx); ended || err != nil {
+		// Spent is checked before every turn, so what is left is positive.
+		if ended, err := r.turn(ctx, min(r.allowance.left(), r.assignment.OutputCeiling)); ended || err != nil {
 			return r.result, err
 		}
 	}
@@ -227,7 +231,7 @@ func (r *run) close(ctx context.Context, what, shortfall string) (Result, error)
 	r.talk.say(fmt.Sprintf("Your %s is spent: from now on, nothing but %s will run. "+
 		"Declare what you have found, and end your work.", what, r.declareTools()))
 	for range closingTurns {
-		if ended, err := r.turn(ctx); ended || err != nil {
+		if ended, err := r.turn(ctx, min(closingOutputTokens, r.assignment.OutputCeiling)); ended || err != nil {
 			return r.result, err
 		}
 	}
@@ -312,7 +316,7 @@ func (r *run) keepAlive(ctx context.Context) error {
 	r.record(Entry{Event: EventKeepAlive, Usage: usageOf(response.Usage)})
 	usage := response.Usage
 	if usage.CachedTokens*10 < r.lastPrompt*9 {
-		r.log.Warn("keep-alive found the stored conversation expired: the provider's cache lifetime is set longer than it keeps",
+		r.log.Warn("keep-alive found most of the stored conversation gone from the provider",
 			logging.Tokens(usage.InputTokens, usage.CachedTokens, usage.CacheWriteTokens, usage.OutputTokens)...)
 	}
 	r.lastPrompt = prompted(usage)
@@ -333,11 +337,11 @@ func (r *run) request(maxOutputTokens int) inference.Request {
 
 // One request and what follows from its reply. It reports whether the
 // persona ended, finished or short.
-func (r *run) turn(ctx context.Context) (bool, error) {
+func (r *run) turn(ctx context.Context, limit int) (bool, error) {
 	turn := r.result.Turns + 1
 	r.record(Entry{Event: EventSent, Turn: turn, Blocks: blocksOf(r.talk.sent())})
 	r.lastRequest = r.runner.now()
-	response, err := r.runner.provider.Complete(ctx, r.request(r.assignment.MaxOutputTokens))
+	response, err := r.runner.provider.Complete(ctx, r.request(limit))
 	if err != nil {
 		if ctx.Err() != nil {
 			return true, fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
@@ -358,7 +362,22 @@ func (r *run) turn(ctx context.Context) (bool, error) {
 		r.shortfall("its model refused to continue")
 		return true, nil
 	case inference.StopOutputLimit:
-		r.shortfall(fmt.Sprintf("a reply ran past the output limit of %d tokens", r.assignment.MaxOutputTokens))
+		// A reply cut off by what the allowance had left is the allowance
+		// running out mid-reply, not a shortfall. Its tool calls may be
+		// incomplete, so it is dropped, and the loop goes on to spent.
+		// Only a reply that wrote all it was allowed was cut off by the
+		// allowance: one stopped short of it met a ceiling of the provider's
+		// below max_output_tokens, which no allowance would lift.
+		written := response.Usage.OutputTokens
+		if r.spentWhat == "" && limit < r.assignment.OutputCeiling && written >= limit {
+			r.log.Info("reply cut off by the allowance", logging.Turn(turn), logging.OutputLimit(limit))
+			return false, nil
+		}
+		if written < limit {
+			r.shortfall(fmt.Sprintf("the provider cut a reply off at %d tokens, below the output limit of %d", written, limit))
+			return true, nil
+		}
+		r.shortfall(fmt.Sprintf("a reply ran past the output limit of %d tokens", limit))
 		return true, nil
 	}
 

@@ -96,6 +96,7 @@ func runReview(t *testing.T, provider inference.Provider, fixture *integration_t
 		Model:         settings.Model{Name: "some-model"},
 		Budget:        settings.Budget{TokenCap: 1_000_000},
 		CacheLifetime: settings.DefaultCacheLifetime,
+		OutputCeiling: settings.DefaultMaxOutputTokens,
 		Operator:      rules.Operator{},
 		Logger:        logging.Nop(),
 	})
@@ -141,7 +142,7 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 	assert.Contains(t, partition, "+    amount = price * quantity")
 	assert.Contains(t, partition, "+def test_total():")
 	assert.NotContains(t, partition, "message Y", "a lens sees only its partition's blocks")
-	assert.Equal(t, 9_600, m.Requests(integration_test.SynthesizerTask)[0].MaxOutputTokens, "a reply with room for the two findings it merges")
+	assert.Equal(t, 44_000, m.Requests(integration_test.SynthesizerTask)[0].MaxOutputTokens, "a reply may hold the whole of the Synthesizer's allowance, below the ceiling")
 }
 
 // The notes are the target's as the review started, never the change's own
@@ -176,6 +177,7 @@ func TestReview_TheNotesAreTheTargetsAndTheListingTheMergeBases(t *testing.T) {
 		Model:         settings.Model{Name: "some-model"},
 		Budget:        settings.Budget{TokenCap: 1_000_000},
 		CacheLifetime: settings.DefaultCacheLifetime,
+		OutputCeiling: settings.DefaultMaxOutputTokens,
 		Operator:      rules.Operator{},
 		Logger:        logging.Nop(),
 	})
@@ -245,6 +247,7 @@ func TestReview_AChangeTooLargeToReadWholeIsNotReviewed(t *testing.T) {
 		Model:         settings.Model{Name: "some-model"},
 		Budget:        settings.Budget{TokenCap: 1_000_000},
 		CacheLifetime: settings.DefaultCacheLifetime,
+		OutputCeiling: settings.DefaultMaxOutputTokens,
 		Operator:      rules.Operator{},
 		Logger:        logging.Nop(),
 	})

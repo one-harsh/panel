@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -31,10 +32,10 @@ func assignment() Assignment {
 			{Text: "shared material", Shared: true},
 			{Text: "partition material"},
 		},
-		Task:            "Examine partition p1.",
-		MaxOutputTokens: 1000,
-		Effort:          "medium",
-		Budget:          Budget{Tokens: 1_000_000},
+		Task:          "Examine partition p1.",
+		OutputCeiling: 1000,
+		Effort:        "medium",
+		Budget:        Budget{Tokens: 1_000_000},
 	}
 }
 
@@ -473,6 +474,7 @@ func TestRun_ARefusalOrAReplyPastTheOutputLimitIsAShortfall(t *testing.T) {
 			f := newFixture(t)
 			response := reply(1, call("c1", "read_file", `{}`))
 			response.Stop = stop
+			response.Usage.OutputTokens = 1000
 			f.replies(response)
 
 			got := f.run(t, assignment(), nil)
@@ -481,6 +483,108 @@ func TestRun_ARefusalOrAReplyPastTheOutputLimitIsAShortfall(t *testing.T) {
 			assert.Equal(t, 1, got.Turns)
 		})
 	}
+}
+
+func TestRun_AReplyMayHoldWhatTheAllowanceHasLeftUpToTheCeiling(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Times(2)
+	f.finishes()
+	a := assignment()
+	a.Budget = Budget{Tokens: 1500}
+	// Each read is charged 287 + 3 + 10.
+	f.replies(reply(287, call("c1", "read_file", `{}`)), reply(287, call("c2", "read_file", `{}`)), reply(1, call("c3", "finish", `{}`)))
+
+	assert.True(t, f.run(t, a, nil).Finished)
+	require.Len(t, f.requests, 3)
+	assert.Equal(t, 1000, f.requests[0].MaxOutputTokens, "1500 left: the ceiling")
+	assert.Equal(t, 1000, f.requests[1].MaxOutputTokens, "1200 left: the ceiling")
+	assert.Equal(t, 900, f.requests[2].MaxOutputTokens, "900 left: the allowance")
+}
+
+func TestRun_AClosingTurnMayHoldAFixedLimitUpToTheCeiling(t *testing.T) {
+	for name, tc := range map[string]struct{ ceiling, limit int }{
+		"the fixed limit":    {100_000, closingOutputTokens},
+		"a ceiling below it": {1000, 1000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil).Once()
+			f.finishes()
+			a := assignment()
+			a.OutputCeiling = tc.ceiling
+			a.Budget.Tokens = 1
+			f.replies(reply(1, call("c1", "record_finding", `{}`)), reply(1, call("c2", "finish", `{}`)))
+
+			assert.True(t, f.run(t, a, nil).Finished)
+			require.Len(t, f.requests, 2)
+			assert.Equal(t, tc.limit, f.requests[1].MaxOutputTokens)
+		})
+	}
+}
+
+func cutOff(limit int) inference.Response {
+	return inference.Response{
+		Content: []inference.Block{call("c1", "read_file", `{"pa`)},
+		Stop:    inference.StopOutputLimit,
+		Usage:   inference.Usage{InputTokens: 10, OutputTokens: limit},
+	}
+}
+
+func TestRun_AReplyCutOffByTheAllowanceClosesWithoutAShortfall(t *testing.T) {
+	f := newFixture(t)
+	f.finishes()
+	a := assignment()
+	a.Budget = Budget{Tokens: 500}
+	f.replies(cutOff(500), reply(1, call("c2", "finish", `{}`)))
+
+	got := f.run(t, a, nil)
+
+	assert.True(t, got.Finished)
+	assert.Empty(t, got.Shortfall)
+	assert.True(t, got.RanOut)
+	assert.Equal(t, 2, got.Turns)
+	require.Len(t, f.requests, 2)
+	assert.Equal(t, 500, f.requests[0].MaxOutputTokens)
+	assert.Equal(t, []inference.Message{{Role: inference.RoleUser, Content: []inference.Block{
+		text("Examine partition p1."),
+		text("Your budget is spent: from now on, nothing but record_finding and finish will run. Declare what you have found, and end your work."),
+	}}}, f.requests[1].Messages, "the cut-off reply is dropped, its call never run")
+}
+
+func TestRun_AReplyTheProviderStopsShortOfTheLimitIsAShortfall(t *testing.T) {
+	for name, budget := range map[string]int{
+		"below the ceiling, asked for what the allowance had left": 500,
+		"at the ceiling": 5000,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			a := assignment()
+			a.Budget = Budget{Tokens: budget}
+			f.replies(cutOff(400))
+
+			got := f.run(t, a, nil)
+
+			limit := min(budget, a.OutputCeiling)
+			assert.Equal(t, fmt.Sprintf("the provider cut a reply off at 400 tokens, below the output limit of %d", limit), got.Shortfall)
+			assert.False(t, got.RanOut)
+			assert.Len(t, f.requests, 1, "no allowance lifts a ceiling of the provider's, so nothing is asked again")
+		})
+	}
+}
+
+func TestRun_AClosingReplyCutOffAtItsLimitIsAShortfallNotTheBudgetRunningOut(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil).Once()
+	a := assignment()
+	a.OutputCeiling = 100_000
+	a.Budget.Tokens = 1
+	f.replies(reply(1, call("c1", "record_finding", `{}`)), cutOff(closingOutputTokens))
+
+	got := f.run(t, a, nil)
+
+	assert.Equal(t, fmt.Sprintf("a reply ran past the output limit of %d tokens", closingOutputTokens), got.Shortfall)
+	require.Len(t, f.requests, 2, "a closing reply cut off is never dropped and asked again")
+	assert.Equal(t, closingOutputTokens, f.requests[1].MaxOutputTokens)
 }
 
 func TestRun_ACancelledReviewIsAnErrorNotAShortfall(t *testing.T) {
@@ -502,7 +606,7 @@ func TestRun_RefusesAnAssignmentItCannotStart(t *testing.T) {
 		"no model":   func(a *Assignment) { a.Model = "" },
 		"no charter": func(a *Assignment) { a.Charter = instruction.Text{} },
 		"no task":    func(a *Assignment) { a.Task = " " },
-		"no output":  func(a *Assignment) { a.MaxOutputTokens = 0 },
+		"no output":  func(a *Assignment) { a.OutputCeiling = 0 },
 		"no tokens":  func(a *Assignment) { a.Budget.Tokens = 0 },
 		"a pool but nothing kept alive": func(a *Assignment) {
 			a.Pool = NewMockPool(t)
@@ -618,6 +722,41 @@ func TestRun_APersonaWithAPoolWaitsForMoreAndExaminesOnWithIt(t *testing.T) {
 	assert.Equal(t, []inference.Block{result("c1", "read", false), text("You have been given about 1000 more tokens.")},
 		lastUser(t, f.requests[1]))
 	assert.Equal(t, []inference.Block{result("c2", "read", false)}, lastUser(t, f.requests[2]), "reads run on what it was given")
+}
+
+func TestRun_AGrantRaisesTheNextReplysLimit(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.finishes()
+	a, pool := pooled(t, 300)
+	pool.EXPECT().Wait(mock.Anything).Return(granting(Grant{Tokens: 1000})).Once()
+	pool.EXPECT().Return(1000 - 14).Once()
+	f.replies(reply(287, call("c1", "read_file", `{}`)), reply(1, call("c2", "finish", `{}`)))
+
+	assert.True(t, f.run(t, a, nil).Finished)
+	require.Len(t, f.requests, 2)
+	assert.Equal(t, 300, f.requests[0].MaxOutputTokens)
+	assert.Equal(t, 1000, f.requests[1].MaxOutputTokens)
+}
+
+func TestRun_ALensCutOffByTheAllowanceWaitsForMoreAndGoesOn(t *testing.T) {
+	f := newFixture(t)
+	f.finishes()
+	a, pool := pooled(t, 300)
+	pool.EXPECT().Wait(mock.Anything).Return(granting(Grant{Tokens: 1000})).Once()
+	// 10 + 300 charged against 300 leaves 10 owed, so 990 is given.
+	pool.EXPECT().Return(990 - 14).Once()
+	f.replies(cutOff(300), reply(1, call("c2", "finish", `{}`)))
+
+	got := f.run(t, a, nil)
+
+	assert.True(t, got.Finished)
+	assert.Empty(t, got.Shortfall)
+	require.Len(t, f.requests, 2)
+	assert.Equal(t, 990, f.requests[1].MaxOutputTokens)
+	assert.Equal(t, []inference.Message{{Role: inference.RoleUser, Content: []inference.Block{
+		text("Examine partition p1."), text("You have been given about 990 more tokens."),
+	}}}, f.requests[1].Messages, "the cut-off reply is dropped, its call never run")
 }
 
 func TestRun_APersonaGivenNoMoreClosesAsItsBudgetIsSpent(t *testing.T) {

@@ -39,6 +39,7 @@ const (
 	KeyLine             = "line"
 	KeyBytes            = "bytes"
 	KeyVariable         = "variable"
+	KeyOutputLimit      = "output_limit"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -103,6 +104,10 @@ func Granted(tokens int) Field {
 
 func Overshoot(tokens int) Field {
 	return contextlogging.IntField(KeyOvershootTokens, tokens)
+}
+
+func OutputLimit(tokens int) Field {
+	return contextlogging.IntField(KeyOutputLimit, tokens)
 }
 
 func Tool(name string) Field {

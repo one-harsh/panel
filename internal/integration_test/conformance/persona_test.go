@@ -118,16 +118,16 @@ func TestConformanceReuse_TwoLensesExamineAPartitionFromOneOpening(t *testing.T)
 		require.NoError(t, err)
 
 		result, err := runner.Run(ctx, persona.Assignment{
-			Persona:         "specialist",
-			Lens:            lens,
-			Partition:       partition.ID,
-			Model:           model.Name,
-			Effort:          model.Effort,
-			Charter:         charter.Specialists(),
-			Opening:         prepared.Opening(),
-			Task:            task,
-			MaxOutputTokens: 16_000,
-			Budget:          persona.Budget{Tokens: 200_000},
+			Persona:       "specialist",
+			Lens:          lens,
+			Partition:     partition.ID,
+			Model:         model.Name,
+			Effort:        model.Effort,
+			Charter:       charter.Specialists(),
+			Opening:       prepared.Opening(),
+			Task:          task,
+			OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
+			Budget:        persona.Budget{Tokens: 200_000},
 		}, specialist.Box)
 		require.NoError(t, err)
 

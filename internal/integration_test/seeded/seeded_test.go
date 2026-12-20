@@ -101,6 +101,7 @@ func runCase(t *testing.T, provider inference.Provider, operator settings.Settin
 		Model:         operator.Model,
 		Budget:        operator.Budget,
 		CacheLifetime: operator.Providers[operator.Model.Provider].CacheLifetime,
+		OutputCeiling: operator.Providers[operator.Model.Provider].MaxOutputTokens,
 		Operator:      operator.Rules,
 		Logger:        logging.Nop(),
 	})

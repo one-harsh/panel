@@ -40,6 +40,7 @@ func TestConformance_TheConvenerReviewsASmallChange(t *testing.T) {
 		// timed review sends.
 		Budget:        settings.Budget{TokenCap: 1_000_000, TimeLimit: operatorSettings(t).Budget.TimeLimit},
 		CacheLifetime: operatorSettings(t).Providers[model.Provider].CacheLifetime,
+		OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
 		Operator:      rules.Operator{},
 		Logger:        logging.Nop(),
 	})

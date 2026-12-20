@@ -189,6 +189,7 @@ func newConvenerUnder(t *testing.T, runner *MockRunner, reader repository.Reader
 		Model:         settings.Model{Name: "some-model", Prices: prices, Effort: "medium"},
 		Budget:        settings.Budget{TokenCap: tokenCap},
 		CacheLifetime: settings.DefaultCacheLifetime,
+		OutputCeiling: settings.DefaultMaxOutputTokens,
 		Operator:      operator,
 		Logger:        logging.Nop(),
 	})
