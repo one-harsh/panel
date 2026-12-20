@@ -132,11 +132,12 @@ func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture, settingsPath, change := onTheHost(t)
+			lead := fixture.Git("rev-parse", "feature")[:7] + "-p1-correctness-1"
 			h := hostAnswering(t, map[string]answer{
 				surfacev1.MethodInitialize:  result(declared),
 				surfacev1.MethodReadChange:  readChange(change),
 				surfacev1.MethodStillStands: stands(change),
-				surfacev1.MethodPublish:     result(`{"threads":[{"finding":"p1-correctness-1","thread":"PRRT_1"}]}`),
+				surfacev1.MethodPublish:     result(`{"threads":[{"finding":"` + lead + `","thread":"PRRT_1"}]}`),
 			})
 			artifactPath := filepath.Join(t.TempDir(), "review.json")
 
@@ -173,6 +174,7 @@ func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(
 			findings := published["findings"].([]any)
 			require.Len(t, findings, len(artifact.Findings), "every finding crosses")
 			first := findings[0].(map[string]any)
+			assert.Equal(t, lead, first["id"])
 			assert.Equal(t, string(artifact.Findings[0].ID), first["id"])
 			assert.NotEmpty(t, first["citations"])
 			assert.Len(t, first["merged_from"], 2)

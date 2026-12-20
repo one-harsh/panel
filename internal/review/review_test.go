@@ -25,6 +25,8 @@ func TestArtifact_FindingStatusOnTheWire(t *testing.T) {
 			{ID: "closed", Lens: LensTests, Severity: SeverityAdvisory, Anchor: Anchor{Kind: AnchorChange}, Closure: &Closure{Cause: ClosureFixed}},
 			{ID: "waived", Lens: LensSecurity, Severity: SeverityBlocking, Anchor: Anchor{Kind: AnchorChange}, Closure: &Closure{Cause: ClosureAccepted, By: "author"}},
 			{ID: "agreed", Lens: LensSecurity, Severity: SeverityBlocking, Anchor: Anchor{Kind: AnchorChange}, Closure: &Closure{Cause: ClosureAccepted, By: "author", Concurs: true}},
+			{ID: "resolved", Lens: LensTests, Severity: SeverityAdvisory, Anchor: Anchor{Kind: AnchorChange},
+				Closure: &Closure{Cause: ClosureResolvedByPerson, By: "reviewer", At: "3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a"}},
 		},
 		Lost: []FindingID{"gone"},
 	}
@@ -43,12 +45,17 @@ func TestArtifact_FindingStatusOnTheWire(t *testing.T) {
 	require.NoError(t, json.Unmarshal(encoded, &decoded))
 
 	assert.Equal(t, ArtifactVersion, decoded.Version)
-	require.Len(t, decoded.Findings, 4)
+	require.Len(t, decoded.Findings, 5)
 	assert.Empty(t, decoded.Findings[0].Closure)
 	assert.JSONEq(t, `{"cause":"fixed"}`, string(decoded.Findings[1].Closure))
 	assert.JSONEq(t, `{"cause":"accepted","by":"author"}`, string(decoded.Findings[2].Closure))
 	assert.JSONEq(t, `{"cause":"accepted","by":"author","concurs":true}`, string(decoded.Findings[3].Closure))
+	assert.JSONEq(t, `{"cause":"resolved_by_person","by":"reviewer","at":"3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a"}`, string(decoded.Findings[4].Closure))
 	assert.Equal(t, []string{"gone"}, decoded.Lost)
+
+	var read Artifact
+	require.NoError(t, json.Unmarshal(encoded, &read))
+	assert.Equal(t, artifact.Findings, read.Findings, "every finding and its closure read back as written")
 }
 
 // A finding its Specialist took back stays in the artifact whole, with what

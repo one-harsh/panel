@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -31,7 +32,6 @@ const (
 		`{"hunks":["h3"],"questions":["Is Y used?"],"lenses":["intent_and_scope"],` +
 		`"skips":[{"lens":"correctness","reason":"A schema only."},{"lens":"security","reason":"A schema only."},{"lens":"tests","reason":"A schema only."}]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`
-	merge = `{"merges":[{"findings":["p1-correctness-1","p1-security-1"],"lead":"p1-correctness-1"}],"summary":"One unrounded amount."}`
 )
 
 // The orders change, planned in two partitions, with correctness and security
@@ -48,8 +48,27 @@ func ordersScript() integration_test.Script {
 			}
 			return integration_test.Call("finish", `{}`)
 		},
-		Synthesizer: func(integration_test.Turn) inference.Response { return integration_test.Call("submit_review", merge) },
+		Synthesizer: func(turn integration_test.Turn) inference.Response {
+			lead, other := minted(turn, "p1-correctness-1"), minted(turn, "p1-security-1")
+			return integration_test.Call("submit_review", `{"merges":[{"findings":["`+lead+`","`+other+`"],"lead":"`+lead+`"}],"summary":"One unrounded amount."}`)
+		},
 	}
+}
+
+// A finding's id leads with the head its review examined, which only the
+// fixture's commit decides, so the Synthesizer's script names each as shown.
+func minted(turn integration_test.Turn, id string) string {
+	shown := regexp.MustCompile(`\b[0-9a-f]{7}-` + regexp.QuoteMeta(id) + `\b`)
+	for _, segment := range turn.Request.Opening {
+		if found := shown.FindString(segment.Text); found != "" {
+			return found
+		}
+	}
+	return id
+}
+
+func idAt(standing review.Standing, id string) review.FindingID {
+	return review.FindingID(string(standing.Head[:7]) + "-" + id)
 }
 
 func found(severity, path string, start, end int) inference.Response {
@@ -116,7 +135,7 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 
 	require.Len(t, artifact.Findings, 1)
 	merged := artifact.Findings[0]
-	assert.Equal(t, review.FindingID("p1-correctness-1"), merged.ID)
+	assert.Equal(t, idAt(standing, "p1-correctness-1"), merged.ID, "an id leads with the head its review examined")
 	assert.Equal(t, review.SeverityBlocking, merged.Severity, "the highest severity among those merged")
 	assert.Len(t, merged.MergedFrom, 2)
 	assert.Equal(t, "One unrounded amount.", artifact.Summary)
@@ -222,7 +241,7 @@ func TestReview_WhatFallsShortIsListedAndWhatWasFoundIsKept(t *testing.T) {
 	artifact := runReview(t, integration_test.NewModel(t, script).Provider, fixture, standing)
 
 	require.Len(t, artifact.Findings, 1)
-	assert.Equal(t, review.FindingID("p1-correctness-1"), artifact.Findings[0].ID)
+	assert.Equal(t, idAt(standing, "p1-correctness-1"), artifact.Findings[0].ID)
 	assert.Empty(t, artifact.Summary)
 	shortfalls := artifact.Coverage.Shortfalls
 	require.Len(t, shortfalls, 3)

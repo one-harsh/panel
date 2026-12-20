@@ -47,6 +47,10 @@ type Closure struct {
 	// concurrence raises a risk flag, so an author's word alone never clears the
 	// way to approval.
 	Concurs bool `json:"concurs,omitempty"`
+	// An issue found again after a closure other than fixed is a new finding
+	// only where the code it cites changed since the closure, so the head it
+	// counted at is kept with it.
+	At Revision `json:"at,omitempty"`
 }
 
 // A merge keeps each member whole: every lens that raised a finding re-checks
