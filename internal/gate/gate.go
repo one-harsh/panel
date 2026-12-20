@@ -1,6 +1,10 @@
 package gate
 
-import "github.com/one-harsh/panel/internal/review"
+import (
+	"slices"
+
+	"github.com/one-harsh/panel/internal/review"
+)
 
 // A type, so the Convener depends on what decides a verdict, not on this
 // package, and its own tests can stand in for it.
@@ -18,8 +22,10 @@ func (Gate) Decide(findings []review.Finding, risks []review.RiskFlag, coverage 
 		}
 	}
 
+	rulesBlock := slices.ContainsFunc(risks, Blocks)
+
 	var holds []review.Outcome
-	if openBlocking {
+	if openBlocking || rulesBlock {
 		holds = append(holds, review.OutcomeBlocked)
 	}
 	if len(risks) > 0 {
@@ -41,4 +47,10 @@ func (Gate) Decide(findings []review.Finding, risks []review.RiskFlag, coverage 
 	}
 
 	return review.Verdict{Outcome: holds[0], Holds: holds}
+}
+
+// Rules decide the verdict, and whoever says why a review is blocked asks
+// here, so what blocks it and what is shown with it cannot drift apart.
+func Blocks(risk review.RiskFlag) bool {
+	return risk.Source == review.RiskFromRules && risk.Category == review.RulesUnreadable
 }

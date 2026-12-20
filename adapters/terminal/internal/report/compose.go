@@ -51,7 +51,7 @@ func compose(publication surfacev1.Publication) composed {
 	})
 
 	var b strings.Builder
-	verdict(&b, publication.Verdict)
+	verdict(&b, publication.Verdict, publication.Risks)
 	if publication.Summary != "" {
 		fmt.Fprintf(&b, "%s\n\n", inline(publication.Summary))
 	}
@@ -76,7 +76,7 @@ func rank(severity surfacev1.FindingSeverity) int {
 	return 1
 }
 
-func verdict(b *strings.Builder, v surfacev1.Verdict) {
+func verdict(b *strings.Builder, v surfacev1.Verdict, risks []surfacev1.Risk) {
 	// The protocol's session refuses a publish whose outcome the contract does
 	// not list, before it reaches the adapter, and a new outcome is a new
 	// major version, so every outcome laid out here has its heading.
@@ -90,6 +90,17 @@ func verdict(b *strings.Builder, v surfacev1.Verdict) {
 	if len(also) > 0 {
 		fmt.Fprintf(b, "Also %s.\n\n", strings.Join(also, ", "))
 	}
+	// What the rules block on is no risk for a person to weigh but a fact
+	// Panel checked, so it is said with the verdict it decides.
+	for _, risk := range risks {
+		if blocks(risk) {
+			fmt.Fprintf(b, "**Blocked by Panel's rules:** %s.\n\n", inline(risk.Reason))
+		}
+	}
+}
+
+func blocks(risk surfacev1.Risk) bool {
+	return risk.Blocks != nil && *risk.Blocks
 }
 
 // A lens is named to the reader only where it changes how they act on a
@@ -186,6 +197,7 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding) {
 }
 
 func listRisks(b *strings.Builder, risks []surfacev1.Risk) {
+	risks = slices.DeleteFunc(slices.Clone(risks), blocks)
 	if len(risks) == 0 {
 		return
 	}

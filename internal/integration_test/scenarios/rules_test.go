@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -111,5 +112,40 @@ func TestCommand_RulesThatCannotBeReadReviewNothing(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), ".panel.yaml at the base revision")
-	assert.Contains(t, stderr.String(), "field lens not found")
+	assert.Contains(t, stderr.String(), `field "lens" not found`)
+}
+
+// A change cannot rewrite the rules it is reviewed under, so one that leaves
+// them unreadable is reviewed under the target's, and blocked, since once
+// merged they would fail every review after it.
+func TestCommand_AChangeThatLeavesTheRulesUnreadableIsReviewedUnderTheTargetsAndBlocked(t *testing.T) {
+	fixture := featureBranchOff(t, map[string]string{".panel.yaml": "version: 1\nexclude: [{paths: [\"gen/**\"]}]\n"})
+	fixture.Write(".panel.yaml", "version: 1\nlens: {off: [tests]}\n")
+	fixture.Commit("Turn off the tests lens")
+	settingsPath, _ := operatorSettings(t)
+	artifactPath := filepath.Join(t.TempDir(), "review.json")
+	s, publication := publishedTo(t)
+	t.Chdir(fixture.Dir)
+	var stderr bytes.Buffer
+
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath}, &bytes.Buffer{}, &stderr,
+		wired(integration_test.NewModel(t, integration_test.Script{}).Provider, s))
+
+	require.Equal(t, 0, code, stderr.String())
+	written, err := os.ReadFile(artifactPath)
+	require.NoError(t, err)
+	var artifact review.Artifact
+	require.NoError(t, json.Unmarshal(written, &artifact))
+	assert.Equal(t, []review.RiskFlag{
+		{Source: review.RiskFromRules, Category: "repository_rules_changed",
+			Reason: "the change edits .panel.yaml, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it"},
+		{Source: review.RiskFromRules, Category: review.RulesUnreadable,
+			Reason: ".panel.yaml does not parse at the change's head: line 2: field \"lens\" not found; merged, it would fail every later review of this repository"},
+	}, artifact.Risks)
+	assert.True(t, slices.ContainsFunc(artifact.Plan.Excluded, func(e review.Exclusion) bool { return e.Hunk.Path == "gen/x_pb2.py" }),
+		"the target's rules govern the review")
+	assert.Equal(t, review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeNeedsPerson}}, artifact.Verdict,
+		"no blocking finding: the rules block it")
+	assert.Empty(t, artifact.Findings, "the model found nothing")
+	assert.Contains(t, publication.Summary, "**Blocked by Panel's rules:** "+`\.panel\.yaml does not parse at the change's head: line 2: field "lens" not found`)
 }

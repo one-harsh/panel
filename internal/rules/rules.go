@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -62,7 +63,7 @@ type schemaVersion int
 // and read as a schema it was never written for.
 func (v *schemaVersion) UnmarshalYAML(node *yaml.Node) error {
 	if node.ShortTag() != "!!int" {
-		return fmt.Errorf("version is %q, not a whole number; this Panel reads version: %d", node.Value, version)
+		return fmt.Errorf("version is %q, not a whole number; this Panel reads version: %d", shortened(node.Value), version)
 	}
 	var whole int
 	if err := node.Decode(&whole); err != nil {
@@ -107,6 +108,20 @@ func Parse(data []byte) (Repository, error) {
 	if err := decoder.Decode(&parsed); err != nil {
 		if errors.Is(err, io.EOF) {
 			return Repository{}, fmt.Errorf("the file holds no rules; it needs at least version: %d", version)
+		}
+		// The parser names the types it decodes into, which mean nothing to
+		// whoever wrote the file, and the error reaches a review's risks.
+		if typed := (*yaml.TypeError)(nil); errors.As(err, &typed) {
+			problems := make([]string, 0, shownProblems+1)
+			for _, problem := range typed.Errors[:min(len(typed.Errors), shownProblems)] {
+				problems = append(problems, inFilesTerms(problem))
+			}
+			if more := len(typed.Errors) - shownProblems; more > 0 {
+				problems = append(problems, fmt.Sprintf("and %d more", more))
+			}
+			// A file cannot make a review's risks say more about it than any
+			// other reason it gives.
+			return Repository{}, errors.New(capped(strings.Join(problems, "; ")))
 		}
 		return Repository{}, err
 	}
@@ -436,4 +451,57 @@ func joined(lenses []review.Lens) string {
 		names[i] = string(lens)
 	}
 	return strings.Join(names, ", ")
+}
+
+var (
+	located = regexp.MustCompile(`^(line [0-9]+): `)
+	kinds   = map[string]string{"str": "text", "map": "a mapping", "seq": "a list", "int": "a number", "float": "a number", "bool": "true or false", "null": "nothing"}
+)
+
+// shownProblems bounds what a file can make a review's risks say about it.
+const shownProblems = 3
+
+// Each problem is rebuilt from its parts rather than trimmed: the parser's
+// message ends in the type it decodes into, and a field or value the file
+// wrote can hold any text, the parser's own words included. What the field
+// takes is never guessed from a type's name.
+func inFilesTerms(problem string) string {
+	line := located.FindStringSubmatch(problem)
+	if line == nil {
+		return "a value cannot be read as written"
+	}
+	rest := strings.TrimPrefix(problem, line[0])
+	if field, ok := strings.CutPrefix(rest, "field "); ok {
+		if at := strings.LastIndex(field, " not found in type "); at >= 0 {
+			return fmt.Sprintf("%s: field %s not found", line[1], Quote(shortened(field[:at])))
+		}
+	}
+	if key, ok := strings.CutPrefix(rest, "mapping key "); ok {
+		if at := strings.LastIndex(key, " already defined at "); at >= 0 {
+			if first := located.FindStringSubmatch(key[at+len(" already defined at "):] + ": "); first != nil {
+				return fmt.Sprintf("%s: %s is written twice, first at %s", line[1], Quote(shortened(strings.Trim(key[:at], `"`))), first[1])
+			}
+		}
+	}
+	if value, ok := strings.CutPrefix(rest, "cannot unmarshal !!"); ok {
+		if at := strings.LastIndex(value, " into "); at >= 0 {
+			tag, written, _ := strings.Cut(value[:at], " ")
+			found, known := kinds[tag]
+			if !known {
+				found = "a value"
+			}
+			if written != "" {
+				found += " " + Quote(shortened(strings.Trim(written, "`")))
+			}
+			return fmt.Sprintf("%s: found %s, which this field does not take", line[1], found)
+		}
+	}
+	return line[1] + ": a value cannot be read as written"
+}
+
+func shortened(text string) string {
+	if runes := []rune(text); len(runes) > 60 {
+		return string(runes[:60]) + "…"
+	}
+	return text
 }

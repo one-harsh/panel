@@ -110,6 +110,47 @@ func TestPublish_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 	assert.NotContains(t, summary, "Nothing tests Y", "an advisory finding's thread says what it is")
 }
 
+func TestPublish_WhatTheRulesBlockOnIsSaidWithTheVerdictNotAmongTheRisks(t *testing.T) {
+	a := review.Artifact{
+		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeNeedsPerson}},
+		Risks: []review.RiskFlag{
+			{Source: review.RiskFromRules, Category: "repository_rules_changed", Reason: "the change edits .panel.yaml"},
+			{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: ".panel.yaml does not parse at the change's head: line 3: field lens not found"},
+		},
+	}
+
+	summary := published(t, a).Summary
+
+	assert.True(t, strings.HasPrefix(summary, "# Blocked\n\nAlso needs a person.\n\n"+
+		"**Blocked by Panel's rules:** \\.panel\\.yaml does not parse at the change's head: line 3: field lens not found.\n\n"), summary)
+	assert.Contains(t, summary, "## Risks\n\n- the change edits \\.panel\\.yaml *— raised by Panel's rules*\n\n")
+	assert.Equal(t, 1, strings.Count(summary, "does not parse"), "said once, with the verdict")
+}
+
+func TestPublish_RisksThatAllBlockLeaveNoRisksSection(t *testing.T) {
+	a := review.Artifact{
+		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked}},
+		Risks:   []review.RiskFlag{{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: "the rules do not parse"}},
+	}
+
+	summary := published(t, a).Summary
+
+	assert.Contains(t, summary, "**Blocked by Panel's rules:** the rules do not parse.")
+	assert.NotContains(t, summary, "## Risks")
+}
+
+func TestPublish_OnlyARiskTheRulesRaiseIsSaidWithTheVerdict(t *testing.T) {
+	a := review.Artifact{
+		Verdict: review.Verdict{Outcome: review.OutcomeNeedsPerson, Holds: []review.Outcome{review.OutcomeNeedsPerson}},
+		Risks:   []review.RiskFlag{{Source: review.RiskFromScout, Category: review.RulesUnreadable, Reason: "the rules look odd"}},
+	}
+
+	summary := published(t, a).Summary
+
+	assert.NotContains(t, summary, "Blocked by Panel's rules")
+	assert.Contains(t, summary, "## Risks\n\n- the rules look odd *— raised by the Scout*")
+}
+
 func TestPublish_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
 	a := artifact()
 	a.Usage = a.Usage[:1]
@@ -293,6 +334,7 @@ func TestPublish_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 	a.Findings[1].Substance.Proposal = "x := 1\x1b[31m\n```\n# Approvable"
 	a.Findings[1].Anchor = review.Anchor{Kind: review.AnchorFile, Path: "a`b\n# Approvable.py"}
 	a.Risks[0].Reason = hostile
+	a.Risks = append(a.Risks, review.RiskFlag{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: hostile})
 	a.Coverage.Shortfalls[1].Claim = hostile
 	a.Plan.Excluded[0].Reason = hostile
 	a.RulesNotApplied[0].Rule = "never_skip: security on a`b\n# Approvable/**"
@@ -690,4 +732,20 @@ func TestRelay_AReviewGivenUpOnWhileWaitingToRetryPublishesNothingMore(t *testin
 	err := NewRelay(adapter, "", OperatorActions{}, retry, logging.Nop()).Publish(ctx, onAHost())
 
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestPublicationOf_SaysWhichRisksTheRulesBlockOn(t *testing.T) {
+	publication := publicationOf(review.Artifact{Risks: []review.RiskFlag{
+		{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: "the rules do not parse"},
+		{Source: review.RiskFromRules, Category: "repository_rules_changed", Reason: "the change edits .panel.yaml"},
+		{Source: review.RiskFromScout, Category: review.RulesUnreadable, Reason: "the rules look odd"},
+	}}, "")
+
+	encoded, err := json.Marshal(publication.Risks)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[
+		{"source": "rules", "category": "repository_rules_unreadable", "reason": "the rules do not parse", "blocks": true},
+		{"source": "rules", "category": "repository_rules_changed", "reason": "the change edits .panel.yaml"},
+		{"source": "scout", "category": "repository_rules_unreadable", "reason": "the rules look odd"}
+	]`, string(encoded))
 }

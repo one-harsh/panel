@@ -205,7 +205,7 @@ Coverage is complete when every planned assignment finished within budget, every
 
 The Gate's verdict is the first of these that holds, and lists every one that holds:
 
-1. **blocked** — open blocking findings;
+1. **blocked** — open blocking findings, or repository rules the change leaves unreadable;
 2. **needs a person** — risk flags;
 3. **incomplete** — coverage short.
 
@@ -295,7 +295,7 @@ Both forms are read from the base revision (2.3): prose guidance in the reposito
 
 Panel always reports, and comments where its surface allows. Acting on the verdict — approving, or failing a check that blocks merging — is off until enabled for a repository, in one of three ways the operator chooses per repository: by the operator alone, by the repository's configuration, or only when both agree. Where enabled, Panel approves a change that is approvable in either form and fails its check only on a blocked one. On needs a person or incomplete it does neither: withholding approval is what sends the change to a person.
 
-Requesting changes on a blocked verdict is on by default and is a tunable rule. Panel withdraws its own request at the first review where no blocking finding is open (4.4).
+Requesting changes on a blocked verdict is on by default and is a tunable rule. Panel withdraws its own request at the first review whose verdict is no longer blocked (4.4).
 
 A repository its operator has not configured is a **guest**. There, by default, Panel states its verdict in the review — including that it would block — and acts on none of it, not even by requesting changes; the operator may set other guest defaults. A guest's repository rules apply as in any repository (7.2); being a guest changes only what Panel acts on.
 

@@ -203,7 +203,9 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		return nil, fmt.Errorf("convener: %w", err)
 	}
 	r.hunks = hunks
-	r.changed = changedRules(hunks, c.settingsInRepository, r.applied)
+	if r.changed, err = c.rulesAtHead(ctx, standing.Head, changedRules(hunks, c.settingsInRepository, r.applied)); err != nil {
+		return nil, err
+	}
 	if r.found, err = exclusion.Generated(ctx, c.reader, standing, request.BaseRevision, hunks); err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
@@ -331,8 +333,34 @@ func (c *Convener) rules(ctx context.Context, base review.Revision) (rules.Rules
 	return applied, nil
 }
 
+// A change that edits the repository's rules is still reviewed under the
+// base revision's, but rules it leaves unreadable would fail every review once
+// merged, so they block it. What Panel cannot read is never taken as absent:
+// a failed read at the head fails the review, as one at the base does.
+func (c *Convener) rulesAtHead(ctx context.Context, head review.Revision, changed ruleChanges) (ruleChanges, error) {
+	if !slices.Contains(changed.repositoryRules, rules.File) {
+		return changed, nil
+	}
+	content, err := c.reader.File(ctx, head, rules.File)
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+	case errors.Is(err, repository.ErrNotAFile):
+		c.logger.WithContext(ctx).Warn("repository rules unreadable at the change's head", logging.Error(err))
+		changed.unreadable = fmt.Sprintf("%s is not a file at the change's head", rules.File)
+	case err != nil:
+		return ruleChanges{}, fmt.Errorf("convener: %s at the change's head: %w", rules.File, err)
+	default:
+		if _, err := rules.Parse(content); err != nil {
+			c.logger.WithContext(ctx).Warn("repository rules unreadable at the change's head", logging.Error(err))
+			changed.unreadable = fmt.Sprintf("%s does not parse at the change's head: %v", rules.File, err)
+		}
+	}
+	return changed, nil
+}
+
 type ruleChanges struct {
 	repositoryRules []string
+	unreadable      string
 	settings        []string
 	reasons         []string
 	named           map[string][]string
@@ -377,6 +405,10 @@ func (c ruleChanges) risks() []review.RiskFlag {
 		risks = append(risks, review.RiskFlag{Source: review.RiskFromRules, Category: "repository_rules_changed",
 			Reason: fmt.Sprintf("the change edits %s, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it",
 				strings.Join(c.repositoryRules, ", "))})
+	}
+	if c.unreadable != "" {
+		risks = append(risks, review.RiskFlag{Source: review.RiskFromRules, Category: review.RulesUnreadable,
+			Reason: c.unreadable + "; merged, it would fail every later review of this repository"})
 	}
 	if len(c.settings) > 0 {
 		risks = append(risks, review.RiskFlag{Source: review.RiskFromRules, Category: "operator_settings_changed",
