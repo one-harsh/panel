@@ -79,7 +79,7 @@ func TestCompose_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 		"One unrounded amount matters most\\.",
 		"## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n" +
 			"1 advisory finding, in its own thread.\n\n",
-		"## Risks\n\n- Drops the orders table\\. *— raised by the Scout*\n- gen/x\\_pb2\\.py was left out on the Scout's judgement *— raised by Panel's rules*",
+		"## Risks\n\n- Drops the orders table\\. *— raised by the Scout*\n- gen/x\\_pb2\\.py was left out on the Scout's judgement *— left to a person by the rules*",
 		"## Coverage\n\n- Not fully examined, as its budget ran out: `app/orders.py`, `app/discount.py`, `tests/test_orders.py`\n" +
 			"- A finding was set aside, as it cited code that was not read: “Y is unused\\.”\n- The Synthesizer did not finish",
 		"## Left out\n\n- `gen/x_pb2.py`: generated: protoc\n\n",
@@ -410,7 +410,7 @@ func TestCompose_WhatTheRulesBlockOnIsSaidWithTheVerdictNotAmongTheRisks(t *test
 
 	assert.True(t, strings.HasPrefix(summary, "# Blocked\n\nAlso needs a person.\n\n"+
 		"**Blocked by Panel's rules:** \\.panel\\.yaml does not parse at the change's head.\n\n"), summary)
-	assert.Contains(t, summary, "## Risks\n\n- the change edits \\.panel\\.yaml *— raised by Panel's rules*\n- the rules look odd *— raised by the Scout*\n")
+	assert.Contains(t, summary, "## Risks\n\n- the change edits \\.panel\\.yaml *— left to a person by the rules*\n- the rules look odd *— raised by the Scout*\n")
 	assert.Equal(t, 1, strings.Count(summary, "does not parse"), "said once, with the verdict")
 }
 

@@ -42,7 +42,7 @@ func TestSpecialist_EveryLensIsGivenTheSameToolsInTheSameOrder(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		"read_file:read", "search:read", "list_directory:read", "find_files:read", "file_history:read", "diff:read", "blame:read", "show_commit:read",
-		"record_finding:declare", "finish:declare",
+		"record_finding:declare", "retract_finding:declare", "finish:declare",
 	}, kinds)
 }
 

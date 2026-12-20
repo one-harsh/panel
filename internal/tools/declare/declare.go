@@ -18,9 +18,13 @@ import (
 var errFinished = errors.New("you have already finished; nothing more can be declared")
 
 // A claim resting on code its persona did not read is never a finding, and
-// nothing is silently lost: it is kept here, and listed as a shortfall while
-// the code it cited stays unread.
+// nothing is silently lost: it is listed as a shortfall while the code it
+// cited stays unread and no standing finding carries it (DL-004, DL-005).
 type Unsupported struct {
+	ID string
+	// A refused correction still replaces the finding it corrected once it
+	// is recorded, so the two never stand side by side.
+	Corrects  review.FindingID
 	Anchor    review.Anchor
 	Severity  review.Severity
 	Substance review.Substance
@@ -29,8 +33,28 @@ type Unsupported struct {
 
 type Declared struct {
 	Findings    []review.Finding
+	Retracted   []review.Retracted
 	Unsupported []Unsupported
 	Finished    bool
+}
+
+// Nothing is silently lost: a declaration is never deleted, only given a
+// status, so what stands is worked out from every declaration rather than
+// kept by moving them.
+type recorded struct {
+	finding    review.Finding
+	replacedBy review.FindingID
+	retracted  string
+}
+
+type refused struct {
+	claim Unsupported
+	// Recorded again as this finding, which carries the claim while it, or
+	// what replaced it, stands.
+	recordedAs review.FindingID
+	// Refused again as this claim, which carries the concern on: a claim
+	// stays one claim, not two.
+	refusedAgainAs string
 }
 
 type Toolset struct {
@@ -39,7 +63,9 @@ type Toolset struct {
 	logger *logging.Logger
 
 	mu       sync.Mutex
-	declared Declared
+	findings []recorded
+	claims   []refused
+	finished bool
 }
 
 func New(reads *tools.Reads, change review.Change, logger *logging.Logger) *Toolset {
@@ -49,26 +75,42 @@ func New(reads *tools.Reads, change review.Change, logger *logging.Logger) *Tool
 func (s *Toolset) Declared(ctx context.Context) Declared {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	declared := Declared{Finished: s.finished}
+	for _, f := range s.findings {
+		switch {
+		case f.replacedBy != "":
+			declared.Retracted = append(declared.Retracted, review.Retracted{Finding: f.finding, ReplacedBy: f.replacedBy})
+		case f.retracted != "":
+			declared.Retracted = append(declared.Retracted, review.Retracted{Finding: f.finding, Reason: f.retracted})
+		default:
+			declared.Findings = append(declared.Findings, f.finding)
+		}
+	}
 	// A refused claim rests on unread code only while it stays unread: once
 	// its persona reads what it cited, it has recorded the finding again or
 	// dropped it on reading, and neither loses anything.
-	unsupported := slices.DeleteFunc(slices.Clone(s.declared.Unsupported), func(claim Unsupported) bool {
-		return !slices.ContainsFunc(claim.Unread, func(ref review.CodeRef) bool { return !s.reads.Covers(ref) })
-	})
-	if backed := len(s.declared.Unsupported) - len(unsupported); backed > 0 {
-		s.logger.WithContext(ctx).Info("refused claims no longer unsupported: their code was read after", logging.Claims(backed))
+	live, read := 0, 0
+	for _, c := range s.claims {
+		if !s.live(c) {
+			continue
+		}
+		live++
+		if slices.ContainsFunc(c.claim.Unread, func(ref review.CodeRef) bool { return !s.reads.Covers(ref) }) {
+			declared.Unsupported = append(declared.Unsupported, c.claim)
+			continue
+		}
+		read++
 	}
-	return Declared{
-		Findings:    slices.Clone(s.declared.Findings),
-		Unsupported: unsupported,
-		Finished:    s.declared.Finished,
+	if read > 0 {
+		s.logger.WithContext(ctx).Info("refused claims no longer unsupported: their code was read after", logging.Claims(read))
 	}
+	return declared
 }
 
 func (s *Toolset) Finished() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.declared.Finished
+	return s.finished
 }
 
 // The lens and partition come from the persona's assignment, never from the
@@ -83,7 +125,8 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				"review, through the material you were given or your read tools; a finding citing code you have not read is not " +
 				"recorded. Cite lines on the side you read them: code read at the merge base is cited with at merge_base, and the " +
 				"project's notes, read at the base revision, with at base. " +
-				"Copy a quote's words exactly from the description or the issue it names.",
+				"Copy a quote's words exactly from the description or the issue it names. " +
+				"A finding that takes the place of one you declared before names it in replaces.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"severity":{"type":"string","enum":["blocking","advisory"]},` +
 				`"anchor":{"type":"object","properties":{` +
@@ -102,7 +145,10 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				`"source":{"type":"string","enum":["description","issue"]},` +
 				`"reference":{"type":"string","description":"The issue quoted, as the material names it; only for an issue."},` +
 				`"text":{"type":"string","description":"The words, copied exactly."}},` +
-				`"required":["source","text"],"additionalProperties":false}}},` +
+				`"required":["source","text"],"additionalProperties":false}},` +
+				`"replaces":{"type":"string","description":"The id of what this finding takes the place of, and only then: a finding you recorded ` +
+				`and are correcting, or a claim refused for code you had not read that you record again now you have read it. What it names leaves ` +
+				`the review once this finding is recorded. To take one back without replacing it, use retract_finding."}},` +
 				`"required":["severity","anchor","problem","impact","remedy"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -115,6 +161,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				Proposal  string           `json:"proposal"`
 				Citations []review.CodeRef `json:"citations"`
 				Quotes    []review.Quote   `json:"quotes"`
+				Replaces  string           `json:"replaces"`
 			}
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what record_finding takes: %w", err)
@@ -145,8 +192,18 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if s.declared.Finished {
+			if s.finished {
 				return "", errFinished
+			}
+			replacedFinding, replacedClaim := -1, -1
+			if args.Replaces != "" {
+				var err error
+				if replacedFinding, replacedClaim, err = s.nameable(args.Replaces); err != nil {
+					return "", fmt.Errorf("not recorded: %w", err)
+				}
+			}
+			if args.Anchor.Path != "" {
+				args.Anchor.Path = tools.CleanPath(args.Anchor.Path)
 			}
 			var unread []review.CodeRef
 			for _, citation := range args.Citations {
@@ -155,14 +212,24 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				}
 			}
 			if len(unread) > 0 {
-				s.declared.Unsupported = append(s.declared.Unsupported, Unsupported{
-					Anchor: args.Anchor, Severity: args.Severity, Substance: substance, Unread: unread,
-				})
-				s.logger.WithContext(ctx).Info("finding refused: it cites code not read")
-				return "", fmt.Errorf("not recorded: you have not read %s. Read them, then record the finding again", describe(unread))
+				claim := Unsupported{
+					ID: fmt.Sprintf("%s-%s-refused-%d", partition, lens, len(s.claims)+1), Anchor: args.Anchor, Severity: args.Severity,
+					Substance: substance, Unread: unread,
+				}
+				switch {
+				case replacedFinding >= 0:
+					claim.Corrects = review.FindingID(args.Replaces)
+				case replacedClaim >= 0:
+					claim.Corrects = s.claims[replacedClaim].claim.Corrects
+					s.claims[replacedClaim].refusedAgainAs = claim.ID
+				}
+				s.claims = append(s.claims, refused{claim: claim})
+				s.logger.WithContext(ctx).Info("finding refused: it cites code not read", logging.Claim(claim.ID))
+				return "", fmt.Errorf("not recorded, and kept as the refused claim %s: you have not read %s. Read them, then record "+
+					"the finding again naming %s in replaces", claim.ID, describe(unread), claim.ID)
 			}
 
-			id := review.FindingID(fmt.Sprintf("%s-%s-%d", partition, lens, len(s.declared.Findings)+1))
+			id := review.FindingID(fmt.Sprintf("%s-%s-%d", partition, lens, len(s.findings)+1))
 			for i := range args.Citations {
 				args.Citations[i].Path = tools.CleanPath(args.Citations[i].Path)
 				// A citation on the head leaves its side out, so each has one
@@ -171,16 +238,160 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 					args.Citations[i].At = ""
 				}
 			}
-			if args.Anchor.Path != "" {
-				args.Anchor.Path = tools.CleanPath(args.Anchor.Path)
-			}
-			s.declared.Findings = append(s.declared.Findings, review.Finding{
+			s.findings = append(s.findings, recorded{finding: review.Finding{
 				ID: id, Lens: lens, Severity: args.Severity, Anchor: args.Anchor, Substance: substance,
 				Citations: args.Citations, Quotes: args.Quotes,
-			})
+			}})
+			// Only what the persona names stops standing, never a declaration
+			// that merely sits where the new one points.
+			switch {
+			case replacedFinding >= 0:
+				s.replace(ctx, replacedFinding, id)
+				return fmt.Sprintf("Recorded as %s, in place of %s.", id, args.Replaces), nil
+			case replacedClaim >= 0:
+				s.claims[replacedClaim].recordedAs = id
+				s.logger.WithContext(ctx).Info("refused claim recorded again by its persona", logging.Claim(args.Replaces))
+				if corrected := s.index(s.claims[replacedClaim].claim.Corrects); corrected >= 0 && s.standing(corrected) {
+					s.replace(ctx, corrected, id)
+				}
+				return fmt.Sprintf("Recorded as %s, in place of %s.", id, args.Replaces), nil
+			}
 			return "Recorded as " + string(id) + ".", nil
 		},
 	}
+}
+
+// Retracting is not the closure "withdrawn", which is Panel persuaded on a
+// finding's thread; this is a Specialist taking back its own before it finishes.
+func (s *Toolset) RetractFinding() tools.Tool {
+	return tools.Tool{
+		Kind: tools.KindDeclare,
+		Definition: inference.Tool{
+			Name:        "retract_finding",
+			Description: "Retract a finding you recorded that you now find wrong, saying why. It leaves the review.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+				`"id":{"type":"string","description":"The id record_finding answered with."},` +
+				`"reason":{"type":"string","description":"Why the finding is wrong, in a sentence."}},` +
+				`"required":["id","reason"],"additionalProperties":false}`),
+		},
+		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
+			var args struct {
+				ID     review.FindingID `json:"id"`
+				Reason string           `json:"reason"`
+			}
+			if err := tools.Decode(input, &args); err != nil {
+				return "", fmt.Errorf("the input is not what retract_finding takes: %w", err)
+			}
+			if strings.TrimSpace(args.Reason) == "" {
+				return "", errors.New("say why the finding is wrong")
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.finished {
+				return "", errFinished
+			}
+			finding := s.index(args.ID)
+			switch {
+			// A refused claim is never retracted: dropped unread, it would be
+			// a concern nobody checked (DL-005).
+			case finding < 0 && s.claim(string(args.ID)) >= 0:
+				return "", fmt.Errorf("%s is a refused claim, which is never retracted: read the code it cited, or record the finding again naming it in replaces", args.ID)
+			case finding < 0:
+				return "", fmt.Errorf("none of your findings is recorded as %q", args.ID)
+			case !s.standing(finding):
+				return "", s.gone(finding)
+			}
+			s.findings[finding].retracted = args.Reason
+			s.logger.WithContext(ctx).Info("finding retracted by its persona", logging.Finding(args.ID), logging.Reason(args.Reason))
+			if counting := s.carriedBy(finding); counting > 0 {
+				s.logger.WithContext(ctx).Info("refused claims count again: the finding carrying them was retracted", logging.Claims(counting))
+			}
+			return "Retracted " + string(args.ID) + ".", nil
+		},
+	}
+}
+
+func (s *Toolset) replace(ctx context.Context, finding int, by review.FindingID) {
+	s.findings[finding].replacedBy = by
+	replaced := s.findings[finding].finding
+	s.logger.WithContext(ctx).Info("finding replaced by its persona", logging.Finding(replaced.ID), logging.Severity(replaced.Severity))
+}
+
+// What a persona may name in replaces: a finding that stands, or a refused
+// claim that still counts. Anything else it once declared is answered with
+// what became of it, so it is never left naming something it cannot reach.
+func (s *Toolset) nameable(id string) (finding, claim int, err error) {
+	if finding = s.index(review.FindingID(id)); finding >= 0 {
+		if !s.standing(finding) {
+			return -1, -1, s.gone(finding)
+		}
+		return finding, -1, nil
+	}
+	if claim = s.claim(id); claim >= 0 {
+		c := s.claims[claim]
+		switch {
+		case c.refusedAgainAs != "":
+			return -1, -1, fmt.Errorf("%s was refused again as %s; name that instead", id, c.refusedAgainAs)
+		case s.carried(c):
+			return -1, -1, fmt.Errorf("%s is carried by your finding %s; name that finding to correct it", id, s.findings[s.last(s.index(c.recordedAs))].finding.ID)
+		}
+		return -1, claim, nil
+	}
+	return -1, -1, fmt.Errorf("none of your findings or refused claims is %q", id)
+}
+
+func (s *Toolset) gone(finding int) error {
+	f := s.findings[finding]
+	if f.replacedBy != "" {
+		return fmt.Errorf("%s was replaced by %s; name that instead", f.finding.ID, f.replacedBy)
+	}
+	return fmt.Errorf("%s is already retracted", f.finding.ID)
+}
+
+func (s *Toolset) index(id review.FindingID) int {
+	if id == "" {
+		return -1
+	}
+	return slices.IndexFunc(s.findings, func(f recorded) bool { return f.finding.ID == id })
+}
+
+func (s *Toolset) claim(id string) int {
+	if id == "" {
+		return -1
+	}
+	return slices.IndexFunc(s.claims, func(c refused) bool { return c.claim.ID == id })
+}
+
+func (s *Toolset) standing(finding int) bool {
+	return s.findings[finding].replacedBy == "" && s.findings[finding].retracted == ""
+}
+
+// Where a finding's replacements end: the one that stands, or the one
+// retracted.
+func (s *Toolset) last(finding int) int {
+	for s.findings[finding].replacedBy != "" {
+		finding = s.index(s.findings[finding].replacedBy)
+	}
+	return finding
+}
+
+func (s *Toolset) carried(c refused) bool {
+	recordedAs := s.index(c.recordedAs)
+	return recordedAs >= 0 && s.standing(s.last(recordedAs))
+}
+
+func (s *Toolset) live(c refused) bool {
+	return c.refusedAgainAs == "" && !s.carried(c)
+}
+
+func (s *Toolset) carriedBy(finding int) int {
+	counting := 0
+	for _, c := range s.claims {
+		if recordedAs := s.index(c.recordedAs); c.refusedAgainAs == "" && recordedAs >= 0 && s.last(recordedAs) == finding {
+			counting++
+		}
+	}
+	return counting
 }
 
 func validFinding(severity review.Severity, anchor review.Anchor, problem, impact, remedy string, citations []review.CodeRef, quotes []review.Quote) error {
@@ -276,10 +487,10 @@ func (s *Toolset) Finish() tools.Tool {
 		Run: func(context.Context, json.RawMessage) (string, error) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if s.declared.Finished {
+			if s.finished {
 				return "", errFinished
 			}
-			s.declared.Finished = true
+			s.finished = true
 			return "Finished.", nil
 		},
 	}

@@ -3,6 +3,8 @@ package declare
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,11 +37,56 @@ func finding(citations string) string {
 
 func TestToolset_EveryToolDeclaresAndTakesAJSONObject(t *testing.T) {
 	s := newToolset()
-	for _, tool := range []tools.Tool{s.RecordFinding(review.LensCorrectness, "p1"), s.Finish()} {
+	for _, tool := range []tools.Tool{s.RecordFinding(review.LensCorrectness, "p1"), s.RetractFinding(), s.Finish()} {
 		assert.Equal(t, tools.KindDeclare, tool.Kind, tool.Definition.Name)
 		var schema map[string]any
 		require.NoError(t, json.Unmarshal(tool.Definition.InputSchema, &schema), tool.Definition.Name)
 		assert.Equal(t, "object", schema["type"], tool.Definition.Name)
+	}
+}
+
+// A persona takes back its own finding rather than recording another to
+// correct it, and an id is never given twice.
+func TestRetractFinding_TakesBackOnlyARecordedFinding(t *testing.T) {
+	cited := `[{"path":"a.go","start_line":3,"end_line":4}]`
+	for name, tc := range map[string]struct {
+		id, reason string
+		finished   bool
+		refusal    string
+		left       []review.FindingID
+	}{
+		"its own finding":       {id: "p1-correctness-1", reason: "the caller checks first", left: []review.FindingID{"p1-correctness-2", "p1-correctness-3"}},
+		"no such finding":       {id: "p1-correctness-9", reason: "r", refusal: `none of your findings is recorded as "p1-correctness-9"`, left: []review.FindingID{"p1-correctness-1", "p1-correctness-2"}},
+		"no reason":             {id: "p1-correctness-1", reason: " ", refusal: "say why the finding is wrong", left: []review.FindingID{"p1-correctness-1", "p1-correctness-2"}},
+		"after it has finished": {id: "p1-correctness-1", reason: "r", finished: true, refusal: errFinished.Error(), left: []review.FindingID{"p1-correctness-1", "p1-correctness-2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolset()
+			record := s.RecordFinding(review.LensCorrectness, "p1")
+			for range 2 {
+				_, err := run(t, record, finding(cited))
+				require.NoError(t, err)
+			}
+			if tc.finished {
+				_, err := run(t, s.Finish(), `{}`)
+				require.NoError(t, err)
+			}
+
+			_, err := run(t, s.RetractFinding(), `{"id":"`+tc.id+`","reason":"`+tc.reason+`"}`)
+			if tc.refusal != "" {
+				assert.EqualError(t, err, tc.refusal)
+			} else {
+				require.NoError(t, err)
+				_, err = run(t, record, finding(cited))
+				require.NoError(t, err)
+			}
+
+			var ids []review.FindingID
+			for _, f := range s.Declared(t.Context()).Findings {
+				ids = append(ids, f.ID)
+			}
+			assert.Equal(t, tc.left, ids)
+		})
 	}
 }
 
@@ -91,6 +138,217 @@ func TestDeclared_ARefusedClaimCountsOnlyWhileItsCodeStaysUnread(t *testing.T) {
 
 			assert.Len(t, declared.Findings, tc.findings)
 			assert.Len(t, declared.Unsupported, tc.unsupported)
+		})
+	}
+}
+
+// Nothing is silently lost: a declaration leaves only when its persona names
+// it, never because another sits where it pointed.
+func TestRecordFinding_OnlyWhatAFindingNamesInReplacesLeaves(t *testing.T) {
+	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
+	unread := finding(`[{"path":"c.go","start_line":1,"end_line":2}]`)
+	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
+	for name, tc := range map[string]struct {
+		first, again string
+		replaces     string
+		refusal      string
+		findings     []review.FindingID
+		unsupported  []string
+	}{
+		"a refused claim recorded again, named": {first: unread, again: read, replaces: "p1-correctness-refused-1",
+			findings: []review.FindingID{"p1-correctness-1"}},
+		"a refused claim, a finding beside it unnamed": {first: unread, again: read,
+			findings: []review.FindingID{"p1-correctness-1"}, unsupported: []string{"p1-correctness-refused-1"}},
+		"a refused claim, refused again": {first: unread, again: unread, replaces: "p1-correctness-refused-1",
+			refusal: "kept as the refused claim p1-correctness-refused-2", unsupported: []string{"p1-correctness-refused-2"}},
+		"a finding corrected": {first: read, again: read, replaces: "p1-correctness-1",
+			findings: []review.FindingID{"p1-correctness-2"}},
+		"a finding corrected on code not read": {first: read, again: unread, replaces: "p1-correctness-1",
+			refusal: "you have not read c.go", findings: []review.FindingID{"p1-correctness-1"}, unsupported: []string{"p1-correctness-refused-1"}},
+		"nothing of that id": {first: read, again: read, replaces: "p1-correctness-9",
+			refusal: `none of your findings or refused claims is "p1-correctness-9"`, findings: []review.FindingID{"p1-correctness-1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolset()
+			record := s.RecordFinding(review.LensCorrectness, "p1")
+			_, _ = run(t, record, tc.first)
+			again := tc.again
+			if tc.replaces != "" {
+				again = naming(again, tc.replaces)
+			}
+
+			_, err := run(t, record, again)
+
+			if tc.refusal != "" {
+				assert.ErrorContains(t, err, tc.refusal)
+			} else {
+				require.NoError(t, err)
+			}
+			declared := s.Declared(t.Context())
+			var findings []review.FindingID
+			for _, f := range declared.Findings {
+				findings = append(findings, f.ID)
+			}
+			var unsupported []string
+			for _, c := range declared.Unsupported {
+				unsupported = append(unsupported, c.ID)
+			}
+			assert.Equal(t, tc.findings, findings)
+			assert.Equal(t, tc.unsupported, unsupported)
+		})
+	}
+}
+
+// A refused claim dropped unread would be a concern nobody checked (DL-005).
+func TestRetractFinding_NeverTakesBackARefusedClaim(t *testing.T) {
+	s := newToolset()
+	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
+	require.ErrorContains(t, err, "record the finding again naming p1-correctness-refused-1 in replaces")
+
+	_, err = run(t, s.RetractFinding(), `{"id":"p1-correctness-refused-1","reason":"the caller checks first"}`)
+
+	assert.EqualError(t, err, "p1-correctness-refused-1 is a refused claim, which is never retracted: read the code it cited, "+
+		"or record the finding again naming it in replaces")
+	assert.Len(t, s.Declared(t.Context()).Unsupported, 1)
+}
+
+// A correction refused for unread code, then recorded again in its place,
+// still replaces the finding it corrected: the two never stand side by side.
+func TestRecordFinding_ACorrectionRecordedAfterItsRefusalReplacesWhatItCorrected(t *testing.T) {
+	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
+	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
+	s := newToolset()
+	record := s.RecordFinding(review.LensCorrectness, "p1")
+	_, err := run(t, record, read)
+	require.NoError(t, err)
+	_, err = run(t, record, naming(finding(`[{"path":"c.go","start_line":1,"end_line":2}]`), "p1-correctness-1"))
+	require.ErrorContains(t, err, "p1-correctness-refused-1")
+
+	answer, err := run(t, record, naming(read, "p1-correctness-refused-1"))
+
+	require.NoError(t, err)
+	assert.Equal(t, "Recorded as p1-correctness-2, in place of p1-correctness-refused-1.", answer)
+	declared := s.Declared(t.Context())
+	require.Len(t, declared.Findings, 1)
+	assert.Equal(t, review.FindingID("p1-correctness-2"), declared.Findings[0].ID)
+	assert.Empty(t, declared.Unsupported)
+}
+
+// Retracting the finding a refused claim was recorded again as never drops a
+// concern resting on unread code, however many corrections carried it (DL-005).
+func TestRetractFinding_ARefusedClaimCountsAgainOnceItsCarrierIsRetracted(t *testing.T) {
+	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
+	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
+	for name, corrections := range map[string]int{"recorded again": 0, "then corrected twice": 2} {
+		t.Run(name, func(t *testing.T) {
+			s, out := newLoggedToolset(t)
+			record := s.RecordFinding(review.LensCorrectness, "p1")
+			_, err := run(t, record, finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
+			require.Error(t, err)
+			answer, err := run(t, record, naming(read, "p1-correctness-refused-1"))
+			require.NoError(t, err)
+			require.Equal(t, "Recorded as p1-correctness-1, in place of p1-correctness-refused-1.", answer)
+			carrier := "p1-correctness-1"
+			for range corrections {
+				answer, err = run(t, record, naming(read, carrier))
+				require.NoError(t, err)
+				carrier = strings.TrimSuffix(strings.TrimPrefix(answer, "Recorded as "), ", in place of "+carrier+".")
+			}
+			require.Empty(t, s.Declared(t.Context()).Unsupported, "carried, the claim does not count")
+			out.Reset()
+
+			_, err = run(t, s.RetractFinding(), `{"id":"`+carrier+`","reason":"the caller checks first"}`)
+
+			require.NoError(t, err)
+			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+			require.Len(t, lines, 2)
+			var entry map[string]any
+			require.NoError(t, json.Unmarshal([]byte(lines[1]), &entry))
+			assert.Equal(t, "refused claims count again: the finding carrying them was retracted", entry["msg"])
+			declared := s.Declared(t.Context())
+			assert.Empty(t, declared.Findings)
+			require.Len(t, declared.Unsupported, 1)
+			assert.Equal(t, "p1-correctness-refused-1", declared.Unsupported[0].ID)
+			answer, err = run(t, record, naming(read, "p1-correctness-refused-1"))
+			require.NoError(t, err, "a claim counting again can be recorded again")
+			assert.Equal(t, fmt.Sprintf("Recorded as p1-correctness-%d, in place of p1-correctness-refused-1.", corrections+2), answer,
+				"an id is never given twice, after replacements as after retractions")
+		})
+	}
+}
+
+// Nothing a Specialist declared is deleted: a finding that no longer stands
+// is kept whole with what became of it, so a blocker replaced by an advisory
+// still shows at the severity it was raised (DL-005).
+func TestDeclared_AFindingThatNoLongerStandsIsKeptWithWhatBecameOfIt(t *testing.T) {
+	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
+	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
+	s, out := newLoggedToolset(t)
+	record := s.RecordFinding(review.LensCorrectness, "p1")
+	_, err := run(t, record, read)
+	require.NoError(t, err)
+	out.Reset()
+	_, err = run(t, record, naming(strings.Replace(read, `"blocking"`, `"advisory"`, 1), "p1-correctness-1"))
+	require.NoError(t, err)
+	entry := logged(t, out)
+	_, err = run(t, record, read)
+	require.NoError(t, err)
+	_, err = run(t, s.RetractFinding(), `{"id":"p1-correctness-3","reason":"the caller checks first"}`)
+	require.NoError(t, err)
+
+	declared := s.Declared(t.Context())
+
+	require.Len(t, declared.Findings, 1)
+	assert.Equal(t, review.FindingID("p1-correctness-2"), declared.Findings[0].ID)
+	assert.Equal(t, review.SeverityAdvisory, declared.Findings[0].Severity)
+	require.Len(t, declared.Retracted, 2)
+	assert.Equal(t, review.FindingID("p1-correctness-1"), declared.Retracted[0].ID)
+	assert.Equal(t, review.SeverityBlocking, declared.Retracted[0].Severity)
+	assert.Equal(t, review.FindingID("p1-correctness-2"), declared.Retracted[0].ReplacedBy)
+	assert.Equal(t, review.FindingID("p1-correctness-3"), declared.Retracted[1].ID)
+	assert.Equal(t, "the caller checks first", declared.Retracted[1].Reason)
+	assert.Equal(t, "finding replaced by its persona", entry["msg"])
+	assert.Equal(t, "blocking", entry[logging.KeySeverity])
+}
+
+// A persona naming what it can no longer name is told what became of it, so
+// it is never left naming something it cannot reach.
+func TestRecordFinding_NamingWhatNoLongerStandsSaysWhatBecameOfIt(t *testing.T) {
+	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
+	unread := finding(`[{"path":"c.go","start_line":1,"end_line":2}]`)
+	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
+	for name, tc := range map[string]struct {
+		before  []string
+		retract string
+		named   string
+		answer  string
+	}{
+		"a finding replaced": {before: []string{read, naming(read, "p1-correctness-1")}, named: "p1-correctness-1",
+			answer: "p1-correctness-1 was replaced by p1-correctness-2; name that instead"},
+		"a finding retracted": {before: []string{read}, retract: "p1-correctness-1", named: "p1-correctness-1",
+			answer: "p1-correctness-1 is already retracted"},
+		"a claim refused again": {before: []string{unread, naming(unread, "p1-correctness-refused-1")}, named: "p1-correctness-refused-1",
+			answer: "p1-correctness-refused-1 was refused again as p1-correctness-refused-2; name that instead"},
+		"a claim carried through a correction": {
+			before: []string{unread, naming(read, "p1-correctness-refused-1"), naming(read, "p1-correctness-1")}, named: "p1-correctness-refused-1",
+			answer: "p1-correctness-refused-1 is carried by your finding p1-correctness-2; name that finding to correct it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolset()
+			record := s.RecordFinding(review.LensCorrectness, "p1")
+			for _, body := range tc.before {
+				_, _ = run(t, record, body)
+			}
+			if tc.retract != "" {
+				_, err := run(t, s.RetractFinding(), `{"id":"`+tc.retract+`","reason":"wrong"}`)
+				require.NoError(t, err)
+			}
+
+			_, err := run(t, record, naming(read, tc.named))
+
+			assert.EqualError(t, err, "not recorded: "+tc.answer)
+			_, err = run(t, s.RetractFinding(), `{"id":"`+tc.named+`","reason":"wrong"}`)
+			assert.Error(t, err, "what no longer stands is never retracted")
 		})
 	}
 }

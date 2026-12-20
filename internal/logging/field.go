@@ -18,6 +18,7 @@ const (
 	KeyLens             = "lens"
 	KeyPartition        = "partition"
 	KeyFinding          = "finding"
+	KeySeverity         = "severity"
 	KeyOutcome          = "outcome"
 	KeyGitCommand       = "git_command"
 	KeyDuration         = "duration"
@@ -30,6 +31,8 @@ const (
 	KeyTurn             = "turn"
 	KeyProblems         = "problems"
 	KeyClaims           = "claims"
+	KeyClaim            = "claim"
+	KeyReason           = "reason"
 	KeyGrantedTokens    = "granted_tokens"
 	KeyOvershootTokens  = "overshoot_tokens"
 	KeySurface          = "surface"
@@ -71,6 +74,10 @@ func Partition(id review.PartitionID) Field {
 
 func Finding(id review.FindingID) Field {
 	return contextlogging.StringField(KeyFinding, string(id))
+}
+
+func Severity(severity review.Severity) Field {
+	return contextlogging.StringField(KeySeverity, string(severity))
 }
 
 func Outcome(outcome review.Outcome) Field {
@@ -156,4 +163,12 @@ func Variable(name string) Field {
 
 func Error(err error) Field {
 	return contextlogging.ErrorField(err)
+}
+
+func Claim(id string) Field {
+	return contextlogging.StringField(KeyClaim, id)
+}
+
+func Reason(text string) Field {
+	return contextlogging.StringField(KeyReason, text)
 }

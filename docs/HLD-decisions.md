@@ -55,3 +55,19 @@
 **Costs.** A claim dropped after reading leaves only a log line, and one read for another reason and never recorded again is dropped the same way. A Specialist cut off before it reads still leaves the review incomplete, for a claim that may have been groundless.
 
 **Revisit if** replays show Specialists dropping real problems after reading, or claims left unread when only an explicit answer would have settled them.
+
+**Revised by:** DL-005
+
+## DL-005: A Specialist may replace a refused claim, or retract its own finding (2026-12-20)
+
+**Context.** A Specialist refused for citing unread code often records the same concern again on code it did read, leaving the code it first cited unread. Under DL-004 the refused claim still counts, so the review falls short although a finding a person reads carries the concern. Replays showed this alone turning reviews a person would accept, with advisories, into incomplete ones, and nearly every such claim was a true observation rather than one its Specialist would take back. A Specialist that found a finding it recorded wrong could only record another beside it, so both stood.
+
+**Options.** Keep DL-004 as it stands; drop a refused claim once any finding stands where it pointed; let the Specialist name the refused claim a new finding replaces; also let it withdraw a refused claim whose code it never read; let it retract a finding it recorded, or only replace one.
+
+**Decision.** A refused claim also stops counting when its Specialist records a finding naming it as what that finding replaces. A Specialist may also replace a finding it recorded, by naming it, or retract one, until it first finishes; a refused claim the retracted finding carried counts again. Nothing it declared is deleted: what no longer stands keeps a status saying why.
+
+**Why.** Naming carries the concern into a finding, so nothing is lost, and only the Specialist knows which finding carries which claim: a match on where they point drops claims no finding carries. Withdrawing an unread claim drops a concern nobody checked, the case DL-004 keeps from being approvable, and it would most often happen where checking is no longer possible: a Specialist out of budget may still declare but no longer read, and material can bait a Specialist into a claim it then dismisses unread. A claim judged groundless on reading is already dropped under DL-004, so withdrawal would add only that unsafe case. Models in earlier testing also optimized towards finishing cleanly, taking back findings they had not been able to get to. Whether a Specialist may withdraw a refused claim stays open to implementation and tuning, measured against that habit. A recorded finding rests on code its Specialist read, so retracting it drops only a concern that was checked, and a claim it carried comes back rather than going with it.
+
+**Costs.** Each refused claim carries an identity across attempts, which DL-004 avoided, and the model must name it; a Specialist that forgets leaves the review incomplete, which fails safe. A refused claim its Specialist could not read and would have taken back still keeps the review from being approvable. A finding retracted or replaced is kept whole in the artifact with its reason or its replacement, but not published, so a real problem a Specialist talks itself out of reaches a person only through the artifact.
+
+**Revisit if** replays show findings naming refused claims they do not carry, or Specialists retracting real problems.

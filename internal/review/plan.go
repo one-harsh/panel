@@ -49,6 +49,7 @@ type Exclusion struct {
 
 type Plan struct {
 	Intent      string      `json:"intent"`
+	Product     string      `json:"product,omitempty"`
 	Scope       Scope       `json:"scope"`
 	ScopeReason string      `json:"scope_reason,omitempty"`
 	Partitions  []Partition `json:"partitions"`

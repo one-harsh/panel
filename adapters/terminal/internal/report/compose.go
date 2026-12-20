@@ -203,12 +203,14 @@ func listRisks(b *strings.Builder, risks []surfacev1.Risk) {
 	}
 	b.WriteString("## Risks\n\n")
 	// Who raised a risk matters to some readers, so it is said, but after it.
+	// A risk the rules raise is left to a person by them, never a judgement
+	// of the change, and the review says so.
 	for _, risk := range risks {
-		from := "the Scout"
+		said := "raised by the Scout"
 		if risk.Source == surfacev1.RiskSourceRules {
-			from = "Panel's rules"
+			said = "left to a person by the rules"
 		}
-		fmt.Fprintf(b, "- %s *— raised by %s*\n", inline(risk.Reason), from)
+		fmt.Fprintf(b, "- %s *— %s*\n", inline(risk.Reason), said)
 	}
 	b.WriteString("\n")
 }

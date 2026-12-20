@@ -51,6 +51,31 @@ func TestArtifact_FindingStatusOnTheWire(t *testing.T) {
 	assert.Equal(t, []string{"gone"}, decoded.Lost)
 }
 
+// A finding its Specialist took back stays in the artifact whole, with what
+// became of it, apart from the findings that stand (DL-005).
+func TestArtifact_ARetractedFindingKeepsItsWholeFindingAndWhatBecameOfIt(t *testing.T) {
+	artifact := Artifact{Version: ArtifactVersion, Retracted: []Retracted{
+		{Finding: Finding{ID: "p1-correctness-1", Lens: LensCorrectness, Severity: SeverityBlocking, Anchor: Anchor{Kind: AnchorChange}}, ReplacedBy: "p1-correctness-2"},
+		{Finding: Finding{ID: "p1-tests-1", Lens: LensTests, Severity: SeverityAdvisory, Anchor: Anchor{Kind: AnchorChange}}, Reason: "the scenario pins it"},
+	}}
+
+	encoded, err := json.Marshal(artifact)
+	require.NoError(t, err)
+
+	var decoded struct {
+		Retracted []json.RawMessage `json:"retracted"`
+	}
+	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	require.Len(t, decoded.Retracted, 2)
+	assert.JSONEq(t, `{"id":"p1-correctness-1","lens":"correctness","severity":"blocking","anchor":{"kind":"change"},`+
+		`"substance":{"problem":"","impact":"","remedy":""},"replaced_by":"p1-correctness-2"}`, string(decoded.Retracted[0]))
+	assert.JSONEq(t, `{"id":"p1-tests-1","lens":"tests","severity":"advisory","anchor":{"kind":"change"},`+
+		`"substance":{"problem":"","impact":"","remedy":""},"reason":"the scenario pins it"}`, string(decoded.Retracted[1]))
+	var back Artifact
+	require.NoError(t, json.Unmarshal(encoded, &back))
+	assert.Equal(t, artifact.Retracted, back.Retracted)
+}
+
 func TestFinding_AMergeCarriesEachMemberWholeOnTheWire(t *testing.T) {
 	merged := Finding{
 		ID: "p1-security-1", Lens: LensSecurity, Severity: SeverityBlocking, Anchor: Anchor{Kind: AnchorChange},

@@ -29,6 +29,7 @@ type Artifact struct {
 	BaseRevision Revision    `json:"base_revision"`
 	Plan         Plan        `json:"plan"`
 	Findings     []Finding   `json:"findings"`
+	Retracted    []Retracted `json:"retracted,omitempty"`
 	Lost         []FindingID `json:"lost,omitempty"`
 	Risks        []RiskFlag  `json:"risks,omitempty"`
 	// A repository never loosens a mandatory rule, and what it asked for and

@@ -129,6 +129,7 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 				return outcome.err
 			}
 			r.findings = append(r.findings, outcome.declared.Findings...)
+			r.retracted = append(r.retracted, outcome.declared.Retracted...)
 			r.shortfalls = append(r.shortfalls, shortfallsOf(job, outcome)...)
 			if outcome.spent.persona != "" {
 				r.used = append(r.used, outcome.spent)
