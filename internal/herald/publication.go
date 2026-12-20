@@ -60,6 +60,8 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 		RulesNotApplied: []surfacev1.RuleNotApplied{},
 		Usage:           []surfacev1.PersonaUsage{},
 		Currency:        optional(artifact.Currency),
+		StartedAt:       optional(artifact.StartedAt),
+		FinishedAt:      optional(artifact.FinishedAt),
 		Trailer:         optional(trailer),
 	}
 	for _, holds := range artifact.Verdict.Holds {

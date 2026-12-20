@@ -1128,6 +1128,16 @@
             "type": "string",
             "description": "The currency of estimated_cost."
           },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the review started."
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the review finished."
+          },
           "trailer": {
             "type": "string",
             "maxLength": 200,

@@ -486,6 +486,8 @@ func TestPublicationOf_TheReviewInPanelsOwnTermsWithNothingLeftOut(t *testing.T)
 			{"persona": "specialist", "lens": "security", "partition": "p2", "input_tokens": 1, "cached_tokens": 0, "cache_write_tokens": 0, "output_tokens": 0, "duration_ms": 500}
 		],
 		"currency": "EUR",
+		"started_at": "2026-12-10T12:00:00Z",
+		"finished_at": "2026-12-10T12:00:28Z",
 		"trailer": "powered by [Panel](https://example.com)",
 		"lost": ["p0-tests-1"]
 	}`, string(encoded))

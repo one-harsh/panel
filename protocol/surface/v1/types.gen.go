@@ -406,6 +406,9 @@ type Publication struct {
 	// laid out in the review.
 	Findings []Finding `json:"findings"`
 
+	// When the review finished.
+	FinishedAt *time.Time `json:"finished_at,omitempty,omitzero"`
+
 	// Earlier findings whose threads are gone, so a re-review could not reconcile
 	// them.
 	Lost []string `json:"lost,omitempty,omitzero"`
@@ -418,6 +421,9 @@ type Publication struct {
 
 	// Shortfalls corresponds to the JSON schema field "shortfalls".
 	Shortfalls []Shortfall `json:"shortfalls"`
+
+	// When the review started.
+	StartedAt *time.Time `json:"started_at,omitempty,omitzero"`
 
 	// The Synthesizer's summary.
 	Summary string `json:"summary"`
