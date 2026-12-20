@@ -500,3 +500,10 @@ func TestRisks(t *testing.T) {
 	}, applied.Risks(".github/workflows/review.yml"))
 	assert.Empty(t, applied.Risks("app/orders.py"))
 }
+
+func TestParse_AVersionIsQuotedOnlyInPart(t *testing.T) {
+	_, err := Parse([]byte("version: " + strings.Repeat("x", 500) + "\n"))
+
+	require.Error(t, err)
+	assert.Less(t, len(err.Error()), 200)
+}

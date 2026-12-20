@@ -63,7 +63,7 @@ type schemaVersion int
 // and read as a schema it was never written for.
 func (v *schemaVersion) UnmarshalYAML(node *yaml.Node) error {
 	if node.ShortTag() != "!!int" {
-		return fmt.Errorf("version is %q, not a whole number; this Panel reads version: %d", node.Value, version)
+		return fmt.Errorf("version is %q, not a whole number; this Panel reads version: %d", shortened(node.Value), version)
 	}
 	var whole int
 	if err := node.Decode(&whole); err != nil {
