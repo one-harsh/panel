@@ -24,9 +24,6 @@ packages:
       Reader:
       Runner:
       Worktree:
-  github.com/one-harsh/panel/internal/surface:
-    interfaces:
-      Surface:
   github.com/one-harsh/panel/internal/surface/adapter:
     interfaces:
       Conn:

@@ -28,7 +28,7 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | A model provider for endpoints that speak the Messages wire protocol | Built; run against real models |
 | The Scout, the four Specialists and the Synthesizer | Built; their charters are first drafts |
 | The Convener, which runs a review and records its artifact | Built |
-| The Herald and the terminal surface | Built |
+| The Herald and the terminal adapter | Built |
 | `panel review`, for a branch in a local checkout | Built |
 | Panel reviewing its own pull requests, through a workflow | Built |
 | Repository rules: lenses turned off, paths a lens is never skipped on, exclusions, risk categories, and `REVIEW.md` guidance | Built |
@@ -92,7 +92,8 @@ The six invariants, in short:
 | `internal/tools` | What a persona may call. The package holds what every tool shares; `files` reads a tree at a revision, `history` how revisions relate, `declare` records what a persona declares, and `kit` assembles each persona's tools |
 | `internal/inference` | The seam to a model provider |
 | `internal/repository` | Reading the repository under review at a revision |
-| `internal/surface` | The seam to wherever reviews are published; `markdown` keeps a review as one document, `terminal` renders that document, and `adapter` starts a surface adapter and speaks the protocol to it |
+| `internal/surface` | The seam to wherever reviews are published: `adapter` starts a surface adapter and speaks the protocol to it |
+| `adapters/terminal` | `panel-terminal`, the terminal adapter, a module of its own: it lays a review out as a report for a terminal or a Markdown file |
 | `protocol` | The surface protocol in Go, a module of its own any adapter can import: `jsonrpc` is the wire; `surface/v1` holds version 1's contract, the types generated from it, and its methods and errors, with `client` and `server` each running a call through the session's checks in order |
 | `internal/rules` | The three layers of rules, and operator settings in `settings` |
 | `internal/logging` | Panel's log field keys and its one entry point to logging |
