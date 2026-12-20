@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -212,6 +213,11 @@ func TestMain(m *testing.M) {
 	case "answer", "linger":
 		helper(os.Getenv(helperMode) == "linger")
 	}
+	// The terminal adapter is given no variable to say so, so it is told by
+	// an argument.
+	if slices.Contains(os.Args, terminalHelper) {
+		helperTerminal()
+	}
 	os.Exit(m.Run())
 }
 
@@ -228,6 +234,23 @@ func helper(linger bool) {
 	}
 	if linger {
 		time.Sleep(time.Minute)
+	}
+	os.Exit(0)
+}
+
+const terminalHelper = "--panel-terminal-helper"
+
+// As the terminal adapter would: it says on standard error what it was given,
+// and answers initialize.
+func helperTerminal() {
+	fmt.Fprintf(os.Stderr, "given %s\n", strings.Join(os.Environ(), " "))
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		var request struct {
+			ID json.RawMessage `json:"id"`
+		}
+		_ = json.Unmarshal(scanner.Bytes(), &request)
+		fmt.Fprintf(os.Stdout, `{"jsonrpc":"2.0","id":%s,"result":{"version":"1.0","capabilities":{}}}`+"\n", request.ID)
 	}
 	os.Exit(0)
 }
@@ -277,4 +300,38 @@ func TestStart_AProgramThatIsNotThereFails(t *testing.T) {
 	_, err := Start(t.Context(), settings.Surface{Command: []string{"/nonexistent/panel-adapter"}, Timeout: time.Second}, logging.Nop())
 
 	assert.ErrorContains(t, err, "adapter: starting /nonexistent/panel-adapter")
+}
+
+func TestStartTerminal_ItGetsOnlyATerminalsVariablesAndWritesToPanelsStandardError(t *testing.T) {
+	logger, out := capturing(t)
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("PANEL_ADAPTER_TOKEN", secret)
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	var stderr logBuffer
+
+	calling, err := StartTerminal(t.Context(), []string{executable, "-test.run=^$", terminalHelper}, &stderr, logger)
+	require.NoError(t, err)
+	initialized, err := calling.Initialize(t.Context(), surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: "shop", Change: "c"})
+	require.NoError(t, err)
+	require.NoError(t, calling.Close(t.Context()))
+
+	assert.Equal(t, surfacev1.Version1, initialized.Version)
+	assert.Contains(t, stderr.String(), "TERM=xterm-256color", "its words reach Panel's standard error as written")
+	assert.NotContains(t, stderr.String(), "PANEL_ADAPTER_TOKEN", "nothing beyond what a terminal program reads")
+	assert.Empty(t, lines(t, out), "nothing it writes goes through Panel's log")
+}
+
+func TestStartTerminal_AProgramThatIsNotThereFails(t *testing.T) {
+	_, err := StartTerminal(t.Context(), []string{"/nonexistent/panel-terminal"}, &logBuffer{}, logging.Nop())
+	assert.ErrorContains(t, err, "adapter: starting /nonexistent/panel-terminal")
+}
+
+func TestPresent_AVariableLeftUnsetIsLeftOut(t *testing.T) {
+	t.Setenv("PANEL_SET", "x")
+	t.Setenv("PANEL_UNSET", "")
+	require.NoError(t, os.Unsetenv("PANEL_UNSET"))
+
+	assert.Equal(t, []string{"PANEL_SET=x"}, present([]string{"PANEL_SET", "PANEL_UNSET"}))
+	assert.NotNil(t, present(nil), "an empty environment, never Panel's own")
 }

@@ -42,7 +42,7 @@ From anywhere in a checkout, with the branch to review checked out:
 panel review --settings panel.yaml
 ```
 
-It reviews the commits on the checked-out branch that `main` does not have, prints the review, and exits. The flags:
+It reviews the commits on the checked-out branch that `main` does not have, prints the review, and exits. Panel prints it through `panel-terminal`, which `task build` builds beside `panel` and which must stay beside it. The flags:
 
 | Flag | What it does |
 |---|---|
@@ -57,7 +57,7 @@ It reviews the commits on the checked-out branch that `main` does not have, prin
 | `--surface <name>` | Read the change from, and publish the review to, a surface adapter the operator's settings name, instead of the terminal |
 | `--repository <name>`, `--change <name>` | With `--surface`, the repository and the change as the surface's host names them, such as `acme/shop` and `42` |
 
-With `--surface`, the host names the change, so a head, `--target`, `--staged` and `--description` are refused; the checkout must hold the change's head, its merge base and its target, where the repository's rules are read.
+With `--surface`, the host names the change and the review is published there, so a head, `--target`, `--staged`, `--description` and `--report` are refused; the checkout must hold the change's head, its merge base and its target, where the repository's rules are read.
 
 It exits 0 when a review was recorded, whatever its verdict, or for `--help` and `--version`; 1 when nothing was reviewed, or publishing the review failed; and 2 when the command was misused. A review whose change moved on its surface while it was reviewed is outdated: it is recorded, nothing is published, the command says so, and it still exits 0.
 

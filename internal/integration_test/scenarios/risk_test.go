@@ -60,11 +60,9 @@ The rules already flag this change for a person; raise none of these again:
 </assignment>`), "the Scout is told what the rules flag, so it raises none of it again")
 	assert.True(t, slices.ContainsFunc(artifact.Plan.Excluded, func(e review.Exclusion) bool { return e.Hunk.Path == ".github/workflows/review.yml" }),
 		"a file the rules exclude still raises its flag")
-	for _, reason := range []string{
-		`the change edits \.panel\.yaml, which hold this repository's rules`,
-		`the change edits \.github/panel\.yaml, the operator's settings`,
-		`the change edits \.github/workflows/review\.yml, and the operator's rules name`,
-	} {
-		assert.Contains(t, publication.Summary, reason)
+	var reasons []string
+	for _, risk := range artifact.Risks {
+		reasons = append(reasons, risk.Reason)
 	}
+	assert.Equal(t, reasons, riskReasons(publication.publication()), "every risk crosses to the terminal, with its reason")
 }

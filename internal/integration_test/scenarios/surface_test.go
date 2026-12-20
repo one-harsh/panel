@@ -22,7 +22,6 @@ import (
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules/settings"
-	"github.com/one-harsh/panel/internal/surface"
 	"github.com/one-harsh/panel/internal/surface/adapter"
 	"github.com/one-harsh/panel/protocol/jsonrpc"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
@@ -83,12 +82,12 @@ func (h *host) sent(method string) []map[string]any {
 }
 
 // The command wired to the scenario's model and adapter; the built-in
-// terminal is a mock no call is expected of, so publishing to it fails.
+// terminal is a mock no call is expected of, so starting it fails.
 func wiredToHost(t *testing.T, provider inference.Provider, h *host) cli.Wire {
 	return func(settings.Settings, io.Writer, *logging.Logger) cli.Wiring {
 		return cli.Wiring{
 			Provider: provider,
-			Terminal: surface.NewMockSurface(t),
+			Terminal: cli.NewMockLauncher(t),
 			Adapter: func(_ context.Context, configured settings.Surface, logger *logging.Logger) (*client.Client, error) {
 				assert.Equal(t, []string{"/opt/panel/bin/panel-github", "--config", "/etc/panel/github.yaml"}, configured.Command)
 				return adapter.Connect(h.conn, configured, logger)

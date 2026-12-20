@@ -5,6 +5,7 @@ go 1.25.8
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.19.0
 	github.com/charmbracelet/glamour v1.0.0
+	github.com/muesli/termenv v0.16.0
 	github.com/one-harsh/context-logging v0.1.4
 	github.com/one-harsh/panel/protocol v0.0.0
 	github.com/stretchr/testify v1.11.1
@@ -50,7 +51,6 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/mitchellh/mapstructure v1.5.0 // indirect
 	github.com/muesli/reflow v0.3.0 // indirect
-	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect

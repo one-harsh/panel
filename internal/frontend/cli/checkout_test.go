@@ -38,7 +38,7 @@ func reading(t *testing.T, status repository.Status) (*repository.MockReader, *r
 func TestCheckout_Read_ACommittedChangeIsItsHeadAgainstTheTarget(t *testing.T) {
 	reader, worktree := reading(t, repository.Status{})
 	var warned bytes.Buffer
-	request, publisher, err := (&checkout{reader: reader, worktree: worktree, dir: "/work/orders", options: committed(), warn: &warned}).Read(t.Context())
+	request, named, err := (&checkout{reader: reader, worktree: worktree, dir: "/work/orders", options: committed(), warn: &warned}).Read(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, review.Change{
@@ -47,7 +47,7 @@ func TestCheckout_Read_ACommittedChangeIsItsHeadAgainstTheTarget(t *testing.T) {
 		Description: "Name the amount\n\nAdd message Y\n\nFor the service.",
 	}, request.Change)
 	assert.Equal(t, target, request.BaseRevision)
-	assert.Equal(t, head, publisher.(*terminalPublisher).reviewed)
+	assert.Equal(t, head, named)
 	assert.Empty(t, warned.String())
 }
 
@@ -73,11 +73,11 @@ func TestCheckout_Read_StagedWorkIsReviewedAsACommitOnTheHead(t *testing.T) {
 	o := committed()
 	o.staged = true
 	var warned bytes.Buffer
-	request, publisher, err := (&checkout{reader: reader, worktree: worktree, dir: "/work/orders", options: o, warn: &warned}).Read(t.Context())
+	request, named, err := (&checkout{reader: reader, worktree: worktree, dir: "/work/orders", options: o, warn: &warned}).Read(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, staged, request.Change.Standing.Head)
-	assert.Equal(t, head, publisher.(*terminalPublisher).reviewed, "the head named is still the one checked for moving")
+	assert.Equal(t, head, named, "the head named is still the one checked for moving")
 	assert.Equal(t, "panel: changes that are not staged are not reviewed\n", warned.String())
 }
 
@@ -186,28 +186,4 @@ func TestCheckout_Read_AReadThatFailsReviewsNothing(t *testing.T) {
 			assert.ErrorIs(t, err, broken)
 		})
 	}
-}
-
-func TestTerminalPublisher_SaysWhichCommitTheReviewIsOfWhenTheHeadHasMoved(t *testing.T) {
-	reader := repository.NewMockReader(t)
-	reader.EXPECT().Resolve(mock.Anything, "HEAD").Return("1a2b3c4d5e6f7a8b", nil)
-	var out bytes.Buffer
-	publisher := &terminalPublisher{herald: publishing(t), reader: reader, ref: "HEAD", reviewed: head, out: &out}
-
-	err := publisher.Publish(t.Context(), artifact)
-
-	require.NoError(t, err)
-	assert.Equal(t, "\nHEAD has moved to 1a2b3c4d5e6f since; this review is of a4d73d6e1f2b.\n", out.String())
-}
-
-func TestTerminalPublisher_SaysNothingMoreWhenTheHeadHasNotMoved(t *testing.T) {
-	reader := repository.NewMockReader(t)
-	reader.EXPECT().Resolve(mock.Anything, "HEAD").Return(head, nil)
-	var out bytes.Buffer
-	publisher := &terminalPublisher{herald: publishing(t), reader: reader, ref: "HEAD", reviewed: head, out: &out}
-
-	err := publisher.Publish(t.Context(), artifact)
-
-	require.NoError(t, err)
-	assert.Empty(t, out.String())
 }

@@ -20,18 +20,19 @@ import (
 var publishRetry = herald.Retry{Attempts: 3, Backoff: time.Second}
 
 type adapterSource struct {
-	client  *client.Client
-	reader  repository.Reader
-	options options
-	trailer string
-	logger  *logging.Logger
+	client     *client.Client
+	reader     repository.Reader
+	repository string
+	change     string
+	trailer    string
+	logger     *logging.Logger
 }
 
 // On a surface, the host names the change, and the checkout holds what is
 // reviewed: the head and merge base it names, and its target, where the
 // repository's rules are read.
 func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, error) {
-	_, err := s.client.Initialize(ctx, surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: s.options.repository, Change: s.options.change})
+	_, err := s.client.Initialize(ctx, surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: s.repository, Change: s.change})
 	if err != nil {
 		return convener.Request{}, nil, err
 	}

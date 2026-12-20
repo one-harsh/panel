@@ -6,7 +6,7 @@ How Panel speaks to a surface adapter: the program that is the only part of Pane
 
 ## Transport
 
-Panel starts the adapter as a program of its own, once per review, and speaks [JSON-RPC 2.0](https://www.jsonrpc.org/specification) to it: one JSON object per line on the adapter's standard input, one per line on its standard output. Panel sends requests and the adapter answers each; the adapter never sends a request of its own. Whatever the adapter writes to standard error is its log, which Panel passes on to its own as untrusted text: bounded in size, with the value of every variable Panel passed through `environment` masked wherever it appears.
+Panel starts the adapter as a program of its own, once per review, and speaks [JSON-RPC 2.0](https://www.jsonrpc.org/specification) to it: one JSON object per line on the adapter's standard input, one per line on its standard output. Panel sends requests and the adapter answers each; the adapter never sends a request of its own. Whatever the adapter writes to standard error is its log, which Panel passes on to its own as untrusted text: bounded in size, with the value of every variable Panel passed through `environment` masked wherever it appears. Panel's own terminal adapter is the exception: it is given no credential and only the variables a terminal program reads, so what it writes to standard error reaches Panel's as it was written.
 
 Panel times out every call. An adapter that exits, answers what was not asked, or does not answer in time has failed at what it was asked, and the review fails or falls short as that request's failure says below. Panel closes the adapter's standard input when the review is done; the adapter then exits.
 
@@ -181,4 +181,4 @@ Either way, Panel never acts with it, logs it or publishes it, and nothing a per
 
 ## The terminal adapter
 
-Built with Panel and holding no credential, it is the minimal adapter: it declares no capability and reads no repository. Panel takes the change from local revisions and the description from a file or the branch's commit messages, and hands both over as the adapter's arguments; the adapter answers `read_change` with them and publishes the review as a report to the terminal or a Markdown file. A re-review at the terminal reconciles against a previous artifact its caller hands in. Panel does not start it yet; until it does, Panel lays out the terminal's report itself.
+Built with Panel and holding no credential, it is the minimal adapter: it declares no capability and reads no repository. Panel takes the change from local revisions and the description from a file or the branch's commit messages, and hands both over as the adapter's arguments; the adapter answers `read_change` with them and publishes the review as a report to the terminal or a Markdown file. A re-review at the terminal reconciles against a previous artifact its caller hands in. Panel starts it as `panel-terminal` from the directory its own executable is in.

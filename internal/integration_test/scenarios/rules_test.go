@@ -15,7 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/review"
-	"github.com/one-harsh/panel/internal/surface"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 const (
@@ -96,7 +96,10 @@ func TestCommand_TheRepositorysRulesShapeTheReviewWithinWhatTheOperatorAdmits(t 
 		File: ".panel.yaml", Rule: "lenses.off: tests",
 		Reason: "the operator has not released the tests lens, so it examines every change",
 	}}, artifact.RulesNotApplied)
-	assert.Contains(t, publication.Summary, "## Rules not applied\n\n- `.panel.yaml` asks for `lenses.off: tests`: The operator has not released the tests lens")
+	assert.Equal(t, []surfacev1.RuleNotApplied{{
+		File: ".panel.yaml", Rule: "lenses.off: tests",
+		Reason: "the operator has not released the tests lens, so it examines every change",
+	}}, publication.publication().RulesNotApplied, "what the repository did not get crosses to the terminal")
 }
 
 // What Panel cannot read is never taken as absent: rules that cannot be read
@@ -106,11 +109,13 @@ func TestCommand_RulesThatCannotBeReadReviewNothing(t *testing.T) {
 	settingsPath, _ := operatorSettings(t)
 	t.Chdir(fixture.Dir)
 	var stderr bytes.Buffer
+	launcher, terminal := publishedTo(t)
 
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath}, &bytes.Buffer{}, &stderr,
-		wired(integration_test.NewModel(t, integration_test.Script{}).Provider, surface.NewMockSurface(t)))
+		wired(integration_test.NewModel(t, integration_test.Script{}).Provider, launcher))
 
 	assert.Equal(t, 1, code)
+	assert.Empty(t, terminal.published, "nothing is published")
 	assert.Contains(t, stderr.String(), ".panel.yaml at the base revision")
 	assert.Contains(t, stderr.String(), `field "lens" not found`)
 }
@@ -147,5 +152,10 @@ func TestCommand_AChangeThatLeavesTheRulesUnreadableIsReviewedUnderTheTargetsAnd
 	assert.Equal(t, review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeNeedsPerson}}, artifact.Verdict,
 		"no blocking finding: the rules block it")
 	assert.Empty(t, artifact.Findings, "the model found nothing")
-	assert.Contains(t, publication.Summary, "**Blocked by Panel's rules:** "+`\.panel\.yaml does not parse at the change's head: line 2: field "lens" not found`)
+	published := publication.publication()
+	require.Len(t, published.Risks, 2)
+	unreadable := published.Risks[1]
+	assert.Equal(t, ".panel.yaml does not parse at the change's head: line 2: field \"lens\" not found; merged, it would fail every later review of this repository", unreadable.Reason)
+	require.NotNil(t, unreadable.Blocks)
+	assert.True(t, *unreadable.Blocks, "the terminal is told the rules block it")
 }

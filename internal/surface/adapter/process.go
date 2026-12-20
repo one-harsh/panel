@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -31,24 +32,45 @@ const (
 )
 
 type Process struct {
-	cmd       *exec.Cmd
-	stream    *jsonrpc.Stream
-	forwarder *forwarder
-	timeout   time.Duration
-	log       *logging.BoundLogger
+	cmd     *exec.Cmd
+	stream  *jsonrpc.Stream
+	flush   func()
+	timeout time.Duration
+	log     *logging.BoundLogger
+}
+
+// How one adapter's program is run: what it is given, and where what it
+// writes to standard error goes.
+type program struct {
+	command []string
+	env     []string
+	stderr  io.Writer
+	flush   func()
+	timeout time.Duration
 }
 
 func launch(ctx context.Context, surface settings.Surface, mask masker, logger *logging.Logger) (*Process, error) {
 	log := logger.WithContext(ctx)
-	p := &Process{timeout: surface.Timeout, log: log, forwarder: &forwarder{mask: mask, log: log}}
+	forwarder := &forwarder{mask: mask, log: log}
+	return run(program{
+		command: surface.Command,
+		env:     passed(surface.Environment, log),
+		stderr:  forwarder,
+		flush:   forwarder.flush,
+		timeout: surface.Timeout,
+	}, log)
+}
+
+func run(prog program, log *logging.BoundLogger) (*Process, error) {
+	p := &Process{timeout: prog.timeout, log: log, flush: prog.flush}
 	p.cmd = &exec.Cmd{
 		// An absolute path is run as it is: exec.Cmd looks nothing up when
 		// Path is set directly.
-		Path:      surface.Command[0],
-		Args:      slices.Clone(surface.Command),
-		Env:       passed(surface.Environment, log),
-		Stderr:    p.forwarder,
-		WaitDelay: surface.Timeout,
+		Path:      prog.command[0],
+		Args:      slices.Clone(prog.command),
+		Env:       prog.env,
+		Stderr:    prog.stderr,
+		WaitDelay: prog.timeout,
 	}
 	stdin, err := p.cmd.StdinPipe()
 	if err != nil {
@@ -59,7 +81,7 @@ func launch(ctx context.Context, surface settings.Surface, mask masker, logger *
 		return nil, fmt.Errorf("adapter: %w", err)
 	}
 	if err := p.cmd.Start(); err != nil {
-		return nil, fmt.Errorf("adapter: starting %s: %w", surface.Command[0], err)
+		return nil, fmt.Errorf("adapter: starting %s: %w", prog.command[0], err)
 	}
 	log.Info("adapter started")
 	p.stream = jsonrpc.NewStream(stdout, stdin)
@@ -104,7 +126,7 @@ func (p *Process) Close(ctx context.Context) error {
 		_ = p.cmd.Process.Kill()
 		err = <-exited
 	}
-	p.forwarder.flush()
+	p.flush()
 	if err != nil {
 		p.log.Warn("adapter exited with an error", logging.Error(err))
 		return fmt.Errorf("adapter: %w", err)

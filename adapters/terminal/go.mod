@@ -4,7 +4,6 @@ go 1.25.8
 
 require (
 	github.com/charmbracelet/glamour v1.0.0
-	github.com/muesli/termenv v0.16.0
 	github.com/one-harsh/panel/protocol v0.0.0
 	github.com/stretchr/testify v1.11.1
 )
@@ -27,6 +26,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.17 // indirect
 	github.com/microcosm-cc/bluemonday v1.0.27 // indirect
 	github.com/muesli/reflow v0.3.0 // indirect
+	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect

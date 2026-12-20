@@ -13,6 +13,7 @@ import (
 	"github.com/one-harsh/panel/internal/frontend/cli"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/review"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 // A review that runs out of the operator's time ends incomplete and still
@@ -46,5 +47,8 @@ func TestCommand_AReviewOutOfTimeStillPublishes(t *testing.T) {
 	}
 	assert.Empty(t, m.Requests(integration_test.LensTask(review.LensCorrectness, "p1")), "no lens was started")
 	assert.Equal(t, review.OutcomeIncomplete, artifact.Verdict.Outcome)
-	assert.Contains(t, publication.Summary, "the review ran out of time")
+	published := publication.publication()
+	require.Len(t, published.Shortfalls, 4, "every shortfall crosses to the terminal")
+	assert.Equal(t, "the review ran out of time", published.Shortfalls[0].Reason)
+	assert.Equal(t, surfacev1.OutcomeIncomplete, published.Verdict.Outcome)
 }
