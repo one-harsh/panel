@@ -57,7 +57,12 @@ func (a *Adapter) ReadChange(context.Context) (surfacev1.ReadChangeResult, error
 
 // A review from the command line is of the change as it was handed over:
 // committing while it runs changes nothing about what was reviewed.
-func (a *Adapter) StillStands(context.Context, surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error) {
+func (a *Adapter) StillStands(_ context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error) {
+	// A change other than the one handed over is one this adapter does not
+	// hold, and a change not held does not stand.
+	if params.Change != a.given.Change {
+		return surfacev1.StillStandsResult{Stands: false}, nil
+	}
 	now := a.given.Change
 	return surfacev1.StillStandsResult{Stands: true, Now: &now}, nil
 }
@@ -80,9 +85,9 @@ func (a *Adapter) Publish(_ context.Context, params surfacev1.PublishParams) (su
 	}
 	if a.given.Report != "" {
 		if err := os.WriteFile(a.given.Report, []byte(a.layout.Markdown(params.Review, true)), 0o600); err != nil {
-			// The terminal's report is out, so the review is visible: only
-			// the file failed.
-			return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: fmt.Sprintf("the Markdown report: %v", err), Published: true}
+			// Published means only an action failed: a report asked for and
+			// not written is publication itself falling short.
+			return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: fmt.Sprintf("the Markdown report: %v", err)}
 		}
 	}
 	return surfacev1.PublishResult{Threads: []surfacev1.Placement{}}, nil

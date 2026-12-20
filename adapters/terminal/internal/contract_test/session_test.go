@@ -47,6 +47,12 @@ func start(t *testing.T, program string, args ...string) *session {
 	stderr := &strings.Builder{}
 	cmd.Stderr = stderr
 	require.NoError(t, cmd.Start())
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	})
 	calling, err := client.New(jsonrpc.NewStream(stdout, stdin), client.Options{Timeout: 30 * time.Second})
 	require.NoError(t, err)
 	return &session{calling: calling, program: cmd, stderr: stderr}
@@ -113,6 +119,25 @@ func TestSession_ASessionForAnotherChangeIsRefused(t *testing.T) {
 	var notOurs *surfacev1.NotThisAdapters
 	assert.ErrorAs(t, err, &notOurs)
 	assert.NoError(t, s.end(t))
+}
+
+func TestSession_AReviewOfAnotherChangeIsRefusedAcrossThePipes(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s := start(t, built(t), handedOver(t, dir)...)
+	_, err := s.calling.Initialize(ctx, surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: "shop", Change: head})
+	require.NoError(t, err)
+	other := change
+	other.Head = surfacev1.Revision(strings.Repeat("c", 40))
+
+	_, err = s.calling.Publish(ctx, surfacev1.PublishParams{Key: "k", Change: other, Review: review,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
+
+	var failed *surfacev1.CouldNotPublish
+	require.ErrorAs(t, err, &failed)
+	assert.False(t, failed.Published)
+	assert.NoError(t, s.end(t))
+	assert.NoFileExists(t, filepath.Join(dir, "out"))
 }
 
 func TestProgram_AChangeHandedOverInPartIsMisuse(t *testing.T) {

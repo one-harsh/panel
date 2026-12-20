@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,6 +68,25 @@ func TestParse_RefusesWhatItCannotUse(t *testing.T) {
 			assert.ErrorContains(t, err, "full commit id", "%s %s", revision, malformed)
 		}
 	}
+}
+
+func TestParse_TakesACommitIdOfEitherLength(t *testing.T) {
+	sha256 := strings.Repeat("c", 64)
+
+	given, err := parse(append(whole, "--head", sha256), io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, surfacev1.Revision(sha256), given.Change.Head)
+}
+
+func TestRun_AnInputThatBreaksFailsWithItsReason(t *testing.T) {
+	var errOut strings.Builder
+
+	exit := run(context.Background(), whole, iotest.ErrReader(errors.New("pipe broke")), io.Discard, &errOut)
+
+	assert.Equal(t, exitFailed, exit)
+	assert.Contains(t, errOut.String(), "panel-terminal: ")
+	assert.Contains(t, errOut.String(), "pipe broke")
 }
 
 func TestRun_HelpIsMisuseWithNoErrorLine(t *testing.T) {

@@ -245,7 +245,7 @@ type Finding struct {
 	ID string `json:"id"`
 
 	// The built-in lenses are correctness, security, intent_and_scope and tests,
-	// named so throughout this version; any other is one an operator or a repository
+	// named so throughout version 1; any other is one an operator or a repository
 	// added, and is text to escape like any other.
 	Lens string `json:"lens"`
 

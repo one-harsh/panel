@@ -76,6 +76,16 @@ func TestStillStands_TheChangeAsHandedOverStands(t *testing.T) {
 	assert.Equal(t, surfacev1.StillStandsResult{Stands: true, Now: &change}, stands)
 }
 
+func TestStillStands_AChangeNotHandedOverDoesNotStand(t *testing.T) {
+	other := change
+	other.Head = surfacev1.Revision(strings.Repeat("c", 40))
+
+	stands, err := New(given(t), NewMockLayout(t)).StillStands(context.Background(), surfacev1.StillStandsParams{Change: other})
+
+	require.NoError(t, err)
+	assert.Equal(t, surfacev1.StillStandsResult{Stands: false}, stands)
+}
+
 func TestPublish_LaysTheReviewOutForTheTerminalAndAsMarkdownWhenAskedFor(t *testing.T) {
 	review := surfacev1.Publication{Verdict: surfacev1.Verdict{Outcome: surfacev1.OutcomeApprovableClean}}
 	for name, styled := range map[string]bool{"styled": true, "plain": false} {
@@ -126,7 +136,7 @@ func TestPublish_NoMarkdownUnlessAskedFor(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestPublish_SaysWhetherTheReviewIsVisibleWhenAFileFails(t *testing.T) {
+func TestPublish_AFileNotWrittenIsPublicationFallingShort(t *testing.T) {
 	unwritable := filepath.Join(t.TempDir(), "missing", "file")
 
 	t.Run("the layout fails", func(t *testing.T) {
@@ -162,6 +172,6 @@ func TestPublish_SaysWhetherTheReviewIsVisibleWhenAFileFails(t *testing.T) {
 
 		var failed *surfacev1.CouldNotPublish
 		require.ErrorAs(t, err, &failed)
-		assert.True(t, failed.Published)
+		assert.False(t, failed.Published)
 	})
 }
