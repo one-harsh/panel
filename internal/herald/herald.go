@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/one-harsh/panel/internal/gate"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/surface"
@@ -98,7 +99,7 @@ func verdict(b *strings.Builder, v review.Verdict, risks []review.RiskFlag) {
 	// What the rules block on is no risk for a person to weigh but a fact
 	// Panel checked, so it is said with the verdict it decides.
 	for _, risk := range risks {
-		if risk.Blocks() {
+		if gate.Blocks(risk) {
 			fmt.Fprintf(b, "**Blocked by Panel's rules:** %s.\n\n", surface.Inline(risk.Reason))
 		}
 	}
@@ -197,7 +198,7 @@ func listFindings(b *strings.Builder, findings []review.Finding) {
 }
 
 func listRisks(b *strings.Builder, risks []review.RiskFlag) {
-	risks = slices.DeleteFunc(slices.Clone(risks), review.RiskFlag.Blocks)
+	risks = slices.DeleteFunc(slices.Clone(risks), gate.Blocks)
 	if len(risks) == 0 {
 		return
 	}

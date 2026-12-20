@@ -146,5 +146,6 @@ func TestCommand_AChangeThatLeavesTheRulesUnreadableIsReviewedUnderTheTargetsAnd
 		"the target's rules govern the review")
 	assert.Equal(t, review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeNeedsPerson}}, artifact.Verdict,
 		"no blocking finding: the rules block it")
+	assert.Empty(t, artifact.Findings, "the model found nothing")
 	assert.Contains(t, publication.Summary, "**Blocked by Panel's rules:** "+`\.panel\.yaml does not parse at the change's head: line 2: field lens not found`)
 }

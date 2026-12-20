@@ -22,7 +22,7 @@ func (Gate) Decide(findings []review.Finding, risks []review.RiskFlag, coverage 
 		}
 	}
 
-	rulesBlock := slices.ContainsFunc(risks, review.RiskFlag.Blocks)
+	rulesBlock := slices.ContainsFunc(risks, Blocks)
 
 	var holds []review.Outcome
 	if openBlocking || rulesBlock {
@@ -47,4 +47,10 @@ func (Gate) Decide(findings []review.Finding, risks []review.RiskFlag, coverage 
 	}
 
 	return review.Verdict{Outcome: holds[0], Holds: holds}
+}
+
+// Rules decide the verdict, and whoever says why a review is blocked asks
+// here, so what blocks it and what is shown with it cannot drift apart.
+func Blocks(risk review.RiskFlag) bool {
+	return risk.Source == review.RiskFromRules && risk.Category == review.RulesUnreadable
 }

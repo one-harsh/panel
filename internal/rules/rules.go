@@ -119,7 +119,9 @@ func Parse(data []byte) (Repository, error) {
 			if more := len(typed.Errors) - shownProblems; more > 0 {
 				problems = append(problems, fmt.Sprintf("and %d more", more))
 			}
-			return Repository{}, errors.New(strings.Join(problems, "; "))
+			// A rule cannot spend a review's tokens through what it says
+			// about itself either: the Scout reads the risk it lands in.
+			return Repository{}, errors.New(capped(strings.Join(problems, "; ")))
 		}
 		return Repository{}, err
 	}
