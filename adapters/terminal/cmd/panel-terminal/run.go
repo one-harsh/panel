@@ -23,12 +23,20 @@ const (
 	exitMisuse = 2
 )
 
+type flagError struct{ error }
+
+func (e flagError) Unwrap() error { return e.error }
+
 func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) int {
 	given, err := parse(args, errOut)
-	if err != nil {
-		if !errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(errOut, "panel-terminal:", err)
-		}
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return 0
+	case errors.As(err, new(flagError)):
+		// The flag package has said what was wrong, with the usage after it.
+		return exitMisuse
+	case err != nil:
+		fmt.Fprintln(errOut, "panel-terminal:", err)
 		return exitMisuse
 	}
 	if err := server.Serve(ctx, in, out, adapter.New(given, report.Layout{})); err != nil {
@@ -55,7 +63,10 @@ func parse(args []string, errOut io.Writer) (adapter.Given, error) {
 	flags.IntVar(&given.Width, "width", 100, "the columns the review is wrapped to")
 	flags.StringVar(&given.Report, "report", "", "a file to write the review to, as Markdown")
 	if err := flags.Parse(args); err != nil {
-		return adapter.Given{}, err
+		if errors.Is(err, flag.ErrHelp) {
+			return adapter.Given{}, err
+		}
+		return adapter.Given{}, flagError{err}
 	}
 	if flags.NArg() > 0 {
 		return adapter.Given{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))

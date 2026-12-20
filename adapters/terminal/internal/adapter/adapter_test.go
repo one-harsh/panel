@@ -76,14 +76,23 @@ func TestStillStands_TheChangeAsHandedOverStands(t *testing.T) {
 	assert.Equal(t, surfacev1.StillStandsResult{Stands: true, Now: &change}, stands)
 }
 
+func moved() map[string]surfacev1.Change {
+	head, base, target := change, change, change
+	head.Head = surfacev1.Revision(strings.Repeat("c", 40))
+	base.MergeBase = surfacev1.Revision(strings.Repeat("c", 40))
+	target.Target = "release"
+	return map[string]surfacev1.Change{"another head": head, "another merge base": base, "another target": target}
+}
+
 func TestStillStands_AChangeNotHandedOverDoesNotStand(t *testing.T) {
-	other := change
-	other.Head = surfacev1.Revision(strings.Repeat("c", 40))
+	for name, other := range moved() {
+		t.Run(name, func(t *testing.T) {
+			stands, err := New(given(t), NewMockLayout(t)).StillStands(context.Background(), surfacev1.StillStandsParams{Change: other})
 
-	stands, err := New(given(t), NewMockLayout(t)).StillStands(context.Background(), surfacev1.StillStandsParams{Change: other})
-
-	require.NoError(t, err)
-	assert.Equal(t, surfacev1.StillStandsResult{Stands: false}, stands)
+			require.NoError(t, err)
+			assert.Equal(t, surfacev1.StillStandsResult{Stands: false}, stands)
+		})
+	}
 }
 
 func TestPublish_LaysTheReviewOutForTheTerminalAndAsMarkdownWhenAskedFor(t *testing.T) {
@@ -111,19 +120,21 @@ func TestPublish_LaysTheReviewOutForTheTerminalAndAsMarkdownWhenAskedFor(t *test
 }
 
 func TestPublish_AReviewOfAnotherChangeIsNeverLaidOut(t *testing.T) {
-	g := given(t)
-	g.Report = filepath.Join(t.TempDir(), "report.md")
-	other := change
-	other.Head = surfacev1.Revision(strings.Repeat("c", 40))
+	for name, other := range moved() {
+		t.Run(name, func(t *testing.T) {
+			g := given(t)
+			g.Report = filepath.Join(t.TempDir(), "report.md")
 
-	_, err := New(g, NewMockLayout(t)).Publish(context.Background(), surfacev1.PublishParams{Change: other})
+			_, err := New(g, NewMockLayout(t)).Publish(context.Background(), surfacev1.PublishParams{Change: other})
 
-	var failed *surfacev1.CouldNotPublish
-	require.ErrorAs(t, err, &failed)
-	assert.False(t, failed.Published)
-	assert.False(t, failed.Retryable)
-	assert.NoFileExists(t, g.Out)
-	assert.NoFileExists(t, g.Report)
+			var failed *surfacev1.CouldNotPublish
+			require.ErrorAs(t, err, &failed)
+			assert.False(t, failed.Published)
+			assert.False(t, failed.Retryable)
+			assert.NoFileExists(t, g.Out)
+			assert.NoFileExists(t, g.Report)
+		})
+	}
 }
 
 func TestPublish_NoMarkdownUnlessAskedFor(t *testing.T) {
@@ -173,5 +184,6 @@ func TestPublish_AFileNotWrittenIsPublicationFallingShort(t *testing.T) {
 		var failed *surfacev1.CouldNotPublish
 		require.ErrorAs(t, err, &failed)
 		assert.False(t, failed.Published)
+		assert.NoFileExists(t, g.Out, "nothing is visible when publishing fails")
 	})
 }

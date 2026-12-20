@@ -89,12 +89,27 @@ func TestRun_AnInputThatBreaksFailsWithItsReason(t *testing.T) {
 	assert.Contains(t, errOut.String(), "pipe broke")
 }
 
-func TestRun_HelpIsMisuseWithNoErrorLine(t *testing.T) {
+func TestRun_HelpIsNoMisuse(t *testing.T) {
 	var errOut strings.Builder
 
 	exit := run(context.Background(), []string{"--help"}, strings.NewReader(""), io.Discard, &errOut)
 
-	assert.Equal(t, exitMisuse, exit)
+	assert.Equal(t, 0, exit)
 	assert.Contains(t, errOut.String(), "Usage")
-	assert.NotContains(t, errOut.String(), "panel-terminal: ")
+}
+
+func TestRun_MisuseIsSaidOnce(t *testing.T) {
+	for name, args := range map[string][]string{
+		"a flag it does not know": append(whole, "--unknown"),
+		"a flag missing":          whole[2:],
+	} {
+		t.Run(name, func(t *testing.T) {
+			var errOut strings.Builder
+
+			exit := run(context.Background(), args, strings.NewReader(""), io.Discard, &errOut)
+
+			assert.Equal(t, exitMisuse, exit)
+			assert.LessOrEqual(t, strings.Count(errOut.String(), "panel-terminal: ")+strings.Count(errOut.String(), "flag provided but not defined"), 1, errOut.String())
+		})
+	}
 }

@@ -80,15 +80,16 @@ func (a *Adapter) Publish(_ context.Context, params surfacev1.PublishParams) (su
 	if err != nil {
 		return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: err.Error()}
 	}
-	if err := os.WriteFile(a.given.Out, []byte(laidOut), 0o600); err != nil {
-		return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: fmt.Sprintf("the report: %v", err)}
-	}
+	// What is laid out for the terminal is what makes the review visible, so
+	// it is written last: any failure before it leaves nothing visible, the
+	// one answer a failed publish may give here, as no action is taken.
 	if a.given.Report != "" {
 		if err := os.WriteFile(a.given.Report, []byte(a.layout.Markdown(params.Review, true)), 0o600); err != nil {
-			// Published means only an action failed: a report asked for and
-			// not written is publication itself falling short.
 			return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: fmt.Sprintf("the Markdown report: %v", err)}
 		}
+	}
+	if err := os.WriteFile(a.given.Out, []byte(laidOut), 0o600); err != nil {
+		return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: fmt.Sprintf("the report: %v", err)}
 	}
 	return surfacev1.PublishResult{Threads: []surfacev1.Placement{}}, nil
 }

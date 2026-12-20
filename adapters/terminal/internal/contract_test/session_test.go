@@ -60,7 +60,15 @@ func start(t *testing.T, program string, args ...string) *session {
 
 func (s *session) end(t *testing.T) error {
 	require.NoError(t, s.calling.Close(context.Background()))
-	return s.program.Wait()
+	exited := make(chan error, 1)
+	go func() { exited <- s.program.Wait() }()
+	select {
+	case err := <-exited:
+		return err
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "panel-terminal did not exit once its input closed", s.stderr.String())
+		return nil
+	}
 }
 
 func handedOver(t *testing.T, dir string) []string {
@@ -118,7 +126,7 @@ func TestSession_ASessionForAnotherChangeIsRefused(t *testing.T) {
 
 	var notOurs *surfacev1.NotThisAdapters
 	assert.ErrorAs(t, err, &notOurs)
-	assert.NoError(t, s.end(t))
+	assert.NoError(t, s.end(t), s.stderr.String())
 }
 
 func TestSession_AReviewOfAnotherChangeIsRefusedAcrossThePipes(t *testing.T) {
@@ -136,7 +144,7 @@ func TestSession_AReviewOfAnotherChangeIsRefusedAcrossThePipes(t *testing.T) {
 	var failed *surfacev1.CouldNotPublish
 	require.ErrorAs(t, err, &failed)
 	assert.False(t, failed.Published)
-	assert.NoError(t, s.end(t))
+	assert.NoError(t, s.end(t), s.stderr.String())
 	assert.NoFileExists(t, filepath.Join(dir, "out"))
 }
 
