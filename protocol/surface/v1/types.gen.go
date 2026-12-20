@@ -392,9 +392,9 @@ type Placement struct {
 }
 
 // The review in Panel's terms, for the adapter to lay out for its host. Every
-// string in it but the trailer, paths included, may come from the change and is
-// rendered so it starts nothing on the host; so are the change's repository and
-// target wherever the adapter renders them.
+// string in it but the trailer and the review's times, paths included, may come
+// from the change and is rendered so it starts nothing on the host; so are the
+// change's repository and target wherever the adapter renders them.
 type Publication struct {
 	// The currency of estimated_cost.
 	Currency *string `json:"currency,omitempty,omitzero"`
@@ -405,6 +405,9 @@ type Publication struct {
 	// Every finding. With threads, each gets a thread of its own; otherwise it is
 	// laid out in the review.
 	Findings []Finding `json:"findings"`
+
+	// When the review finished.
+	FinishedAt *time.Time `json:"finished_at,omitempty,omitzero"`
 
 	// Earlier findings whose threads are gone, so a re-review could not reconcile
 	// them.
@@ -418,6 +421,9 @@ type Publication struct {
 
 	// Shortfalls corresponds to the JSON schema field "shortfalls".
 	Shortfalls []Shortfall `json:"shortfalls"`
+
+	// When the review started.
+	StartedAt *time.Time `json:"started_at,omitempty,omitzero"`
 
 	// The Synthesizer's summary.
 	Summary string `json:"summary"`

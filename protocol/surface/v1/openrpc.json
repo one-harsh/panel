@@ -195,7 +195,7 @@
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict, the risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, the operator's trailer, and every finding with its citations and quotes, marking as security a finding composed from one a security lens raised (merged_from); and it takes the actions given and no others. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
+      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict, the risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every finding with its citations and quotes, marking as security a finding composed from one a security lens raised (merged_from); and it takes the actions given and no others. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1080,7 +1080,7 @@
       },
       "Publication": {
         "type": "object",
-        "description": "The review in Panel's terms, for the adapter to lay out for its host. Every string in it but the trailer, paths included, may come from the change and is rendered so it starts nothing on the host; so are the change's repository and target wherever the adapter renders them.",
+        "description": "The review in Panel's terms, for the adapter to lay out for its host. Every string in it but the trailer and the review's times, paths included, may come from the change and is rendered so it starts nothing on the host; so are the change's repository and target wherever the adapter renders them.",
         "required": [
           "verdict",
           "summary",
@@ -1127,6 +1127,16 @@
           "currency": {
             "type": "string",
             "description": "The currency of estimated_cost."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the review started."
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the review finished."
           },
           "trailer": {
             "type": "string",
