@@ -212,7 +212,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			}
 			if len(unread) > 0 {
 				claim := Unsupported{
-					ID: fmt.Sprintf("%s-%s-refused-%d", partition, lens, len(s.claims)+1), Anchor: args.Anchor, Severity: args.Severity,
+					ID: fmt.Sprintf("%s-%s-%s-refused-%d", short(s.change.Standing.Head), partition, lens, len(s.claims)+1), Anchor: args.Anchor, Severity: args.Severity,
 					Substance: substance, Unread: unread,
 				}
 				switch {
@@ -228,7 +228,10 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 					"the finding again naming %s in replaces", claim.ID, describe(unread), claim.ID)
 			}
 
-			id := review.FindingID(fmt.Sprintf("%s-%s-%d", partition, lens, len(s.findings)+1))
+			// The head this review examined keeps an id unique across the
+			// reviews of a change, so a finding carried into a later review
+			// keeps its own.
+			id := review.FindingID(fmt.Sprintf("%s-%s-%s-%d", short(s.change.Standing.Head), partition, lens, len(s.findings)+1))
 			for i := range args.Citations {
 				args.Citations[i].Path = tools.CleanPath(args.Citations[i].Path)
 				// A citation on the head leaves its side out, so each has one
@@ -400,6 +403,10 @@ func (s *Toolset) carriedBy(finding int) int {
 		}
 	}
 	return counting
+}
+
+func short(head review.Revision) string {
+	return string(head[:min(len(head), 7)])
 }
 
 func validFinding(severity review.Severity, anchor review.Anchor, problem, impact, remedy string, citations []review.CodeRef, quotes []review.Quote) error {

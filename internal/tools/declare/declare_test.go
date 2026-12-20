@@ -20,6 +20,7 @@ func newToolset() *Toolset {
 	reads := tools.NewReads()
 	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
 	return New(reads, review.Change{
+		Standing:    review.Standing{Head: "3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a", MergeBase: "41ab", Target: "main"},
 		Description: "Orders of ten or more items get\n10 percent off.",
 		Issues:      []review.Issue{{Reference: "#42", Title: "Bulk discount", Body: "Big orders should cost less."}},
 	}, logging.Nop())
@@ -55,10 +56,10 @@ func TestRetractFinding_TakesBackOnlyARecordedFinding(t *testing.T) {
 		refusal    string
 		left       []review.FindingID
 	}{
-		"its own finding":       {id: "p1-correctness-1", reason: "the caller checks first", left: []review.FindingID{"p1-correctness-2", "p1-correctness-3"}},
-		"no such finding":       {id: "p1-correctness-9", reason: "r", refusal: `none of your findings is recorded as "p1-correctness-9"`, left: []review.FindingID{"p1-correctness-1", "p1-correctness-2"}},
-		"no reason":             {id: "p1-correctness-1", reason: " ", refusal: "say why the finding is wrong", left: []review.FindingID{"p1-correctness-1", "p1-correctness-2"}},
-		"after it has finished": {id: "p1-correctness-1", reason: "r", finished: true, refusal: errFinished.Error(), left: []review.FindingID{"p1-correctness-1", "p1-correctness-2"}},
+		"its own finding":       {id: "3f9a2c1-p1-correctness-1", reason: "the caller checks first", left: []review.FindingID{"3f9a2c1-p1-correctness-2", "3f9a2c1-p1-correctness-3"}},
+		"no such finding":       {id: "3f9a2c1-p1-correctness-9", reason: "r", refusal: `none of your findings is recorded as "3f9a2c1-p1-correctness-9"`, left: []review.FindingID{"3f9a2c1-p1-correctness-1", "3f9a2c1-p1-correctness-2"}},
+		"no reason":             {id: "3f9a2c1-p1-correctness-1", reason: " ", refusal: "say why the finding is wrong", left: []review.FindingID{"3f9a2c1-p1-correctness-1", "3f9a2c1-p1-correctness-2"}},
+		"after it has finished": {id: "3f9a2c1-p1-correctness-1", reason: "r", finished: true, refusal: errFinished.Error(), left: []review.FindingID{"3f9a2c1-p1-correctness-1", "3f9a2c1-p1-correctness-2"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newToolset()
@@ -155,18 +156,18 @@ func TestRecordFinding_OnlyWhatAFindingNamesInReplacesLeaves(t *testing.T) {
 		findings     []review.FindingID
 		unsupported  []string
 	}{
-		"a refused claim recorded again, named": {first: unread, again: read, replaces: "p1-correctness-refused-1",
-			findings: []review.FindingID{"p1-correctness-1"}},
+		"a refused claim recorded again, named": {first: unread, again: read, replaces: "3f9a2c1-p1-correctness-refused-1",
+			findings: []review.FindingID{"3f9a2c1-p1-correctness-1"}},
 		"a refused claim, a finding beside it unnamed": {first: unread, again: read,
-			findings: []review.FindingID{"p1-correctness-1"}, unsupported: []string{"p1-correctness-refused-1"}},
-		"a refused claim, refused again": {first: unread, again: unread, replaces: "p1-correctness-refused-1",
-			refusal: "kept as the refused claim p1-correctness-refused-2", unsupported: []string{"p1-correctness-refused-2"}},
-		"a finding corrected": {first: read, again: read, replaces: "p1-correctness-1",
-			findings: []review.FindingID{"p1-correctness-2"}},
-		"a finding corrected on code not read": {first: read, again: unread, replaces: "p1-correctness-1",
-			refusal: "you have not read c.go", findings: []review.FindingID{"p1-correctness-1"}, unsupported: []string{"p1-correctness-refused-1"}},
-		"nothing of that id": {first: read, again: read, replaces: "p1-correctness-9",
-			refusal: `none of your findings or refused claims is "p1-correctness-9"`, findings: []review.FindingID{"p1-correctness-1"}},
+			findings: []review.FindingID{"3f9a2c1-p1-correctness-1"}, unsupported: []string{"3f9a2c1-p1-correctness-refused-1"}},
+		"a refused claim, refused again": {first: unread, again: unread, replaces: "3f9a2c1-p1-correctness-refused-1",
+			refusal: "kept as the refused claim 3f9a2c1-p1-correctness-refused-2", unsupported: []string{"3f9a2c1-p1-correctness-refused-2"}},
+		"a finding corrected": {first: read, again: read, replaces: "3f9a2c1-p1-correctness-1",
+			findings: []review.FindingID{"3f9a2c1-p1-correctness-2"}},
+		"a finding corrected on code not read": {first: read, again: unread, replaces: "3f9a2c1-p1-correctness-1",
+			refusal: "you have not read c.go", findings: []review.FindingID{"3f9a2c1-p1-correctness-1"}, unsupported: []string{"3f9a2c1-p1-correctness-refused-1"}},
+		"nothing of that id": {first: read, again: read, replaces: "3f9a2c1-p1-correctness-9",
+			refusal: `none of your findings or refused claims is "3f9a2c1-p1-correctness-9"`, findings: []review.FindingID{"3f9a2c1-p1-correctness-1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newToolset()
@@ -203,11 +204,11 @@ func TestRecordFinding_OnlyWhatAFindingNamesInReplacesLeaves(t *testing.T) {
 func TestRetractFinding_NeverTakesBackARefusedClaim(t *testing.T) {
 	s := newToolset()
 	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
-	require.ErrorContains(t, err, "record the finding again naming p1-correctness-refused-1 in replaces")
+	require.ErrorContains(t, err, "record the finding again naming 3f9a2c1-p1-correctness-refused-1 in replaces")
 
-	_, err = run(t, s.RetractFinding(), `{"id":"p1-correctness-refused-1","reason":"the caller checks first"}`)
+	_, err = run(t, s.RetractFinding(), `{"id":"3f9a2c1-p1-correctness-refused-1","reason":"the caller checks first"}`)
 
-	assert.EqualError(t, err, "p1-correctness-refused-1 is a refused claim, which is never retracted: read the code it cited, "+
+	assert.EqualError(t, err, "3f9a2c1-p1-correctness-refused-1 is a refused claim, which is never retracted: read the code it cited, "+
 		"or record the finding again naming it in replaces")
 	assert.Len(t, s.Declared(t.Context()).Unsupported, 1)
 }
@@ -221,16 +222,16 @@ func TestRecordFinding_ACorrectionRecordedAfterItsRefusalReplacesWhatItCorrected
 	record := s.RecordFinding(review.LensCorrectness, "p1")
 	_, err := run(t, record, read)
 	require.NoError(t, err)
-	_, err = run(t, record, naming(finding(`[{"path":"c.go","start_line":1,"end_line":2}]`), "p1-correctness-1"))
-	require.ErrorContains(t, err, "p1-correctness-refused-1")
+	_, err = run(t, record, naming(finding(`[{"path":"c.go","start_line":1,"end_line":2}]`), "3f9a2c1-p1-correctness-1"))
+	require.ErrorContains(t, err, "3f9a2c1-p1-correctness-refused-1")
 
-	answer, err := run(t, record, naming(read, "p1-correctness-refused-1"))
+	answer, err := run(t, record, naming(read, "3f9a2c1-p1-correctness-refused-1"))
 
 	require.NoError(t, err)
-	assert.Equal(t, "Recorded as p1-correctness-2, in place of p1-correctness-refused-1.", answer)
+	assert.Equal(t, "Recorded as 3f9a2c1-p1-correctness-2, in place of 3f9a2c1-p1-correctness-refused-1.", answer)
 	declared := s.Declared(t.Context())
 	require.Len(t, declared.Findings, 1)
-	assert.Equal(t, review.FindingID("p1-correctness-2"), declared.Findings[0].ID)
+	assert.Equal(t, review.FindingID("3f9a2c1-p1-correctness-2"), declared.Findings[0].ID)
 	assert.Empty(t, declared.Unsupported)
 }
 
@@ -245,10 +246,10 @@ func TestRetractFinding_ARefusedClaimCountsAgainOnceItsCarrierIsRetracted(t *tes
 			record := s.RecordFinding(review.LensCorrectness, "p1")
 			_, err := run(t, record, finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
 			require.Error(t, err)
-			answer, err := run(t, record, naming(read, "p1-correctness-refused-1"))
+			answer, err := run(t, record, naming(read, "3f9a2c1-p1-correctness-refused-1"))
 			require.NoError(t, err)
-			require.Equal(t, "Recorded as p1-correctness-1, in place of p1-correctness-refused-1.", answer)
-			carrier := "p1-correctness-1"
+			require.Equal(t, "Recorded as 3f9a2c1-p1-correctness-1, in place of 3f9a2c1-p1-correctness-refused-1.", answer)
+			carrier := "3f9a2c1-p1-correctness-1"
 			for range corrections {
 				answer, err = run(t, record, naming(read, carrier))
 				require.NoError(t, err)
@@ -268,10 +269,10 @@ func TestRetractFinding_ARefusedClaimCountsAgainOnceItsCarrierIsRetracted(t *tes
 			declared := s.Declared(t.Context())
 			assert.Empty(t, declared.Findings)
 			require.Len(t, declared.Unsupported, 1)
-			assert.Equal(t, "p1-correctness-refused-1", declared.Unsupported[0].ID)
-			answer, err = run(t, record, naming(read, "p1-correctness-refused-1"))
+			assert.Equal(t, "3f9a2c1-p1-correctness-refused-1", declared.Unsupported[0].ID)
+			answer, err = run(t, record, naming(read, "3f9a2c1-p1-correctness-refused-1"))
 			require.NoError(t, err, "a claim counting again can be recorded again")
-			assert.Equal(t, fmt.Sprintf("Recorded as p1-correctness-%d, in place of p1-correctness-refused-1.", corrections+2), answer,
+			assert.Equal(t, fmt.Sprintf("Recorded as 3f9a2c1-p1-correctness-%d, in place of 3f9a2c1-p1-correctness-refused-1.", corrections+2), answer,
 				"an id is never given twice, after replacements as after retractions")
 		})
 	}
@@ -288,24 +289,24 @@ func TestDeclared_AFindingThatNoLongerStandsIsKeptWithWhatBecameOfIt(t *testing.
 	_, err := run(t, record, read)
 	require.NoError(t, err)
 	out.Reset()
-	_, err = run(t, record, naming(strings.Replace(read, `"blocking"`, `"advisory"`, 1), "p1-correctness-1"))
+	_, err = run(t, record, naming(strings.Replace(read, `"blocking"`, `"advisory"`, 1), "3f9a2c1-p1-correctness-1"))
 	require.NoError(t, err)
 	entry := logged(t, out)
 	_, err = run(t, record, read)
 	require.NoError(t, err)
-	_, err = run(t, s.RetractFinding(), `{"id":"p1-correctness-3","reason":"the caller checks first"}`)
+	_, err = run(t, s.RetractFinding(), `{"id":"3f9a2c1-p1-correctness-3","reason":"the caller checks first"}`)
 	require.NoError(t, err)
 
 	declared := s.Declared(t.Context())
 
 	require.Len(t, declared.Findings, 1)
-	assert.Equal(t, review.FindingID("p1-correctness-2"), declared.Findings[0].ID)
+	assert.Equal(t, review.FindingID("3f9a2c1-p1-correctness-2"), declared.Findings[0].ID)
 	assert.Equal(t, review.SeverityAdvisory, declared.Findings[0].Severity)
 	require.Len(t, declared.Retracted, 2)
-	assert.Equal(t, review.FindingID("p1-correctness-1"), declared.Retracted[0].ID)
+	assert.Equal(t, review.FindingID("3f9a2c1-p1-correctness-1"), declared.Retracted[0].ID)
 	assert.Equal(t, review.SeverityBlocking, declared.Retracted[0].Severity)
-	assert.Equal(t, review.FindingID("p1-correctness-2"), declared.Retracted[0].ReplacedBy)
-	assert.Equal(t, review.FindingID("p1-correctness-3"), declared.Retracted[1].ID)
+	assert.Equal(t, review.FindingID("3f9a2c1-p1-correctness-2"), declared.Retracted[0].ReplacedBy)
+	assert.Equal(t, review.FindingID("3f9a2c1-p1-correctness-3"), declared.Retracted[1].ID)
 	assert.Equal(t, "the caller checks first", declared.Retracted[1].Reason)
 	assert.Equal(t, "finding replaced by its persona", entry["msg"])
 	assert.Equal(t, "blocking", entry[logging.KeySeverity])
@@ -323,15 +324,15 @@ func TestRecordFinding_NamingWhatNoLongerStandsSaysWhatBecameOfIt(t *testing.T) 
 		named   string
 		answer  string
 	}{
-		"a finding replaced": {before: []string{read, naming(read, "p1-correctness-1")}, named: "p1-correctness-1",
-			answer: "p1-correctness-1 was replaced by p1-correctness-2; name that instead"},
-		"a finding retracted": {before: []string{read}, retract: "p1-correctness-1", named: "p1-correctness-1",
-			answer: "p1-correctness-1 is already retracted"},
-		"a claim refused again": {before: []string{unread, naming(unread, "p1-correctness-refused-1")}, named: "p1-correctness-refused-1",
-			answer: "p1-correctness-refused-1 was refused again as p1-correctness-refused-2; name that instead"},
+		"a finding replaced": {before: []string{read, naming(read, "3f9a2c1-p1-correctness-1")}, named: "3f9a2c1-p1-correctness-1",
+			answer: "3f9a2c1-p1-correctness-1 was replaced by 3f9a2c1-p1-correctness-2; name that instead"},
+		"a finding retracted": {before: []string{read}, retract: "3f9a2c1-p1-correctness-1", named: "3f9a2c1-p1-correctness-1",
+			answer: "3f9a2c1-p1-correctness-1 is already retracted"},
+		"a claim refused again": {before: []string{unread, naming(unread, "3f9a2c1-p1-correctness-refused-1")}, named: "3f9a2c1-p1-correctness-refused-1",
+			answer: "3f9a2c1-p1-correctness-refused-1 was refused again as 3f9a2c1-p1-correctness-refused-2; name that instead"},
 		"a claim carried through a correction": {
-			before: []string{unread, naming(read, "p1-correctness-refused-1"), naming(read, "p1-correctness-1")}, named: "p1-correctness-refused-1",
-			answer: "p1-correctness-refused-1 is carried by your finding p1-correctness-2; name that finding to correct it"},
+			before: []string{unread, naming(read, "3f9a2c1-p1-correctness-refused-1"), naming(read, "3f9a2c1-p1-correctness-1")}, named: "3f9a2c1-p1-correctness-refused-1",
+			answer: "3f9a2c1-p1-correctness-refused-1 is carried by your finding 3f9a2c1-p1-correctness-2; name that finding to correct it"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newToolset()
@@ -363,11 +364,11 @@ func TestRetractFinding_AClaimWhoseCodeWasReadSinceDoesNotCountAgain(t *testing.
 	_, err := run(t, record, finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
 	require.Error(t, err)
 	s.reads.Mark(review.CodeRef{Path: "c.go", StartLine: 1, EndLine: 2})
-	_, err = run(t, record, naming(finding(`[{"path":"c.go","start_line":1,"end_line":2}]`), "p1-correctness-refused-1"))
+	_, err = run(t, record, naming(finding(`[{"path":"c.go","start_line":1,"end_line":2}]`), "3f9a2c1-p1-correctness-refused-1"))
 	require.NoError(t, err)
 	out.Reset()
 
-	_, err = run(t, s.RetractFinding(), `{"id":"p1-correctness-1","reason":"the caller checks first"}`)
+	_, err = run(t, s.RetractFinding(), `{"id":"3f9a2c1-p1-correctness-1","reason":"the caller checks first"}`)
 
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -420,15 +421,31 @@ func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
 	recorded, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"./a.go","start_line":8,"end_line":14}]`))
 
 	require.NoError(t, err)
-	assert.Equal(t, "Recorded as p1-correctness-1.", recorded)
+	assert.Equal(t, "Recorded as 3f9a2c1-p1-correctness-1.", recorded)
 	assert.Equal(t, []review.Finding{{
-		ID:        "p1-correctness-1",
+		ID:        "3f9a2c1-p1-correctness-1",
 		Lens:      review.LensCorrectness,
 		Severity:  review.SeverityBlocking,
 		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "a.go", StartLine: 3, EndLine: 4},
 		Substance: review.Substance{Problem: "p", Impact: "i", Remedy: "r"},
 		Citations: []review.CodeRef{{Path: "a.go", StartLine: 8, EndLine: 14}},
 	}}, s.Declared(t.Context()).Findings)
+}
+
+// A finding carried into a later review of the change keeps its id, so the
+// same partition and lens at another head never mint one already taken.
+func TestRecordFinding_AnIDIsUniqueAcrossTheReviewsOfAChange(t *testing.T) {
+	first := newToolset()
+	later := newToolset()
+	later.change.Standing.Head = "9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d"
+
+	_, err := run(t, first.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
+	require.NoError(t, err)
+	recorded, err := run(t, later.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
+	require.NoError(t, err)
+
+	assert.Equal(t, "Recorded as 9c0d1e2-p1-correctness-1.", recorded)
+	assert.NotEqual(t, first.Declared(t.Context()).Findings[0].ID, later.Declared(t.Context()).Findings[0].ID)
 }
 
 // Code read on one side supports a citation there and nowhere else, and a

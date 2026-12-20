@@ -54,7 +54,7 @@ func TestSpecialist_WhatItWasGivenCountsAsReadAndFinishingEndsIt(t *testing.T) {
 		`{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r",`+
 			`"citations":[{"path":"a.go","start_line":2,"end_line":3}]}`))
 	require.NoError(t, err)
-	assert.Equal(t, "Recorded as p1-security-1.", recorded)
+	assert.Equal(t, "Recorded as head-p1-security-1.", recorded)
 
 	assert.False(t, s.Box.Finished())
 	_, err = s.Box.Run(t.Context(), "finish", json.RawMessage(`{}`))
