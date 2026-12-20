@@ -89,12 +89,11 @@ func (s *Toolset) Declared(ctx context.Context) Declared {
 	// A refused claim rests on unread code only while it stays unread: once
 	// its persona reads what it cited, it has recorded the finding again or
 	// dropped it on reading, and neither loses anything.
-	live, read := 0, 0
+	read := 0
 	for _, c := range s.claims {
 		if !s.live(c) {
 			continue
 		}
-		live++
 		if slices.ContainsFunc(c.claim.Unread, func(ref review.CodeRef) bool { return !s.reads.Covers(ref) }) {
 			declared.Unsupported = append(declared.Unsupported, c.claim)
 			continue
@@ -295,6 +294,9 @@ func (s *Toolset) RetractFinding() tools.Tool {
 			// A refused claim is never retracted: dropped unread, it would be
 			// a concern nobody checked (DL-005).
 			case finding < 0 && s.claim(string(args.ID)) >= 0:
+				if _, _, err := s.nameable(string(args.ID)); err != nil {
+					return "", err
+				}
 				return "", fmt.Errorf("%s is a refused claim, which is never retracted: read the code it cited, or record the finding again naming it in replaces", args.ID)
 			case finding < 0:
 				return "", fmt.Errorf("none of your findings is recorded as %q", args.ID)
@@ -384,10 +386,16 @@ func (s *Toolset) live(c refused) bool {
 	return c.refusedAgainAs == "" && !s.carried(c)
 }
 
+// Only a claim whose code is still unread counts again: one whose code was
+// read since was recorded again on reading, or dropped, and loses nothing.
 func (s *Toolset) carriedBy(finding int) int {
 	counting := 0
 	for _, c := range s.claims {
-		if recordedAs := s.index(c.recordedAs); c.refusedAgainAs == "" && recordedAs >= 0 && s.last(recordedAs) == finding {
+		recordedAs := s.index(c.recordedAs)
+		if c.refusedAgainAs != "" || recordedAs < 0 || s.last(recordedAs) != finding {
+			continue
+		}
+		if slices.ContainsFunc(c.claim.Unread, func(ref review.CodeRef) bool { return !s.reads.Covers(ref) }) {
 			counting++
 		}
 	}

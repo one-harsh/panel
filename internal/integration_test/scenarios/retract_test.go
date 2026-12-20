@@ -23,7 +23,7 @@ func TestCommand_ARetractedFindingLeavesTheReview(t *testing.T) {
 	fixture := featureBranchOff(t, map[string]string{"app/pricing.py": "RATE = 10\nFLOOR = 1\n"})
 	settingsPath, _ := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
-	s, _ := publishedTo(t)
+	s, terminal := publishedTo(t)
 	m := integration_test.NewModel(t, integration_test.Script{
 		Lens: func(lens review.Lens, partition review.PartitionID, turn integration_test.Turn) inference.Response {
 			if lens != review.LensCorrectness {
@@ -55,6 +55,7 @@ func TestCommand_ARetractedFindingLeavesTheReview(t *testing.T) {
 	require.Len(t, artifact.Retracted, 1)
 	assert.Equal(t, review.SeverityBlocking, artifact.Retracted[0].Severity)
 	assert.Equal(t, "the floor is applied by the caller", artifact.Retracted[0].Reason)
+	assert.Empty(t, terminal.publication().Findings, "a retracted finding is kept in the artifact, never published")
 }
 
 // A Specialist that corrects its blocking finding to an advisory one leaves
@@ -64,7 +65,7 @@ func TestCommand_AFindingReplacedByItsSpecialistLeavesOnlyTheCorrectionStanding(
 	fixture := featureBranchOff(t, map[string]string{"app/pricing.py": "RATE = 10\nFLOOR = 1\n"})
 	settingsPath, _ := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
-	s, _ := publishedTo(t)
+	s, terminal := publishedTo(t)
 	m := integration_test.NewModel(t, integration_test.Script{
 		Lens: func(lens review.Lens, partition review.PartitionID, turn integration_test.Turn) inference.Response {
 			if lens != review.LensCorrectness {
@@ -98,4 +99,7 @@ func TestCommand_AFindingReplacedByItsSpecialistLeavesOnlyTheCorrectionStanding(
 	require.Len(t, artifact.Retracted, 1)
 	assert.Equal(t, review.SeverityBlocking, artifact.Retracted[0].Severity)
 	assert.Equal(t, artifact.Findings[0].ID, artifact.Retracted[0].ReplacedBy)
+	published := terminal.publication().Findings
+	require.Len(t, published, 1, "only the correction is published")
+	assert.Equal(t, string(artifact.Findings[0].ID), published[0].ID)
 }
