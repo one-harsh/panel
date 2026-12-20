@@ -244,8 +244,9 @@ type Finding struct {
 	// carries it on the finding's thread.
 	ID string `json:"id"`
 
-	// Such as correctness, security, intent_and_scope or tests; a repository may add
-	// others.
+	// The built-in lenses are correctness, security, intent_and_scope and tests,
+	// named so throughout this version; any other is one an operator or a repository
+	// added, and is text to escape like any other.
 	Lens string `json:"lens"`
 
 	// The findings this one was composed from, when Specialists raised the same issue
@@ -331,7 +332,7 @@ type Origin struct {
 	// ID corresponds to the JSON schema field "id".
 	ID string `json:"id"`
 
-	// Lens corresponds to the JSON schema field "lens".
+	// Named as a finding's lens is.
 	Lens string `json:"lens"`
 
 	// Severity corresponds to the JSON schema field "severity".
@@ -370,7 +371,7 @@ type PersonaUsage struct {
 	// InputTokens corresponds to the JSON schema field "input_tokens".
 	InputTokens int `json:"input_tokens"`
 
-	// Lens corresponds to the JSON schema field "lens".
+	// Named as a finding's lens is.
 	Lens *string `json:"lens,omitempty,omitzero"`
 
 	// OutputTokens corresponds to the JSON schema field "output_tokens".
@@ -537,7 +538,7 @@ type Shortfall struct {
 	// Hunks corresponds to the JSON schema field "hunks".
 	Hunks []Hunk `json:"hunks,omitempty,omitzero"`
 
-	// Lens corresponds to the JSON schema field "lens".
+	// Named as a finding's lens is.
 	Lens *string `json:"lens,omitempty,omitzero"`
 
 	// The partition of the review's plan the shortfall falls in, such as p2; empty

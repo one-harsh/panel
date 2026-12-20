@@ -1,0 +1,79 @@
+package main
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/adapters/terminal/internal/adapter"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+const (
+	head      = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	mergeBase = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+var whole = []string{
+	"--repository", "shop", "--head", head, "--merge-base", mergeBase, "--target", "main",
+	"--description", "d", "--out", "o",
+}
+
+func TestParse_TheChangeIsHandedOverWhole(t *testing.T) {
+	given, err := parse(append(whole, "--terminal", "--width", "72", "--report", "r"), io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, adapter.Given{
+		Change:      surfacev1.Change{Repository: "shop", Head: head, MergeBase: mergeBase, Target: "main"},
+		Description: "d", Out: "o", Terminal: true, Width: 72, Report: "r",
+	}, given)
+}
+
+func TestParse_PlainAndWrappedAtAHundredColumnsUnlessToldOtherwise(t *testing.T) {
+	given, err := parse(whole, io.Discard)
+
+	require.NoError(t, err)
+	assert.False(t, given.Terminal)
+	assert.Equal(t, 100, given.Width)
+	assert.Empty(t, given.Report)
+}
+
+func TestParse_RefusesAChangeHandedOverInPart(t *testing.T) {
+	for i := 0; i < len(whole); i += 2 {
+		partial := append(append([]string{}, whole[:i]...), whole[i+2:]...)
+		_, err := parse(partial, io.Discard)
+		assert.ErrorContains(t, err, whole[i]+" is required")
+	}
+}
+
+func TestParse_RefusesWhatItCannotUse(t *testing.T) {
+	_, err := parse(append(whole, "extra"), io.Discard)
+	assert.ErrorContains(t, err, `unexpected argument "extra"`)
+
+	_, err = parse(append(whole, "--width", "0"), io.Discard)
+	assert.ErrorContains(t, err, "at least one column")
+
+	_, err = parse(append(whole, "--unknown"), io.Discard)
+	assert.Error(t, err)
+
+	for _, revision := range []string{"--head", "--merge-base"} {
+		for _, malformed := range []string{"HEAD", "abc1234", strings.Repeat("A", 40)} {
+			_, err = parse(append(whole, revision, malformed), io.Discard)
+			assert.ErrorContains(t, err, "full commit id", "%s %s", revision, malformed)
+		}
+	}
+}
+
+func TestRun_HelpIsMisuseWithNoErrorLine(t *testing.T) {
+	var errOut strings.Builder
+
+	exit := run(context.Background(), []string{"--help"}, strings.NewReader(""), io.Discard, &errOut)
+
+	assert.Equal(t, exitMisuse, exit)
+	assert.Contains(t, errOut.String(), "Usage")
+	assert.NotContains(t, errOut.String(), "panel-terminal: ")
+}

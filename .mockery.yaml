@@ -8,6 +8,9 @@ issue-845-fix: true
 disable-version-string: true
 
 packages:
+  github.com/one-harsh/panel/adapters/terminal/internal/adapter:
+    interfaces:
+      Layout:
   github.com/one-harsh/panel/internal/inference:
     interfaces:
       Provider:

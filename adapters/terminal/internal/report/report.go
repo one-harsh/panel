@@ -11,16 +11,18 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
+type Layout struct{}
+
 // Collapsed for a file a workflow posts to a code host, where a Markdown
 // reader can fold the details away; not collapsed for a terminal, where
 // nothing folds.
-func Markdown(publication surfacev1.Publication, collapsed bool) string {
+func (Layout) Markdown(publication surfacev1.Publication, collapsed bool) string {
 	return document(compose(publication), valueOf(publication.Trailer), collapsed)
 }
 
 // Styled only when the report goes to a terminal: redirected to a file or a
 // CI log, it is plain text with no escape codes in it.
-func Terminal(publication surfacev1.Publication, styled bool, width int) (string, error) {
+func (l Layout) Terminal(publication surfacev1.Publication, styled bool, width int) (string, error) {
 	style := glamour.WithStandardStyle(styles.NoTTYStyle)
 	if styled {
 		// Glamour's own choice turns plain whenever standard output is not a
@@ -38,7 +40,7 @@ func Terminal(publication surfacev1.Publication, styled bool, width int) (string
 	// A terminal renderer decodes numeric references, even in code, so one
 	// would otherwise hand the terminal a control character. Elsewhere a
 	// proposal's code is shown as written.
-	rendered, err := renderer.Render(strings.ReplaceAll(Markdown(publication, false), "&#", "&amp;#"))
+	rendered, err := renderer.Render(strings.ReplaceAll(l.Markdown(publication, false), "&#", "&amp;#"))
 	if err != nil {
 		return "", fmt.Errorf("report: %w", err)
 	}

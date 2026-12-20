@@ -379,7 +379,7 @@ func TestCompose_TheOperatorsTrailerIsNotTheReviewsOwn(t *testing.T) {
 	p.Trailer = ptr("powered by GLM 5.3")
 
 	assert.NotContains(t, compose(p).summary, "powered by")
-	assert.True(t, strings.HasSuffix(Markdown(p, true), "<sub>powered by GLM 5.3</sub>\n"))
+	assert.True(t, strings.HasSuffix(Layout{}.Markdown(p, true), "<sub>powered by GLM 5.3</sub>\n"))
 }
 
 func TestDuration(t *testing.T) {
