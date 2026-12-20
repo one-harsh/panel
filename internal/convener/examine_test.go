@@ -126,12 +126,14 @@ func TestExamine_EachLensStopsExaminingAtTheReviewsTime(t *testing.T) {
 	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000+synthesizerTokens)
 
 	r := afterPlan(partitionPlan(), fixed.Add(time.Hour))
+	r.until.planned = fixed.Add(20 * time.Minute)
 	err := c.examine(t.Context(), r)
 
 	require.NoError(t, err)
 	require.Len(t, given(), 3)
 	for _, a := range given() {
 		assert.Equal(t, fixed.Add(time.Hour), a.Budget.Until)
+		assert.True(t, a.Budget.Awaited.IsZero(), "only the Scout is waited on")
 	}
 }
 

@@ -14,6 +14,9 @@ type allowance struct {
 	started   time.Time
 	charged   int
 	announced int
+	// The point where others start waiting is told once, apart from the
+	// bands, so a token notice sent before it never swallows it.
+	toldAwaited bool
 }
 
 func newAllowance(budget Budget, started time.Time) *allowance {
@@ -50,8 +53,10 @@ func (a *allowance) left() int {
 // scarcer passes another halving of what was left: past a half,
 // three quarters and seven eighths. That is a few times per persona, more
 // often near the end. Its time runs from its own start to the review's
-// deadline, so a lens started late is told sooner. Empty when no notice is
-// due.
+// deadline, so a lens started late is told sooner. A persona others wait on
+// counts its time from the point they start waiting, is told once when it
+// reaches that point, and then at each halving of what is left after it.
+// Empty when no notice is due.
 func (a *allowance) notice(now time.Time, declares string) string {
 	tokensLeft := a.budget.Tokens - a.charged
 	timed := !a.budget.Until.IsZero()
@@ -70,10 +75,14 @@ func (a *allowance) notice(now time.Time, declares string) string {
 		}
 		band++
 	}
-	if band <= a.announced {
+	crossed := awaited && !a.toldAwaited && !now.Before(a.budget.Awaited)
+	if band <= a.announced && !crossed {
 		return ""
 	}
-	a.announced = band
+	a.announced = max(a.announced, band)
+	if crossed {
+		a.toldAwaited = true
+	}
 	if awaited {
 		return a.awaitedNotice(now, tokensLeft, declares)
 	}

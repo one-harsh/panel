@@ -458,6 +458,39 @@ func TestRun_APersonaWaitedOnIsToldFromWhenOthersWaitThatTheMinutesAreTheirs(t *
 	}
 }
 
+// A token notice sent before others wait never swallows the notice that
+// they now are: the point they start waiting is told apart from the bands.
+func TestRun_APersonaWaitedOnIsToldOthersWaitAfterATokenNotice(t *testing.T) {
+	f := newFixture(t)
+	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := start
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(func(context.Context, string, json.RawMessage) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(2 * time.Minute)
+		return "read", nil
+	})
+	f.finishes()
+	a := assignment()
+	a.Budget = Budget{Tokens: 1_000, Until: start.Add(20 * time.Minute), Awaited: start.Add(4 * time.Minute)}
+	f.replies(reply(600, call("c1", "read_file", `{}`)), reply(1, call("c2", "read_file", `{}`)), reply(1, call("c3", "finish", `{}`)))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	runner.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}
+
+	_, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	before := strings.Join(texts(lastUser(t, f.requests[1])), "")
+	after := strings.Join(texts(lastUser(t, f.requests[2])), "")
+	assert.Contains(t, before, "of your share of the time remain", "minute 2: over half its tokens spent, before others wait")
+	assert.Contains(t, after, "your share of the time is spent", "minute 4: others now wait, though no new token band was passed")
+}
+
 func TestRun_APersonaWaitedOnIsToldItsShareOfTheTimeBeforeOthersWait(t *testing.T) {
 	f := newFixture(t)
 	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)

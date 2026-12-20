@@ -200,6 +200,11 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 			examining: end.Add(-synthesizerTime - closingTime), synthesis: end.Add(-closingTime),
 			planned: r.started.Add(limit * scoutTimePercent / 100),
 		}
+		// A share ending at or after the Scout's own deadline would tell it
+		// of minutes it does not have, so it has none.
+		if !r.until.planned.Before(r.until.examining) {
+			r.until.planned = time.Time{}
+		}
 	}
 
 	var err error
