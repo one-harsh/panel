@@ -6,7 +6,7 @@ How Panel speaks to a surface adapter: the program that is the only part of Pane
 
 ## Transport
 
-Panel starts the adapter as a program of its own, once per review, and speaks [JSON-RPC 2.0](https://www.jsonrpc.org/specification) to it: one JSON object per line on the adapter's standard input, one per line on its standard output. Panel sends requests and the adapter answers each; the adapter never sends a request of its own. Whatever the adapter writes to standard error is its log, which Panel passes on to its own as untrusted text: bounded in size, with the value of every variable Panel passed through `environment` masked wherever it appears.
+Panel starts the adapter as a program of its own, once per review, and speaks [JSON-RPC 2.0](https://www.jsonrpc.org/specification) to it: one JSON object per line on the adapter's standard input, one per line on its standard output. Panel sends requests and the adapter answers each; the adapter never sends a request of its own. Whatever the adapter writes to standard error is its log, which Panel passes on to its own as untrusted text: bounded in size, with the value of every variable Panel passed through `environment` masked wherever it appears. Panel's own terminal adapter is the exception: it is given no credential and only the variables a terminal program reads, so what it writes to standard error reaches Panel's as it was written.
 
 Panel times out every call. An adapter that exits, answers what was not asked, or does not answer in time has failed at what it was asked, and the review fails or falls short as that request's failure says below. Panel closes the adapter's standard input when the review is done; the adapter then exits.
 

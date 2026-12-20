@@ -24,7 +24,6 @@ type sourceConfig struct {
 	wiring   Wiring
 	git      *repository.Git
 	top      string
-	display  display
 	logger   *logging.Logger
 	stdout   io.Writer
 	stderr   io.Writer
@@ -37,7 +36,7 @@ func newSource(ctx context.Context, c sourceConfig) (Source, error) {
 			launcher: c.wiring.Terminal,
 			reader:   c.git,
 			options:  c.options,
-			display:  c.display,
+			display:  displayFor(c.stdout),
 			trailer:  c.operator.Trailer,
 			logger:   c.logger,
 			out:      c.stdout,

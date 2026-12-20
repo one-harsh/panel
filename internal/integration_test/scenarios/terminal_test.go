@@ -47,7 +47,11 @@ func wiredToTerminal(provider inference.Provider, program string) cli.Wire {
 func privateTemp(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
+	// The temporary directory is TMPDIR's on unix and TMP's or TEMP's on
+	// Windows, so the removal is checked on both.
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, dir)
+	}
 	return dir
 }
 

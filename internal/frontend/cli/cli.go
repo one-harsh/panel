@@ -135,7 +135,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if o.surface != "" {
 		ctx = logging.Bind(ctx, logging.Surface(string(o.surface)))
 	}
-	source, err := newSource(ctx, sourceConfig{options: o, operator: operator, wiring: wiring, git: git, top: top, display: displayFor(stdout), logger: logger, stdout: stdout, stderr: stderr})
+	source, err := newSource(ctx, sourceConfig{options: o, operator: operator, wiring: wiring, git: git, top: top, logger: logger, stdout: stdout, stderr: stderr})
 	if err != nil {
 		return report(err)
 	}
