@@ -115,6 +115,10 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if err := o.validate(operator); err != nil {
 		return report(misuse{err})
 	}
+	previous, err := readPrevious(o.previous)
+	if err != nil {
+		return report(err)
+	}
 	wiring := build(operator, stderr, logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -144,6 +148,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if err != nil {
 		return report(err)
 	}
+	request.Previous = previous
 
 	transcript, transcriptPath, err := openTranscript(operator, request.Change.Standing.Head, time.Now())
 	if err != nil {
@@ -169,6 +174,9 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		Logger:               logger,
 	})
 	artifact, err := reviewer.Review(ctx, request)
+	if errors.Is(err, convener.ErrPrevious) {
+		return report(misuse{err})
+	}
 	if err != nil {
 		return report(err)
 	}

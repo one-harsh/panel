@@ -117,8 +117,8 @@ func TestIntact_AcceptsFindingsKeptOrMergedWhole(t *testing.T) {
 	mergedWhole.Severity = review.SeverityBlocking
 	mergedWhole.MergedFrom = []review.Origin{origin(advisory), origin(blocking)}
 
-	assert.NoError(t, intact([]review.Finding{advisory, blocking}, []review.Finding{advisory, blocking}))
-	assert.NoError(t, intact([]review.Finding{advisory, blocking}, []review.Finding{mergedWhole}))
+	assert.NoError(t, intact(nil, []review.Finding{advisory, blocking}, []review.Finding{advisory, blocking}))
+	assert.NoError(t, intact(nil, []review.Finding{advisory, blocking}, []review.Finding{mergedWhole}))
 }
 
 func TestIntact_RefusesAFindingDroppedSoftenedOrAltered(t *testing.T) {
@@ -150,7 +150,7 @@ func TestIntact_RefusesAFindingDroppedSoftenedOrAltered(t *testing.T) {
 			"p1-correctness-1 is not one of its own members"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.ErrorContains(t, intact(recorded, tc.reviewed), tc.want)
+			assert.ErrorContains(t, intact(nil, recorded, tc.reviewed), tc.want)
 		})
 	}
 }

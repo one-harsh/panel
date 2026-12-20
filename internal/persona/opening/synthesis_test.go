@@ -107,3 +107,34 @@ func TestPrepareSynthesis_RefusesWhenThereIsNothingToSynthesize(t *testing.T) {
 
 	assert.ErrorIs(t, err, errNothingToSynthesize)
 }
+
+// Earlier findings still open stand in the review, so they alone are enough
+// to summarize.
+func TestPrepareSynthesis_EarlierFindingsAloneAreSynthesized(t *testing.T) {
+	s := synthesis()
+	s.Earlier, s.Findings = s.Findings, nil
+
+	_, err := PrepareSynthesis(s)
+
+	assert.NoError(t, err)
+}
+
+// The Synthesizer is given the earlier open findings, each marked as earlier,
+// ahead of this review's own.
+func TestPrepareSynthesis_GivesTheEarlierOpenFindingsAheadOfTheNewOnes(t *testing.T) {
+	s := synthesis()
+	s.Earlier = []review.Finding{{
+		ID: "0a1b2c3-p1-correctness-4", Lens: review.LensCorrectness, Severity: review.SeverityBlocking,
+		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 5, EndLine: 6},
+		Substance: review.Substance{Problem: "A negative quantity is priced.", Impact: "Totals go negative.", Remedy: "Reject it."},
+	}}
+
+	prepared, err := PrepareSynthesis(s)
+	require.NoError(t, err)
+
+	text := prepared.Opening()[0].Text
+	earlier := strings.Index(text, `<material kind="earlier_finding">`+"\n0a1b2c3-p1-correctness-4 (correctness, blocking)\nAt: app/orders.py, lines 5–6\n")
+	first := strings.Index(text, `<material kind="finding">`+"\np1-correctness-1")
+	assert.Greater(t, earlier, strings.Index(text, `<material kind="plan">`))
+	assert.Greater(t, first, earlier)
+}

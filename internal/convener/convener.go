@@ -74,6 +74,7 @@ type Gate interface {
 type Request struct {
 	Change       review.Change
 	BaseRevision review.Revision
+	Previous     *review.Artifact
 }
 
 type Convener struct {
@@ -128,6 +129,11 @@ type reviewing struct {
 	planned  declare.Planned
 	pool     *pool
 
+	carried []review.Finding
+	// Ids stay unique across the reviews of a change, so no new id meets one
+	// of these.
+	taken []review.FindingID
+
 	findings   []review.Finding
 	retracted  []review.Retracted
 	summary    string
@@ -145,7 +151,8 @@ func (r *reviewing) charged() int {
 
 // Review returns an error only when nothing was reviewed: the request has no
 // base revision, its token cap or time limit leaves nothing for the review, the
-// repository's rules or the change could not be read, the change is too large
+// previous review it hands in cannot be carried, the repository's rules or the
+// change could not be read, the change is too large
 // to read whole or was never planned, or the review was cancelled. Anything
 // that falls short after the plan is recorded in the artifact instead.
 func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact, error) {
@@ -185,6 +192,10 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	}
 
 	var err error
+	if r.carried, err = c.carry(ctx, request); err != nil {
+		return nil, err
+	}
+	r.taken = takenIDs(r.carried)
 	if r.applied, err = c.rules(ctx, request.BaseRevision); err != nil {
 		return nil, err
 	}

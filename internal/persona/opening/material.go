@@ -9,20 +9,21 @@ import (
 type kind string
 
 const (
-	kindNotes         kind = "project_notes"
-	kindNotesNotShown kind = "project_notes_not_shown"
-	kindListing       kind = "root_listing"
-	kindReadme        kind = "readme"
-	kindExcluded      kind = "excluded"
-	kindMarked        kind = "marked_as_generated"
-	kindDescription   kind = "description"
-	kindIssue         kind = "issue"
-	kindPlan          kind = "plan"
-	kindDiff          kind = "diff"
-	kindOrientation   kind = "orientation"
-	kindNotShown      kind = "orientation_not_shown"
-	kindAssessment    kind = "assessment"
-	kindFinding       kind = "finding"
+	kindNotes          kind = "project_notes"
+	kindNotesNotShown  kind = "project_notes_not_shown"
+	kindListing        kind = "root_listing"
+	kindReadme         kind = "readme"
+	kindExcluded       kind = "excluded"
+	kindMarked         kind = "marked_as_generated"
+	kindDescription    kind = "description"
+	kindIssue          kind = "issue"
+	kindPlan           kind = "plan"
+	kindDiff           kind = "diff"
+	kindOrientation    kind = "orientation"
+	kindNotShown       kind = "orientation_not_shown"
+	kindAssessment     kind = "assessment"
+	kindFinding        kind = "finding"
+	kindEarlierFinding kind = "earlier_finding"
 )
 
 const (

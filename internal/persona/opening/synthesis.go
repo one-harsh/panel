@@ -16,6 +16,9 @@ type Synthesis struct {
 	Change   review.Change
 	Plan     review.Plan
 	Findings []review.Finding
+	// Still open from earlier reviews, so a new finding of the same issue
+	// joins one rather than standing beside it.
+	Earlier []review.Finding
 }
 
 type Synthesized struct {
@@ -27,7 +30,7 @@ type Synthesized struct {
 // would draw the summary past what the findings say. Issues are left out too,
 // since a finding resting on one quotes it.
 func PrepareSynthesis(s Synthesis) (Synthesized, error) {
-	if len(s.Findings) == 0 {
+	if len(s.Findings) == 0 && len(s.Earlier) == 0 {
 		return Synthesized{}, errNothingToSynthesize
 	}
 	var parts []string
@@ -37,6 +40,9 @@ func PrepareSynthesis(s Synthesis) (Synthesized, error) {
 		parts = append(parts, wrap(kindDescription, s.Change.Description))
 	}
 	parts = append(parts, wrap(kindPlan, describePlan(s.Plan)))
+	for _, finding := range s.Earlier {
+		parts = append(parts, wrap(kindEarlierFinding, describeFinding(finding)))
+	}
 	for _, finding := range s.Findings {
 		parts = append(parts, wrap(kindFinding, describeFinding(finding)))
 	}

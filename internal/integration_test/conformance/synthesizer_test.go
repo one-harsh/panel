@@ -88,7 +88,7 @@ func TestConformance_TheSynthesizerMergesOnlyTheSameIssue(t *testing.T) {
 	t.Logf("transcript: %s", transcriptPath)
 
 	// The budget the Convener grants for four findings, under the operator's ceiling.
-	synthesizer := kit.NewSynthesizer(findings, logging.Nop())
+	synthesizer := kit.NewSynthesizer(nil, findings, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:       "synthesizer",
 		Model:         model.Name,

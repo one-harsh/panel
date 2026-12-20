@@ -43,6 +43,8 @@ const (
 	KeyBytes            = "bytes"
 	KeyVariable         = "variable"
 	KeyOutputLimit      = "output_limit"
+	KeyPreviousHead     = "previous_head"
+	KeyCarried          = "carried"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -167,6 +169,14 @@ func Error(err error) Field {
 
 func Claim(id string) Field {
 	return contextlogging.StringField(KeyClaim, id)
+}
+
+func PreviousHead(revision review.Revision) Field {
+	return contextlogging.StringField(KeyPreviousHead, string(revision))
+}
+
+func Carried(count int) Field {
+	return contextlogging.IntField(KeyCarried, count)
 }
 
 func Reason(text string) Field {

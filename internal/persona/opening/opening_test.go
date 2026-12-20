@@ -306,3 +306,55 @@ func TestAssignment_OnlyALensThePartitionIsAssignedAndPanelKnows(t *testing.T) {
 		assert.Error(t, err, lens)
 	}
 }
+
+// Earlier findings close the partition's material, by id, so every lens of
+// the partition shares them and what the review shares is unchanged; each
+// comes with its status and never with the evidence or reasoning that raised
+// it.
+func TestPrepare_EarlierFindingsCloseThePartitionsMaterialInOrderOfID(t *testing.T) {
+	r, p := inputs()
+	without := prepare(t, r, p).Opening()
+	p.Earlier = []review.Finding{
+		{
+			ID: "3f9a2c1-p1-security-1", Lens: review.LensSecurity, Severity: review.SeverityAdvisory,
+			Anchor:    review.Anchor{Kind: review.AnchorChange},
+			Substance: review.Substance{Problem: "A buyer sets the price.", Impact: "Orders are free.", Remedy: "Price on the server."},
+			Closure:   &review.Closure{Cause: review.ClosureAccepted, By: "author", At: "3f9a2c1e5b"},
+		},
+		{
+			ID: "0a1b2c3-p1-correctness-2", Lens: review.LensCorrectness, Severity: review.SeverityBlocking,
+			Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "pricing/pricing.go", StartLine: 9, EndLine: 10},
+			Substance: review.Substance{Problem: "Ten items get no discount.", Impact: "Bulk orders cost more.", Remedy: "Use >=.", Proposal: "if n >= 10"},
+			Citations: []review.CodeRef{{Path: "pricing/secret.go", StartLine: 1, EndLine: 2}},
+		},
+	}
+
+	opening := prepare(t, r, p).Opening()
+
+	require.Len(t, opening, 2)
+	assert.Equal(t, without[0], opening[0], "what the review shares is unchanged")
+	assert.True(t, strings.HasPrefix(opening[1].Text, without[1].Text), "the partition's material is unchanged up to the earlier findings")
+	assert.Equal(t, without[1].Text+"\n\n"+
+		`<material kind="earlier_finding">`+"\n0a1b2c3-p1-correctness-2 (correctness, blocking)\nAt: pricing/pricing.go, lines 9–10\nStatus: open\n"+
+		"Problem: Ten items get no discount.\nImpact: Bulk orders cost more.\nRemedy: Use >=.\nProposal: if n >= 10\n</material>\n\n"+
+		`<material kind="earlier_finding">`+"\n3f9a2c1-p1-security-1 (security, advisory)\nAt: the change as a whole\nStatus: closed as accepted at 3f9a2c1e5b\n"+
+		"Problem: A buyer sets the price.\nImpact: Orders are free.\nRemedy: Price on the server.\n</material>", opening[1].Text)
+	assert.NotContains(t, opening[1].Text, "pricing/secret.go")
+	assert.NotContains(t, opening[1].Text, "author")
+}
+
+func TestPrepare_EachClosureAPersonMadeIsSaidAsItsStatus(t *testing.T) {
+	for cause, want := range map[review.ClosureCause]string{
+		review.ClosureWithdrawn:        "Status: closed as withdrawn\n",
+		review.ClosureAccepted:         "Status: closed as accepted\n",
+		review.ClosureResolvedByPerson: "Status: closed as resolved by a person\n",
+	} {
+		r, p := inputs()
+		p.Earlier = []review.Finding{{ID: "f", Lens: review.LensTests, Severity: review.SeverityAdvisory,
+			Anchor: review.Anchor{Kind: review.AnchorFile, Path: "pricing/pricing.go"}, Closure: &review.Closure{Cause: cause}}}
+
+		text := prepare(t, r, p).Opening()[1].Text
+
+		assert.Contains(t, text, "At: pricing/pricing.go\n"+want, cause)
+	}
+}

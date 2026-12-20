@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
@@ -14,14 +15,19 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 )
 
-// With no findings there is nothing to merge or summarize, so the
-// Synthesizer is not run. When it does not finish, or what it returns fails
+// With no finding standing, new or carried, there is nothing to merge or
+// summarize, so the Synthesizer is not run. When it does not finish, or what it returns fails
 // the check, the findings are kept as the Specialists recorded them: only
 // the merging is in doubt, and the review is marked incomplete rather than
 // approved on a merge Panel cannot vouch for.
 func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 	findings := r.findings
-	if len(findings) == 0 {
+	// HLD-Deviation (every open finding is re-checked by its lens): an earlier
+	// open finding is carried open, and the Gate counts it, until a re-check
+	// can close it.
+	earlier := stillOpen(r.carried)
+	r.findings = inOrder(r.carried, slices.Concat(earlier, findings))
+	if len(findings) == 0 && len(earlier) == 0 {
 		return nil
 	}
 	spare := max(0, c.budget.TokenCap-synthesizerTokens-r.charged())
@@ -29,11 +35,11 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		r.shortfalls = append(r.shortfalls, review.Shortfall{Reason: reason})
 	}
 
-	synthesized, err := opening.PrepareSynthesis(opening.Synthesis{Change: r.request.Change, Plan: r.planned.Plan, Findings: findings})
+	synthesized, err := opening.PrepareSynthesis(opening.Synthesis{Change: r.request.Change, Plan: r.planned.Plan, Findings: findings, Earlier: earlier})
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
 	}
-	synthesizer := kit.NewSynthesizer(findings, c.logger)
+	synthesizer := kit.NewSynthesizer(earlier, findings, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("synthesizer"), logging.Model(c.model.Name)), persona.Assignment{
 		Persona:       "synthesizer",
@@ -43,7 +49,7 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		Task:          synthesized.Assignment(),
 		OutputCeiling: c.outputCeiling,
 		Effort:        c.model.Effort,
-		Budget:        persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*len(findings), spare), Until: r.until.synthesis},
+		Budget:        persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*(len(earlier)+len(findings)), spare), Until: r.until.synthesis},
 	}, synthesizer.Box)
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
@@ -56,25 +62,38 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		unmerged("the Synthesizer did not finish, so the findings are not merged: " + result.Shortfall)
 		return nil
 	}
-	if err := intact(findings, reviewed.Findings); err != nil {
+	if err := intact(earlier, findings, reviewed.Findings); err != nil {
 		c.logger.WithContext(ctx).Error("merged findings do not match those recorded", logging.Error(err))
 		unmerged("the merged findings did not match those recorded, so they are not merged")
 		return nil
 	}
-	r.findings, r.summary = reviewed.Findings, reviewed.Summary
+	r.findings, r.summary = inOrder(r.carried, reviewed.Findings), reviewed.Summary
 	return nil
 }
 
 // Checked apart from how merges are built, so a fault there cannot drop or
-// soften a finding unseen: every finding recorded appears exactly once, as
-// itself or as a merge's member with its own severity and wording, and no
-// merge is less severe than a member.
-func intact(recorded, reviewed []review.Finding) error {
+// soften a finding unseen: every finding recorded or carried open appears
+// exactly once, as itself or as a merge's members with their own severity and
+// wording, and no merge is less severe than a member. A finding keeps one
+// identity across the reviews of its change, so a merge holding an earlier
+// finding is led by it, and holds no other.
+func intact(earlier, recorded, reviewed []review.Finding) error {
 	byID := map[review.FindingID]review.Finding{}
-	for _, finding := range recorded {
+	// Each finding as the origins it brings to a merge: itself, or, for an
+	// earlier finding merged before, every member it already holds.
+	owner := map[review.FindingID]review.FindingID{}
+	expected := map[review.FindingID]review.Origin{}
+	isEarlier := map[review.FindingID]bool{}
+	for _, finding := range slices.Concat(earlier, recorded) {
 		byID[finding.ID] = finding
+		for _, origin := range originsOf(finding) {
+			owner[origin.ID], expected[origin.ID] = finding.ID, origin
+		}
 	}
-	seen := map[review.FindingID]bool{}
+	for _, finding := range earlier {
+		isEarlier[finding.ID] = true
+	}
+	seen, seenOrigin := map[review.FindingID]bool{}, map[review.FindingID]bool{}
 	see := func(id review.FindingID) error {
 		if _, known := byID[id]; !known {
 			return fmt.Errorf("%s was never recorded", id)
@@ -86,32 +105,68 @@ func intact(recorded, reviewed []review.Finding) error {
 		return nil
 	}
 	for _, finding := range reviewed {
+		if before, known := byID[finding.ID]; known && reflect.DeepEqual(finding, before) {
+			if err := see(finding.ID); err != nil {
+				return err
+			}
+			continue
+		}
 		if len(finding.MergedFrom) == 0 {
 			if err := see(finding.ID); err != nil {
 				return err
 			}
-			if !reflect.DeepEqual(finding, byID[finding.ID]) {
-				return fmt.Errorf("%s changed without being merged", finding.ID)
-			}
-			continue
+			return fmt.Errorf("%s changed without being merged", finding.ID)
 		}
-		lead := false
+		var members []review.FindingID
+		brought := map[review.FindingID]int{}
 		for _, origin := range finding.MergedFrom {
-			if err := see(origin.ID); err != nil {
-				return err
+			member, known := owner[origin.ID]
+			switch {
+			case !known:
+				return fmt.Errorf("%s was never recorded", origin.ID)
+			case seenOrigin[origin.ID]:
+				return fmt.Errorf("%s appears more than once", origin.ID)
 			}
-			member := byID[origin.ID]
-			if origin.Lens != member.Lens || origin.Severity != member.Severity ||
-				!reflect.DeepEqual(origin.Anchor, member.Anchor) || origin.Substance != member.Substance {
+			seenOrigin[origin.ID] = true
+			if brought[member] == 0 {
+				if err := see(member); err != nil {
+					return err
+				}
+				members = append(members, member)
+			}
+			brought[member]++
+			if !sameOrigin(origin, expected[origin.ID]) {
 				return fmt.Errorf("%s does not carry %s as it was recorded", finding.ID, origin.ID)
 			}
-			if member.Severity == review.SeverityBlocking && finding.Severity != review.SeverityBlocking {
+			if origin.Severity == review.SeverityBlocking && finding.Severity != review.SeverityBlocking {
 				return fmt.Errorf("%s is less severe than its member %s", finding.ID, origin.ID)
 			}
-			lead = lead || origin.ID == finding.ID
 		}
-		if !lead {
+		for _, member := range members {
+			if brought[member] != len(originsOf(byID[member])) {
+				return fmt.Errorf("%s does not carry every member of %s", finding.ID, member)
+			}
+		}
+		if !slices.Contains(members, finding.ID) {
 			return fmt.Errorf("%s is not one of its own members", finding.ID)
+		}
+		// TODO: a repeat of a finding a person closed merges into it and it
+		// stays closed; such a finding then comes in with the earlier ones,
+		// and its merge keeps its closure.
+		var carried []review.FindingID
+		for _, member := range members {
+			if isEarlier[member] {
+				carried = append(carried, member)
+			}
+		}
+		switch {
+		case len(carried) > 1:
+			return fmt.Errorf("%s merges the earlier findings %v", finding.ID, carried)
+		case len(carried) == 1 && carried[0] != finding.ID:
+			return fmt.Errorf("%s is led by a new finding, not by the earlier %s it holds", finding.ID, carried[0])
+		}
+		if !sameIdentity(finding, byID[finding.ID]) {
+			return fmt.Errorf("%s does not keep its lead's identity", finding.ID)
 		}
 	}
 	for id := range byID {
@@ -120,4 +175,21 @@ func intact(recorded, reviewed []review.Finding) error {
 		}
 	}
 	return nil
+}
+
+func originsOf(finding review.Finding) []review.Origin {
+	if len(finding.MergedFrom) > 0 {
+		return finding.MergedFrom
+	}
+	return []review.Origin{{ID: finding.ID, Lens: finding.Lens, Severity: finding.Severity, Anchor: finding.Anchor, Substance: finding.Substance}}
+}
+
+func sameOrigin(a, b review.Origin) bool {
+	return a.ID == b.ID && a.Lens == b.Lens && a.Severity == b.Severity && reflect.DeepEqual(a.Anchor, b.Anchor) && a.Substance == b.Substance
+}
+
+// Severity and evidence grow with a merge; nothing else of the lead changes.
+func sameIdentity(merged, lead review.Finding) bool {
+	return merged.Lens == lead.Lens && reflect.DeepEqual(merged.Anchor, lead.Anchor) && merged.Substance == lead.Substance &&
+		merged.RecursOf == lead.RecursOf && reflect.DeepEqual(merged.Closure, lead.Closure)
 }

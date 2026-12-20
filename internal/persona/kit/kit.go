@@ -55,8 +55,8 @@ type Synthesizer struct {
 
 // The Synthesizer reads no code: it works from the findings alone, so it can
 // only compose what the Specialists found, never add to it.
-func NewSynthesizer(findings []review.Finding, logger *logging.Logger) Synthesizer {
-	synthesis := declare.NewSynthesis(findings, logger)
+func NewSynthesizer(earlier, findings []review.Finding, logger *logging.Logger) Synthesizer {
+	synthesis := declare.NewSynthesis(earlier, findings, logger)
 	return Synthesizer{
 		Box:       tools.NewBox([]tools.Tool{synthesis.SubmitReview()}, synthesis.Finished),
 		Synthesis: synthesis,
@@ -65,12 +65,12 @@ func NewSynthesizer(findings []review.Finding, logger *logging.Logger) Synthesiz
 
 // Every lens on a partition shares one opening, and tool definitions are sent
 // ahead of it, so every lens is given the same list, in the same order.
-func NewSpecialist(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, partition review.PartitionID, logger *logging.Logger) Specialist {
+func NewSpecialist(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, partition review.PartitionID, taken []review.FindingID, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
 	trees := tools.Trees{Standing: change.Standing, Base: base}
 	tree := files.New(reader, trees, reads)
 	past := history.New(reader, trees, reads)
-	declarations := declare.New(reads, change, logger)
+	declarations := declare.New(reads, change, taken, logger)
 	return Specialist{
 		Box: tools.NewBox([]tools.Tool{
 			tree.ReadFile(),

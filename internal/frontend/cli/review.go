@@ -44,6 +44,23 @@ func record(ctx context.Context, artifact review.Artifact, publisher Publisher, 
 	return publisher.Publish(ctx, artifact)
 }
 
+// What Panel cannot read is never taken as absent, so a previous review that
+// cannot be read stops the command before anything is reviewed.
+func readPrevious(file string) (*review.Artifact, error) {
+	if file == "" {
+		return nil, nil
+	}
+	content, err := os.ReadFile(file)
+	if err != nil {
+		return nil, misuse{fmt.Errorf("the previous review: %w", err)}
+	}
+	var previous review.Artifact
+	if err := json.Unmarshal(content, &previous); err != nil {
+		return nil, misuse{fmt.Errorf("the previous review, %s, is not an artifact: %w", file, err)}
+	}
+	return &previous, nil
+}
+
 func short(revision review.Revision) string {
 	if len(revision) > 12 {
 		return string(revision[:12])

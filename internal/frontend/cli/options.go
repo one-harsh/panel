@@ -16,6 +16,7 @@ type options struct {
 	staged      bool
 	description string
 	artifact    string
+	previous    string
 	report      string
 	surface     settings.SurfaceName
 	repository  string
@@ -39,6 +40,7 @@ func parseReview(args []string, stderr io.Writer) (options, error) {
 	flags.BoolVar(&o.staged, "staged", false, "review what is staged too, as if it were committed")
 	flags.StringVar(&o.description, "description", "", "a file describing the change; the branch's commit messages otherwise")
 	flags.StringVar(&o.artifact, "artifact", "", "a file to write the review's artifact to, as JSON")
+	flags.StringVar(&o.previous, "previous", "", "the artifact --artifact wrote for the change's previous review, whose findings this review carries")
 	flags.StringVar(&o.report, "report", "", "a file to write the review to, as Markdown")
 	flags.Func("surface", "the surface adapter, named in the operator's settings, to read the change from and publish to", func(name string) error {
 		if name == "" {
@@ -94,6 +96,9 @@ func (o options) validate(operator settings.Settings) error {
 	}
 	if o.given["report"] {
 		return errors.New("--report writes the review the terminal shows; with --surface, the review is published to the surface")
+	}
+	if o.given["previous"] {
+		return errors.New("--previous hands in the previous review of a local change; with --surface, the surface keeps the change's reviews")
 	}
 	switch {
 	case len(o.heads) > 0:

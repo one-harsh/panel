@@ -11,6 +11,7 @@ The change's description, the plan's outline (its intent, which lenses examined 
 - Merge findings only when they are the same issue: one problem that one fix removes, reported by more than one lens or more than once. Findings about the same code that need different fixes are different issues.
 - Findings in different files stay apart, even when each makes the same mistake; so do a finding about one file and one about the change as a whole.
 - Name the findings in each merge, and the one whose wording states the issue best as its lead. Panel keeps every finding's own wording and the highest severity among them, so choose the lead for clarity, not for severity.
+- An earlier finding is still open from an earlier review of the change. Merge a new finding that is the same issue into it, as the lead; never merge two earlier findings.
 - When unsure whether two findings are the same issue, leave them apart: reading one thing twice costs a person less than missing one.
 
 ## The summary

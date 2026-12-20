@@ -23,7 +23,7 @@ func newToolset() *Toolset {
 		Standing:    review.Standing{Head: "3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a", MergeBase: "41ab", Target: "main"},
 		Description: "Orders of ten or more items get\n10 percent off.",
 		Issues:      []review.Issue{{Reference: "#42", Title: "Bulk discount", Body: "Big orders should cost less."}},
-	}, logging.Nop())
+	}, nil, logging.Nop())
 }
 
 func run(t *testing.T, tool tools.Tool, input string) (string, error) {
@@ -586,4 +586,37 @@ func TestFinish_EndsWhatThePersonaMayDeclare(t *testing.T) {
 	_, err = run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
 	assert.ErrorIs(t, err, errFinished)
 	assert.Empty(t, s.Declared(t.Context()).Findings)
+}
+
+// Ids stay unique across a change's reviews: a head sharing its first seven
+// characters with an earlier one takes more of itself where an id would meet
+// a carried one, for findings and refused claims alike.
+func TestRecordFinding_AnIDMeetingACarriedOneTakesMoreOfTheHead(t *testing.T) {
+	reads := tools.NewReads()
+	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
+	s := New(reads, review.Change{Standing: review.Standing{Head: "3f9a2c1bb0", MergeBase: "41ab", Target: "main"}},
+		[]review.FindingID{"3f9a2c1-p1-correctness-1", "3f9a2c1b-p1-correctness-1", "3f9a2c1-p1-correctness-refused-1"}, logging.Nop())
+	record := s.RecordFinding(review.LensCorrectness, "p1")
+
+	first, err := run(t, record, finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
+	require.NoError(t, err)
+	second, err := run(t, record, finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
+	require.NoError(t, err)
+	_, refused := run(t, record, finding(`[{"path":"b.go","start_line":1,"end_line":2}]`))
+
+	assert.Equal(t, "Recorded as 3f9a2c1bb-p1-correctness-1.", first, "the seventh and eighth characters both meet a carried id")
+	assert.Equal(t, "Recorded as 3f9a2c1-p1-correctness-2.", second, "an id no carried one meets stays short")
+	assert.ErrorContains(t, refused, "kept as the refused claim 3f9a2c1b-p1-correctness-refused-1")
+}
+
+func TestRecordFinding_AHeadReviewedMoreTimesThanItHasCharactersStillMintsANewID(t *testing.T) {
+	reads := tools.NewReads()
+	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
+	s := New(reads, review.Change{Standing: review.Standing{Head: "3f9", MergeBase: "41ab", Target: "main"}},
+		[]review.FindingID{"3f9-p1-correctness-1", "3f9-p1-correctness-1-2"}, logging.Nop())
+
+	recorded, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
+
+	require.NoError(t, err)
+	assert.Equal(t, "Recorded as 3f9-p1-correctness-1-3.", recorded)
 }
