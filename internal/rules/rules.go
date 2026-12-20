@@ -119,8 +119,8 @@ func Parse(data []byte) (Repository, error) {
 			if more := len(typed.Errors) - shownProblems; more > 0 {
 				problems = append(problems, fmt.Sprintf("and %d more", more))
 			}
-			// A rule cannot spend a review's tokens through what it says
-			// about itself either: the Scout reads the risk it lands in.
+			// A file cannot make a review's risks say more about it than any
+			// other reason it gives.
 			return Repository{}, errors.New(capped(strings.Join(problems, "; ")))
 		}
 		return Repository{}, err
@@ -473,7 +473,14 @@ func inFilesTerms(problem string) string {
 	rest := strings.TrimPrefix(problem, line[0])
 	if field, ok := strings.CutPrefix(rest, "field "); ok {
 		if at := strings.LastIndex(field, " not found in type "); at >= 0 {
-			return fmt.Sprintf("%s: field %s not found", line[1], shortened(field[:at]))
+			return fmt.Sprintf("%s: field %s not found", line[1], Quote(shortened(field[:at])))
+		}
+	}
+	if key, ok := strings.CutPrefix(rest, "mapping key "); ok {
+		if at := strings.LastIndex(key, " already defined at "); at >= 0 {
+			if first := located.FindStringSubmatch(key[at+len(" already defined at "):] + ": "); first != nil {
+				return fmt.Sprintf("%s: %s is written twice, first at %s", line[1], Quote(shortened(strings.Trim(key[:at], `"`))), first[1])
+			}
 		}
 	}
 	if value, ok := strings.CutPrefix(rest, "cannot unmarshal !!"); ok {
@@ -484,7 +491,7 @@ func inFilesTerms(problem string) string {
 				found = "a value"
 			}
 			if written != "" {
-				found += " " + shortened(written)
+				found += " " + Quote(shortened(strings.Trim(written, "`")))
 			}
 			return fmt.Sprintf("%s: found %s, which this field does not take", line[1], found)
 		}

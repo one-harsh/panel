@@ -500,6 +500,10 @@ type ReadChangeResult struct {
 type Revision string
 
 type Risk struct {
+	// The rules block the change on this risk, whatever its findings. Absent means
+	// they do not.
+	Blocks *bool `json:"blocks,omitempty,omitzero"`
+
 	// Category corresponds to the JSON schema field "category".
 	Category *string `json:"category,omitempty,omitzero"`
 

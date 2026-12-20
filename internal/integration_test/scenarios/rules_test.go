@@ -112,7 +112,7 @@ func TestCommand_RulesThatCannotBeReadReviewNothing(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), ".panel.yaml at the base revision")
-	assert.Contains(t, stderr.String(), "field lens not found")
+	assert.Contains(t, stderr.String(), `field "lens" not found`)
 }
 
 // A change cannot rewrite the rules it is reviewed under, so one that leaves
@@ -140,12 +140,12 @@ func TestCommand_AChangeThatLeavesTheRulesUnreadableIsReviewedUnderTheTargetsAnd
 		{Source: review.RiskFromRules, Category: "repository_rules_changed",
 			Reason: "the change edits .panel.yaml, which hold this repository's rules; it was reviewed under the rules it replaces, and a person approves it"},
 		{Source: review.RiskFromRules, Category: review.RulesUnreadable,
-			Reason: ".panel.yaml does not parse at the change's head: line 2: field lens not found; merged, it would fail every later review of this repository"},
+			Reason: ".panel.yaml does not parse at the change's head: line 2: field \"lens\" not found; merged, it would fail every later review of this repository"},
 	}, artifact.Risks)
 	assert.True(t, slices.ContainsFunc(artifact.Plan.Excluded, func(e review.Exclusion) bool { return e.Hunk.Path == "gen/x_pb2.py" }),
 		"the target's rules govern the review")
 	assert.Equal(t, review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeNeedsPerson}}, artifact.Verdict,
 		"no blocking finding: the rules block it")
 	assert.Empty(t, artifact.Findings, "the model found nothing")
-	assert.Contains(t, publication.Summary, "**Blocked by Panel's rules:** "+`\.panel\.yaml does not parse at the change's head: line 2: field lens not found`)
+	assert.Contains(t, publication.Summary, "**Blocked by Panel's rules:** "+`\.panel\.yaml does not parse at the change's head: line 2: field "lens" not found`)
 }

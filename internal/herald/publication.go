@@ -1,6 +1,7 @@
 package herald
 
 import (
+	"github.com/one-harsh/panel/internal/gate"
 	"github.com/one-harsh/panel/internal/review"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
@@ -68,7 +69,7 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 		publication.Verdict.Holds = append(publication.Verdict.Holds, surfacev1.Outcome(holds))
 	}
 	for _, risk := range artifact.Risks {
-		publication.Risks = append(publication.Risks, surfacev1.Risk{Source: surfacev1.RiskSource(risk.Source), Category: optional(risk.Category), Reason: risk.Reason})
+		publication.Risks = append(publication.Risks, surfacev1.Risk{Source: surfacev1.RiskSource(risk.Source), Category: optional(risk.Category), Reason: risk.Reason, Blocks: optional(gate.Blocks(risk))})
 	}
 	for _, shortfall := range artifact.Coverage.Shortfalls {
 		publication.Shortfalls = append(publication.Shortfalls, surfacev1.Shortfall{

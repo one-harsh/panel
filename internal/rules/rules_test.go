@@ -52,14 +52,19 @@ risk:
 // The error reaches a review's risks, read by whoever wrote the file.
 func TestParse_SaysWhatIsWrongInTheFilesTermsNeverTheParsersTypes(t *testing.T) {
 	for name, tc := range map[string]struct{ in, want string }{
-		"unknown fields":          {"version: 1\nnever_skips: []\nlense: x\n", "line 2: field never_skips not found; line 3: field lense not found"},
-		"text for a list":         {"version: 1\nnever_skip: x\n", "line 2: found text `x`, which this field does not take"},
-		"a mapping for a list":    {"version: 1\nexclude: {a: 1}\n", "line 2: found a mapping, which this field does not take"},
-		"a mapping for a lens":    {"version: 1\nlenses: {off: [{a: b}]}\n", "line 2: found a mapping, which this field does not take"},
-		"the parser's words":      {"version: 1\nnever_skip: a in type b into c\n", "line 2: found text `a in ty...`, which this field does not take"},
-		"a field named like them": {"version: 1\n\"x not found in type y\": 1\n", "line 2: field x not found in type y not found"},
-		"a backtick in the value": {"version: 1\nnever_skip: \"a`b\"\n", "line 2: found text `a`b`, which this field does not take"},
-		"more than it says":       {"version: 1\na: 1\nb: 1\nc: 1\nd: 1\ne: 1\n", "line 2: field a not found; line 3: field b not found; line 4: field c not found; and 2 more"},
+		"unknown fields":            {"version: 1\nnever_skips: []\nlense: x\n", `line 2: field "never_skips" not found; line 3: field "lense" not found`},
+		"text for a list":           {"version: 1\nnever_skip: x\n", `line 2: found text "x", which this field does not take`},
+		"a mapping for a list":      {"version: 1\nexclude: {a: 1}\n", "line 2: found a mapping, which this field does not take"},
+		"a mapping for a lens":      {"version: 1\nlenses: {off: [{a: b}]}\n", "line 2: found a mapping, which this field does not take"},
+		"a number for a list":       {"version: 1\nnever_skip: 7\n", `line 2: found a number "7", which this field does not take`},
+		"true or false for a list":  {"version: 1\nnever_skip: true\n", `line 2: found true or false "true", which this field does not take`},
+		"a tag it does not know":    {"version: 1\nnever_skip: !!binary aGk=\n", `line 2: found a value "aGk=", which this field does not take`},
+		"the parser's words":        {"version: 1\nnever_skip: a in type b into c\n", `line 2: found text "a in ty...", which this field does not take`},
+		"a field named like them":   {"version: 1\n\"x not found in type y\": 1\n", `line 2: field "x not found in type y" not found`},
+		"a backtick in the value":   {"version: 1\nnever_skip: \"a`b\"\n", "line 2: found text \"a`b\", which this field does not take"},
+		"a line break in the value": {"version: 1\nnever_skip: \"a\\nb\"\n", `line 2: found text "a\nb", which this field does not take`},
+		"a key written twice":       {"version: 1\nversion: 1\n", `line 2: "version" is written twice, first at line 1`},
+		"more than it says":         {"version: 1\na: 1\nb: 1\nc: 1\nd: 1\ne: 1\n", `line 2: field "a" not found; line 3: field "b" not found; line 4: field "c" not found; and 2 more`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.in))
@@ -69,8 +74,19 @@ func TestParse_SaysWhatIsWrongInTheFilesTermsNeverTheParsersTypes(t *testing.T) 
 			assert.NotContains(t, err.Error(), "rules.")
 			assert.NotContains(t, err.Error(), "review.")
 			assert.NotContains(t, err.Error(), "[]")
+			assert.NotContains(t, err.Error(), "\n")
 		})
 	}
+}
+
+func TestParse_WhatAFileMakesTheErrorSayIsBounded(t *testing.T) {
+	long := strings.Repeat("x", 59)
+	file := "version: 1\n" + long + "a: 1\n" + long + "b: 1\n" + long + "c: 1\n" + long + "d: 1\n"
+
+	_, err := Parse([]byte(file))
+
+	require.Error(t, err)
+	assert.LessOrEqual(t, len(err.Error()), 200+len("…"))
 }
 
 // Rules that cannot be read exactly as written fail the review, so each of

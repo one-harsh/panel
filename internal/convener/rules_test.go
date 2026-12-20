@@ -66,7 +66,7 @@ func TestReview_RulesThatCannotBeReadReviewNothing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		atTip, says string
 	}{
-		"malformed":         {"version: 1\nlenses: {of: [tests]}\n", "field of not found"},
+		"malformed":         {"version: 1\nlenses: {of: [tests]}\n", `field "of" not found`},
 		"a version unknown": {"version: 7\n", "version 7 is not one this Panel reads"},
 	} {
 		t.Run(name, func(t *testing.T) {

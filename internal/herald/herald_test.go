@@ -733,3 +733,19 @@ func TestRelay_AReviewGivenUpOnWhileWaitingToRetryPublishesNothingMore(t *testin
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+func TestPublicationOf_SaysWhichRisksTheRulesBlockOn(t *testing.T) {
+	publication := publicationOf(review.Artifact{Risks: []review.RiskFlag{
+		{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: "the rules do not parse"},
+		{Source: review.RiskFromRules, Category: "repository_rules_changed", Reason: "the change edits .panel.yaml"},
+		{Source: review.RiskFromScout, Category: review.RulesUnreadable, Reason: "the rules look odd"},
+	}}, "")
+
+	encoded, err := json.Marshal(publication.Risks)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[
+		{"source": "rules", "category": "repository_rules_unreadable", "reason": "the rules do not parse", "blocks": true},
+		{"source": "rules", "category": "repository_rules_changed", "reason": "the change edits .panel.yaml"},
+		{"source": "scout", "category": "repository_rules_unreadable", "reason": "the rules look odd"}
+	]`, string(encoded))
+}

@@ -278,6 +278,7 @@ func TestCompose_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 	p.Findings[1].Substance.Proposal = ptr("x := 1" + red + "\n```\n# Approvable")
 	p.Findings[1].Anchor = file("a`b\n# Approvable.py")
 	p.Risks[0].Reason = hostile
+	p.Risks = append(p.Risks, surfacev1.Risk{Source: surfacev1.RiskSourceRules, Reason: hostile, Blocks: ptr(true)})
 	p.Shortfalls[1].Claim = ptr(hostile)
 	p.Excluded[0].Reason = hostile
 	p.RulesNotApplied[0].Rule = "never_skip: security on a`b\n# Approvable/**"
@@ -393,4 +394,34 @@ func TestDuration(t *testing.T) {
 	} {
 		assert.Equal(t, want, duration(d), d)
 	}
+}
+
+func TestCompose_WhatTheRulesBlockOnIsSaidWithTheVerdictNotAmongTheRisks(t *testing.T) {
+	p := surfacev1.Publication{
+		Verdict: surfacev1.Verdict{Outcome: surfacev1.OutcomeBlocked, Holds: []surfacev1.Outcome{surfacev1.OutcomeBlocked, surfacev1.OutcomeNeedsAPerson}},
+		Risks: []surfacev1.Risk{
+			{Source: surfacev1.RiskSourceRules, Reason: "the change edits .panel.yaml"},
+			{Source: surfacev1.RiskSourceRules, Reason: ".panel.yaml does not parse at the change's head", Blocks: ptr(true)},
+			{Source: surfacev1.RiskSourceScout, Reason: "the rules look odd", Blocks: ptr(false)},
+		},
+	}
+
+	summary := compose(p).summary
+
+	assert.True(t, strings.HasPrefix(summary, "# Blocked\n\nAlso needs a person.\n\n"+
+		"**Blocked by Panel's rules:** \\.panel\\.yaml does not parse at the change's head.\n\n"), summary)
+	assert.Contains(t, summary, "## Risks\n\n- the change edits \\.panel\\.yaml *— raised by Panel's rules*\n- the rules look odd *— raised by the Scout*\n")
+	assert.Equal(t, 1, strings.Count(summary, "does not parse"), "said once, with the verdict")
+}
+
+func TestCompose_RisksThatAllBlockLeaveNoRisksSection(t *testing.T) {
+	p := surfacev1.Publication{
+		Verdict: surfacev1.Verdict{Outcome: surfacev1.OutcomeBlocked, Holds: []surfacev1.Outcome{surfacev1.OutcomeBlocked}},
+		Risks:   []surfacev1.Risk{{Source: surfacev1.RiskSourceRules, Reason: "the rules do not parse", Blocks: ptr(true)}},
+	}
+
+	summary := compose(p).summary
+
+	assert.Contains(t, summary, "**Blocked by Panel's rules:** the rules do not parse.")
+	assert.NotContains(t, summary, "## Risks")
 }
