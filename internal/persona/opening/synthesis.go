@@ -16,8 +16,8 @@ type Synthesis struct {
 	Change   review.Change
 	Plan     review.Plan
 	Findings []review.Finding
-	// Still open from earlier reviews, so a new finding of the same issue
-	// joins one rather than standing beside it.
+	// The earlier findings the Convener carries open, so a new finding of
+	// the same issue joins one rather than standing beside it.
 	Earlier []review.Finding
 }
 

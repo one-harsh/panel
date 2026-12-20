@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -157,6 +158,31 @@ func TestPrevious_AnEarlierOpenFindingStillDecidesTheVerdict(t *testing.T) {
 	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
 	assert.Len(t, m.Requests(integration_test.SynthesizerTask), 1, "an earlier open finding alone is still summarized")
 	assert.Len(t, terminal.publication().Findings, 1)
+}
+
+// An author's word alone never clears the way to approval: an earlier
+// blocking finding carried as accepted without Panel concurring blocks no
+// longer, and the rules hand the change to a person.
+func TestPrevious_ABlockerAcceptedWithoutConcurrenceNeedsAPerson(t *testing.T) {
+	fixture, _, previousPath := reviewedThenMoved(t, func(earlier string) []review.Finding {
+		accepted := unrounded(earlier[:7]+"-p1-correctness-1", review.SeverityBlocking)
+		accepted.Closure = &review.Closure{Cause: review.ClosureAccepted, By: "the author"}
+		return []review.Finding{accepted}
+	})
+	m := integration_test.NewModel(t, integration_test.Script{})
+	settingsPath, _ := operatorSettings(t)
+	artifactPath := filepath.Join(t.TempDir(), "review.json")
+	launcher, _ := publishedTo(t)
+	t.Chdir(fixture.Dir)
+	var stderr bytes.Buffer
+
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--previous", previousPath, "--artifact", artifactPath}, &bytes.Buffer{}, &stderr,
+		wired(m.Provider, launcher))
+
+	require.Equal(t, 0, code, stderr.String())
+	artifact := writtenArtifact(t, artifactPath)
+	assert.Equal(t, review.OutcomeNeedsPerson, artifact.Verdict.Outcome)
+	assert.True(t, slices.ContainsFunc(artifact.Risks, func(r review.RiskFlag) bool { return r.Category == "accepted_without_concurrence" }))
 }
 
 // What Panel cannot read is never taken as absent, and a review of another

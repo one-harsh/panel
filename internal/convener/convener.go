@@ -296,7 +296,7 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 }
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
-	risks := slices.Concat(r.changed.risks(), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied))
+	risks := slices.Concat(r.changed.risks(), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied), acceptedRisks(r.findings))
 	coverage := review.Coverage{Shortfalls: r.shortfalls}
 	verdict := c.gate.Decide(r.findings, risks, coverage)
 	finished := c.now()
@@ -506,6 +506,29 @@ func leftOutRisks(leftOut []declare.LeftOut) []review.RiskFlag {
 			Category: "left_out_as_generated",
 			Reason: fmt.Sprintf("%s was left out of the review as generated from %s, on the Scout's judgement; excluding its path in %s leaves it out by rule, unless the rules never skip a lens on it",
 				file.Path, file.Source, rules.File),
+		})
+	}
+	return risks
+}
+
+// Rules decide the verdict: an author's word alone never clears the way to
+// approval, so a blocking finding accepted without Panel's concurrence needs a
+// person, worked out afresh at every review from the closures it carries.
+func acceptedRisks(findings []review.Finding) []review.RiskFlag {
+	var risks []review.RiskFlag
+	for _, finding := range findings {
+		closure := finding.Closure
+		if closure == nil || closure.Cause != review.ClosureAccepted || closure.Concurs || finding.Severity != review.SeverityBlocking {
+			continue
+		}
+		by := closure.By
+		if by == "" {
+			by = "someone"
+		}
+		risks = append(risks, review.RiskFlag{
+			Source:   review.RiskFromRules,
+			Category: "accepted_without_concurrence",
+			Reason:   fmt.Sprintf("the blocking finding %q was accepted by %s without Panel concurring, so a person approves the change", finding.Substance.Problem, by),
 		})
 	}
 	return risks

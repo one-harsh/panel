@@ -45,7 +45,8 @@ func record(ctx context.Context, artifact review.Artifact, publisher Publisher, 
 }
 
 // What Panel cannot read is never taken as absent, so a previous review that
-// cannot be read stops the command before anything is reviewed.
+// cannot be read, or is not an artifact, fails the command before anything
+// is spent on the model.
 func readPrevious(file string) (*review.Artifact, error) {
 	if file == "" {
 		return nil, nil

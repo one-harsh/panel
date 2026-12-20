@@ -52,7 +52,7 @@ It reviews the commits on the checked-out branch that `main` does not have, prin
 | `--description <file>` | What the change sets out to do; the branch's commit messages otherwise |
 | `--artifact <file>` | Also write the review's artifact as JSON, readable by its owner alone |
 | `--report <file>` | Also write the review as Markdown, readable by its owner alone |
-| `--previous <file>` | The artifact `--artifact` wrote for the change's previous review: its findings are carried into this one, earlier open findings stay open, and a lens does not raise them again |
+| `--previous <file>` | On the local path only: the artifact `--artifact` wrote for the change's previous review: its findings are carried into this one, earlier open findings stay open, and a lens does not raise them again |
 | `--settings <file>` | The operator's settings; `PANEL_SETTINGS` otherwise |
 | `--log-level <level>` | The least severe log line written to stderr; `warn` when left out |
 | `--surface <name>` | Read the change from, and publish the review to, a surface adapter the operator's settings name, instead of the terminal |

@@ -323,7 +323,11 @@ func describeStatus(closure *review.Closure) string {
 	if closure == nil {
 		return "open"
 	}
-	status := "closed as " + closures[closure.Cause]
+	said, known := closures[closure.Cause]
+	if !known {
+		said = string(closure.Cause)
+	}
+	status := "closed as " + said
 	if closure.At != "" {
 		status += " at " + string(closure.At)
 	}
