@@ -345,16 +345,15 @@ func (c *Convener) rulesAtHead(ctx context.Context, head review.Revision, change
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 	case errors.Is(err, repository.ErrNotAFile):
+		c.logger.WithContext(ctx).Warn("repository rules unreadable at the change's head", logging.Error(err))
 		changed.unreadable = fmt.Sprintf("%s is not a file at the change's head", rules.File)
 	case err != nil:
 		return ruleChanges{}, fmt.Errorf("convener: %s at the change's head: %w", rules.File, err)
 	default:
 		if _, err := rules.Parse(content); err != nil {
+			c.logger.WithContext(ctx).Warn("repository rules unreadable at the change's head", logging.Error(err))
 			changed.unreadable = fmt.Sprintf("%s does not parse at the change's head: %v", rules.File, err)
 		}
-	}
-	if changed.unreadable != "" {
-		c.logger.WithContext(ctx).Warn("repository rules unreadable at the change's head")
 	}
 	return changed, nil
 }

@@ -49,14 +49,26 @@ risk:
 	}, parsed)
 }
 
+// The error reaches a review's risks, read by whoever wrote the file.
+func TestParse_SaysWhatIsWrongInTheFilesTermsNeverTheParsersTypes(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"unknown fields":     {"version: 1\nnever_skips: []\nlense: x\n", "line 2: field never_skips not found; line 3: field lense not found"},
+		"text for a list":    {"version: 1\nnever_skip: x\n", "line 2: found text `x` where a list belongs"},
+		"a mapping for list": {"version: 1\nexclude: {a: 1}\n", "line 2: found a mapping where a list belongs"},
+		"a mapping for text": {"version: 1\nrisk: [{paths: [{a: b}]}]\n", "line 2: found a mapping where text belongs"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.in))
+
+			require.Error(t, err)
+			assert.Equal(t, tc.want, err.Error())
+			assert.NotContains(t, err.Error(), "rules.")
+		})
+	}
+}
+
 // Rules that cannot be read exactly as written fail the review, so each of
 // these must be refused, never read as some looser rule.
-func TestParse_SaysWhatIsWrongInTheFilesTermsNeverTheParsersTypes(t *testing.T) {
-	_, err := Parse([]byte("version: 1\nnever_skips: []\nlense: x\n"))
-
-	require.Error(t, err)
-	assert.Equal(t, "line 2: field never_skips not found; line 3: field lense not found", err.Error())
-}
 
 func TestParse_RefusesWhatItCannotReadExactly(t *testing.T) {
 	cases := map[string]struct {

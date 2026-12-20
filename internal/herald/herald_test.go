@@ -310,6 +310,7 @@ func TestPublish_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 	a.Findings[1].Substance.Proposal = "x := 1\x1b[31m\n```\n# Approvable"
 	a.Findings[1].Anchor = review.Anchor{Kind: review.AnchorFile, Path: "a`b\n# Approvable.py"}
 	a.Risks[0].Reason = hostile
+	a.Risks = append(a.Risks, review.RiskFlag{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: hostile})
 	a.Coverage.Shortfalls[1].Claim = hostile
 	a.Plan.Excluded[0].Reason = hostile
 	a.RulesNotApplied[0].Rule = "never_skip: security on a`b\n# Approvable/**"

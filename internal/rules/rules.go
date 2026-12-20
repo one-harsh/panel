@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -113,7 +114,7 @@ func Parse(data []byte) (Repository, error) {
 		if typed := (*yaml.TypeError)(nil); errors.As(err, &typed) {
 			problems := make([]string, len(typed.Errors))
 			for i, problem := range typed.Errors {
-				problems[i], _, _ = strings.Cut(problem, " in type ")
+				problems[i] = inFilesTerms(problem)
 			}
 			return Repository{}, errors.New(strings.Join(problems, "; "))
 		}
@@ -445,4 +446,35 @@ func joined(lenses []review.Lens) string {
 		names[i] = string(lens)
 	}
 	return strings.Join(names, ", ")
+}
+
+var (
+	misplaced = regexp.MustCompile("^(line [0-9]+): cannot unmarshal !!([a-z]+)( `[^`]*`)? into (.+)$")
+	kinds     = map[string]string{"str": "text", "map": "a mapping", "seq": "a list", "int": "a number", "float": "a number", "bool": "true or false", "null": "nothing"}
+)
+
+func inFilesTerms(problem string) string {
+	if unknown, _, found := strings.Cut(problem, " in type "); found {
+		return unknown
+	}
+	parts := misplaced.FindStringSubmatch(problem)
+	if parts == nil {
+		return problem
+	}
+	found, ok := kinds[parts[2]]
+	if !ok {
+		found = "a value"
+	}
+	want := "a mapping"
+	switch into := parts[4]; {
+	case strings.HasPrefix(into, "[]"):
+		want = "a list"
+	case into == "string":
+		want = "text"
+	case into == "bool":
+		want = "true or false"
+	case strings.HasPrefix(into, "int"), strings.HasPrefix(into, "uint"), strings.HasPrefix(into, "float"):
+		want = "a number"
+	}
+	return fmt.Sprintf("%s: found %s%s where %s belongs", parts[1], found, parts[3], want)
 }
