@@ -3,6 +3,7 @@ package declare
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -230,6 +231,49 @@ func TestRecordFinding_ACorrectionRecordedAfterItsRefusalReplacesWhatItCorrected
 	require.Len(t, declared.Findings, 1)
 	assert.Equal(t, review.FindingID("p1-correctness-2"), declared.Findings[0].ID)
 	assert.Empty(t, declared.Unsupported)
+}
+
+// Retracting the finding a refused claim was recorded again as never drops a
+// concern resting on unread code, however many corrections carried it (DL-005).
+func TestRetractFinding_ARefusedClaimCountsAgainOnceItsCarrierIsRetracted(t *testing.T) {
+	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
+	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
+	for name, corrections := range map[string]int{"recorded again": 0, "then corrected twice": 2} {
+		t.Run(name, func(t *testing.T) {
+			s, out := newLoggedToolset(t)
+			record := s.RecordFinding(review.LensCorrectness, "p1")
+			_, err := run(t, record, finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
+			require.Error(t, err)
+			answer, err := run(t, record, naming(read, "p1-correctness-refused-1"))
+			require.NoError(t, err)
+			require.Equal(t, "Recorded as p1-correctness-1, in place of p1-correctness-refused-1.", answer)
+			carrier := "p1-correctness-1"
+			for range corrections {
+				answer, err = run(t, record, naming(read, carrier))
+				require.NoError(t, err)
+				carrier = strings.TrimSuffix(strings.TrimPrefix(answer, "Recorded as "), ", in place of "+carrier+".")
+			}
+			require.Empty(t, s.Declared(t.Context()).Unsupported, "carried, the claim does not count")
+			out.Reset()
+
+			_, err = run(t, s.RetractFinding(), `{"id":"`+carrier+`","reason":"the caller checks first"}`)
+
+			require.NoError(t, err)
+			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+			require.Len(t, lines, 2)
+			var entry map[string]any
+			require.NoError(t, json.Unmarshal([]byte(lines[1]), &entry))
+			assert.Equal(t, "refused claims count again: the finding carrying them was retracted", entry["msg"])
+			declared := s.Declared(t.Context())
+			assert.Empty(t, declared.Findings)
+			require.Len(t, declared.Unsupported, 1)
+			assert.Equal(t, "p1-correctness-refused-1", declared.Unsupported[0].ID)
+			answer, err = run(t, record, naming(read, "p1-correctness-refused-1"))
+			require.NoError(t, err, "a claim counting again can be recorded again")
+			assert.Equal(t, fmt.Sprintf("Recorded as p1-correctness-%d, in place of p1-correctness-refused-1.", corrections+2), answer,
+				"an id is never given twice, after replacements as after retractions")
+		})
+	}
 }
 
 // Each refused claim is weighed on its own code: one whose code was read stops

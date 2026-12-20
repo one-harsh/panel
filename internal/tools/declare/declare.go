@@ -24,7 +24,11 @@ type Unsupported struct {
 	ID string
 	// A refused correction still replaces the finding it corrected once it
 	// is recorded, so the two never stand side by side.
-	Corrects  review.FindingID
+	Corrects review.FindingID
+	// A claim recorded again stays until the finding carrying it is
+	// retracted, so retracting that finding never drops a concern resting on
+	// unread code (DL-005).
+	CarriedBy review.FindingID
 	Anchor    review.Anchor
 	Severity  review.Severity
 	Substance review.Substance
@@ -60,10 +64,11 @@ func (s *Toolset) Declared(ctx context.Context) Declared {
 	// A refused claim rests on unread code only while it stays unread: once
 	// its persona reads what it cited, it has recorded the finding again or
 	// dropped it on reading, and neither loses anything.
-	unsupported := slices.DeleteFunc(slices.Clone(s.declared.Unsupported), func(claim Unsupported) bool {
+	uncarried := slices.DeleteFunc(slices.Clone(s.declared.Unsupported), func(claim Unsupported) bool { return claim.CarriedBy != "" })
+	unsupported := slices.DeleteFunc(slices.Clone(uncarried), func(claim Unsupported) bool {
 		return !slices.ContainsFunc(claim.Unread, func(ref review.CodeRef) bool { return !s.reads.Covers(ref) })
 	})
-	if backed := len(s.declared.Unsupported) - len(unsupported); backed > 0 {
+	if backed := len(uncarried) - len(unsupported); backed > 0 {
 		s.logger.WithContext(ctx).Info("refused claims no longer unsupported: their code was read after", logging.Claims(backed))
 	}
 	return Declared{
@@ -213,14 +218,16 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			switch {
 			case replacedFinding >= 0:
 				s.declared.Findings = slices.Delete(s.declared.Findings, replacedFinding, replacedFinding+1)
+				s.carry(review.FindingID(args.Replaces), id)
 				s.logger.WithContext(ctx).Info("finding replaced by its persona", logging.Finding(review.FindingID(args.Replaces)))
 				return fmt.Sprintf("Recorded as %s, in place of %s.", id, args.Replaces), nil
 			case replacedClaim >= 0:
 				corrects := s.declared.Unsupported[replacedClaim].Corrects
-				s.declared.Unsupported = slices.Delete(s.declared.Unsupported, replacedClaim, replacedClaim+1)
+				s.declared.Unsupported[replacedClaim].CarriedBy = id
 				s.logger.WithContext(ctx).Info("refused claim recorded again by its persona", logging.Claim(args.Replaces))
 				if at := slices.IndexFunc(s.declared.Findings, func(f review.Finding) bool { return f.ID == corrects }); corrects != "" && at >= 0 {
 					s.declared.Findings = slices.Delete(s.declared.Findings, at, at+1)
+					s.carry(corrects, id)
 					s.logger.WithContext(ctx).Info("finding replaced by its persona", logging.Finding(corrects))
 				}
 				return fmt.Sprintf("Recorded as %s, in place of %s.", id, args.Replaces), nil
@@ -269,6 +276,9 @@ func (s *Toolset) RetractFinding() tools.Tool {
 			// raised, so a retraction before then leaves only this log.
 			s.declared.Findings = slices.Delete(s.declared.Findings, finding, finding+1)
 			s.logger.WithContext(ctx).Info("finding retracted by its persona", logging.Finding(args.ID), logging.Reason(args.Reason))
+			if carried := s.carry(args.ID, ""); carried > 0 {
+				s.logger.WithContext(ctx).Info("refused claims count again: the finding carrying them was retracted", logging.Claims(carried))
+			}
 			return "Retracted " + string(args.ID) + ".", nil
 		},
 	}
@@ -279,8 +289,19 @@ func (s *Toolset) find(id string) (finding, claim int) {
 		return -1, -1
 	}
 	finding = slices.IndexFunc(s.declared.Findings, func(f review.Finding) bool { return string(f.ID) == id })
-	claim = slices.IndexFunc(s.declared.Unsupported, func(c Unsupported) bool { return c.ID == id })
+	claim = slices.IndexFunc(s.declared.Unsupported, func(c Unsupported) bool { return c.ID == id && c.CarriedBy == "" })
 	return finding, claim
+}
+
+func (s *Toolset) carry(from, to review.FindingID) int {
+	carried := 0
+	for i := range s.declared.Unsupported {
+		if s.declared.Unsupported[i].CarriedBy == from {
+			s.declared.Unsupported[i].CarriedBy = to
+			carried++
+		}
+	}
+	return carried
 }
 
 func validFinding(severity review.Severity, anchor review.Anchor, problem, impact, remedy string, citations []review.CodeRef, quotes []review.Quote) error {
