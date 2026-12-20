@@ -50,12 +50,20 @@ const (
 	// and the Synthesizer keeps a share of the time, as it does of tokens.
 	closingTime     = 3 * time.Minute
 	synthesizerTime = 2 * time.Minute
+
+	// TODO: the Scout's share of the review's time is a first guess, from
+	// replays where every review cut short by time had a Scout past 14 of 25
+	// minutes; measurement settles it.
+	scoutTimePercent = 40
 )
 
 // When the Scout and Specialists stop examining, and when the Synthesizer
 // does; zero for a review with no time limit.
 type deadlines struct {
 	examining, synthesis time.Time
+	// From here the Specialists lose time to the Scout, who plans before
+	// any of them starts.
+	planned time.Time
 }
 
 var (
@@ -188,7 +196,10 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	}
 	if limit := c.budget.TimeLimit; limit > 0 {
 		end := r.started.Add(limit)
-		r.until = deadlines{examining: end.Add(-synthesizerTime - closingTime), synthesis: end.Add(-closingTime)}
+		r.until = deadlines{
+			examining: end.Add(-synthesizerTime - closingTime), synthesis: end.Add(-closingTime),
+			planned: r.started.Add(limit * scoutTimePercent / 100),
+		}
 	}
 
 	var err error
@@ -268,7 +279,7 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 		Task:          r.surveyed.Assignment(),
 		OutputCeiling: c.outputCeiling,
 		Effort:        c.model.Effort,
-		Budget:        persona.Budget{Tokens: min(scoutTokens, c.budget.TokenCap-synthesizerTokens), Until: r.until.examining},
+		Budget:        persona.Budget{Tokens: min(scoutTokens, c.budget.TokenCap-synthesizerTokens), Until: r.until.examining, Awaited: r.until.planned},
 	}, scout.Box)
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)

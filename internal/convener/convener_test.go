@@ -118,6 +118,7 @@ func TestReview_TheScoutStopsExaminingAheadOfTheReviewsTime(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, fixed.Add(20*time.Minute), given.Budget.Until)
+	assert.Equal(t, fixed.Add(10*time.Minute), given.Budget.Awaited, "the lenses wait on the Scout from 40% of the review's time")
 }
 
 func TestReview_ARequestWithoutABaseRevisionReviewsNothing(t *testing.T) {
