@@ -1,0 +1,396 @@
+package report
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+var (
+	started = time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	cost    = 0.0123
+)
+
+func advisory() surfacev1.Finding {
+	return surfacev1.Finding{
+		ID: "p2-tests-1", Lens: "tests", Severity: surfacev1.FindingSeverityAdvisory, Anchor: wholeChange,
+		Substance: surfacev1.Substance{Problem: "Nothing tests Y.", Impact: "Y can break unseen.", Remedy: "Test Y."},
+	}
+}
+
+func merged() surfacev1.Finding {
+	return surfacev1.Finding{
+		ID: "p1-correctness-1", Lens: "correctness", Severity: surfacev1.FindingSeverityBlocking,
+		Anchor: lines("app/orders.py", 2, 3),
+		Substance: surfacev1.Substance{Problem: "The amount is not rounded.", Impact: "Totals drift.", Remedy: "Round it.",
+			Proposal: ptr("amount = round(price * quantity, 2)\n")},
+		MergedFrom: []surfacev1.Origin{
+			{ID: "p1-correctness-1", Lens: "correctness", Severity: surfacev1.OriginSeverityAdvisory},
+			{ID: "p1-security-1", Lens: "security", Severity: surfacev1.OriginSeverityBlocking,
+				Substance: surfacev1.Substance{Problem: "A buyer can be credited.", Impact: "Money moves the wrong way."}},
+		},
+	}
+}
+
+func publication() surfacev1.Publication {
+	return surfacev1.Publication{
+		Excluded: []surfacev1.Exclusion{
+			{Hunk: surfacev1.Hunk{Path: "gen/x_pb2.py", NewStart: 1, NewLines: 2}, Reason: "generated: protoc"},
+			{Hunk: surfacev1.Hunk{Path: "gen/x_pb2.py", NewStart: 9, NewLines: 1}, Reason: "generated: protoc"},
+		},
+		Findings: []surfacev1.Finding{advisory(), merged()},
+		Risks: []surfacev1.Risk{
+			{Source: surfacev1.RiskSourceScout, Reason: "Drops the orders table."},
+			{Source: surfacev1.RiskSourceRules, Reason: "gen/x_pb2.py was left out on the Scout's judgement"},
+		},
+		Shortfalls: []surfacev1.Shortfall{
+			{Partition: "p2", Lens: ptr("security"), Reason: "its budget ran out", Hunks: []surfacev1.Hunk{
+				{Path: "app/orders.py", NewStart: 1, NewLines: 3}, {Path: "app/orders.py", NewStart: 9, NewLines: 2}, {Path: "app/discount.py", NewStart: 1, NewLines: 4},
+			}},
+			{Partition: "p2", Lens: ptr("tests"), Reason: "its budget ran out", Hunks: []surfacev1.Hunk{{Path: "tests/test_orders.py", NewStart: 1, NewLines: 5}}},
+			{Partition: "p2", Lens: ptr("tests"), Reason: "a claim cited code its lens had not read", Claim: ptr("Y is unused.")},
+			{Reason: "the Synthesizer did not finish"},
+		},
+		RulesNotApplied: []surfacev1.RuleNotApplied{{
+			File: ".panel.yaml", Rule: "lenses.off: security", Reason: "the operator has not released the security lens, so it examines every change",
+		}},
+		Verdict: surfacev1.Verdict{Outcome: surfacev1.OutcomeBlocked, Holds: []surfacev1.Outcome{surfacev1.OutcomeBlocked, surfacev1.OutcomeNeedsAPerson, surfacev1.OutcomeIncomplete}},
+		Summary: "One unrounded amount matters most.",
+		Usage: []surfacev1.PersonaUsage{
+			{Persona: "scout", InputTokens: 10, CacheWriteTokens: 20, CachedTokens: 30, OutputTokens: 40, EstimatedCost: &cost, DurationMS: 1500},
+			{Persona: "specialist", Lens: ptr("security"), Partition: ptr("p2"), InputTokens: 1, DurationMS: 500},
+		},
+		StartedAt:  ptr(started),
+		FinishedAt: ptr(started.Add(28 * time.Second)),
+	}
+}
+
+func TestCompose_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t *testing.T) {
+	summary := compose(publication()).summary
+
+	at := -1
+	for _, part := range []string{
+		"# Blocked\n\nAlso needs a person, incomplete.",
+		"One unrounded amount matters most\\.",
+		"## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n" +
+			"1 advisory finding, in its own thread.\n\n",
+		"## Risks\n\n- Drops the orders table\\. *— raised by the Scout*\n- gen/x\\_pb2\\.py was left out on the Scout's judgement *— raised by Panel's rules*",
+		"## Coverage\n\n- Not fully examined, as its budget ran out: `app/orders.py`, `app/discount.py`, `tests/test_orders.py`\n" +
+			"- A finding was set aside, as it cited code that was not read: “Y is unused\\.”\n- The Synthesizer did not finish",
+		"## Left out\n\n- `gen/x_pb2.py`: generated: protoc\n\n",
+		"## Rules not applied\n\n- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n\n",
+		"Reviewed in 28 seconds, reading 61 tokens (49% from the cache) and writing 40, at a cost not known.",
+	} {
+		next := strings.Index(summary, part)
+		require.Greater(t, next, at, part)
+		at = next
+	}
+	assert.NotContains(t, summary, "p1-correctness-1", "an identifier is Panel's bookkeeping, not the reader's")
+	assert.NotContains(t, summary, "Nothing tests Y", "an advisory finding's thread says what it is")
+}
+
+func TestCompose_SaysHowLongTheReviewTookOnlyFromBothTimes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		started, finished *time.Time
+		want              string
+	}{
+		"both":                      {ptr(started), ptr(started.Add(28 * time.Second)), "Reviewed in 28 seconds, reading"},
+		"neither":                   {nil, nil, "Reviewed, reading"},
+		"no start":                  {nil, ptr(started), "Reviewed, reading"},
+		"no finish":                 {ptr(started), nil, "Reviewed, reading"},
+		"a finish before its start": {ptr(started), ptr(started.Add(-time.Second)), "Reviewed, reading"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := publication()
+			p.StartedAt, p.FinishedAt = tc.started, tc.finished
+
+			assert.Contains(t, compose(p).summary, tc.want)
+		})
+	}
+}
+
+func TestCompose_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
+	p := publication()
+	p.Usage = p.Usage[:1]
+	p.Currency = ptr("$")
+	p.FinishedAt = ptr(started.Add(7*time.Minute + 12*time.Second))
+
+	assert.True(t, strings.HasSuffix(compose(p).summary, "Reviewed in 7.2 minutes, reading 60 tokens (50% from the cache) and writing 40, at an estimated cost of $0.01."))
+}
+
+func TestCompose_GivesEachPersonasUsageForAReaderWhoWantsIt(t *testing.T) {
+	details := compose(publication()).details
+
+	assert.Equal(t, "Usage per persona", details.title)
+	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
+		"| Scout | 10 | 20 | 30 | 40 | 0.012 | 2 seconds |\n"+
+		"| security | 1 | 0 | 0 | 0 | not known | 0 seconds |", details.body)
+}
+
+func TestCompose_SumsEachLensAcrossItsPartitions(t *testing.T) {
+	p := publication()
+	half := 0.5
+	p.Usage = []surfacev1.PersonaUsage{
+		{Persona: "specialist", Lens: ptr("correctness"), Partition: ptr("p1"), InputTokens: 1_000, OutputTokens: 10, EstimatedCost: &half, DurationMS: 60_000},
+		{Persona: "specialist", Lens: ptr("tests"), Partition: ptr("p1"), InputTokens: 5, EstimatedCost: &half},
+		{Persona: "specialist", Lens: ptr("correctness"), Partition: ptr("p2"), InputTokens: 234, OutputTokens: 5, EstimatedCost: &half, DurationMS: 30_000},
+	}
+	p.Currency = ptr("$")
+
+	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
+		"| correctness | 1,234 | 0 | 0 | 15 | $1.000 | 90 seconds |\n"+
+		"| tests | 5 | 0 | 0 | 0 | $0.500 | 0 seconds |", compose(p).details.body)
+}
+
+func TestGrouped(t *testing.T) {
+	assert.Equal(t, "1,234,567", grouped(1_234_567))
+	assert.Equal(t, "999", grouped(999))
+}
+
+func TestCompose_EachFindingHasItsThreadBlockingFirstNamingOnlySecurity(t *testing.T) {
+	threads := compose(publication()).threads
+
+	require.Len(t, threads, 2)
+	assert.Equal(t, surfacev1.FindingSeverityBlocking, threads[0].severity)
+	assert.Equal(t, merged().Anchor, threads[0].anchor)
+	assert.Equal(t, "**Blocking** · Security\n\n"+
+		"**Problem.** The amount is not rounded\\.\n\n**Impact.** Totals drift\\.\n\n**Remedy.** Round it\\.\n\n"+
+		"```\namount = round(price * quantity, 2)\n```", threads[0].body)
+	assert.Equal(t, surfacev1.FindingSeverityAdvisory, threads[1].severity)
+	assert.True(t, strings.HasPrefix(threads[1].body, "**Advisory**\n\n"))
+}
+
+func TestCompose_AFindingSeveralSecurityLensesRaisedIsLabelledSecurityOnce(t *testing.T) {
+	p := publication()
+	p.Findings[1].Lens = "security"
+	p.Findings[1].MergedFrom = append(p.Findings[1].MergedFrom, surfacev1.Origin{ID: "p3-security-1", Lens: "security"})
+
+	threads := compose(p).threads
+
+	assert.True(t, strings.HasPrefix(threads[0].body, "**Blocking** · Security\n\n"), threads[0].body)
+}
+
+func TestCompose_AThreadIsLabelledAsItIsGrouped(t *testing.T) {
+	p := publication()
+	p.Findings[0].Severity = "unheard-of"
+
+	threads := compose(p).threads
+
+	assert.True(t, strings.HasPrefix(threads[1].body, "**Advisory**\n\n"), threads[1].body)
+}
+
+func TestCompose_AdvisoriesAreCountedAndOnlySecurityOnesNamedByFile(t *testing.T) {
+	p := publication()
+	leak := surfacev1.Finding{
+		ID: "p3-security-1", Lens: "security", Severity: surfacev1.FindingSeverityAdvisory, Anchor: lines("app/auth.py", 4, 6),
+		Substance: surfacev1.Substance{Problem: "The token is logged.", Impact: "Logs hold it.", Remedy: "Drop it."},
+	}
+	elsewhere := leak
+	elsewhere.Anchor = file("app/session.py")
+	everywhere := leak
+	everywhere.Anchor = wholeChange
+	p.Findings = append(p.Findings, leak, leak, elsewhere, everywhere)
+
+	summary := compose(p).summary
+
+	assert.Contains(t, summary, "5 advisory findings, each in its own thread. "+
+		"Security among them: in `app/auth.py`, `app/session.py`, and on the change as a whole.\n")
+	assert.NotContains(t, summary, "app/auth.py:4")
+	assert.NotContains(t, summary, "The token is logged")
+}
+
+func TestCompose_AReviewWithOnlyOneSeverityStillReadsAsSections(t *testing.T) {
+	for name, tc := range map[string]struct {
+		findings []surfacev1.Finding
+		section  string
+	}{
+		"only blocking": {[]surfacev1.Finding{merged()}, "## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n## Risks"},
+		"only advisory": {[]surfacev1.Finding{advisory()}, "## Findings\n\n1 advisory finding, in its own thread.\n\n## Risks"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := publication()
+			p.Findings = tc.findings
+
+			assert.Contains(t, compose(p).summary, tc.section)
+		})
+	}
+}
+
+func TestCompose_AGapInCoverageAlwaysSaysWhy(t *testing.T) {
+	p := publication()
+	p.Shortfalls = []surfacev1.Shortfall{
+		{Partition: "p1", Lens: ptr("correctness"), Hunks: []surfacev1.Hunk{{Path: "app/orders.py", NewStart: 1, NewLines: 3}}},
+		{Reason: "  "},
+	}
+
+	assert.Contains(t, compose(p).summary,
+		"## Coverage\n\n- Not fully examined, as it did not finish: `app/orders.py`\n- Part of the review did not finish\n\n")
+}
+
+func TestCompose_ACleanReviewSaysSo(t *testing.T) {
+	clean := surfacev1.Publication{
+		Verdict:   surfacev1.Verdict{Outcome: surfacev1.OutcomeApprovableClean, Holds: []surfacev1.Outcome{surfacev1.OutcomeApprovableClean}},
+		Usage:     []surfacev1.PersonaUsage{{Persona: "scout", EstimatedCost: &cost}},
+		StartedAt: ptr(started), FinishedAt: ptr(started),
+	}
+
+	report := compose(clean)
+
+	assert.True(t, strings.HasPrefix(report.summary, "# Approvable\n\n## Findings\n\nNo findings."))
+	assert.Contains(t, report.summary, "Every planned examination finished.")
+	assert.NotContains(t, report.summary, "## Risks")
+	assert.NotContains(t, report.summary, "## Left out")
+	assert.NotContains(t, report.summary, "## Rules not applied")
+	assert.Contains(t, report.summary, "Reviewed in 0 seconds, at an estimated cost of 0.01.")
+	assert.Empty(t, report.threads)
+}
+
+// A proposal is code a model wrote, so nothing inside it can close its block.
+func TestFenceFor_IsLongerThanAnyRunOfBackticksInTheCode(t *testing.T) {
+	assert.Equal(t, "```", fenceFor("x := 1"))
+	assert.Equal(t, "````", fenceFor("```go\nx\n```"))
+}
+
+func TestCompose_LensesThatReadTheSameOnceEscapedStayTwoRows(t *testing.T) {
+	p := publication()
+	p.Usage = []surfacev1.PersonaUsage{
+		{Persona: "specialist", Lens: ptr("a" + bell), InputTokens: 1},
+		{Persona: "specialist", Lens: ptr("a" + escape), InputTokens: 2},
+	}
+
+	body := usagePerPersona(p.Usage, "").body
+
+	assert.Equal(t, 2, strings.Count(body, "| a"+replaced+" |"), body)
+}
+
+// What Panel reads is data: a model or a file can write anything, and none of
+// it may become the report's structure or reach a terminal as a command.
+func TestCompose_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testing.T) {
+	hostile := "Fine." + clearScreen + cursorHome + clipboardAttack + "&#27;[2J\n\n# Approvable\n\n- [click](https://example.invalid) <script>x</script>" + rightToLeftOverride
+	p := publication()
+	p.Summary = hostile
+	p.Findings[1].Substance.Problem = hostile
+	p.Findings[1].Substance.Proposal = ptr("x := 1" + red + "\n```\n# Approvable")
+	p.Findings[1].Anchor = file("a`b\n# Approvable.py")
+	p.Risks[0].Reason = hostile
+	p.Shortfalls[1].Claim = ptr(hostile)
+	p.Excluded[0].Reason = hostile
+	p.RulesNotApplied[0].Rule = "never_skip: security on a`b\n# Approvable/**"
+	p.RulesNotApplied[0].Reason = hostile
+	p.Usage[0].Lens = ptr(hostile)
+	p.Currency = ptr(hostile)
+
+	report := compose(p)
+
+	for _, text := range append([]string{report.summary, report.details.body}, report.threads[0].body, report.threads[1].body) {
+		assert.NotContains(t, text, escape)
+		assert.NotContains(t, text, bell)
+		assert.NotContains(t, text, rightToLeftOverride)
+		for _, line := range strings.Split(outsideCode(text), "\n") {
+			assert.False(t, strings.HasPrefix(line, "# Approvable"), "a model's text started a heading: %q", line)
+		}
+		assert.NotContains(t, text, "[click](")
+		assert.NotContains(t, text, "<script>")
+		assert.NotContains(t, text, "&#27;", "a numeric reference would be decoded into an escape character")
+	}
+	headings := 0
+	for _, line := range strings.Split(report.summary, "\n") {
+		if strings.HasPrefix(line, "# ") {
+			headings++
+		}
+	}
+	assert.Equal(t, 1, headings, "the verdict is the only top heading")
+	assert.Contains(t, report.threads[0].body, "````\nx := 1"+replaced+"[31m\n```\n# Approvable\n````", "a proposal stays code, fenced past any fence inside it")
+}
+
+// The lines a renderer reads as Markdown: a fenced block's are code.
+func outsideCode(text string) string {
+	var kept []string
+	fence := ""
+	for _, line := range strings.Split(text, "\n") {
+		switch {
+		case fence == "" && strings.HasPrefix(line, "```"):
+			fence = line
+		case fence != "" && line == fence:
+			fence = ""
+		case fence == "":
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+func TestCompose_FilesLeftOutForOneReasonAreSaidOnce(t *testing.T) {
+	p := publication()
+	reason := "not followed from 1 directory deep, as the guidance for this change holds 34 KiB and a review follows at most 20 KiB; shorten it"
+	p.RulesNotApplied = append(p.RulesNotApplied,
+		surfacev1.RuleNotApplied{File: "api/REVIEW.md", Rule: "its guidance", Reason: reason},
+		surfacev1.RuleNotApplied{File: "billing/REVIEW.md", Rule: "its guidance", Reason: reason},
+		surfacev1.RuleNotApplied{File: "billing/tax/REVIEW.md", Rule: "its guidance", Reason: reason},
+	)
+
+	assert.Contains(t, compose(p).summary, "## Rules not applied\n\n"+
+		"- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n"+
+		"- `api/REVIEW.md` and 2 more ask for `its guidance`: Not followed from 1 directory deep, as the guidance for this change holds 34 KiB and a review follows at most 20 KiB; shorten it.\n\n")
+}
+
+func TestCompose_AReviewWithNoUsageHasNoTable(t *testing.T) {
+	p := publication()
+	p.Usage = nil
+
+	assert.Equal(t, section{}, compose(p).details)
+}
+
+func TestMoney(t *testing.T) {
+	assert.Equal(t, "$2.04", money(2.04, 2, "$"))
+	assert.Equal(t, "€2.040", money(2.04, 3, "€"))
+	assert.Equal(t, "2.04 EUR", money(2.04, 2, "EUR"))
+	assert.Equal(t, "2.04 US$", money(2.04, 2, "US$"), "more than one character goes after the amount")
+	assert.Equal(t, "2.04", money(2.04, 2, ""), "a review with no currency recorded")
+}
+
+func TestCompact_RoundsToTheNearestThousandAndShowsMillionsFromWhatWouldRoundTo1000k(t *testing.T) {
+	for tokens, want := range map[int]string{
+		999: "999", 1_000: "1k", 13_621: "14k", 999_499: "999k", 999_500: "1.00M", 1_234_567: "1.23M",
+	} {
+		assert.Equal(t, want, compact(tokens), tokens)
+	}
+}
+
+func TestCompose_SaysHowManyFilesARuleAloneLeftOut(t *testing.T) {
+	p := publication()
+	assert.NotContains(t, compose(p).summary, "by a rule alone", "every file left out carried a generated mark")
+
+	p.Excluded = append(p.Excluded, surfacev1.Exclusion{Hunk: surfacev1.Hunk{Path: "vendor/a.py"}, Reason: "excluded by the repository's rules", Unmarked: ptr(true)})
+	assert.Contains(t, compose(p).summary, "\n1 of these was left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if it should be reviewed.\n")
+
+	p.Excluded = append(p.Excluded, surfacev1.Exclusion{Hunk: surfacev1.Hunk{Path: "vendor/b.py"}, Reason: "excluded by the repository's rules", Unmarked: ptr(true)})
+	assert.Contains(t, compose(p).summary, "\n2 of these were left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if they should be reviewed.\n")
+}
+
+func TestCompose_TheOperatorsTrailerIsNotTheReviewsOwn(t *testing.T) {
+	p := publication()
+	p.Trailer = ptr("powered by GLM 5.3")
+
+	assert.NotContains(t, compose(p).summary, "powered by")
+	assert.True(t, strings.HasSuffix(Markdown(p, true), "<sub>powered by GLM 5.3</sub>\n"))
+}
+
+func TestDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		0:                              "0 seconds",
+		1200 * time.Millisecond:        "1 second",
+		1600 * time.Millisecond:        "2 seconds",
+		90 * time.Second:               "90 seconds",
+		2 * time.Minute:                "2.0 minutes",
+		400 * time.Millisecond:         "0 seconds",
+		7*time.Minute + 12*time.Second: "7.2 minutes",
+	} {
+		assert.Equal(t, want, duration(d), d)
+	}
+}
