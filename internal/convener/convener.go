@@ -129,6 +129,7 @@ type reviewing struct {
 	pool     *pool
 
 	findings   []review.Finding
+	retracted  []review.Retracted
 	summary    string
 	shortfalls []review.Shortfall
 	used       []spent
@@ -298,6 +299,7 @@ func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 		BaseRevision:    r.request.BaseRevision,
 		Plan:            r.planned.Plan,
 		Findings:        r.findings,
+		Retracted:       r.retracted,
 		Risks:           risks,
 		RulesNotApplied: append(r.applied.NotApplied, r.gathered.notApplied...),
 		Coverage:        coverage,

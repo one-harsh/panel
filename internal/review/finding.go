@@ -86,3 +86,13 @@ type Finding struct {
 	RecursOf   FindingID `json:"recurs_of,omitempty"`
 	Closure    *Closure  `json:"closure,omitempty"`
 }
+
+// What a Specialist took back before it first finished: kept, so a finding
+// replaced at a lower severity, or retracted under the sway of the material,
+// is never silently lost, and never published, since what stands is what it
+// raised (DL-005).
+type Retracted struct {
+	Finding
+	ReplacedBy FindingID `json:"replaced_by,omitempty"`
+	Reason     string    `json:"reason,omitempty"`
+}

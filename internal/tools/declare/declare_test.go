@@ -207,7 +207,8 @@ func TestRetractFinding_NeverTakesBackARefusedClaim(t *testing.T) {
 
 	_, err = run(t, s.RetractFinding(), `{"id":"p1-correctness-refused-1","reason":"the caller checks first"}`)
 
-	assert.EqualError(t, err, `none of your findings is recorded as "p1-correctness-refused-1"`)
+	assert.EqualError(t, err, "p1-correctness-refused-1 is a refused claim, which is never retracted: read the code it cited, "+
+		"or record the finding again naming it in replaces")
 	assert.Len(t, s.Declared(t.Context()).Unsupported, 1)
 }
 
@@ -272,6 +273,82 @@ func TestRetractFinding_ARefusedClaimCountsAgainOnceItsCarrierIsRetracted(t *tes
 			require.NoError(t, err, "a claim counting again can be recorded again")
 			assert.Equal(t, fmt.Sprintf("Recorded as p1-correctness-%d, in place of p1-correctness-refused-1.", corrections+2), answer,
 				"an id is never given twice, after replacements as after retractions")
+		})
+	}
+}
+
+// Nothing a Specialist declared is deleted: a finding that no longer stands
+// is kept whole with what became of it, so a blocker replaced by an advisory
+// still shows at the severity it was raised (DL-005).
+func TestDeclared_AFindingThatNoLongerStandsIsKeptWithWhatBecameOfIt(t *testing.T) {
+	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
+	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
+	s, out := newLoggedToolset(t)
+	record := s.RecordFinding(review.LensCorrectness, "p1")
+	_, err := run(t, record, read)
+	require.NoError(t, err)
+	out.Reset()
+	_, err = run(t, record, naming(strings.Replace(read, `"blocking"`, `"advisory"`, 1), "p1-correctness-1"))
+	require.NoError(t, err)
+	entry := logged(t, out)
+	_, err = run(t, record, read)
+	require.NoError(t, err)
+	_, err = run(t, s.RetractFinding(), `{"id":"p1-correctness-3","reason":"the caller checks first"}`)
+	require.NoError(t, err)
+
+	declared := s.Declared(t.Context())
+
+	require.Len(t, declared.Findings, 1)
+	assert.Equal(t, review.FindingID("p1-correctness-2"), declared.Findings[0].ID)
+	assert.Equal(t, review.SeverityAdvisory, declared.Findings[0].Severity)
+	require.Len(t, declared.Retracted, 2)
+	assert.Equal(t, review.FindingID("p1-correctness-1"), declared.Retracted[0].ID)
+	assert.Equal(t, review.SeverityBlocking, declared.Retracted[0].Severity)
+	assert.Equal(t, review.FindingID("p1-correctness-2"), declared.Retracted[0].ReplacedBy)
+	assert.Equal(t, review.FindingID("p1-correctness-3"), declared.Retracted[1].ID)
+	assert.Equal(t, "the caller checks first", declared.Retracted[1].Reason)
+	assert.Equal(t, "finding replaced by its persona", entry["msg"])
+	assert.Equal(t, "blocking", entry[logging.KeySeverity])
+}
+
+// A persona naming what it can no longer name is told what became of it, so
+// it is never left naming something it cannot reach.
+func TestRecordFinding_NamingWhatNoLongerStandsSaysWhatBecameOfIt(t *testing.T) {
+	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
+	unread := finding(`[{"path":"c.go","start_line":1,"end_line":2}]`)
+	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
+	for name, tc := range map[string]struct {
+		before  []string
+		retract string
+		named   string
+		answer  string
+	}{
+		"a finding replaced": {before: []string{read, naming(read, "p1-correctness-1")}, named: "p1-correctness-1",
+			answer: "p1-correctness-1 was replaced by p1-correctness-2; name that instead"},
+		"a finding retracted": {before: []string{read}, retract: "p1-correctness-1", named: "p1-correctness-1",
+			answer: "p1-correctness-1 is already retracted"},
+		"a claim refused again": {before: []string{unread, naming(unread, "p1-correctness-refused-1")}, named: "p1-correctness-refused-1",
+			answer: "p1-correctness-refused-1 was refused again as p1-correctness-refused-2; name that instead"},
+		"a claim carried through a correction": {
+			before: []string{unread, naming(read, "p1-correctness-refused-1"), naming(read, "p1-correctness-1")}, named: "p1-correctness-refused-1",
+			answer: "p1-correctness-refused-1 is carried by your finding p1-correctness-2; name that finding to correct it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolset()
+			record := s.RecordFinding(review.LensCorrectness, "p1")
+			for _, body := range tc.before {
+				_, _ = run(t, record, body)
+			}
+			if tc.retract != "" {
+				_, err := run(t, s.RetractFinding(), `{"id":"`+tc.retract+`","reason":"wrong"}`)
+				require.NoError(t, err)
+			}
+
+			_, err := run(t, record, naming(read, tc.named))
+
+			assert.EqualError(t, err, "not recorded: "+tc.answer)
+			_, err = run(t, s.RetractFinding(), `{"id":"`+tc.named+`","reason":"wrong"}`)
+			assert.Error(t, err, "what no longer stands is never retracted")
 		})
 	}
 }

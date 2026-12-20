@@ -18,6 +18,7 @@ const (
 	KeyLens             = "lens"
 	KeyPartition        = "partition"
 	KeyFinding          = "finding"
+	KeySeverity         = "severity"
 	KeyOutcome          = "outcome"
 	KeyGitCommand       = "git_command"
 	KeyDuration         = "duration"
@@ -73,6 +74,10 @@ func Partition(id review.PartitionID) Field {
 
 func Finding(id review.FindingID) Field {
 	return contextlogging.StringField(KeyFinding, string(id))
+}
+
+func Severity(severity review.Severity) Field {
+	return contextlogging.StringField(KeySeverity, string(severity))
 }
 
 func Outcome(outcome review.Outcome) Field {
