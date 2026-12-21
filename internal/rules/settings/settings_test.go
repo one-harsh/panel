@@ -39,6 +39,15 @@ rules:
   never_skip:
     - {paths: ["billing/**"], lenses: [correctness]}
   guidance: Flag any new dependency.
+  request_changes: {enabled: true, tunable: false}
+repositories:
+  acme/shop:
+    acting: on
+  acme/docs:
+    acting: repository
+  acme/tools:
+guests:
+  acting: repository
 trailer: powered by [GraphN](https://graphn.ai)
 surfaces:
   github:
@@ -90,6 +99,8 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	source.EXPECT().ReadFile("panel.yaml").Return([]byte(complete), nil)
 	source.EXPECT().LookupEnv("PANEL_MODEL_KEY").Return("s3cret", true)
 
+	yes, no := true, false
+
 	loaded, err := Load("panel.yaml", source)
 
 	require.NoError(t, err)
@@ -105,10 +116,14 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	assert.Equal(t, 64_000, provider.MaxOutputTokens)
 	assert.Equal(t, "powered by [GraphN](https://graphn.ai)", loaded.Trailer)
 	assert.Equal(t, rules.Operator{
-		Lenses:    rules.OperatorLenses{Off: []review.Lens{review.LensIntentAndScope}, Released: []review.Lens{review.LensTests}},
-		NeverSkip: []rules.NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{review.LensCorrectness}}},
-		Guidance:  "Flag any new dependency.",
+		Lenses:         rules.OperatorLenses{Off: []review.Lens{review.LensIntentAndScope}, Released: []review.Lens{review.LensTests}},
+		NeverSkip:      []rules.NeverSkip{{Paths: []string{"billing/**"}, Lenses: []review.Lens{review.LensCorrectness}}},
+		Guidance:       "Flag any new dependency.",
+		RequestChanges: rules.RequestChanges{Enabled: &yes, Tunable: &no},
 	}, loaded.Rules)
+	assert.Equal(t, map[string]Repository{"acme/shop": {Acting: rules.ActingOn}, "acme/docs": {Acting: rules.ActingRepository}, "acme/tools": {}},
+		loaded.Configured)
+	assert.Equal(t, Repository{Acting: rules.ActingRepository}, loaded.Guests)
 	assert.Equal(t, map[SurfaceName]Surface{"github": {
 		Command:     []string{"/opt/panel/bin/panel-github", "--config", "/etc/panel/github.yaml"},
 		Environment: []string{"GITHUB_APP_KEY", "HTTPS_PROXY"},
@@ -219,6 +234,30 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 			"rules.never_skip[0] names tests, which lenses.off turns off",
 		},
 		"an unknown rule": {oneProvider + itsModel + aBudget + "rules: {cross_check: false}\n", "cross_check"},
+		"requesting changes switched by a word": {
+			oneProvider + itsModel + aBudget + "rules: {request_changes: {enabled: sometimes}}\n", "cannot unmarshal",
+		},
+		"an unknown request_changes setting": {
+			oneProvider + itsModel + aBudget + "rules: {request_changes: {mandatory: true}}\n", "mandatory",
+		},
+		"a repository acting in a way Panel does not know": {
+			oneProvider + itsModel + aBudget + "repositories: {acme/shop: {acting: both}}\n", `repositories.acme/shop.acting is off, on or repository, not "both"`,
+		},
+		"a repository acting written as true or false": {
+			oneProvider + itsModel + aBudget + "repositories: {acme/shop: {acting: true}}\n", `repositories.acme/shop.acting is off, on or repository, not "true"`,
+		},
+		"a repository with no name": {
+			oneProvider + itsModel + aBudget + "repositories: {\"\": {acting: on}}\n", "repositories: a repository's name cannot be empty",
+		},
+		"an unknown repository setting": {
+			oneProvider + itsModel + aBudget + "repositories: {acme/shop: {approval: {enabled_by: both}}}\n", "approval",
+		},
+		"guests acting in a way Panel does not know": {
+			oneProvider + itsModel + aBudget + "guests: {acting: sometimes}\n", `guests.acting is off, on or repository, not "sometimes"`,
+		},
+		"guests requesting changes on their own": {
+			oneProvider + itsModel + aBudget + "guests: {request_changes: true}\n", "request_changes",
+		},
 		"a surface with no command": {
 			oneProvider + itsModel + aBudget + "surfaces: {github: {timeout: 1m}}\n", "surfaces.github.command is required",
 		},
@@ -331,4 +370,38 @@ func TestSecret_NeverEncodesItself(t *testing.T) {
 	asYAML, err := yaml.Marshal(map[string]Secret{"key": loaded.Providers["main"].Credential})
 	require.NoError(t, err)
 	assert.NotContains(t, string(asYAML), "s3cret")
+}
+
+func TestRepositories_ARepositoryNotNamedIsAGuestAndNothingActsByDefault(t *testing.T) {
+	source := NewMockSource(t)
+	source.EXPECT().ReadFile("panel.yaml").Return([]byte(oneProvider+itsModel+aBudget+
+		"repositories:\n  acme/shop: {acting: on}\n  acme/docs: {acting: repository}\n  acme/tools: {}\n  acme/site:\n"), nil)
+	source.EXPECT().LookupEnv("KEY").Return("k", true)
+
+	loaded, err := Load("panel.yaml", source)
+
+	require.NoError(t, err)
+	for repository, want := range map[string]rules.Enablement{
+		"acme/shop":    {Acting: rules.ActingOn},
+		"acme/docs":    {Acting: rules.ActingRepository},
+		"acme/tools":   {Acting: rules.ActingOff},
+		"acme/site":    {Acting: rules.ActingOff},
+		"someone/else": {Acting: rules.ActingOff, Guest: true},
+		"Acme/Shop":    {Acting: rules.ActingOff, Guest: true},
+	} {
+		assert.Equal(t, want, loaded.Enablement(repository), repository)
+	}
+}
+
+func TestRepositories_AGuestTakesTheGuestsSetting(t *testing.T) {
+	for acting, want := range map[string]rules.Acting{"off": rules.ActingOff, "on": rules.ActingOn, "repository": rules.ActingRepository} {
+		source := NewMockSource(t)
+		source.EXPECT().ReadFile("panel.yaml").Return([]byte(oneProvider+itsModel+aBudget+"guests: {acting: "+acting+"}\n"), nil)
+		source.EXPECT().LookupEnv("KEY").Return("k", true)
+
+		loaded, err := Load("panel.yaml", source)
+
+		require.NoError(t, err)
+		assert.Equal(t, rules.Enablement{Acting: want, Guest: true}, loaded.Enablement("acme/shop"), acting)
+	}
 }

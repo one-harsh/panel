@@ -49,6 +49,9 @@ const (
 	KeyUnchanged        = "unchanged_hunks"
 	KeyClosed           = "closed"
 	KeyProtocolVersion  = "protocol_version"
+	KeyGuest            = "guest"
+	KeyActing           = "acting"
+	KeyRequestChanges   = "request_changes"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -201,4 +204,12 @@ func Closed(findings int) Field {
 
 func ProtocolVersion(version string) Field {
 	return contextlogging.StringField(KeyProtocolVersion, version)
+}
+
+func EnabledActions(guest bool, enabled review.EnabledActions) []Field {
+	return []Field{
+		contextlogging.BoolField(KeyGuest, guest),
+		contextlogging.BoolField(KeyActing, enabled.Acting),
+		contextlogging.BoolField(KeyRequestChanges, enabled.RequestChanges),
+	}
 }

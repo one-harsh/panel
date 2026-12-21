@@ -2,6 +2,7 @@ package settings
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -121,14 +122,34 @@ type Surface struct {
 // TODO: the longest a call to an adapter may take is a first guess.
 const maxSurfaceTimeout = 10 * time.Minute
 
+type Repository struct {
+	Acting rules.Acting `yaml:"acting"`
+}
+
+// A repository is named as its front end names the change's repository, and
+// one not named is a guest.
+type Repositories struct {
+	Configured map[string]Repository `yaml:"repositories"`
+	Guests     Repository            `yaml:"guests"`
+}
+
+func (r Repositories) Enablement(repository string) rules.Enablement {
+	configured, named := r.Configured[repository]
+	if !named {
+		configured = r.Guests
+	}
+	return rules.Enablement{Acting: cmp.Or(configured.Acting, rules.ActingOff), Guest: !named}
+}
+
 type Settings struct {
-	Providers   map[string]Provider     `yaml:"providers"`
-	Model       Model                   `yaml:"model"`
-	Budget      Budget                  `yaml:"budget"`
-	Transcripts *Transcripts            `yaml:"transcripts"`
-	Rules       rules.Operator          `yaml:"rules"`
-	Trailer     string                  `yaml:"trailer"`
-	Surfaces    map[SurfaceName]Surface `yaml:"surfaces"`
+	Providers    map[string]Provider `yaml:"providers"`
+	Model        Model               `yaml:"model"`
+	Budget       Budget              `yaml:"budget"`
+	Transcripts  *Transcripts        `yaml:"transcripts"`
+	Rules        rules.Operator      `yaml:"rules"`
+	Repositories `yaml:",inline"`
+	Trailer      string                  `yaml:"trailer"`
+	Surfaces     map[SurfaceName]Surface `yaml:"surfaces"`
 }
 
 const maxTrailerRunes = 200
@@ -239,6 +260,17 @@ func check(loaded Settings) error {
 	}
 	if err := loaded.Rules.Check(); err != nil {
 		return fmt.Errorf("rules.%w", err)
+	}
+	for name, repository := range loaded.Configured {
+		if strings.TrimSpace(name) == "" {
+			return errors.New("repositories: a repository's name cannot be empty")
+		}
+		if err := rules.CheckActing("acting", repository.Acting); err != nil {
+			return fmt.Errorf("repositories.%s.%w", name, err)
+		}
+	}
+	if err := rules.CheckActing("acting", loaded.Guests.Acting); err != nil {
+		return fmt.Errorf("guests.%w", err)
 	}
 	credentials := map[string]bool{}
 	for _, provider := range loaded.Providers {

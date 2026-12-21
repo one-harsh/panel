@@ -18,14 +18,6 @@ type Adapter interface {
 	Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error)
 }
 
-// All off, as for a guest, a verdict is stated in the review and acted on not
-// at all.
-type OperatorActions struct {
-	Approve        bool
-	RequestChanges bool
-	Check          bool
-}
-
 type Retry struct {
 	Attempts int
 	Backoff  time.Duration
@@ -37,13 +29,12 @@ type Relay struct {
 	adapter Adapter
 	version surfacev1.Version
 	trailer string
-	actions OperatorActions
 	retries Retry
 	logger  *logging.Logger
 }
 
-func NewRelay(adapter Adapter, version surfacev1.Version, trailer string, actions OperatorActions, retry Retry, logger *logging.Logger) *Relay {
-	return &Relay{adapter: adapter, version: version, trailer: trailer, actions: actions, retries: retry, logger: logger}
+func NewRelay(adapter Adapter, version surfacev1.Version, trailer string, retry Retry, logger *logging.Logger) *Relay {
+	return &Relay{adapter: adapter, version: version, trailer: trailer, retries: retry, logger: logger}
 }
 
 // A review publishes once, and only while its change still stands as
@@ -57,7 +48,7 @@ func (r *Relay) Publish(ctx context.Context, artifact review.Artifact) error {
 		Key:     keyOf(artifact),
 		Change:  change,
 		Review:  publicationOf(artifact, r.trailer, r.version),
-		Actions: actionsFor(artifact.Verdict.Outcome, r.actions),
+		Actions: actionsFor(artifact.Verdict.Outcome, artifact.EnabledActions),
 	}
 	if closed := closedIn(artifact); closed > 0 && len(params.Review.Closed) == 0 {
 		log.Info("closed findings are left to the artifact, as the surface's version has no place for them",

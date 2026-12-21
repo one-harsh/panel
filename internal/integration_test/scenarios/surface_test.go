@@ -98,10 +98,17 @@ func wiredToHost(t *testing.T, provider inference.Provider, h *host) cli.Wire {
 
 func onTheHost(t *testing.T) (*integration_test.Repository, string, string) {
 	t.Helper()
-	fixture := featureBranch(t)
+	return onTheHostWith(t, nil, "")
+}
+
+// The same, with files on the target the change branched from and more of
+// the operator's settings.
+func onTheHostWith(t *testing.T, onMain map[string]string, more string) (*integration_test.Repository, string, string) {
+	t.Helper()
+	fixture := featureBranchOff(t, onMain)
 	settingsPath, _ := operatorSettingsWith(t, "trailer: powered by Panel\nsurfaces:\n  github:\n"+
 		"    command: [/opt/panel/bin/panel-github, --config, /etc/panel/github.yaml]\n"+
-		"    environment: [PANEL_SCENARIO_GITHUB_KEY]\n    timeout: 30s\n")
+		"    environment: [PANEL_SCENARIO_GITHUB_KEY]\n    timeout: 30s\n"+more)
 	t.Setenv("PANEL_SCENARIO_GITHUB_KEY", hostCredential)
 	t.Chdir(fixture.Dir)
 	change := `{"repository":"acme/shop","head":"` + fixture.Git("rev-parse", "feature") + `","target":"main","merge_base":"` + fixture.Git("rev-parse", "main") + `"}`
@@ -161,8 +168,14 @@ func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(
 			assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
 
 			publish := h.sent("publish")[0]
-			assert.Equal(t, map[string]any{"request_changes": "leave", "approve": false, "check": "none"}, publish["actions"],
-				"a repository the operator has not configured is a guest, where nothing is acted on")
+			if declared == declaringEverything {
+				assert.Equal(t, map[string]any{"request_changes": "withdraw", "approve": false, "check": "none"}, publish["actions"],
+					"a repository the operator has not configured is a guest, where nothing is acted on and no request of Panel's is left standing")
+			} else {
+				assert.Equal(t, map[string]any{"request_changes": "leave", "approve": false, "check": "none"}, publish["actions"],
+					"an action the adapter did not declare is never sent")
+			}
+			assert.Equal(t, &review.EnabledActions{}, artifact.EnabledActions)
 			assert.Equal(t, h.sent("still_stands")[0]["change"], publish["change"])
 			assert.Len(t, publish["key"], 64)
 			published := publish["review"].(map[string]any)

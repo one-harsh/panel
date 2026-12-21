@@ -21,6 +21,12 @@ type PersonaUsage struct {
 	DurationMillis int64 `json:"duration_ms"`
 }
 
+type EnabledActions struct {
+	// Approving an approvable change and failing the check on a blocked one.
+	Acting         bool `json:"acting"`
+	RequestChanges bool `json:"request_changes"`
+}
+
 type Artifact struct {
 	Version int    `json:"version"`
 	Change  Change `json:"change"`
@@ -35,11 +41,15 @@ type Artifact struct {
 	// A repository never loosens a mandatory rule, and what it asked for and
 	// did not get is said rather than dropped in silence.
 	RulesNotApplied []RuleNotApplied `json:"rules_not_applied,omitempty"`
-	Coverage        Coverage         `json:"coverage"`
-	Verdict         Verdict          `json:"verdict"`
-	Summary         string           `json:"summary"`
-	Usage           []PersonaUsage   `json:"usage"`
-	Currency        string           `json:"currency,omitempty"`
-	StartedAt       time.Time        `json:"started_at"`
-	FinishedAt      time.Time        `json:"finished_at"`
+	// Rules decide the verdict, and these what Panel may do about it, so a
+	// review publishes its actions from its artifact alone. An artifact
+	// recorded before they were holds none, and nothing is enabled for it.
+	EnabledActions *EnabledActions `json:"enabled_actions,omitempty"`
+	Coverage       Coverage        `json:"coverage"`
+	Verdict        Verdict         `json:"verdict"`
+	Summary        string          `json:"summary"`
+	Usage          []PersonaUsage  `json:"usage"`
+	Currency       string          `json:"currency,omitempty"`
+	StartedAt      time.Time       `json:"started_at"`
+	FinishedAt     time.Time       `json:"finished_at"`
 }

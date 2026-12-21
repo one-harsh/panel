@@ -154,6 +154,14 @@ rules:
   exclude: <optional; a list of {paths: […], reason: …}: files no review reads, the reason optional>
   risk: <optional; a list of {paths: […], reason: …}: files a change to which needs a person's approval, the reason optional>
   guidance: <optional; prose every review's personas follow, such as what to look at in every repository>
+  request_changes:
+    enabled: <optional; whether Panel requests changes on a blocked change: true, the default, or false>
+    tunable: <optional; whether a repository's rules may change that: true, the default, or false>
+repositories:
+  <a repository, as the front end names it, such as acme/shop>:
+    acting: <optional; whether Panel approves and fails checks on this repository: off, the default, on, or repository>
+guests:
+  acting: <optional; the same, for every repository not named under repositories: off, the default, on, or repository>
 trailer: <optional; one line of Markdown ending every review, such as "powered by …">
 surfaces:
   <a name a front end picks>:
@@ -170,6 +178,8 @@ Besides each provider's `base_url`, eight settings are optional. Without `cache_
 
 `surfaces` names the surface adapters a review can be published through, each a program of its own that speaks the [surface protocol](docs/surface-protocol.md); `panel review --surface <name>` picks one. The program is run directly, never through a shell and never looked up on a search path. It gets the variables `environment` lists and nothing else of Panel's environment, so a model provider's credential, which it may never list, never reaches it; and wherever the value of one of them appears in what the adapter logs, Panel masks it. Whoever writes the settings chooses what runs, so keep them where only the operator writes. A repository's rules can never name an adapter.
 
+Panel always states its verdict in the review; acting on it is separate. Where acting is on, Panel approves a change that is approvable, with or without advisories, and fails its check on a blocked one; on a change that needs a person or a review that is incomplete it does neither, which leaves the change to a person. `on` turns acting on, `off` keeps it off, and `repository` leaves it to the repository's own `acting` in `.panel.yaml`. Requesting changes on a blocked change is on by default for a repository named under `repositories`, whatever its acting; with it off, Panel withdraws a request of its own still standing rather than leave it. A repository not named is a guest, and acted on not at all by default, not even by requesting changes: for a guest, requesting changes is on only where acting is. A guest's `.panel.yaml` decides either only where `guests.acting` is `repository`. Every review's artifact records the actions enabled for it, under `enabled_actions`, and Panel takes only the actions its adapter declares it can.
+
 The lenses are `correctness`, `security`, `intent_and_scope` and `tests`. A lens the operator does not release is mandatory: a repository's rules cannot turn it off. Paths are patterns anchored at the repository's root. Within a directory, a segment matches as a glob does, with `*`, `?` and character classes, and `**` matches across any number of directories, so `app/**` is everything under `app/` and `**/*.sql` is every SQL file. A pattern cannot be negated with a leading `!`, and a backslash escapes nothing, so one is refused.
 
 ## Repository rules
@@ -183,9 +193,11 @@ lenses:
 never_skip: <optional; a list of {paths: […], lenses: […]}, as in the operator's settings>
 exclude: <optional; a list of {paths: […], reason: …}, as in the operator's settings>
 risk: <optional; a list of {paths: […], reason: …}, as in the operator's settings>
+acting: <optional; on or off: whether Panel approves and fails checks here, where the operator leaves that to the repository>
+request_changes: <optional; true or false: whether Panel requests changes on a blocked change, where the operator leaves that tunable>
 ```
 
-The repository's rules add to the operator's and never loosen them. A review leaves out what either excludes, and lists each file it left out with the rule that excluded it. A file a never-skip rule covers is never excluded, and a renamed file is excluded only when both its old and new paths are, so moving code in or out of an excluded path does not hide it. Besides these, Panel always leaves out a file that already carried a generated mark before the change, such as a "DO NOT EDIT" header or `linguist-generated` in the target's `.gitattributes`. A rule the operator's do not admit, such as turning off a lens the operator did not release, is not applied, and the review says so under *Rules not applied*. A file that cannot be read, holds a field Panel does not know, or names a version it does not read stops the review: nothing is reviewed until it is put right.
+The repository's rules add to the operator's and never loosen them. A review leaves out what either excludes, and lists each file it left out with the rule that excluded it. A file a never-skip rule covers is never excluded, and a renamed file is excluded only when both its old and new paths are, so moving code in or out of an excluded path does not hide it. Besides these, Panel always leaves out a file that already carried a generated mark before the change, such as a "DO NOT EDIT" header or `linguist-generated` in the target's `.gitattributes`. A rule the operator's do not admit, such as turning off a lens the operator did not release, or asking for `acting` where the operator has not left it to the repository, is not applied, and the review says so under *Rules not applied*. A file that cannot be read, holds a field Panel does not know, or names a version it does not read stops the review: nothing is reviewed until it is put right.
 
 Some changes need a person's approval whatever a review finds, and the review says why under *Risks*: one that edits `.panel.yaml` or any `REVIEW.md`, since it was reviewed under the rules it replaces; one that edits the operator's settings, when the file given to `--settings` lies in the repository under review; and one that edits a file either layer's `risk` names. A risk counts every file the change touches, excluded or not, and a renamed file by both its paths. A change that leaves `.panel.yaml` unparseable, or turns it into something other than a file, is blocked as well, since merged it would fail every later review.
 
