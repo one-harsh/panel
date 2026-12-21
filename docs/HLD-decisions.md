@@ -74,16 +74,16 @@
 
 **Revisit if** replays show findings naming refused claims they do not carry, or Specialists retracting real problems.
 
-## DL-006: An index Panel alone can write carries each finding's record (2026-12-20)
+## DL-006: What a re-review carries is trusted only from Panel's own record (2026-12-20)
 
-**Context.** A re-review needs each earlier finding's lens, severity and members. Under DL-002 the index only locates, so these would come from published comments that anyone with write access can edit, letting an edit downgrade a blocker: the case DL-002 names as the reason to revisit it. Some surfaces offer a record only Panel's identity can write.
+**Context.** A re-review carries what it knows about earlier findings, such as how severe each was. Under DL-002 the index only locates, so that would come from published comments anyone with write access can edit, letting an edit soften a blocker: the case DL-002 names as the reason to revisit it.
 
-**Options.** Keep the index locating only and take the record from editable comments; have each re-check declare severity afresh; keep each finding's record in an index only Panel's identity can write, and treat a finding whose record lives elsewhere as lost.
+**Options.** Take it from editable comments; have each re-check judge severity afresh; trust it only from a record of the earlier review that Panel's own identity alone could write.
 
-**Decision.** The index may carry each finding's structural record — its id, lens, severity, members and anchor; a finding's status stays on its thread, the only place a closure counts. The record is trusted only where the surface keeps it in a record Panel's own identity alone can write, or in a previous artifact handed in by a caller that takes it only from Panel's own earlier run; anywhere else the index only locates, as DL-002 holds, and a finding whose record cannot be trusted is lost to reconciliation, so it is raised again if it still holds.
+**Decision.** What a re-review carries about an earlier finding, beyond locating it, is trusted only from a record Panel's own identity alone could write, or from a previous artifact handed in by a caller trusted to hand Panel its own. Without such a record, a review reconciles nothing and examines the whole change afresh; the index still only locates.
 
-**Why.** Tampering still costs only extra work: an edited index widens the review and never closes, hides or softens a finding. Declaring severity afresh would let a finding's severity drift between reviews of unchanged code, the noise reconciliation exists to remove.
+**Why.** Tampering still costs only extra work: it can widen a review, and never close, hide or soften a finding. Judging severity afresh would let it drift between reviews of unchanged code, the noise reconciliation exists to remove.
 
-**Costs.** Surfaces without an identity-only record get no carried severity: their earlier findings are raised again rather than reconciled. A handed-in artifact keeps the bound only while its caller takes it from Panel's own earlier run; a caller that lets a change's author shape it lets a blocker be softened. A record has a size limit, and a finding it cannot hold is lost, which widens the review to the whole change.
+**Costs.** A surface without such a record reconciles nothing, so its earlier findings are raised again. A caller that lets a change's author shape the artifact it hands in gives up the bound.
 
-**Revisit if** a surface needs carried findings without an identity-only record, or reviews regularly carry more findings than a record holds.
+**Revisit if** a surface that matters offers no record only Panel can write.
