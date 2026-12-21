@@ -28,6 +28,8 @@
 
 **Revisit if** anything comes to depend on the index's content rather than on what it locates — a closure, a severity, a verdict.
 
+**Revised by:** DL-006
+
 ## DL-003: Panel's edges are programs of their own (2026-12-11)
 
 **Context.** Panel meets the outside world at a few edges: code hosts, each needing its own adapter, client and credential, and multiplying across public, self-hosted and private hosts; and a sandbox, where the code under review runs and must hold nothing worth stealing.
@@ -71,3 +73,17 @@
 **Costs.** Each refused claim carries an identity across attempts, which DL-004 avoided, and the model must name it; a Specialist that forgets leaves the review incomplete, which fails safe. A refused claim its Specialist could not read and would have taken back still keeps the review from being approvable. A finding retracted or replaced is kept whole in the artifact with its reason or its replacement, but not published, so a real problem a Specialist talks itself out of reaches a person only through the artifact.
 
 **Revisit if** replays show findings naming refused claims they do not carry, or Specialists retracting real problems.
+
+## DL-006: What a re-review carries is trusted only from Panel's own record (2026-12-20)
+
+**Context.** A re-review carries what it knows about earlier findings, such as how severe each was. Under DL-002 the index only locates, so that would come from published comments anyone with write access can edit, letting an edit soften a blocker: the case DL-002 names as the reason to revisit it.
+
+**Options.** Take it from editable comments; have each re-check judge severity afresh; trust it only from a record of the earlier review that Panel's own identity alone could write.
+
+**Decision.** What a re-review carries about an earlier finding, beyond locating it and the status its thread records, is trusted only from a record Panel's own identity alone could write, or from a previous artifact handed in by a caller trusted to hand Panel its own. Without such a record, a review reconciles nothing and examines the whole change afresh; the index still only locates.
+
+**Why.** Tampering still costs only extra work: it can widen a review, and never close, hide or soften a finding. Judging severity afresh would let it drift between reviews of unchanged code, the noise reconciliation exists to remove.
+
+**Costs.** A surface without such a record reconciles nothing, so its earlier findings are raised again. A caller that lets a change's author shape the artifact it hands in gives up the bound.
+
+**Revisit if** a surface that matters offers no record only Panel can write.
