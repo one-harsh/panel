@@ -16,7 +16,7 @@ import (
 
 func specialist(t *testing.T, lens review.Lens) Specialist {
 	change := review.Change{Standing: review.Standing{Head: "head", MergeBase: "base", Target: "main"}}
-	return NewSpecialist(repository.NewMockReader(t), change, "tip", lens, "p1", logging.Nop())
+	return NewSpecialist(repository.NewMockReader(t), change, "tip", lens, "p1", nil, logging.Nop())
 }
 
 // Shared inputs, separate reasoning: lenses on one partition share an opening,
@@ -88,7 +88,7 @@ func TestScout_ReadsWithTheLensesToolsAndDeclaresOnlyAPlan(t *testing.T) {
 }
 
 func TestSynthesizer_HasOnlyItsDeclarationAndSubmittingEndsIt(t *testing.T) {
-	synthesizer := NewSynthesizer([]review.Finding{{ID: "p1-tests-1", Lens: review.LensTests, Anchor: review.Anchor{Kind: review.AnchorChange}}}, logging.Nop())
+	synthesizer := NewSynthesizer(nil, []review.Finding{{ID: "p1-tests-1", Lens: review.LensTests, Anchor: review.Anchor{Kind: review.AnchorChange}}}, logging.Nop())
 
 	var names []string
 	for _, definition := range synthesizer.Box.Definitions() {

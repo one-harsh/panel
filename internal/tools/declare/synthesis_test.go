@@ -3,6 +3,7 @@ package declare
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,7 +55,7 @@ var (
 )
 
 func newSynthesis() *Synthesis {
-	return NewSynthesis([]review.Finding{negativeQuantity, truncates, credit, untested, undescribed, alsoUndescribed}, logging.Nop())
+	return NewSynthesis(nil, []review.Finding{negativeQuantity, truncates, credit, untested, undescribed, alsoUndescribed}, logging.Nop())
 }
 
 func submitReview(t *testing.T, s *Synthesis, submitted submittedReview) (string, error) {
@@ -171,7 +172,7 @@ func TestSubmitReview_LogsEachRefusalWithItsNumberOfProblems(t *testing.T) {
 	var out bytes.Buffer
 	logger, err := logging.New(logging.Config{Output: &out})
 	require.NoError(t, err)
-	s := NewSynthesis([]review.Finding{negativeQuantity}, logger)
+	s := NewSynthesis(nil, []review.Finding{negativeQuantity}, logger)
 
 	_, err = submitReview(t, s, submittedReview{Merges: []submittedMerge{{Findings: []review.FindingID{"x"}, Lead: "y"}}})
 
@@ -198,4 +199,58 @@ func TestSubmitReview_RefusesInputItCannotRead(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "the input is not what submit_review takes")
+}
+
+// A finding keeps one identity across the reviews of its change: a new
+// finding merged with an earlier one joins it as a member.
+func TestSubmitReview_ANewFindingJoinsTheEarlierOneItRepeats(t *testing.T) {
+	earlier := credit
+	earlier.ID = "0a1b2c3-p1-security-1"
+	earlier.Severity = review.SeverityAdvisory
+	earlier.MergedFrom = []review.Origin{
+		{ID: earlier.ID, Lens: review.LensSecurity, Severity: review.SeverityAdvisory, Anchor: credit.Anchor, Substance: credit.Substance},
+		{ID: "0a1b2c3-p1-tests-1", Lens: review.LensTests, Severity: review.SeverityAdvisory, Anchor: credit.Anchor, Substance: untested.Substance},
+	}
+	s := NewSynthesis([]review.Finding{earlier}, []review.Finding{negativeQuantity, truncates}, logging.Nop())
+
+	_, err := submitReview(t, s, submittedReview{
+		Merges:  []submittedMerge{{Findings: []review.FindingID{"p1-correctness-1", earlier.ID}, Lead: earlier.ID}},
+		Summary: "A buyer can still order minus ten.",
+	})
+
+	require.NoError(t, err)
+	reviewed := s.Reviewed().Findings
+	require.Len(t, reviewed, 2)
+	assert.Equal(t, earlier.ID, reviewed[0].ID, "the earlier finding keeps its id and its place")
+	assert.Equal(t, earlier.Substance, reviewed[0].Substance)
+	assert.Equal(t, append(slices.Clone(earlier.MergedFrom), review.Origin{
+		ID: "p1-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Anchor: negativeQuantity.Anchor, Substance: negativeQuantity.Substance,
+	}), reviewed[0].MergedFrom, "the members it held before stay, each as it was raised")
+	assert.Equal(t, truncates, reviewed[1])
+}
+
+func TestSubmitReview_RefusesAMergeThatOutranksOrJoinsEarlierFindings(t *testing.T) {
+	earlier := negativeQuantity
+	earlier.ID = "0a1b2c3-p1-correctness-1"
+	alsoEarlier := truncates
+	alsoEarlier.ID = "0a1b2c3-p1-correctness-2"
+	for name, tc := range map[string]struct {
+		merge  submittedMerge
+		reason string
+	}{
+		"a new lead": {submittedMerge{Findings: []review.FindingID{earlier.ID, "p1-security-1"}, Lead: "p1-security-1"},
+			"merge 1's lead must be 0a1b2c3-p1-correctness-1, the earlier finding it joins"},
+		"two earlier findings": {submittedMerge{Findings: []review.FindingID{earlier.ID, alsoEarlier.ID, "p1-security-1"}, Lead: earlier.ID},
+			"merge 1 joins the earlier findings 0a1b2c3-p1-correctness-1, 0a1b2c3-p1-correctness-2; an earlier finding never merges with another"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewSynthesis([]review.Finding{earlier, alsoEarlier}, []review.Finding{credit}, logging.Nop())
+
+			_, err := submitReview(t, s, submittedReview{Merges: []submittedMerge{tc.merge}, Summary: "s"})
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "- "+tc.reason)
+			assert.False(t, s.Finished())
+		})
+	}
 }

@@ -74,6 +74,7 @@ type Gate interface {
 type Request struct {
 	Change       review.Change
 	BaseRevision review.Revision
+	Previous     *review.Artifact
 }
 
 type Convener struct {
@@ -128,6 +129,11 @@ type reviewing struct {
 	planned  declare.Planned
 	pool     *pool
 
+	carried []review.Finding
+	// Ids stay unique across the reviews of a change, so no new id meets one
+	// of these.
+	taken []review.FindingID
+
 	findings   []review.Finding
 	retracted  []review.Retracted
 	summary    string
@@ -145,7 +151,8 @@ func (r *reviewing) charged() int {
 
 // Review returns an error only when nothing was reviewed: the request has no
 // base revision, its token cap or time limit leaves nothing for the review, the
-// repository's rules or the change could not be read, the change is too large
+// previous review it hands in cannot be carried, the repository's rules or the
+// change could not be read, the change is too large
 // to read whole or was never planned, or the review was cancelled. Anything
 // that falls short after the plan is recorded in the artifact instead.
 func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact, error) {
@@ -185,6 +192,10 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	}
 
 	var err error
+	if r.carried, err = c.carry(ctx, request); err != nil {
+		return nil, err
+	}
+	r.taken = takenIDs(r.carried)
 	if r.applied, err = c.rules(ctx, request.BaseRevision); err != nil {
 		return nil, err
 	}
@@ -285,7 +296,7 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 }
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
-	risks := slices.Concat(r.changed.risks(), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied))
+	risks := slices.Concat(r.changed.risks(), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied), acceptedRisks(r.findings))
 	coverage := review.Coverage{Shortfalls: r.shortfalls}
 	verdict := c.gate.Decide(r.findings, risks, coverage)
 	finished := c.now()
@@ -495,6 +506,29 @@ func leftOutRisks(leftOut []declare.LeftOut) []review.RiskFlag {
 			Category: "left_out_as_generated",
 			Reason: fmt.Sprintf("%s was left out of the review as generated from %s, on the Scout's judgement; excluding its path in %s leaves it out by rule, unless the rules never skip a lens on it",
 				file.Path, file.Source, rules.File),
+		})
+	}
+	return risks
+}
+
+// Rules decide the verdict: an author's word alone never clears the way to
+// approval, so a blocking finding accepted without Panel's concurrence needs a
+// person, worked out afresh at every review from the closures it carries.
+func acceptedRisks(findings []review.Finding) []review.RiskFlag {
+	var risks []review.RiskFlag
+	for _, finding := range findings {
+		closure := finding.Closure
+		if closure == nil || closure.Cause != review.ClosureAccepted || closure.Concurs || finding.Severity != review.SeverityBlocking {
+			continue
+		}
+		by := closure.By
+		if by == "" {
+			by = "someone"
+		}
+		risks = append(risks, review.RiskFlag{
+			Source:   review.RiskFromRules,
+			Category: "accepted_without_concurrence",
+			Reason:   fmt.Sprintf("the blocking finding %q was accepted by %s without Panel concurring, so a person approves the change", finding.Substance.Problem, by),
 		})
 	}
 	return risks

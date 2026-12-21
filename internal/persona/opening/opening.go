@@ -52,6 +52,9 @@ type Partition struct {
 	Plan        review.Partition
 	Diff        repository.Patch
 	Orientation []Excerpt
+	// Shown so that none is raised again, from every lens, never with the
+	// reasoning that raised it.
+	Earlier []review.Finding
 }
 
 type Excerpt struct {
@@ -291,7 +294,44 @@ func partitionMaterial(p Partition) (string, []review.CodeRef, error) {
 		assessment += "\n\nQuestions:\n- " + strings.Join(p.Plan.Assessment.Questions, "\n- ")
 	}
 	parts = append(parts, wrap(kindAssessment, assessment))
+	// By id, so every lens of the partition is given the same bytes.
+	earlier := slices.SortedFunc(slices.Values(p.Earlier), func(a, b review.Finding) int { return strings.Compare(string(a.ID), string(b.ID)) })
+	for _, finding := range earlier {
+		parts = append(parts, wrap(kindEarlierFinding, describeEarlier(finding)))
+	}
 	return strings.Join(parts, "\n\n"), shown, nil
+}
+
+func describeEarlier(f review.Finding) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s (%s, %s)\nAt: %s\nStatus: %s\nProblem: %s\nImpact: %s\nRemedy: %s",
+		f.ID, f.Lens, f.Severity, describeAnchor(f.Anchor), describeStatus(f.Closure), f.Substance.Problem, f.Substance.Impact, f.Substance.Remedy)
+	if f.Substance.Proposal != "" {
+		fmt.Fprintf(&b, "\nProposal: %s", f.Substance.Proposal)
+	}
+	return b.String()
+}
+
+var closures = map[review.ClosureCause]string{
+	review.ClosureFixed:            "fixed",
+	review.ClosureWithdrawn:        "withdrawn",
+	review.ClosureAccepted:         "accepted",
+	review.ClosureResolvedByPerson: "resolved by a person",
+}
+
+func describeStatus(closure *review.Closure) string {
+	if closure == nil {
+		return "open"
+	}
+	said, known := closures[closure.Cause]
+	if !known {
+		said = string(closure.Cause)
+	}
+	status := "closed as " + said
+	if closure.At != "" {
+		status += " at " + string(closure.At)
+	}
+	return status
 }
 
 func describeRange(ref review.CodeRef) string {

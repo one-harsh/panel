@@ -22,14 +22,20 @@ type Reviewed struct {
 
 type Synthesis struct {
 	findings []review.Finding
+	earlier  map[review.FindingID]bool
 	logger   *logging.Logger
 
 	mu       sync.Mutex
 	reviewed Reviewed
 }
 
-func NewSynthesis(findings []review.Finding, logger *logging.Logger) *Synthesis {
-	return &Synthesis{findings: slices.Clone(findings), logger: logger}
+// Earlier findings come first, so a merged one keeps its place in the review.
+func NewSynthesis(earlier, findings []review.Finding, logger *logging.Logger) *Synthesis {
+	s := &Synthesis{findings: slices.Concat(earlier, findings), earlier: map[review.FindingID]bool{}, logger: logger}
+	for _, finding := range earlier {
+		s.earlier[finding.ID] = true
+	}
+	return s
 }
 
 func (s *Synthesis) Reviewed() Reviewed {
@@ -147,6 +153,13 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 			fail("%s joins findings in different places (%s); only findings in one file, or all about the change as a whole, merge",
 				where, strings.Join(places, ", "))
 		}
+		// A finding keeps one identity across the reviews of its change, so a
+		// new finding merged with an earlier one joins it, never the reverse.
+		if earlier := s.earlierAmong(members); len(earlier) > 1 {
+			fail("%s joins the earlier findings %s; an earlier finding never merges with another", where, strings.Join(earlier, ", "))
+		} else if len(earlier) == 1 && review.FindingID(earlier[0]) != merge.Lead {
+			fail("%s's lead must be %s, the earlier finding it joins", where, earlier[0])
+		}
 		if slices.Contains(members, merge.Lead) {
 			leads[merge.Lead] = i + 1
 		}
@@ -176,6 +189,16 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 	return findings, nil
 }
 
+func (s *Synthesis) earlierAmong(members []review.FindingID) []string {
+	var earlier []string
+	for _, id := range members {
+		if s.earlier[id] {
+			earlier = append(earlier, string(id))
+		}
+	}
+	return earlier
+}
+
 // A change-wide anchor has no file, so it is a place of its own.
 func placesOf(members []review.FindingID, byID map[review.FindingID]review.Finding) []string {
 	var places []string
@@ -193,7 +216,8 @@ func placesOf(members []review.FindingID, byID map[review.FindingID]review.Findi
 
 // The merge takes the lead's identity, place and wording, the highest
 // severity among its members, and every piece of evidence any of them rested
-// on; each member is kept whole as an origin, the lead among them.
+// on; each member is kept whole as an origin, the lead among them. An earlier
+// finding merged before brings its own members, each as it was raised.
 func merged(lead review.Finding, members []review.Finding) review.Finding {
 	result := lead
 	result.Citations, result.Quotes, result.MergedFrom = nil, nil, nil
@@ -210,6 +234,10 @@ func merged(lead review.Finding, members []review.Finding) review.Finding {
 			if !slices.Contains(result.Quotes, quote) {
 				result.Quotes = append(result.Quotes, quote)
 			}
+		}
+		if len(finding.MergedFrom) > 0 {
+			result.MergedFrom = append(result.MergedFrom, finding.MergedFrom...)
+			continue
 		}
 		result.MergedFrom = append(result.MergedFrom, review.Origin{
 			ID: finding.ID, Lens: finding.Lens, Severity: finding.Severity, Anchor: finding.Anchor, Substance: finding.Substance,

@@ -60,6 +60,7 @@ type refused struct {
 type Toolset struct {
 	reads  *tools.Reads
 	change review.Change
+	taken  map[string]bool
 	logger *logging.Logger
 
 	mu       sync.Mutex
@@ -68,8 +69,12 @@ type Toolset struct {
 	finished bool
 }
 
-func New(reads *tools.Reads, change review.Change, logger *logging.Logger) *Toolset {
-	return &Toolset{reads: reads, change: change, logger: logger}
+func New(reads *tools.Reads, change review.Change, taken []review.FindingID, logger *logging.Logger) *Toolset {
+	s := &Toolset{reads: reads, change: change, taken: map[string]bool{}, logger: logger}
+	for _, id := range taken {
+		s.taken[string(id)] = true
+	}
+	return s
 }
 
 func (s *Toolset) Declared(ctx context.Context) Declared {
@@ -212,7 +217,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			}
 			if len(unread) > 0 {
 				claim := Unsupported{
-					ID: fmt.Sprintf("%s-%s-%s-refused-%d", short(s.change.Standing.Head), partition, lens, len(s.claims)+1), Anchor: args.Anchor, Severity: args.Severity,
+					ID: s.mint(fmt.Sprintf("%s-%s-refused-%d", partition, lens, len(s.claims)+1)), Anchor: args.Anchor, Severity: args.Severity,
 					Substance: substance, Unread: unread,
 				}
 				switch {
@@ -228,10 +233,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 					"the finding again naming %s in replaces", claim.ID, describe(unread), claim.ID)
 			}
 
-			// The head this review examined keeps an id unique across the
-			// reviews of a change, so a finding carried into a later review
-			// keeps its own.
-			id := review.FindingID(fmt.Sprintf("%s-%s-%s-%d", short(s.change.Standing.Head), partition, lens, len(s.findings)+1))
+			id := review.FindingID(s.mint(fmt.Sprintf("%s-%s-%d", partition, lens, len(s.findings)+1)))
 			for i := range args.Citations {
 				args.Citations[i].Path = tools.CleanPath(args.Citations[i].Path)
 				// A citation on the head leaves its side out, so each has one
@@ -240,6 +242,9 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 					args.Citations[i].At = ""
 				}
 			}
+			// TODO: an issue raised again after its earlier finding closed is
+			// linked to it in recurs_of; until a lens can name that finding, it
+			// is recorded unlinked.
 			s.findings = append(s.findings, recorded{finding: review.Finding{
 				ID: id, Lens: lens, Severity: args.Severity, Anchor: args.Anchor, Substance: substance,
 				Citations: args.Citations, Quotes: args.Quotes,
@@ -405,9 +410,26 @@ func (s *Toolset) carriedBy(finding int) int {
 	return counting
 }
 
-func short(head review.Revision) string {
-	return string(head[:min(len(head), 7)])
+// The head this review examined keeps an id unique across the reviews of a
+// change, so a finding carried into a later review keeps its own. Two heads
+// can share their start, so an id that would meet a carried one takes more of
+// the head until it does not.
+func (s *Toolset) mint(rest string) string {
+	head := string(s.change.Standing.Head)
+	for n := min(len(head), shortHead); n <= len(head); n++ {
+		if id := head[:n] + "-" + rest; !s.taken[id] {
+			return id
+		}
+	}
+	// Only a head reviewed again more times than it has characters gets here.
+	for again := 2; ; again++ {
+		if id := fmt.Sprintf("%s-%s-%d", head, rest, again); !s.taken[id] {
+			return id
+		}
+	}
 }
+
+const shortHead = 7
 
 func validFinding(severity review.Severity, anchor review.Anchor, problem, impact, remedy string, citations []review.CodeRef, quotes []review.Quote) error {
 	if severity != review.SeverityBlocking && severity != review.SeverityAdvisory {

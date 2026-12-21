@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"maps"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules/settings"
 )
 
@@ -58,6 +60,8 @@ func TestValidate_WhatAReviewCannotBeAskedFor(t *testing.T) {
 			"--target names a change from local revisions; with --surface, the surface names the change"},
 		"a surface and a report": {with(onSurface, func(o *options) { o.given["report"] = true }),
 			"--report writes the review the terminal shows; with --surface, the review is published to the surface"},
+		"a surface and a previous review": {with(onSurface, func(o *options) { o.given["previous"] = true }),
+			"--previous hands in the previous review of a local change; with --surface, the surface keeps the change's reviews"},
 		"a surface and a head": {with(onSurface, func(o *options) { o.heads = []string{"HEAD"} }),
 			"a head names a change from local revisions; with --surface, the surface names the change"},
 		"a surface with no change named": {with(onSurface, func(o *options) { o.change = "" }), "--surface needs --repository and --change"},
@@ -69,6 +73,7 @@ func TestValidate_WhatAReviewCannotBeAskedFor(t *testing.T) {
 		})
 	}
 	assert.NoError(t, with(local, func(o *options) { o.heads = []string{"feature"} }).validate(operator))
+	assert.NoError(t, with(local, func(o *options) { o.given["previous"] = true }).validate(operator))
 	assert.NoError(t, onSurface.validate(operator))
 }
 
@@ -89,4 +94,55 @@ func TestRun_HelpSaysWhatEachExitStatusMeans(t *testing.T) {
 		assert.Contains(t, stderr.String(), "usage: panel review [flags] [head]")
 		assert.Contains(t, stderr.String(), "Exit status: 0 when a review was recorded, whatever its verdict, and published unless its change moved while it was reviewed; 1 when nothing was reviewed, or publishing it failed; 2 when the command was misused.")
 	}
+}
+
+func TestParseReview_NamesThePreviousReview(t *testing.T) {
+	o, err := parseReview([]string{"--previous", "review.json"}, &bytes.Buffer{})
+
+	assert.NoError(t, err)
+	assert.Equal(t, "review.json", o.previous)
+	assert.True(t, o.given["previous"])
+}
+
+// What Panel cannot read is never taken as absent: a previous review that is
+// missing or is no artifact is the command's misuse, said before anything is
+// reviewed.
+func TestReadPrevious_WhatCannotBeReadIsMisuse(t *testing.T) {
+	dir := t.TempDir()
+	broken := filepath.Join(dir, "broken.json")
+	assert.NoError(t, os.WriteFile(broken, []byte(`{"version":`), 0o600))
+	for name, tc := range map[string]struct {
+		file string
+		want string
+	}{
+		"a missing file":  {filepath.Join(dir, "missing.json"), "the previous review: open " + filepath.Join(dir, "missing.json")},
+		"not an artifact": {broken, "the previous review, " + broken + ", is not an artifact: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := readPrevious(tc.file)
+
+			assert.ErrorAs(t, err, &misuse{})
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestReadPrevious_NoneNamedIsNone(t *testing.T) {
+	previous, err := readPrevious("")
+
+	assert.NoError(t, err)
+	assert.Nil(t, previous)
+}
+
+func TestReadPrevious_ReadsTheArtifactAsWritten(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "review.json")
+	assert.NoError(t, os.WriteFile(file, []byte(`{"version":1,"change":{"repository":"orders","standing":{"head":"h","merge_base":"m","target":"main"}},`+
+		`"findings":[{"id":"h-p1-tests-1","lens":"tests","severity":"advisory","anchor":{"kind":"change"},"closure":{"cause":"fixed","at":"h2"}}]}`), 0o600))
+
+	previous, err := readPrevious(file)
+
+	assert.NoError(t, err)
+	assert.Equal(t, review.Standing{Head: "h", MergeBase: "m", Target: "main"}, previous.Change.Standing)
+	assert.Equal(t, []review.Finding{{ID: "h-p1-tests-1", Lens: review.LensTests, Severity: review.SeverityAdvisory,
+		Anchor: review.Anchor{Kind: review.AnchorChange}, Closure: &review.Closure{Cause: review.ClosureFixed, At: "h2"}}}, previous.Findings)
 }

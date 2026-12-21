@@ -149,6 +149,26 @@ func TestLeftOutRisks_FlagsEachFileFromTheRules(t *testing.T) {
 	assert.Empty(t, leftOutRisks(nil))
 }
 
+// An author's word alone never clears the way to approval: only a blocking
+// finding accepted without Panel concurring needs a person.
+func TestAcceptedRisks_FlagsOnlyABlockerAcceptedWithoutConcurrence(t *testing.T) {
+	accepted := blocking
+	accepted.Closure = &review.Closure{Cause: review.ClosureAccepted, By: "the author"}
+	agreed := blocking
+	agreed.Closure = &review.Closure{Cause: review.ClosureAccepted, By: "the author", Concurs: true}
+	fixedOne := blocking
+	fixedOne.Closure = &review.Closure{Cause: review.ClosureFixed}
+	acceptedAdvisory := advisory
+	acceptedAdvisory.Closure = &review.Closure{Cause: review.ClosureAccepted, By: "the author"}
+
+	risks := acceptedRisks([]review.Finding{blocking, accepted, agreed, fixedOne, acceptedAdvisory})
+
+	assert.Equal(t, []review.RiskFlag{{
+		Source: review.RiskFromRules, Category: "accepted_without_concurrence",
+		Reason: `the blocking finding "b" was accepted by the author without Panel concurring, so a person approves the change`,
+	}}, risks)
+}
+
 func TestPriced_RecordsEachPersonasUsageAtTheOperatorsPrices(t *testing.T) {
 	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000)
 	used := inference.Usage{InputTokens: 100, CachedTokens: 1000, CacheWriteTokens: 50, OutputTokens: 20}

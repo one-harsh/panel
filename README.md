@@ -52,12 +52,13 @@ It reviews the commits on the checked-out branch that `main` does not have, prin
 | `--description <file>` | What the change sets out to do; the branch's commit messages otherwise |
 | `--artifact <file>` | Also write the review's artifact as JSON, readable by its owner alone |
 | `--report <file>` | Also write the review as Markdown, readable by its owner alone |
+| `--previous <file>` | On the local path only: the artifact `--artifact` wrote for the change's previous review: its findings are carried into this one, earlier open findings stay open, and a lens does not raise them again |
 | `--settings <file>` | The operator's settings; `PANEL_SETTINGS` otherwise |
 | `--log-level <level>` | The least severe log line written to stderr; `warn` when left out |
 | `--surface <name>` | Read the change from, and publish the review to, a surface adapter the operator's settings name, instead of the terminal |
 | `--repository <name>`, `--change <name>` | With `--surface`, the repository and the change as the surface's host names them, such as `acme/shop` and `42` |
 
-With `--surface`, the host names the change and the review is published there, so a head, `--target`, `--staged`, `--description` and `--report` are refused; the checkout must hold the change's head, its merge base and its target, where the repository's rules are read.
+With `--surface`, the host names the change and the review is published there, so a head, `--target`, `--staged`, `--description`, `--report` and `--previous` are refused; the checkout must hold the change's head, its merge base and its target, where the repository's rules are read.
 
 It exits 0 when a review was recorded, whatever its verdict, or for `--help` and `--version`; 1 when nothing was reviewed, or publishing the review failed; and 2 when the command was misused. A review whose change moved on its surface while it was reviewed is outdated: it is recorded, nothing is published, the command says so, and it still exits 0.
 

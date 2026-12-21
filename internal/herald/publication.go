@@ -77,6 +77,8 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 			Hunks: hunksOf(shortfall.Hunks), Claim: optional(shortfall.Claim),
 		})
 	}
+	// TODO: a carried finding that is closed crosses as an open one until the
+	// protocol carries closed findings apart from open ones.
 	for _, finding := range artifact.Findings {
 		publication.Findings = append(publication.Findings, findingOf(finding))
 	}
