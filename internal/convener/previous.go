@@ -14,55 +14,169 @@ import (
 // The caller can put it right by handing in another artifact, or none.
 var ErrPrevious = errors.New("convener: the previous review cannot be carried")
 
+type scoping struct {
+	since  review.Revision
+	reason string
+	// Only files the earlier review examined can have been examined there.
+	earlier review.Plan
+}
+
 // What Panel cannot read is never taken as absent: a previous review that does
 // not hold together fails the review before anything is spent, rather than
 // letting it run as though there had been none.
-func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding, error) {
+func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding, scoping, error) {
+	log := c.logger.WithContext(ctx)
 	previous := request.Previous
 	if previous == nil {
-		return nil, nil
+		log.Info("the whole change is examined", logging.Scope(review.ScopeWhole), logging.Reason("there is no earlier review"))
+		return nil, scoping{}, nil
 	}
 	if err := wellFormed(*previous); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrPrevious, err)
+		return nil, scoping{}, fmt.Errorf("%w: %w", ErrPrevious, err)
 	}
 	if previous.Change.Repository != request.Change.Repository {
-		return nil, fmt.Errorf("%w: it is a review of %s, not of %s", ErrPrevious, previous.Change.Repository, request.Change.Repository)
+		return nil, scoping{}, fmt.Errorf("%w: it is a review of %s, not of %s", ErrPrevious, previous.Change.Repository, request.Change.Repository)
 	}
-	reason, err := c.relate(ctx, previous.Change.Standing, request.Change.Standing)
+	since, reason, err := c.relate(ctx, *previous, request.Change.Standing)
 	if err != nil {
-		return nil, err
+		return nil, scoping{}, err
 	}
-	// HLD-Deviation (a re-review examines the change since the last reviewed
-	// revision): the whole change is examined, however the previous review's
-	// standing relates to this one.
-	c.logger.WithContext(ctx).Info("previous review carried", logging.PreviousHead(previous.Change.Standing.Head),
+	scope := review.ScopeWhole
+	if since != "" {
+		scope = review.ScopeDelta
+	}
+	log.Info("previous review carried", logging.PreviousHead(previous.Change.Standing.Head), logging.Scope(scope),
 		logging.Reason(reason), logging.Carried(len(previous.Findings)))
-	return slices.Clone(previous.Findings), nil
+	return slices.Clone(previous.Findings), scoping{since: since, reason: reason, earlier: previous.Plan}, nil
 }
 
-func (c *Convener) relate(ctx context.Context, earlier, now review.Standing) (string, error) {
+// A re-review examines anew only what changed since the last complete review,
+// and the whole change whenever that cannot be told apart from the rest.
+func (c *Convener) relate(ctx context.Context, previous review.Artifact, now review.Standing) (review.Revision, string, error) {
+	earlier := previous.Change.Standing
 	switch {
+	case !complete(previous):
+		return "", "the earlier review was not complete", nil
+	// Narrowed, a re-review requested on a change that has not moved would
+	// examine nothing, which is never what it is requested for.
 	case earlier.Head == now.Head && earlier.MergeBase == now.MergeBase && earlier.Target == now.Target:
-		return "the change has not moved since", nil
+		return "", "the change has not moved since the earlier review", nil
 	case earlier.Target != now.Target:
-		return "it was of another target", nil
+		return "", "the earlier review was of another target", nil
 	case earlier.MergeBase != now.MergeBase:
-		return "the merge base moved", nil
+		return "", "the merge base moved since the earlier review", nil
 	}
 	// A head this checkout does not hold cannot be in the change's history.
 	if _, err := c.reader.Resolve(ctx, string(earlier.Head)); errors.Is(err, repository.ErrUnknownRef) {
-		return "its head is not in this checkout", nil
+		return "", "the earlier review's head is not in this checkout", nil
 	} else if err != nil {
-		return "", fmt.Errorf("convener: the previous review's head: %w", err)
+		return "", "", fmt.Errorf("convener: the previous review's head: %w", err)
 	}
 	ancestor, err := c.reader.IsAncestor(ctx, earlier.Head, now.Head)
 	if err != nil {
-		return "", fmt.Errorf("convener: the previous review's head: %w", err)
+		return "", "", fmt.Errorf("convener: the previous review's head: %w", err)
 	}
 	if !ancestor {
-		return "the change's history was rewritten", nil
+		return "", "the change's history was rewritten since the earlier review", nil
 	}
-	return "the change moved on from its head", nil
+	// TODO: whether rules that changed at the base revision since the earlier
+	// review, such as a lens turned on, widen the scope is not settled; it
+	// narrows, as the HLD's list of whole-change cases reads.
+	return earlier.Head, fmt.Sprintf("the last complete review, at %s, examined what is unchanged since", short(earlier.Head)), nil
+}
+
+// Nothing is silently lost: a review that fell short, or whose verdict Panel
+// cannot read, examined too little to stand for any part of this one.
+func complete(previous review.Artifact) bool {
+	switch previous.Verdict.Outcome {
+	case review.OutcomeBlocked, review.OutcomeNeedsPerson, review.OutcomeApprovableWithAdvisories, review.OutcomeApprovableClean:
+	default:
+		return false
+	}
+	return !slices.Contains(previous.Verdict.Holds, review.OutcomeIncomplete) && len(previous.Coverage.Shortfalls) == 0
+}
+
+// Nothing is silently lost: a hunk leaves the scope only when the earlier
+// review examined its file and nothing since reaches its lines; any doubt
+// keeps it in.
+func (c *Convener) narrow(ctx context.Context, r *reviewing) error {
+	log := c.logger.WithContext(ctx)
+	moved, err := c.reader.Hunks(ctx, r.scoping.since, r.request.Change.Standing.Head)
+	if err != nil {
+		return fmt.Errorf("convener: what changed since the earlier review: %w", err)
+	}
+	examined := examinedIn(r.scoping.earlier)
+	var unchanged []review.Hunk
+	fresh := 0
+	for _, hunk := range r.hunks {
+		switch {
+		case slices.ContainsFunc(r.found.Excluded, func(e review.Exclusion) bool { return e.Hunk == hunk }):
+		case examined[hunk.Path] && !touched(hunk, moved):
+			unchanged = append(unchanged, hunk)
+		default:
+			fresh++
+		}
+	}
+	if fresh == 0 {
+		// TODO: a delta scope with nothing left to examine anew would plan no
+		// partition, which the plan does not allow; the whole change is
+		// examined until the HLD says what such a re-review examines.
+		r.scoping = scoping{reason: "nothing changed since the earlier review is left to examine"}
+		log.Info("the whole change is examined", logging.Scope(review.ScopeWhole), logging.Reason(r.scoping.reason))
+		return nil
+	}
+	r.unchanged = unchanged
+	log.Info("plan narrowed to what changed since the earlier review", logging.Scope(review.ScopeDelta),
+		logging.PreviousHead(r.scoping.since), logging.Unchanged(len(unchanged)))
+	return nil
+}
+
+func examinedIn(plan review.Plan) map[string]bool {
+	examined := map[string]bool{}
+	for _, partition := range plan.Partitions {
+		for _, hunk := range partition.Hunks {
+			examined[hunk.Path] = true
+		}
+	}
+	for _, hunk := range plan.ExaminedEarlier {
+		examined[hunk.Path] = true
+	}
+	for _, exclusion := range plan.Excluded {
+		delete(examined, exclusion.Hunk.Path)
+	}
+	return examined
+}
+
+// Both diffs end at the head, so a hunk is unchanged since the earlier head
+// when no hunk between the two heads reaches its lines there. A file that
+// changed without a changed line on either side counts as touched.
+func touched(hunk review.Hunk, moved []review.Hunk) bool {
+	for _, m := range moved {
+		if m.Path != hunk.Path {
+			continue
+		}
+		if lineless(m) || lineless(hunk) {
+			return true
+		}
+		first, last := headSpan(hunk)
+		movedFirst, movedLast := headSpan(m)
+		if first <= movedLast && movedFirst <= last {
+			return true
+		}
+	}
+	return false
+}
+
+// A hunk with no lines at the head sits between two of them, and touches both.
+func headSpan(hunk review.Hunk) (int, int) {
+	if hunk.NewLines == 0 {
+		return hunk.NewStart, hunk.NewStart + 1
+	}
+	return hunk.NewStart, hunk.NewStart + hunk.NewLines - 1
+}
+
+func lineless(hunk review.Hunk) bool {
+	return hunk.OldStart == 0 && hunk.OldLines == 0 && hunk.NewStart == 0 && hunk.NewLines == 0
 }
 
 func wellFormed(previous review.Artifact) error {
@@ -184,8 +298,9 @@ func stillOpen(carried []review.Finding) []review.Finding {
 }
 
 // Carried findings keep their place, each open one as the Synthesizer left
-// it, then this review's own. Every open carried finding is in composed,
-// whole or leading a merge, as intact holds.
+// it, then this review's own. Intact holds every open carried finding to be
+// in composed, whole or leading a merge; one missing all the same is kept as
+// it was carried, never dropped or emptied.
 func inOrder(carried, composed []review.Finding) []review.Finding {
 	byID := map[review.FindingID]review.Finding{}
 	for _, finding := range composed {
@@ -195,8 +310,8 @@ func inOrder(carried, composed []review.Finding) []review.Finding {
 	isCarried := map[review.FindingID]bool{}
 	for _, finding := range carried {
 		isCarried[finding.ID] = true
-		if finding.Closure == nil {
-			finding = byID[finding.ID]
+		if composedOne, ok := byID[finding.ID]; ok && finding.Closure == nil {
+			finding = composedOne
 		}
 		findings = append(findings, finding)
 	}

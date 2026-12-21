@@ -15,6 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/frontend/cli"
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/integration_test"
+	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/review"
 )
 
@@ -225,4 +226,146 @@ func TestPrevious_APreviousReviewThatCannotStandForThisOnesIsMisuse(t *testing.T
 		assert.Contains(t, stderr.String(), "panel: convener: the previous review cannot be carried: it is a review of elsewhere, not of ")
 		assert.Empty(t, terminal.published)
 	})
+}
+
+// The feature branch with its own REVIEW.md, reviewed once at that head with
+// correctness raising the unrounded amount; the first review's artifact is
+// written to the path returned.
+func reviewedOnce(t *testing.T) (*integration_test.Repository, string) {
+	t.Helper()
+	fixture := featureBranch(t)
+	fixture.Write("REVIEW.md", "Check that totals are rounded.\n")
+	fixture.Commit("Ask reviews to check rounding")
+	m := integration_test.NewModel(t, integration_test.Script{
+		Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
+			if lens == review.LensCorrectness {
+				return found("advisory", "app/orders.py", 1, 3)
+			}
+			return integration_test.Call("finish", `{}`)
+		},
+	})
+	t.Chdir(fixture.Dir)
+	path := filepath.Join(t.TempDir(), "first.json")
+	reviewAgain(t, m, "--artifact", path)
+	return fixture, path
+}
+
+func reviewAgain(t *testing.T, m *integration_test.Model, args ...string) {
+	t.Helper()
+	settingsPath, _ := operatorSettings(t)
+	launcher, _ := publishedTo(t)
+	var stderr bytes.Buffer
+	code := cli.RunWith("v1", append([]string{"review", "--settings", settingsPath}, args...), &bytes.Buffer{}, &stderr, wired(m.Provider, launcher))
+	require.Equal(t, 0, code, stderr.String())
+}
+
+func pathsOf(hunks []review.Hunk) []string {
+	var paths []string
+	for _, hunk := range hunks {
+		if !slices.Contains(paths, hunk.Path) {
+			paths = append(paths, hunk.Path)
+		}
+	}
+	slices.Sort(paths)
+	return paths
+}
+
+func openingOf(request inference.Request) string {
+	var text strings.Builder
+	for _, segment := range request.Opening {
+		text.WriteString(segment.Text)
+	}
+	return text.String()
+}
+
+// A re-review examines anew only what changed since the last complete
+// review: the new commit's hunk alone is planned and examined, every other
+// hunk is recorded as examined at the earlier head, the earlier finding is
+// still carried, and the rules' risk flags are worked out over the whole
+// change.
+func TestPrevious_ASecondReviewExaminesOnlyWhatChangedSinceTheFirst(t *testing.T) {
+	fixture, firstPath := reviewedOnce(t)
+	first := writtenArtifact(t, firstPath)
+	require.Equal(t, review.OutcomeNeedsPerson, first.Verdict.Outcome, "the change edits REVIEW.md")
+	require.Len(t, first.Findings, 1)
+	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = price * quantity\n    return amount  # named\n")
+	fixture.Commit("Say the amount is named")
+	m := integration_test.NewModel(t, integration_test.Script{})
+	secondPath := filepath.Join(t.TempDir(), "second.json")
+
+	reviewAgain(t, m, "--previous", firstPath, "--artifact", secondPath)
+
+	second := writtenArtifact(t, secondPath)
+	plan := second.Plan
+	assert.Equal(t, review.ScopeDelta, plan.Scope)
+	assert.Equal(t, first.Change.Standing.Head, plan.Since)
+	assert.Equal(t, "the last complete review, at "+string(first.Change.Standing.Head[:12])+", examined what is unchanged since", plan.ScopeReason)
+	require.Len(t, plan.Partitions, 1)
+	assert.Equal(t, []string{"app/orders.py"}, pathsOf(plan.Partitions[0].Hunks), "only the new commit's hunk is examined anew")
+	assert.Equal(t, []string{"REVIEW.md", "gen/x_pb2.py", "proto/x.proto", "tests/test_orders.py"}, pathsOf(plan.ExaminedEarlier),
+		"every other hunk is accounted for as examined at the earlier head")
+	assert.Equal(t, first.Findings, second.Findings, "the earlier finding is carried")
+	assert.True(t, slices.ContainsFunc(second.Risks, func(r review.RiskFlag) bool { return r.Category == "repository_rules_changed" }),
+		"a risk flag is the whole change's, whatever the scope")
+	assert.Equal(t, review.OutcomeNeedsPerson, second.Verdict.Outcome)
+	assert.Empty(t, second.Coverage.Shortfalls)
+
+	scout := m.ScoutRequests()
+	require.NotEmpty(t, scout)
+	assert.Contains(t, scout[0].Messages[0].Content[0].Text, opening.UnchangedLine+"h1, h3, h4, h5.",
+		"every block but app/orders.py's, numbered by path, is named unchanged")
+	assert.Contains(t, openingOf(scout[0]), "+message Y", "the Scout is shown the whole change")
+	lens := m.Requests(integration_test.LensTask(review.LensCorrectness, "p1"))
+	require.NotEmpty(t, lens)
+	shown := openingOf(lens[0])
+	assert.Contains(t, shown, "+    return amount  # named")
+	assert.NotContains(t, shown, "+message Y", "a lens is shown only what it examines anew")
+	assert.Contains(t, shown, `<material kind="earlier_finding">`+"\n"+string(first.Findings[0].ID))
+}
+
+// Nothing is silently lost: an earlier review that fell short examined too
+// little to stand for any part of the next one, and a re-review requested on
+// a change that has not moved examines the whole change; either way the
+// earlier findings are still carried.
+func TestPrevious_ASecondReviewWidensToTheWholeChange(t *testing.T) {
+	for name, tc := range map[string]struct {
+		moved  bool
+		edit   func(*review.Artifact)
+		reason string
+	}{
+		"after an incomplete review": {moved: true, edit: func(a *review.Artifact) {
+			a.Verdict = review.Verdict{Outcome: review.OutcomeIncomplete, Holds: []review.Outcome{review.OutcomeIncomplete}}
+			a.Coverage.Shortfalls = []review.Shortfall{{Partition: "p1", Lens: review.LensTests, Reason: "its budget ran out"}}
+		}, reason: "the earlier review was not complete"},
+		"on a change that has not moved": {edit: func(*review.Artifact) {}, reason: "the change has not moved since the earlier review"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture, firstPath := reviewedOnce(t)
+			first := writtenArtifact(t, firstPath)
+			tc.edit(&first)
+			encoded, err := json.Marshal(first)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(firstPath, encoded, 0o600))
+			if tc.moved {
+				fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = price * quantity\n    return amount  # named\n")
+				fixture.Commit("Say the amount is named")
+			}
+			m := integration_test.NewModel(t, integration_test.Script{})
+			secondPath := filepath.Join(t.TempDir(), "second.json")
+
+			reviewAgain(t, m, "--previous", firstPath, "--artifact", secondPath)
+
+			second := writtenArtifact(t, secondPath)
+			assert.Equal(t, review.ScopeWhole, second.Plan.Scope)
+			assert.Equal(t, tc.reason, second.Plan.ScopeReason)
+			assert.Empty(t, second.Plan.Since)
+			assert.Empty(t, second.Plan.ExaminedEarlier)
+			require.Len(t, second.Plan.Partitions, 1)
+			assert.Equal(t, []string{"REVIEW.md", "app/orders.py", "gen/x_pb2.py", "proto/x.proto", "tests/test_orders.py"}, pathsOf(second.Plan.Partitions[0].Hunks))
+			assert.Equal(t, first.Findings, second.Findings, "the earlier finding is carried")
+			scout := m.ScoutRequests()
+			require.NotEmpty(t, scout)
+			assert.NotContains(t, scout[0].Messages[0].Content[0].Text, opening.UnchangedLine)
+		})
+	}
 }

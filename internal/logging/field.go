@@ -45,6 +45,8 @@ const (
 	KeyOutputLimit      = "output_limit"
 	KeyPreviousHead     = "previous_head"
 	KeyCarried          = "carried"
+	KeyScope            = "scope"
+	KeyUnchanged        = "unchanged_hunks"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -181,4 +183,12 @@ func Carried(count int) Field {
 
 func Reason(text string) Field {
 	return contextlogging.StringField(KeyReason, text)
+}
+
+func Scope(scope review.Scope) Field {
+	return contextlogging.StringField(KeyScope, string(scope))
+}
+
+func Unchanged(hunks int) Field {
+	return contextlogging.IntField(KeyUnchanged, hunks)
 }

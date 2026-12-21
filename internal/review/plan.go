@@ -54,6 +54,11 @@ type Plan struct {
 	ScopeReason string      `json:"scope_reason,omitempty"`
 	Partitions  []Partition `json:"partitions"`
 	Excluded    []Exclusion `json:"excluded,omitempty"`
+	// Nothing is silently lost: a delta scope runs from the head of the last
+	// complete review, and every hunk it leaves out was examined there and is
+	// unchanged since.
+	Since           Revision `json:"since,omitempty"`
+	ExaminedEarlier []Hunk   `json:"examined_earlier,omitempty"`
 }
 
 type RuleNotApplied struct {

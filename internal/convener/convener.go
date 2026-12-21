@@ -137,6 +137,9 @@ type reviewing struct {
 	planned  declare.Planned
 	pool     *pool
 
+	scoping   scoping
+	unchanged []review.Hunk
+
 	carried []review.Finding
 	// Ids stay unique across the reviews of a change, so no new id meets one
 	// of these.
@@ -208,7 +211,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	}
 
 	var err error
-	if r.carried, err = c.carry(ctx, request); err != nil {
+	if r.carried, r.scoping, err = c.carry(ctx, request); err != nil {
 		return nil, err
 	}
 	r.taken = takenIDs(r.carried)
@@ -243,6 +246,11 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		c.logger.WithContext(ctx).Warn("repository exclusions not applied: the rules never skip a lens on those files", logging.Problems(len(refused)))
 		r.applied.NotApplied = append(r.applied.NotApplied, refused...)
 	}
+	if r.scoping.since != "" {
+		if err := c.narrow(ctx, r); err != nil {
+			return nil, err
+		}
+	}
 	if r.gathered, err = gather(ctx, c.reader, r.trees, examinable(hunks, r.found.Excluded)); err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
@@ -252,7 +260,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 
 	r.surveyed, err = opening.PrepareSurvey(opening.Survey{
 		OperatorGuidance: c.operator.Guidance, Guidance: r.gathered.guidance, Notes: r.gathered.notes, Listing: r.gathered.listing, Readme: r.gathered.readme, Change: change,
-		Diff: diff, Hunks: hunks, Excluded: r.found.Excluded, MarkedByChange: r.found.MarkedByChange, Rules: r.applied, Flagged: r.changed.told(),
+		Diff: diff, Hunks: hunks, Excluded: r.found.Excluded, MarkedByChange: r.found.MarkedByChange, Unchanged: r.unchanged, Rules: r.applied, Flagged: r.changed.told(),
 	})
 	if errors.Is(err, opening.ErrTooLarge) {
 		// HLD-Deviation (the Scout plans every review, from a map above a
@@ -271,10 +279,11 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	// A plan must place a block, so with every hunk excluded by rule there is
 	// no plan for the Scout to make.
 	if len(r.surveyed.Hunks()) == 0 {
-		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, Excluded: r.found.Excluded}, Finished: true}
+		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, ScopeReason: r.scoping.reason, Excluded: r.found.Excluded}, Finished: true}
 		return nil
 	}
-	scout := kit.NewScout(c.reader, r.trees, r.surveyed.Hunks(), r.found.Excluded, r.found.MarkedByChange, r.applied, c.logger)
+	scoped := declare.Scoping{Since: r.scoping.since, Reason: r.scoping.reason, Unchanged: r.surveyed.Unchanged()}
+	scout := kit.NewScout(c.reader, r.trees, r.surveyed.Hunks(), r.found.Excluded, r.found.MarkedByChange, r.applied, scoped, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("scout"), logging.Model(c.model.Name)), persona.Assignment{
 		Persona:       "scout",
@@ -292,6 +301,8 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	r.used = append(r.used, spent{persona: "scout", result: result, took: c.now().Sub(started)})
 	r.planned = scout.Planning.Planned()
 	switch {
+	case r.planned.Finished && r.scoping.since != "" && r.planned.Plan.Scope == review.ScopeWhole:
+		c.logger.WithContext(ctx).Info("the Scout widened the plan to the whole change", logging.Scope(review.ScopeWhole), logging.Reason(r.planned.Plan.ScopeReason))
 	case r.planned.Finished:
 	// A Scout whose model failed leaves nothing to publish: the review fails,
 	// and its caller says so.
@@ -303,6 +314,9 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	default:
 		c.logger.WithContext(ctx).Warn("review not planned: every changed hunk is listed as not examined")
 		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, Excluded: r.found.Excluded}}
+		if r.scoping.since == "" {
+			r.planned.Plan.ScopeReason = r.scoping.reason
+		}
 		unplanned := slices.DeleteFunc(slices.Clone(r.hunks), func(hunk review.Hunk) bool {
 			return slices.ContainsFunc(r.found.Excluded, func(e review.Exclusion) bool { return e.Hunk == hunk })
 		})

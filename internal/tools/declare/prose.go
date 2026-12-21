@@ -33,6 +33,7 @@ const (
 	questionWords    = forPersonasWords
 	skipReasonWords  = forPersonasWords
 	riskReasonWords  = oneSentenceWords
+	widenWords       = oneSentenceWords
 	findingWords     = sentenceOrTwoWords
 	summaryWords     = shortParagraphWords
 )

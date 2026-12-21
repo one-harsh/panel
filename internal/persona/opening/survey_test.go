@@ -318,3 +318,25 @@ func TestPrepareSurvey_RefusesADiffAndHunksThatDisagree(t *testing.T) {
 		})
 	}
 }
+
+// A re-review narrowed to what changed shows the Scout the whole change, so
+// its risks are worked out over all of it, and says in Panel's own words
+// which blocks are unchanged: a block holding any changed hunk is examined
+// anew whole, since the Scout cannot split it.
+func TestPrepareSurvey_ANarrowedReviewNamesTheBlocksUnchangedSinceTheLastCompleteReview(t *testing.T) {
+	s := survey()
+	s.Unchanged = []review.Hunk{addedW, addedB, image}
+	whole, wholeText := prepareSurvey(t, survey())
+
+	surveyed, text := prepareSurvey(t, s)
+
+	assert.Equal(t, []string{"h2", "h3"}, surveyed.Unchanged())
+	assert.Equal(t, whole.Hunks(), surveyed.Hunks(), "every block keeps its number")
+	assert.Equal(t, wholeText, text, "the Scout is shown the whole change")
+	assert.Equal(t, `<assignment role="scout">
+Unchanged since the last complete review, which examined them: h2, h3.
+Leave these out of the partitions and plan the rest, but work out risks over the whole change. `+
+		`Only if the rest changes what the change sets out to do, or how its parts connect, give widen and place every block.
+</assignment>`, surveyed.Assignment())
+	assert.Empty(t, whole.Unchanged())
+}

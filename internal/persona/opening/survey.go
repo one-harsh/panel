@@ -33,6 +33,7 @@ type Survey struct {
 	Hunks            []review.Hunk
 	Excluded         []review.Exclusion
 	MarkedByChange   []review.Exclusion
+	Unchanged        []review.Hunk
 	Rules            rules.Rules
 	Flagged          []string
 }
@@ -41,6 +42,7 @@ type Surveyed struct {
 	opening    []inference.Segment
 	assignment string
 	hunks      map[string][]review.Hunk
+	unchanged  []string
 }
 
 // The Scout places what it reads: each block of the diff it is shown gets a
@@ -60,10 +62,16 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 	}
 	numbers := map[int]string{}
 	hunks := map[string][]review.Hunk{}
+	var unchanged []string
 	for i := range s.Diff.Hunks {
 		if within, ok := blocks[i]; ok {
 			number := "h" + strconv.Itoa(len(hunks)+1)
 			numbers[i], hunks[number] = number, within
+			// The Scout cannot split a block, so one holding any changed hunk
+			// is examined anew whole.
+			if !slices.ContainsFunc(within, func(h review.Hunk) bool { return !slices.Contains(s.Unchanged, h) }) {
+				unchanged = append(unchanged, number)
+			}
 		}
 	}
 
@@ -87,8 +95,9 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 	}
 	return Surveyed{
 		opening:    []inference.Segment{{Text: strings.Join(parts, "\n\n")}},
-		assignment: scoutAssignment(s.Rules, s.Flagged),
+		assignment: scoutAssignment(s.Rules, s.Flagged, unchanged),
 		hunks:      hunks,
+		unchanged:  unchanged,
 	}, nil
 }
 
@@ -100,11 +109,19 @@ func (s Surveyed) Assignment() string {
 	return s.assignment
 }
 
+func (s Surveyed) Unchanged() []string {
+	return slices.Clone(s.unchanged)
+}
+
+const UnchangedLine = "Unchanged since the last complete review, which examined them: "
+
 // The rules stand in the assignment rather than among what the Scout
 // evaluates, since it must follow them; a review under the default rules that
-// flag nothing is given exactly the assignment it always was.
-func scoutAssignment(applied rules.Rules, flagged []string) string {
-	if applied.Default() && len(flagged) == 0 {
+// flag nothing is given exactly the assignment it always was. Which blocks
+// are unchanged is Panel's own word, never the material's, so it stands there
+// too.
+func scoutAssignment(applied rules.Rules, flagged, unchanged []string) string {
+	if applied.Default() && len(flagged) == 0 && len(unchanged) == 0 {
 		return `<assignment role="scout"/>`
 	}
 	var sections []string
@@ -113,6 +130,11 @@ func scoutAssignment(applied rules.Rules, flagged []string) string {
 	}
 	if len(flagged) > 0 {
 		sections = append(sections, "The rules already flag this change for a person; raise none of these again:\n- "+strings.Join(flagged, "\n- "))
+	}
+	if len(unchanged) > 0 {
+		sections = append(sections, UnchangedLine+strings.Join(unchanged, ", ")+".\n"+
+			"Leave these out of the partitions and plan the rest, but work out risks over the whole change. "+
+			"Only if the rest changes what the change sets out to do, or how its parts connect, give widen and place every block.")
 	}
 	return `<assignment role="scout">` + "\n" + strings.Join(sections, "\n\n") + "\n</assignment>"
 }

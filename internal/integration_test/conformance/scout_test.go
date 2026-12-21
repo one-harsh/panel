@@ -19,6 +19,7 @@ import (
 	"github.com/one-harsh/panel/internal/rules"
 	"github.com/one-harsh/panel/internal/rules/exclusion"
 	"github.com/one-harsh/panel/internal/tools"
+	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
 const (
@@ -119,7 +120,7 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 	t.Cleanup(func() { _ = transcript.Close() })
 	t.Logf("transcript: %s", transcriptPath)
 
-	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), found.Excluded, found.MarkedByChange, defaults, logging.Nop())
+	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), found.Excluded, found.MarkedByChange, defaults, declare.Scoping{}, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:       "scout",
 		Model:         model.Name,
@@ -158,4 +159,87 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 		return slices.ContainsFunc(p.Hunks, func(h review.Hunk) bool { return h.Path == "gen/orders_pb2_grpc.py" })
 	})
 	assert.NotEqual(t, placed, excluded("gen/orders_pb2_grpc.py"), "the file the change marks itself is decided, one way only")
+}
+
+// A Scout plans a re-review narrowed to what changed since the last complete
+// one: it leaves the block named unchanged out of its partitions, which keeps
+// it as examined earlier, or widens the plan to the whole change and says why.
+func TestConformance_TheScoutPlansANarrowedReReview(t *testing.T) {
+	provider, model := configuredProvider(t)
+	ctx := t.Context()
+
+	dir, base, head := ordersChange(t)
+	reader := repository.NewGit(dir, repository.Exec{}, logging.Nop())
+	standing := review.Standing{Head: head, MergeBase: base, Target: "main"}
+	hunks, err := reader.Hunks(ctx, base, head)
+	require.NoError(t, err)
+	diff, err := reader.Diff(ctx, base, head, nil, repository.DiffContext{Lines: tools.ContextLines})
+	require.NoError(t, err)
+	found, err := exclusion.Generated(ctx, reader, standing, base, hunks)
+	require.NoError(t, err)
+	var unchanged []review.Hunk
+	for _, hunk := range hunks {
+		if hunk.Path == "tests/test_orders.py" {
+			unchanged = append(unchanged, hunk)
+		}
+	}
+	require.NotEmpty(t, unchanged)
+
+	defaults := rules.Merge(rules.Operator{}, rules.Repository{})
+	surveyed, err := opening.PrepareSurvey(opening.Survey{
+		Change: review.Change{
+			Standing:    standing,
+			Description: "Orders of ten or more items get 10 percent off. Also adds an Orders service to the schema, with its generated client.",
+		},
+		Diff:           diff,
+		Hunks:          hunks,
+		Excluded:       found.Excluded,
+		MarkedByChange: found.MarkedByChange,
+		Unchanged:      unchanged,
+		Rules:          defaults,
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, surveyed.Unchanged())
+
+	transcriptPath := filepath.Join(t.TempDir(), "review.jsonl")
+	transcript, err := persona.CreateTranscriptFile(transcriptPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = transcript.Close() })
+	t.Logf("transcript: %s", transcriptPath)
+
+	scoping := declare.Scoping{Since: base, Reason: "the last complete review examined what is unchanged since", Unchanged: surveyed.Unchanged()}
+	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), found.Excluded, found.MarkedByChange, defaults, scoping, logging.Nop())
+	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
+		Persona:       "scout",
+		Model:         model.Name,
+		Effort:        model.Effort,
+		Charter:       charter.Scout(),
+		Opening:       surveyed.Opening(),
+		Task:          surveyed.Assignment(),
+		OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
+		Budget:        persona.Budget{Tokens: 200_000},
+	}, scout.Box)
+	require.NoError(t, err)
+	require.NoError(t, transcript.Close())
+
+	planned := scout.Planning.Planned()
+	t.Logf("turns %d: fresh %d, stored %d, reused %d, output %d",
+		result.Turns, result.Usage.InputTokens, result.Usage.CacheWriteTokens, result.Usage.CachedTokens, result.Usage.OutputTokens)
+	t.Logf("scope %s, because %s; examined earlier %v", planned.Plan.Scope, planned.Plan.ScopeReason, planned.Plan.ExaminedEarlier)
+	for _, partition := range planned.Plan.Partitions {
+		t.Logf("%s, examined by %v, holds %v", partition.ID, partition.Lenses, partition.Hunks)
+	}
+
+	require.True(t, result.Finished, "the Scout fell short: %s", result.Shortfall)
+	require.True(t, planned.Finished)
+	placed := slices.ContainsFunc(planned.Plan.Partitions, func(p review.Partition) bool {
+		return slices.ContainsFunc(p.Hunks, func(h review.Hunk) bool { return h.Path == "tests/test_orders.py" })
+	})
+	if planned.Plan.Scope == review.ScopeDelta {
+		assert.False(t, placed, "a narrowed plan leaves the unchanged block out")
+		assert.Equal(t, unchanged, planned.Plan.ExaminedEarlier)
+	} else {
+		assert.True(t, placed, "a widened plan places every block")
+		assert.NotEmpty(t, planned.Plan.ScopeReason, "a widened plan says why")
+	}
 }
