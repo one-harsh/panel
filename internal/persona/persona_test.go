@@ -491,6 +491,45 @@ func TestRun_APersonaWaitedOnIsToldOthersWaitAfterATokenNotice(t *testing.T) {
 	assert.Contains(t, after, "your share of the time is spent", "minute 4: others now wait, though no new token band was passed")
 }
 
+// A persona waited on hears its tokens and its time apart: the point where
+// others wait is told once, and every token band spent before it leaves each
+// later halving of its time still told.
+func TestRun_APersonaWaitedOnHearsItsTimeApartFromItsTokens(t *testing.T) {
+	f := newFixture(t)
+	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := start
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(func(context.Context, string, json.RawMessage) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(2 * time.Minute)
+		return "read", nil
+	})
+	f.finishes()
+	a := assignment()
+	// Others wait from minute 4; its time runs out at minute 20.
+	a.Budget = Budget{Tokens: 1_000, Until: start.Add(20 * time.Minute), Awaited: start.Add(4 * time.Minute)}
+	read := func(id string, tokens int) inference.Response { return reply(tokens, call(id, "read_file", `{}`)) }
+	f.replies(read("c1", 900), read("c2", 1), read("c3", 1), read("c4", 1), read("c5", 1), read("c6", 1), read("c7", 1), reply(1, call("c8", "finish", `{}`)))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	runner.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}
+
+	_, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	told := func(i int) string { return strings.Join(texts(lastUser(t, f.requests[i])), "") }
+	assert.Contains(t, told(1), "of your share of the time remain", "minute 2: every token band at once, before others wait")
+	assert.Contains(t, told(2), "your share of the time is spent", "minute 4: others now wait")
+	assert.NotContains(t, told(3), "Budget:", "minute 6: told once that others wait, and no halving passed")
+	assert.NotContains(t, told(4), "Budget:", "minute 8: more than half of the 16 minutes after minute 4 remain")
+	assert.NotContains(t, told(5), "Budget:", "minute 10: still more than half")
+	assert.Contains(t, told(6), "your share of the time is spent", "minute 12: half is gone, though no token band remains to pass")
+}
+
 func TestRun_APersonaWaitedOnIsToldItsShareOfTheTimeBeforeOthersWait(t *testing.T) {
 	f := newFixture(t)
 	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)

@@ -124,22 +124,31 @@ func TestReview_TheScoutStopsExaminingAheadOfTheReviewsTime(t *testing.T) {
 // A share ending at or after the Scout's own deadline would tell it of
 // minutes it does not have, so under a short time limit it has none.
 func TestReview_UnderAShortTimeLimitTheScoutHasNoShare(t *testing.T) {
-	runner := NewMockRunner(t)
-	var given persona.Assignment
-	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, a persona.Assignment, _ persona.Toolbox) (persona.Result, error) {
-			given = a
-			return persona.Result{Shortfall: "the review ran out of time", RanOut: true}, nil
-		}).Once()
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
-	c.budget.TimeLimit = 8 * time.Minute
-	c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{}).Once()
+	for name, tc := range map[string]struct {
+		limit, until time.Duration
+	}{
+		"after the Scout's deadline": {8 * time.Minute, 3 * time.Minute},
+		"at the Scout's deadline":    {8*time.Minute + 20*time.Second, 3*time.Minute + 20*time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := NewMockRunner(t)
+			var given persona.Assignment
+			runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+				func(_ context.Context, a persona.Assignment, _ persona.Toolbox) (persona.Result, error) {
+					given = a
+					return persona.Result{Shortfall: "the review ran out of time", RanOut: true}, nil
+				}).Once()
+			c := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000)
+			c.budget.TimeLimit = tc.limit
+			c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{}).Once()
 
-	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
+			_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
 
-	require.NoError(t, err)
-	assert.Equal(t, fixed.Add(3*time.Minute), given.Budget.Until)
-	assert.True(t, given.Budget.Awaited.IsZero(), "40% of eight minutes falls after the Scout's deadline")
+			require.NoError(t, err)
+			assert.Equal(t, fixed.Add(tc.until), given.Budget.Until)
+			assert.True(t, given.Budget.Awaited.IsZero(), "40% of the limit ends %s", name)
+		})
+	}
 }
 
 func TestReview_ARequestWithoutABaseRevisionReviewsNothing(t *testing.T) {

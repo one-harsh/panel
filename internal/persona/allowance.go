@@ -14,9 +14,9 @@ type allowance struct {
 	started   time.Time
 	charged   int
 	announced int
-	// The point where others start waiting is told once, apart from the
-	// bands, so a token notice sent before it never swallows it.
-	toldAwaited bool
+	// How far past the point where others wait the persona has been told,
+	// counted apart from its tokens (see awaitedNoticeDue).
+	waitedAnnounced int
 }
 
 func newAllowance(budget Budget, started time.Time) *allowance {
@@ -53,39 +53,26 @@ func (a *allowance) left() int {
 // scarcer passes another halving of what was left: past a half,
 // three quarters and seven eighths. That is a few times per persona, more
 // often near the end. Its time runs from its own start to the review's
-// deadline, so a lens started late is told sooner. A persona others wait on
-// counts its time from the point they start waiting, is told once when it
-// reaches that point, and then at each halving of what is left after it.
-// Empty when no notice is due.
+// deadline, so a lens started late is told sooner. Empty when no notice is
+// due.
 func (a *allowance) notice(now time.Time, declares string) string {
 	tokensLeft := a.budget.Tokens - a.charged
+	if !a.budget.Awaited.IsZero() {
+		return a.awaitedNoticeDue(now, tokensLeft, declares)
+	}
 	timed := !a.budget.Until.IsZero()
 	span, timeLeft := a.budget.Until.Sub(a.started), a.budget.Until.Sub(now)
-	awaited := !a.budget.Awaited.IsZero()
-	if awaited {
-		// Waited on, a persona's time is counted from when the others start
-		// losing theirs, so it hears first at that point and then at each
-		// halving of what is left after it.
-		span = a.budget.Until.Sub(a.budget.Awaited)
-	}
 	band := 0
 	for share := 2; band < 3; share *= 2 {
-		if tokensLeft*share > a.budget.Tokens && !a.timeBand(now, share, span, timeLeft) {
+		if tokensLeft*share > a.budget.Tokens && (!timed || timeLeft*time.Duration(share) > span) {
 			break
 		}
 		band++
 	}
-	crossed := awaited && !a.toldAwaited && !now.Before(a.budget.Awaited)
-	if band <= a.announced && !crossed {
+	if band <= a.announced {
 		return ""
 	}
-	a.announced = max(a.announced, band)
-	if crossed {
-		a.toldAwaited = true
-	}
-	if awaited {
-		return a.awaitedNotice(now, tokensLeft, declares)
-	}
+	a.announced = band
 	if !timed {
 		return fmt.Sprintf("Budget: about %d tokens remain. When they run out, nothing but %s will run, "+
 			"so plan what is left of your work and declare as you go.", tokensLeft, declares)
@@ -94,19 +81,29 @@ func (a *allowance) notice(now time.Time, declares string) string {
 		"so plan what is left of your work and declare as you go.", tokensLeft, minutes(timeLeft), declares)
 }
 
-// Whether time alone puts the persona in the band whose share is given: for
-// a persona waited on, the first band is reaching the point where others
-// wait, and each later one a halving of what is left after it.
-func (a *allowance) timeBand(now time.Time, share int, span, timeLeft time.Duration) bool {
-	switch {
-	case a.budget.Until.IsZero():
-		return false
-	case a.budget.Awaited.IsZero():
-		return timeLeft*time.Duration(share) <= span
-	case now.Before(a.budget.Awaited):
-		return false
+// A persona others wait on hears its tokens and its time apart, so a
+// notice about one never swallows a notice due about the other: tokens at
+// each halving, as any persona does; time first when others start waiting,
+// then at each halving of what is left after that.
+func (a *allowance) awaitedNoticeDue(now time.Time, tokensLeft int, declares string) string {
+	tokens := 0
+	for share := 2; tokens < 3 && tokensLeft*share <= a.budget.Tokens; share *= 2 {
+		tokens++
 	}
-	return timeLeft*time.Duration(share/2) <= span
+	waited := 0
+	if !a.budget.Until.IsZero() && !now.Before(a.budget.Awaited) {
+		span, left := a.budget.Until.Sub(a.budget.Awaited), a.budget.Until.Sub(now)
+		waited = 1
+		for share := 2; waited < 3 && left*time.Duration(share) <= span; share *= 2 {
+			waited++
+		}
+	}
+	if tokens <= a.announced && waited <= a.waitedAnnounced {
+		return ""
+	}
+	a.announced = max(a.announced, tokens)
+	a.waitedAnnounced = max(a.waitedAnnounced, waited)
+	return a.awaitedNotice(now, tokensLeft, declares)
 }
 
 // The minutes left to the review's deadline are the others' too, so a
