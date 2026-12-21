@@ -50,6 +50,10 @@ type Budget struct {
 	// When the persona stops examining; zero for no limit. It is checked
 	// before each turn, as tokens are, so the closing turns come after it.
 	Until time.Time
+	// When the personas waiting on this one start losing time to it; zero
+	// when none wait. It never stops the persona: from it, the persona is
+	// told more and more often that every minute it takes is theirs.
+	Awaited time.Time
 }
 
 type Assignment struct {
@@ -216,6 +220,7 @@ func (r *run) examine(ctx context.Context) (Result, error) {
 			return r.close(ctx, what, shortfall)
 		}
 		if notice := r.allowance.notice(r.runner.now(), r.declareTools()); notice != "" {
+			r.log.Info("persona told where its budget stands", logging.Duration(r.runner.now().Sub(r.allowance.started)))
 			r.talk.say(notice)
 		}
 		// Spent is checked before every turn, so what is left is positive.

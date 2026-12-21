@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -414,6 +415,138 @@ func TestRun_IsToldWhereItsTimeStandsAsItRunsDown(t *testing.T) {
 		"so plan what is left of your work and declare as you go."}, notices(3), "past seven eighths")
 	assert.Equal(t, []string{"Your time is spent: from now on, nothing but record_finding and finish will run. " +
 		"Declare what you have found, and end your work."}, notices(4))
+}
+
+func TestRun_APersonaWaitedOnIsToldFromWhenOthersWaitThatTheMinutesAreTheirs(t *testing.T) {
+	f := newFixture(t)
+	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := start
+	// Each read takes three minutes; others wait on it from minute 4 of 12.
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(func(context.Context, string, json.RawMessage) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(3 * time.Minute)
+		return "read", nil
+	})
+	f.finishes()
+	a := assignment()
+	a.Budget = Budget{Tokens: 1_000_000, Until: start.Add(12 * time.Minute), Awaited: start.Add(4 * time.Minute)}
+	read := func(id string) inference.Response { return reply(1, call(id, "read_file", `{}`)) }
+	f.replies(read("c1"), read("c2"), read("c3"), read("c4"), reply(1, call("c5", "finish", `{}`)))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	runner.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}
+
+	_, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	notices := func(i int) []string { return texts(lastUser(t, f.requests[i])) }
+	waited := "Budget: about %d tokens remain, and your share of the time is spent: others examining this change " +
+		"start only once you declare, so every minute you take now is one less for them. Declare as soon as you can; " +
+		"when the tokens or the review's time run out, nothing but record_finding and finish will run."
+	assert.Empty(t, notices(1), "minute 3: before others wait, however little of the review's time is left")
+	assert.Equal(t, []string{fmt.Sprintf(waited, 999972)}, notices(2), "minute 6: others are waiting")
+	assert.Equal(t, []string{fmt.Sprintf(waited, 999958)}, notices(3), "minute 9: over half of what was left after minute 4 is gone")
+	assert.Equal(t, []string{"Your time is spent: from now on, nothing but record_finding and finish will run. " +
+		"Declare what you have found, and end your work."}, notices(4))
+	for i := range f.requests {
+		assert.NotContains(t, strings.Join(texts(lastUser(t, f.requests[i])), ""), "minutes remain", "never told the others' minutes as its own")
+	}
+}
+
+// A token notice sent before others wait never swallows the notice that
+// they now are: the point they start waiting is told apart from the bands.
+func TestRun_APersonaWaitedOnIsToldOthersWaitAfterATokenNotice(t *testing.T) {
+	f := newFixture(t)
+	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := start
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(func(context.Context, string, json.RawMessage) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(2 * time.Minute)
+		return "read", nil
+	})
+	f.finishes()
+	a := assignment()
+	a.Budget = Budget{Tokens: 1_000, Until: start.Add(20 * time.Minute), Awaited: start.Add(4 * time.Minute)}
+	f.replies(reply(600, call("c1", "read_file", `{}`)), reply(1, call("c2", "read_file", `{}`)), reply(1, call("c3", "finish", `{}`)))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	runner.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}
+
+	_, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	before := strings.Join(texts(lastUser(t, f.requests[1])), "")
+	after := strings.Join(texts(lastUser(t, f.requests[2])), "")
+	assert.Contains(t, before, "of your share of the time remain", "minute 2: over half its tokens spent, before others wait")
+	assert.Contains(t, after, "your share of the time is spent", "minute 4: others now wait, though no new token band was passed")
+}
+
+// A persona waited on hears its tokens and its time apart: the point where
+// others wait is told once, and every token band spent before it leaves each
+// later halving of its time still told.
+func TestRun_APersonaWaitedOnHearsItsTimeApartFromItsTokens(t *testing.T) {
+	f := newFixture(t)
+	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := start
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).RunAndReturn(func(context.Context, string, json.RawMessage) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(2 * time.Minute)
+		return "read", nil
+	})
+	f.finishes()
+	a := assignment()
+	// Others wait from minute 4; its time runs out at minute 20.
+	a.Budget = Budget{Tokens: 1_000, Until: start.Add(20 * time.Minute), Awaited: start.Add(4 * time.Minute)}
+	read := func(id string, tokens int) inference.Response { return reply(tokens, call(id, "read_file", `{}`)) }
+	f.replies(read("c1", 900), read("c2", 1), read("c3", 1), read("c4", 1), read("c5", 1), read("c6", 1), read("c7", 1), reply(1, call("c8", "finish", `{}`)))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	runner.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}
+
+	_, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	told := func(i int) string { return strings.Join(texts(lastUser(t, f.requests[i])), "") }
+	assert.Contains(t, told(1), "of your share of the time remain", "minute 2: every token band at once, before others wait")
+	assert.Contains(t, told(2), "your share of the time is spent", "minute 4: others now wait")
+	assert.NotContains(t, told(3), "Budget:", "minute 6: told once that others wait, and no halving passed")
+	assert.NotContains(t, told(4), "Budget:", "minute 8: more than half of the 16 minutes after minute 4 remain")
+	assert.NotContains(t, told(5), "Budget:", "minute 10: still more than half")
+	assert.Contains(t, told(6), "your share of the time is spent", "minute 12: half is gone, though no token band remains to pass")
+}
+
+func TestRun_APersonaWaitedOnIsToldItsShareOfTheTimeBeforeOthersWait(t *testing.T) {
+	f := newFixture(t)
+	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil)
+	f.finishes()
+	a := assignment()
+	a.Budget = Budget{Tokens: 1_000, Until: start.Add(20 * time.Minute), Awaited: start.Add(8 * time.Minute)}
+	f.replies(reply(600, call("c1", "read_file", `{}`)), reply(1, call("c2", "finish", `{}`)))
+	runner := NewRunner(f.provider, nil, logging.Nop())
+	runner.now = func() time.Time { return start.Add(time.Minute) }
+
+	_, err := runner.Run(t.Context(), a, f.box)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Budget: about 387 tokens and 7 minutes of your share of the time remain; others examining this change " +
+		"start only once you declare. When the tokens run out, nothing but record_finding and finish will run, " +
+		"so plan what is left of your work and declare as you go."}, texts(lastUser(t, f.requests[1])))
 }
 
 // The review's time runs out as a budget does: the persona is told, may only

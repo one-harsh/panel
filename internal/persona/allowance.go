@@ -14,6 +14,9 @@ type allowance struct {
 	started   time.Time
 	charged   int
 	announced int
+	// How far past the point where others wait the persona has been told,
+	// counted apart from its tokens (see awaitedNoticeDue).
+	waitedAnnounced int
 }
 
 func newAllowance(budget Budget, started time.Time) *allowance {
@@ -54,6 +57,9 @@ func (a *allowance) left() int {
 // due.
 func (a *allowance) notice(now time.Time, declares string) string {
 	tokensLeft := a.budget.Tokens - a.charged
+	if !a.budget.Awaited.IsZero() {
+		return a.awaitedNoticeDue(now, tokensLeft, declares)
+	}
 	timed := !a.budget.Until.IsZero()
 	span, timeLeft := a.budget.Until.Sub(a.started), a.budget.Until.Sub(now)
 	band := 0
@@ -73,6 +79,44 @@ func (a *allowance) notice(now time.Time, declares string) string {
 	}
 	return fmt.Sprintf("Budget: about %d tokens and %s remain. When either runs out, nothing but %s will run, "+
 		"so plan what is left of your work and declare as you go.", tokensLeft, minutes(timeLeft), declares)
+}
+
+// A persona others wait on hears its tokens and its time apart, so a
+// notice about one never swallows a notice due about the other: tokens at
+// each halving, as any persona does; time first when others start waiting,
+// then at each halving of what is left after that.
+func (a *allowance) awaitedNoticeDue(now time.Time, tokensLeft int, declares string) string {
+	tokens := 0
+	for share := 2; tokens < 3 && tokensLeft*share <= a.budget.Tokens; share *= 2 {
+		tokens++
+	}
+	waited := 0
+	if !a.budget.Until.IsZero() && !now.Before(a.budget.Awaited) {
+		span, left := a.budget.Until.Sub(a.budget.Awaited), a.budget.Until.Sub(now)
+		waited = 1
+		for share := 2; waited < 3 && left*time.Duration(share) <= span; share *= 2 {
+			waited++
+		}
+	}
+	if tokens <= a.announced && waited <= a.waitedAnnounced {
+		return ""
+	}
+	a.announced = max(a.announced, tokens)
+	a.waitedAnnounced = max(a.waitedAnnounced, waited)
+	return a.awaitedNotice(now, tokensLeft, declares)
+}
+
+// The minutes left to the review's deadline are the others' too, so a
+// persona waited on is never told them as its own.
+func (a *allowance) awaitedNotice(now time.Time, tokensLeft int, declares string) string {
+	if now.Before(a.budget.Awaited) {
+		return fmt.Sprintf("Budget: about %d tokens and %s of your share of the time remain; others examining this change "+
+			"start only once you declare. When the tokens run out, nothing but %s will run, "+
+			"so plan what is left of your work and declare as you go.", tokensLeft, minutes(a.budget.Awaited.Sub(now)), declares)
+	}
+	return fmt.Sprintf("Budget: about %d tokens remain, and your share of the time is spent: others examining this change "+
+		"start only once you declare, so every minute you take now is one less for them. Declare as soon as you can; "+
+		"when the tokens or the review's time run out, nothing but %s will run.", tokensLeft, declares)
 }
 
 func minutes(left time.Duration) string {
