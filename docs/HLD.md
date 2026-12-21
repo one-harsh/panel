@@ -128,7 +128,7 @@ Convener ─▶ artifact ─▶ Herald ─▶ Surface adapter ─▶ Code host
 
 ## 3.2 Publication
 
-Personas and the Convener read surfaces; only the Herald writes to them. A review publishes once, from its artifact — finished, or explicitly marked incomplete. It publishes only while its change still stands as reviewed (4.1): whatever the caller, the Herald checks before it writes, and a cancelled or outdated review publishes nothing. A run that fails publishes no review; where the surface supports it, the Herald says so instead, in Panel's own words and never as a review. A conversational reply is composed in full, then published once.
+Personas and the Convener read surfaces; only the Herald writes to them. A review publishes once, from its artifact — finished, or explicitly marked incomplete. It publishes only while its change still stands as reviewed (4.1): whatever the caller, the Herald checks before it writes, and a cancelled or outdated review publishes nothing, since a fresh review follows. A run that fails has no review to publish: where the surface supports it, the Herald says so, in Panel's own words and never as a review, and otherwise its caller's own record — a failed job, the operator's logs — shows it. A conversational reply is composed in full, then published once.
 
 ## 3.3 External dependencies
 
@@ -140,10 +140,10 @@ Personas and the Convener read surfaces; only the Herald writes to them. A revie
 
 Panel keeps nothing durable of its own.
 
-- **The surface** holds published reviews and, with them, the index the next review reconciles against. The surface's own record of each thread — its resolution and the conversation on it — is authoritative for whether a finding is still open; the index only locates earlier findings, and what a re-review carries about one is trusted only where Panel's own identity alone could have written it (DL-002, DL-006).
+- **The surface** holds published reviews and, with them, the index the next review reconciles against. The surface's own record of each thread — its resolution and the conversation on it — is authoritative for whether a finding is still open. Everything else a re-review takes from an earlier review, such as what each finding was, counts only from a record Panel's own identity alone could have written; an index others can edit only locates (DL-002, DL-006).
 - **The repository** holds the change and its repository rules (7.3).
 - **The operator** holds configuration, and optionally a transcript sink and a store for review history and analytics. Correctness never depends on either.
-- **Memory** holds a running review. A review lost to cancellation or failure is not resumed; the next trigger reviews afresh. A run lost to failure publishes no review: a notice where the surface supports one (3.2), and otherwise its caller's own record — a failed job, the operator's logs — is what shows it. A cancelled run publishes nothing, since a fresh review follows.
+- **Memory** holds a running review. A review lost to cancellation or failure is not resumed; the next trigger reviews afresh, and what a lost run shows is set out in 3.2.
 
 ## 3.5 Extensions
 
@@ -295,7 +295,7 @@ Both forms are read from the base revision (2.3): prose guidance in the reposito
 
 ## 7.4 Approval, blocking and requesting changes
 
-Panel always reports, and comments where its surface allows. Acting on the verdict — approving, or failing a check that blocks merging — is off until enabled for a repository, in one of three ways the operator chooses per repository: by the operator alone, by the repository's configuration, or only when both agree. Where enabled, Panel approves a change that is approvable in either form and fails its check only on a blocked one, or when a run ends without a review, so its absence never reads as approval. On needs a person or incomplete it does neither: withholding approval is what sends the change to a person.
+Panel always reports, and comments where its surface allows. Acting on the verdict — approving, or failing a check that blocks merging — is off until enabled for a repository, in one of three ways the operator chooses per repository: by the operator alone, by the repository's configuration, or only when both agree. Where enabled, Panel approves a change that is approvable in either form and fails its check only on a blocked one, or on a run that failed (3.2), so the absence of a review never reads as approval. On needs a person or incomplete it does neither: withholding approval is what sends the change to a person.
 
 Requesting changes on a blocked verdict is on by default and is a tunable rule. Panel withdraws its own request at the first review whose verdict is no longer blocked (4.4).
 
@@ -307,7 +307,7 @@ A repository its operator has not configured is a **guest**. There, by default, 
 
 ## 8.1 Re-review
 
-When a change moves, or someone who may converse with Panel (8.2) asks for another review, its next review reconciles the previous one. The Convener locates earlier findings through both the index on the surface and Panel's own threads there: a thread Panel opened is a finding whether or not the index names it, and a finding's status is read only from its own thread (4.4). A finding the index names whose thread is gone is lost to reconciliation, and the artifact lists it as lost. Where a surface keeps no threads or index, the caller may hand Panel the previous artifact, which stands in for the index, each finding's status and the surface's record of the last review, trusted as far as its caller is. Without a record of the earlier review that Panel can trust, a review reconciles nothing and examines the whole change afresh.
+When a change moves, or someone who may converse with Panel (8.2) asks for another review, its next review reconciles the previous one, from what 3.4 says it may trust. The Convener locates earlier findings through both the index on the surface and Panel's own threads there: a thread Panel opened is a finding whether or not the index names it, and a finding's status is read only from its own thread (4.4). A finding the index names whose thread is gone is lost to reconciliation, and the artifact lists it as lost. Where a surface keeps no threads or index, the caller may hand Panel the previous artifact, which stands in for the surface's record and is trusted as far as its caller is. With no record Panel can trust, there is nothing to reconcile, and the review examines the whole change afresh.
 
 Every open finding is re-checked against the change as it now stands by a Specialist of its lens — whether or not that lens has new work in this review — which receives the finding, its thread and the code, never the reasoning that raised it. A finding whose lens has since been turned off stays open for a person to resolve. The plan's scope (4.2) — what is examined anew — is the change since the last reviewed revision: the head the surface itself records Panel's last complete review against, never one read from the index. It is the whole change when the surface records none, when the index is missing or names a finding not found on its thread, when the merge base or the target moved, when the change's history was rewritten, or when the Scout judges that the new commits changed its shape. An issue lost to reconciliation that still holds is thereby raised again.
 

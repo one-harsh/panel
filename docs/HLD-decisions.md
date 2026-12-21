@@ -80,7 +80,7 @@
 
 **Options.** Take it from editable comments; have each re-check judge severity afresh; trust it only from a record of the earlier review that Panel's own identity alone could write.
 
-**Decision.** What a re-review carries about an earlier finding, beyond locating it, is trusted only from a record Panel's own identity alone could write, or from a previous artifact handed in by a caller trusted to hand Panel its own. Without such a record, a review reconciles nothing and examines the whole change afresh; the index still only locates.
+**Decision.** What a re-review carries about an earlier finding, beyond locating it and the status its thread records, is trusted only from a record Panel's own identity alone could write, or from a previous artifact handed in by a caller trusted to hand Panel its own. Without such a record, a review reconciles nothing and examines the whole change afresh; the index still only locates.
 
 **Why.** Tampering still costs only extra work: it can widen a review, and never close, hide or soften a finding. Judging severity afresh would let it drift between reviews of unchanged code, the noise reconciliation exists to remove.
 
