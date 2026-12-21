@@ -1,4 +1,4 @@
-package report
+package layout
 
 import (
 	"fmt"
@@ -44,27 +44,27 @@ var outcomes = map[surfacev1.Outcome]string{
 // thread.
 // What Panel reads is data, so every word a model or a file wrote is shown as
 // text and can never become the report's own structure, such as a verdict.
-func compose(publication surfacev1.Publication) composed {
+func compose(publication surfacev1.Publication, profile Profile) composed {
 	findings := slices.Clone(publication.Findings)
 	slices.SortStableFunc(findings, func(a, b surfacev1.Finding) int {
 		return rank(a.Severity) - rank(b.Severity)
 	})
 
 	var b strings.Builder
-	verdict(&b, publication.Verdict, publication.Risks)
+	verdict(&b, publication.Verdict, publication.Risks, profile)
 	if publication.Summary != "" {
-		fmt.Fprintf(&b, "%s\n\n", inline(publication.Summary))
+		fmt.Fprintf(&b, "%s\n\n", profile.inline(publication.Summary))
 	}
-	listFindings(&b, findings)
-	listRisks(&b, publication.Risks)
-	listShortfalls(&b, publication.Shortfalls)
-	listExcluded(&b, publication.Excluded)
-	listNotApplied(&b, publication.RulesNotApplied)
-	listUsage(&b, publication)
+	listFindings(&b, findings, profile)
+	listRisks(&b, publication.Risks, profile)
+	listShortfalls(&b, publication.Shortfalls, profile)
+	listExcluded(&b, publication.Excluded, profile)
+	listNotApplied(&b, publication.RulesNotApplied, profile)
+	listUsage(&b, publication, profile)
 
-	report := composed{summary: strings.TrimSpace(b.String()), details: usagePerPersona(publication.Usage, valueOf(publication.Currency))}
+	report := composed{summary: strings.TrimSpace(b.String()), details: usagePerPersona(publication.Usage, valueOf(publication.Currency), profile)}
 	for _, finding := range findings {
-		report.threads = append(report.threads, thread{severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding)})
+		report.threads = append(report.threads, thread{severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile)})
 	}
 	return report
 }
@@ -76,7 +76,7 @@ func rank(severity surfacev1.FindingSeverity) int {
 	return 1
 }
 
-func verdict(b *strings.Builder, v surfacev1.Verdict, risks []surfacev1.Risk) {
+func verdict(b *strings.Builder, v surfacev1.Verdict, risks []surfacev1.Risk, profile Profile) {
 	// The protocol's session refuses a publish whose outcome the contract does
 	// not list, before it reaches the adapter, and a new outcome is a new
 	// major version, so every outcome laid out here has its heading.
@@ -94,7 +94,7 @@ func verdict(b *strings.Builder, v surfacev1.Verdict, risks []surfacev1.Risk) {
 	// Panel checked, so it is said with the verdict it decides.
 	for _, risk := range risks {
 		if blocks(risk) {
-			fmt.Fprintf(b, "**Blocked by Panel's rules:** %s.\n\n", inline(risk.Reason))
+			fmt.Fprintf(b, "**Blocked by Panel's rules:** %s.\n\n", profile.inline(risk.Reason))
 		}
 	}
 }
@@ -146,7 +146,7 @@ func tagged(label string) string {
 // A reader looking for what blocks is not made to read every place: an
 // advisory finding is counted, since its thread says the rest, and named only
 // when it is triaged apart, as security is.
-func listFindings(b *strings.Builder, findings []surfacev1.Finding) {
+func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Profile) {
 	b.WriteString("## Findings\n\n")
 	if len(findings) == 0 {
 		b.WriteString("No findings.\n\n")
@@ -158,7 +158,7 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding) {
 	for _, finding := range findings {
 		if finding.Severity == surfacev1.FindingSeverityBlocking {
 			fmt.Fprintf(b, "- **Blocking**%s · %s: %s\n", tagged(labelsOf(finding)),
-				code(place(finding.Anchor)), inline(finding.Substance.Problem))
+				code(place(finding.Anchor)), profile.inline(finding.Substance.Problem))
 			continue
 		}
 		advisories++
@@ -196,7 +196,7 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding) {
 	b.WriteString("\n\n")
 }
 
-func listRisks(b *strings.Builder, risks []surfacev1.Risk) {
+func listRisks(b *strings.Builder, risks []surfacev1.Risk, profile Profile) {
 	risks = slices.DeleteFunc(slices.Clone(risks), blocks)
 	if len(risks) == 0 {
 		return
@@ -210,14 +210,14 @@ func listRisks(b *strings.Builder, risks []surfacev1.Risk) {
 		if risk.Source == surfacev1.RiskSourceRules {
 			said = "left to a person by the rules"
 		}
-		fmt.Fprintf(b, "- %s *— %s*\n", inline(risk.Reason), said)
+		fmt.Fprintf(b, "- %s *— %s*\n", profile.inline(risk.Reason), said)
 	}
 	b.WriteString("\n")
 }
 
 // Said as what was not examined rather than which persona fell short: a
 // reader needs to know where problems could still be.
-func listShortfalls(b *strings.Builder, shortfalls []surfacev1.Shortfall) {
+func listShortfalls(b *strings.Builder, shortfalls []surfacev1.Shortfall, profile Profile) {
 	b.WriteString("## Coverage\n\n")
 	if len(shortfalls) == 0 {
 		b.WriteString("Every planned examination finished.\n\n")
@@ -231,7 +231,7 @@ func listShortfalls(b *strings.Builder, shortfalls []surfacev1.Shortfall) {
 		reason := strings.TrimSpace(shortfall.Reason)
 		switch {
 		case valueOf(shortfall.Claim) != "":
-			others = append(others, fmt.Sprintf("A finding was set aside, as it cited code that was not read: “%s”", inline(*shortfall.Claim)))
+			others = append(others, fmt.Sprintf("A finding was set aside, as it cited code that was not read: “%s”", profile.inline(*shortfall.Claim)))
 		case len(shortfall.Hunks) > 0:
 			if reason == "" {
 				reason = "it did not finish"
@@ -247,11 +247,11 @@ func listShortfalls(b *strings.Builder, shortfalls []surfacev1.Shortfall) {
 		case reason == "":
 			others = append(others, "Part of the review did not finish")
 		default:
-			others = append(others, inline(capitalized(reason)))
+			others = append(others, profile.inline(capitalized(reason)))
 		}
 	}
 	for _, reason := range reasons {
-		fmt.Fprintf(b, "- Not fully examined, as %s: %s\n", inline(reason), strings.Join(files[reason], ", "))
+		fmt.Fprintf(b, "- Not fully examined, as %s: %s\n", profile.inline(reason), strings.Join(files[reason], ", "))
 	}
 	for _, other := range others {
 		fmt.Fprintf(b, "- %s\n", other)
@@ -264,7 +264,7 @@ func capitalized(text string) string {
 	return string(unicode.ToUpper(first)) + text[size:]
 }
 
-func listExcluded(b *strings.Builder, excluded []surfacev1.Exclusion) {
+func listExcluded(b *strings.Builder, excluded []surfacev1.Exclusion, profile Profile) {
 	if len(excluded) == 0 {
 		return
 	}
@@ -275,7 +275,7 @@ func listExcluded(b *strings.Builder, excluded []surfacev1.Exclusion) {
 			continue
 		}
 		seen = append(seen, exclusion.Hunk.Path)
-		fmt.Fprintf(b, "- %s: %s\n", code(exclusion.Hunk.Path), inline(exclusion.Reason))
+		fmt.Fprintf(b, "- %s: %s\n", code(exclusion.Hunk.Path), profile.inline(exclusion.Reason))
 	}
 	var unmarked []string
 	for _, exclusion := range excluded {
@@ -295,7 +295,7 @@ func listExcluded(b *strings.Builder, excluded []surfacev1.Exclusion) {
 
 // A repository's owner learns here that a rule they wrote did not apply: the
 // review shows it, so it is not left to a log nobody in CI reads.
-func listNotApplied(b *strings.Builder, notApplied []surfacev1.RuleNotApplied) {
+func listNotApplied(b *strings.Builder, notApplied []surfacev1.RuleNotApplied, profile Profile) {
 	if len(notApplied) == 0 {
 		return
 	}
@@ -318,12 +318,12 @@ func listNotApplied(b *strings.Builder, notApplied []surfacev1.RuleNotApplied) {
 		if more > 0 {
 			asks = fmt.Sprintf("%s and %d more ask", code(rule.File), more)
 		}
-		fmt.Fprintf(b, "- %s for %s: %s.\n", asks, code(rule.Rule), inline(capitalized(rule.Reason)))
+		fmt.Fprintf(b, "- %s for %s: %s.\n", asks, code(rule.Rule), profile.inline(capitalized(rule.Reason)))
 	}
 	b.WriteString("\n")
 }
 
-func listUsage(b *strings.Builder, publication surfacev1.Publication) {
+func listUsage(b *strings.Builder, publication surfacev1.Publication, profile Profile) {
 	cost, priced := 0.0, len(publication.Usage) > 0
 	read, cached, written := 0, 0, 0
 	for _, used := range publication.Usage {
@@ -347,7 +347,7 @@ func listUsage(b *strings.Builder, publication surfacev1.Publication) {
 		fmt.Fprintf(b, ", reading %s tokens (%d%% from the cache) and writing %s", compact(read), cached*100/read, compact(written))
 	}
 	if priced {
-		fmt.Fprintf(b, ", at an estimated cost of %s.\n", money(cost, 2, valueOf(publication.Currency)))
+		fmt.Fprintf(b, ", at an estimated cost of %s.\n", money(cost, 2, valueOf(publication.Currency), profile))
 	} else {
 		b.WriteString(", at a cost not known.\n")
 	}
@@ -363,7 +363,7 @@ type usageRow struct {
 }
 
 // One row per persona: a lens's partitions are summed.
-func usagePerPersona(usage []surfacev1.PersonaUsage, currency string) section {
+func usagePerPersona(usage []surfacev1.PersonaUsage, currency string, profile Profile) section {
 	if len(usage) == 0 {
 		return section{}
 	}
@@ -373,7 +373,7 @@ func usagePerPersona(usage []surfacev1.PersonaUsage, currency string) section {
 		// lenses whose escaped names read the same are still two.
 		i := slices.IndexFunc(rows, func(row *usageRow) bool { return row.sent == sentAs(used) })
 		if i < 0 {
-			rows = append(rows, &usageRow{sent: sentAs(used), persona: personaOf(used), priced: true})
+			rows = append(rows, &usageRow{sent: sentAs(used), persona: personaOf(used, profile), priced: true})
 			i = len(rows) - 1
 		}
 		row := rows[i]
@@ -394,7 +394,7 @@ func usagePerPersona(usage []surfacev1.PersonaUsage, currency string) section {
 	for _, row := range rows {
 		cost := "not known"
 		if row.priced {
-			cost = money(row.cost, 3, currency)
+			cost = money(row.cost, 3, currency, profile)
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", row.persona,
 			grouped(row.fresh), grouped(row.stored), grouped(row.reused), grouped(row.output), cost, duration(row.took))
@@ -408,16 +408,16 @@ func sentAs(used surfacev1.PersonaUsage) [2]string {
 
 // A lens is free text on the wire, one a repository may add, so it is
 // escaped like any other string the publication carries.
-func personaOf(used surfacev1.PersonaUsage) string {
+func personaOf(used surfacev1.PersonaUsage, profile Profile) string {
 	if lens := valueOf(used.Lens); lens != "" {
-		return inline(lens)
+		return profile.inline(lens)
 	}
-	return inline(capitalized(used.Persona))
+	return profile.inline(capitalized(used.Persona))
 }
 
-func money(amount float64, decimals int, currency string) string {
+func money(amount float64, decimals int, currency string, profile Profile) string {
 	number := strconv.FormatFloat(amount, 'f', decimals, 64)
-	currency = inline(currency)
+	currency = profile.inline(currency)
 	switch utf8.RuneCountInString(currency) {
 	case 0:
 		return number
@@ -460,11 +460,11 @@ func duration(d time.Duration) string {
 
 // TODO: lay out each finding's citations and quotes, and the findings lost to
 // reconciliation, which the surface protocol's guide asks of an adapter.
-func threadOf(finding surfacev1.Finding) string {
+func threadOf(finding surfacev1.Finding, profile Profile) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s**%s\n\n", severityOf(finding), tagged(labelsOf(finding)))
-	fmt.Fprintf(&b, "**Problem.** %s\n\n**Impact.** %s\n\n**Remedy.** %s\n", inline(finding.Substance.Problem),
-		inline(finding.Substance.Impact), inline(finding.Substance.Remedy))
+	fmt.Fprintf(&b, "**Problem.** %s\n\n**Impact.** %s\n\n**Remedy.** %s\n", profile.inline(finding.Substance.Problem),
+		profile.inline(finding.Substance.Impact), profile.inline(finding.Substance.Remedy))
 	if proposal := strings.TrimRight(literal(valueOf(finding.Substance.Proposal)), "\n"); proposal != "" {
 		fence := fenceFor(proposal)
 		fmt.Fprintf(&b, "\n%s\n%s\n%s\n", fence, proposal, fence)

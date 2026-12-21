@@ -12,8 +12,6 @@ const (
 	bell   = "\x07"
 	// One byte that a terminal reads as escape followed by "[".
 	controlSequenceByte = "\u009b"
-	// Shows the text after it backwards, so a reader sees other text than is there.
-	rightToLeftOverride = "\u202e"
 
 	controlSequence = escape + "["
 	clearScreen     = controlSequence + "2J"
@@ -21,9 +19,6 @@ const (
 	red             = controlSequence + "31m"
 	// Writes the text after it to the reader's clipboard, ended by a bell.
 	clipboardWrite = escape + "]52;"
-
-	// What text.go shows in place of a control character.
-	replaced = "\ufffd"
 
 	// "rm -rf ~", written to the clipboard, ended by a bell.
 	clipboardAttack = clipboardWrite + "c;cm0gLXJmIH4=" + bell

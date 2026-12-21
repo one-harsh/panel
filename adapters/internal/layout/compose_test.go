@@ -1,4 +1,4 @@
-package report
+package layout
 
 import (
 	"strings"
@@ -71,7 +71,7 @@ func publication() surfacev1.Publication {
 }
 
 func TestCompose_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t *testing.T) {
-	summary := compose(publication()).summary
+	summary := compose(publication(), CommonMark).summary
 
 	at := -1
 	for _, part := range []string{
@@ -109,7 +109,7 @@ func TestCompose_SaysHowLongTheReviewTookOnlyFromBothTimes(t *testing.T) {
 			p := publication()
 			p.StartedAt, p.FinishedAt = tc.started, tc.finished
 
-			assert.Contains(t, compose(p).summary, tc.want)
+			assert.Contains(t, compose(p, CommonMark).summary, tc.want)
 		})
 	}
 }
@@ -120,11 +120,11 @@ func TestCompose_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
 	p.Currency = ptr("$")
 	p.FinishedAt = ptr(started.Add(7*time.Minute + 12*time.Second))
 
-	assert.True(t, strings.HasSuffix(compose(p).summary, "Reviewed in 7.2 minutes, reading 60 tokens (50% from the cache) and writing 40, at an estimated cost of $0.01."))
+	assert.True(t, strings.HasSuffix(compose(p, CommonMark).summary, "Reviewed in 7.2 minutes, reading 60 tokens (50% from the cache) and writing 40, at an estimated cost of $0.01."))
 }
 
 func TestCompose_GivesEachPersonasUsageForAReaderWhoWantsIt(t *testing.T) {
-	details := compose(publication()).details
+	details := compose(publication(), CommonMark).details
 
 	assert.Equal(t, "Usage per persona", details.title)
 	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
@@ -144,7 +144,7 @@ func TestCompose_SumsEachLensAcrossItsPartitions(t *testing.T) {
 
 	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
 		"| correctness | 1,234 | 0 | 0 | 15 | $1.000 | 90 seconds |\n"+
-		"| tests | 5 | 0 | 0 | 0 | $0.500 | 0 seconds |", compose(p).details.body)
+		"| tests | 5 | 0 | 0 | 0 | $0.500 | 0 seconds |", compose(p, CommonMark).details.body)
 }
 
 func TestGrouped(t *testing.T) {
@@ -153,7 +153,7 @@ func TestGrouped(t *testing.T) {
 }
 
 func TestCompose_EachFindingHasItsThreadBlockingFirstNamingOnlySecurity(t *testing.T) {
-	threads := compose(publication()).threads
+	threads := compose(publication(), CommonMark).threads
 
 	require.Len(t, threads, 2)
 	assert.Equal(t, surfacev1.FindingSeverityBlocking, threads[0].severity)
@@ -170,7 +170,7 @@ func TestCompose_AFindingSeveralSecurityLensesRaisedIsLabelledSecurityOnce(t *te
 	p.Findings[1].Lens = "security"
 	p.Findings[1].MergedFrom = append(p.Findings[1].MergedFrom, surfacev1.Origin{ID: "p3-security-1", Lens: "security"})
 
-	threads := compose(p).threads
+	threads := compose(p, CommonMark).threads
 
 	assert.True(t, strings.HasPrefix(threads[0].body, "**Blocking** · Security\n\n"), threads[0].body)
 }
@@ -179,7 +179,7 @@ func TestCompose_AThreadIsLabelledAsItIsGrouped(t *testing.T) {
 	p := publication()
 	p.Findings[0].Severity = "unheard-of"
 
-	threads := compose(p).threads
+	threads := compose(p, CommonMark).threads
 
 	assert.True(t, strings.HasPrefix(threads[1].body, "**Advisory**\n\n"), threads[1].body)
 }
@@ -196,7 +196,7 @@ func TestCompose_AdvisoriesAreCountedAndOnlySecurityOnesNamedByFile(t *testing.T
 	everywhere.Anchor = wholeChange
 	p.Findings = append(p.Findings, leak, leak, elsewhere, everywhere)
 
-	summary := compose(p).summary
+	summary := compose(p, CommonMark).summary
 
 	assert.Contains(t, summary, "5 advisory findings, each in its own thread. "+
 		"Security among them: in `app/auth.py`, `app/session.py`, and on the change as a whole.\n")
@@ -216,7 +216,7 @@ func TestCompose_AReviewWithOnlyOneSeverityStillReadsAsSections(t *testing.T) {
 			p := publication()
 			p.Findings = tc.findings
 
-			assert.Contains(t, compose(p).summary, tc.section)
+			assert.Contains(t, compose(p, CommonMark).summary, tc.section)
 		})
 	}
 }
@@ -228,7 +228,7 @@ func TestCompose_AGapInCoverageAlwaysSaysWhy(t *testing.T) {
 		{Reason: "  "},
 	}
 
-	assert.Contains(t, compose(p).summary,
+	assert.Contains(t, compose(p, CommonMark).summary,
 		"## Coverage\n\n- Not fully examined, as it did not finish: `app/orders.py`\n- Part of the review did not finish\n\n")
 }
 
@@ -239,7 +239,7 @@ func TestCompose_ACleanReviewSaysSo(t *testing.T) {
 		StartedAt: ptr(started), FinishedAt: ptr(started),
 	}
 
-	report := compose(clean)
+	report := compose(clean, CommonMark)
 
 	assert.True(t, strings.HasPrefix(report.summary, "# Approvable\n\n## Findings\n\nNo findings."))
 	assert.Contains(t, report.summary, "Every planned examination finished.")
@@ -263,7 +263,7 @@ func TestCompose_LensesThatReadTheSameOnceEscapedStayTwoRows(t *testing.T) {
 		{Persona: "specialist", Lens: ptr("a" + escape), InputTokens: 2},
 	}
 
-	body := usagePerPersona(p.Usage, "").body
+	body := usagePerPersona(p.Usage, "", CommonMark).body
 
 	assert.Equal(t, 2, strings.Count(body, "| a"+replaced+" |"), body)
 }
@@ -286,7 +286,7 @@ func TestCompose_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 	p.Usage[0].Lens = ptr(hostile)
 	p.Currency = ptr(hostile)
 
-	report := compose(p)
+	report := compose(p, CommonMark)
 
 	for _, text := range append([]string{report.summary, report.details.body}, report.threads[0].body, report.threads[1].body) {
 		assert.NotContains(t, text, escape)
@@ -335,7 +335,7 @@ func TestCompose_FilesLeftOutForOneReasonAreSaidOnce(t *testing.T) {
 		surfacev1.RuleNotApplied{File: "billing/tax/REVIEW.md", Rule: "its guidance", Reason: reason},
 	)
 
-	assert.Contains(t, compose(p).summary, "## Rules not applied\n\n"+
+	assert.Contains(t, compose(p, CommonMark).summary, "## Rules not applied\n\n"+
 		"- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n"+
 		"- `api/REVIEW.md` and 2 more ask for `its guidance`: Not followed from 1 directory deep, as the guidance for this change holds 34 KiB and a review follows at most 20 KiB; shorten it.\n\n")
 }
@@ -344,15 +344,15 @@ func TestCompose_AReviewWithNoUsageHasNoTable(t *testing.T) {
 	p := publication()
 	p.Usage = nil
 
-	assert.Equal(t, section{}, compose(p).details)
+	assert.Equal(t, section{}, compose(p, CommonMark).details)
 }
 
 func TestMoney(t *testing.T) {
-	assert.Equal(t, "$2.04", money(2.04, 2, "$"))
-	assert.Equal(t, "€2.040", money(2.04, 3, "€"))
-	assert.Equal(t, "2.04 EUR", money(2.04, 2, "EUR"))
-	assert.Equal(t, "2.04 US$", money(2.04, 2, "US$"), "more than one character goes after the amount")
-	assert.Equal(t, "2.04", money(2.04, 2, ""), "a review with no currency recorded")
+	assert.Equal(t, "$2.04", money(2.04, 2, "$", CommonMark))
+	assert.Equal(t, "€2.040", money(2.04, 3, "€", CommonMark))
+	assert.Equal(t, "2.04 EUR", money(2.04, 2, "EUR", CommonMark))
+	assert.Equal(t, "2.04 US$", money(2.04, 2, "US$", CommonMark), "more than one character goes after the amount")
+	assert.Equal(t, "2.04", money(2.04, 2, "", CommonMark), "a review with no currency recorded")
 }
 
 func TestCompact_RoundsToTheNearestThousandAndShowsMillionsFromWhatWouldRoundTo1000k(t *testing.T) {
@@ -365,21 +365,21 @@ func TestCompact_RoundsToTheNearestThousandAndShowsMillionsFromWhatWouldRoundTo1
 
 func TestCompose_SaysHowManyFilesARuleAloneLeftOut(t *testing.T) {
 	p := publication()
-	assert.NotContains(t, compose(p).summary, "by a rule alone", "every file left out carried a generated mark")
+	assert.NotContains(t, compose(p, CommonMark).summary, "by a rule alone", "every file left out carried a generated mark")
 
 	p.Excluded = append(p.Excluded, surfacev1.Exclusion{Hunk: surfacev1.Hunk{Path: "vendor/a.py"}, Reason: "excluded by the repository's rules", Unmarked: ptr(true)})
-	assert.Contains(t, compose(p).summary, "\n1 of these was left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if it should be reviewed.\n")
+	assert.Contains(t, compose(p, CommonMark).summary, "\n1 of these was left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if it should be reviewed.\n")
 
 	p.Excluded = append(p.Excluded, surfacev1.Exclusion{Hunk: surfacev1.Hunk{Path: "vendor/b.py"}, Reason: "excluded by the repository's rules", Unmarked: ptr(true)})
-	assert.Contains(t, compose(p).summary, "\n2 of these were left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if they should be reviewed.\n")
+	assert.Contains(t, compose(p, CommonMark).summary, "\n2 of these were left out by a rule alone, carrying no generated mark; tighten the `exclude` rule if they should be reviewed.\n")
 }
 
 func TestCompose_TheOperatorsTrailerIsNotTheReviewsOwn(t *testing.T) {
 	p := publication()
 	p.Trailer = ptr("powered by GLM 5.3")
 
-	assert.NotContains(t, compose(p).summary, "powered by")
-	assert.True(t, strings.HasSuffix(Layout{}.Markdown(p, true), "<sub>powered by GLM 5.3</sub>\n"))
+	assert.NotContains(t, compose(p, CommonMark).summary, "powered by")
+	assert.True(t, strings.HasSuffix(Markdown(p, CommonMark, true), "<sub>powered by GLM 5.3</sub>\n"))
 }
 
 func TestDuration(t *testing.T) {
@@ -406,7 +406,7 @@ func TestCompose_WhatTheRulesBlockOnIsSaidWithTheVerdictNotAmongTheRisks(t *test
 		},
 	}
 
-	summary := compose(p).summary
+	summary := compose(p, CommonMark).summary
 
 	assert.True(t, strings.HasPrefix(summary, "# Blocked\n\nAlso needs a person.\n\n"+
 		"**Blocked by Panel's rules:** \\.panel\\.yaml does not parse at the change's head.\n\n"), summary)
@@ -420,7 +420,7 @@ func TestCompose_RisksThatAllBlockLeaveNoRisksSection(t *testing.T) {
 		Risks:   []surfacev1.Risk{{Source: surfacev1.RiskSourceRules, Reason: "the rules do not parse", Blocks: ptr(true)}},
 	}
 
-	summary := compose(p).summary
+	summary := compose(p, CommonMark).summary
 
 	assert.Contains(t, summary, "**Blocked by Panel's rules:** the rules do not parse.")
 	assert.NotContains(t, summary, "## Risks")

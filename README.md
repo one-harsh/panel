@@ -95,6 +95,7 @@ The six invariants, in short:
 | `internal/repository` | Reading the repository under review at a revision |
 | `internal/surface` | The seam to wherever reviews are published: `adapter` starts a surface adapter and speaks the protocol to it |
 | `adapters/terminal` | `panel-terminal`, the terminal adapter, a module of its own: it lays a review out as a report for a terminal or a Markdown file |
+| `adapters/internal` | What surface adapters share, a module of its own that only the adapters under `adapters/` can import: `layout` composes a review into Markdown, escaped for the surface that shows it |
 | `protocol` | The surface protocol in Go, a module of its own any adapter can import: `jsonrpc` is the wire; `surface/v1` holds version 1's contract, the types generated from it, and its methods and errors, with `client` and `server` each running a call through the session's checks in order |
 | `internal/rules` | The three layers of rules, and operator settings in `settings` |
 | `internal/logging` | Panel's log field keys and its one entry point to logging |

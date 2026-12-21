@@ -120,7 +120,7 @@ tasks:
     internal: true
     cmds:
       - mkdir -p tmp
-      - printf 'go %s\n\nuse (\n\t..\n\t../protocol\n\t../adapters/terminal\n)\n' "$(awk '/^go /{print $2}' go.mod)" > tmp/go.work
+      - printf 'go %s\n\nuse (\n\t..\n\t../protocol\n\t../adapters/internal\n\t../adapters/terminal\n)\n' "$(awk '/^go /{print $2}' go.mod)" > tmp/go.work
 
   generate:mocks:check:
     desc: Verify the generated mocks are current
@@ -164,17 +164,19 @@ tasks:
         fi
 
   vet:
-    desc: Run go vet on Panel, the protocol module and the terminal adapter's module
+    desc: Run go vet on Panel, the protocol module, the adapters' shared module and the terminal adapter's module
     cmds:
       - go vet ./...
       - go -C protocol vet ./...
+      - go -C adapters/internal vet ./...
       - go -C adapters/terminal vet ./...
 
   lint:golangci:
-    desc: "Run golangci-lint v2 on Panel, the protocol module and the terminal adapter's module (go run, pinned; must match .golangci.yml v2)"
+    desc: "Run golangci-lint v2 on Panel, the protocol module, the adapters' shared module and the terminal adapter's module (go run, pinned; must match .golangci.yml v2)"
     cmds:
       - sh -c 'go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
       - sh -c 'cd protocol && go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
+      - sh -c 'cd adapters/internal && go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
       - sh -c 'cd adapters/terminal && go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
     env:
       GOLANGCI_LINT_VERSION: '{{.GOLANGCI_LINT_VERSION}}'
@@ -186,10 +188,11 @@ tasks:
       - task: test:integration
 
   test:unit:
-    desc: Run unit tests (every package outside the integration harness and the terminal adapter's contract test, the protocol module's and the terminal adapter's)
+    desc: Run unit tests (every package outside the integration harness and the terminal adapter's contract test, the protocol module's, the adapters' shared module's and the terminal adapter's)
     cmds:
       - go test {{.GO_TEST_FLAGS}} $(go list ./... | grep -v /internal/integration_test)
       - go -C protocol test {{.GO_TEST_FLAGS}} ./...
+      - go -C adapters/internal test {{.GO_TEST_FLAGS}} ./...
       - go -C adapters/terminal test {{.GO_TEST_FLAGS}} $(go -C adapters/terminal list ./... | grep -v /internal/contract_test)
 
   test:cover:
@@ -205,10 +208,13 @@ tasks:
       - |
         PKGS=$(go list ./... | grep -v /internal/integration_test)
         go test {{.GO_TEST_FLAGS}} -coverprofile=coverage.out -covermode=atomic $PKGS
-        # The protocol module and the terminal adapter's are each tested within
-        # themselves, as they are published, and counted with the rest.
+        # The protocol module, the adapters' shared module and the terminal
+        # adapter's are each tested within themselves, as they are published,
+        # and counted with the rest.
         go -C protocol test {{.GO_TEST_FLAGS}} -coverprofile=../coverage.protocol.out -covermode=atomic ./...
         tail -n +2 coverage.protocol.out >> coverage.out
+        go -C adapters/internal test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.adapters.out -covermode=atomic ./...
+        tail -n +2 coverage.adapters.out >> coverage.out
         go -C adapters/terminal test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.terminal.out -covermode=atomic $(go -C adapters/terminal list ./... | grep -v /internal/contract_test)
         tail -n +2 coverage.terminal.out >> coverage.out
         grep -Ev '{{.EXCLUDE_RE}}' coverage.out > coverage.filtered.out
@@ -268,10 +274,11 @@ tasks:
       - task: build:terminal
 
   build:check:
-    desc: Compile-check Panel, the protocol module and the terminal adapter's module (no artifacts)
+    desc: Compile-check Panel, the protocol module, the adapters' shared module and the terminal adapter's module (no artifacts)
     cmds:
       - CGO_ENABLED=0 go build ./...
       - CGO_ENABLED=0 go -C protocol build ./...
+      - CGO_ENABLED=0 go -C adapters/internal build ./...
       - CGO_ENABLED=0 go -C adapters/terminal build ./...
 
   build:panel:
@@ -293,13 +300,14 @@ tasks:
       - ./bin/panel {{.CLI_ARGS}}
 
   tidy:
-    desc: Tidy module dependencies, Panel's, the protocol module's and the terminal adapter's
+    desc: Tidy module dependencies, Panel's, the protocol module's, the adapters' shared module's and the terminal adapter's
     cmds:
       - go mod tidy
       - go -C protocol mod tidy
+      - go -C adapters/internal mod tidy
       - go -C adapters/terminal mod tidy
 
   clean:
     desc: Remove build artifacts
     cmds:
-      - rm -rf bin/ coverage.out coverage.filtered.out coverage.protocol.out coverage.terminal.out
+      - rm -rf bin/ coverage.out coverage.filtered.out coverage.protocol.out coverage.adapters.out coverage.terminal.out
