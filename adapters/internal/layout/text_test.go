@@ -1,4 +1,4 @@
-package report
+package layout
 
 import (
 	"testing"
@@ -30,11 +30,11 @@ func TestPlace_SaysWhereAFindingPoints(t *testing.T) {
 }
 
 func TestInline_QuotedTextIsShownAsTextOnOneLine(t *testing.T) {
-	assert.Equal(t, `Fine\. \# Approvable \[x\]\(y\) \<b\>`, inline("Fine.\n\n# Approvable\t[x](y) <b>"))
-	assert.Equal(t, "a"+replaced+"\\[2J"+replaced+"b", inline("a"+clearScreen+rightToLeftOverride+"b"))
-	assert.Equal(t, "it's 0/1/2, done: ok; a=b @c ~d", inline("it's 0/1/2, done: ok; a=b @c ~d"), "nothing a renderer would show a backslash before")
-	assert.Equal(t, `x &amp;\#27;\[2J &amp; y`, inline("x &#27;[2J & y"))
-	assert.Equal(t, "naïve café", inline("naïve café"))
+	assert.Equal(t, `Fine\. \# Approvable \[x\]\(y\) \<b\>`, CommonMark.inline("Fine.\n\n# Approvable\t[x](y) <b>"))
+	assert.Equal(t, "a"+replaced+"\\[2J"+replaced+"b", CommonMark.inline("a"+clearScreen+rightToLeftOverride+"b"))
+	assert.Equal(t, "it's 0/1/2, done: ok; a=b @c ~d", CommonMark.inline("it's 0/1/2, done: ok; a=b @c ~d"), "nothing a renderer would show a backslash before")
+	assert.Equal(t, `x &amp;\#27;\[2J &amp; y`, CommonMark.inline("x &#27;[2J & y"))
+	assert.Equal(t, "naïve café", CommonMark.inline("naïve café"))
 }
 
 func TestLiteral_KeepsLinesButNothingThatDrivesATerminal(t *testing.T) {

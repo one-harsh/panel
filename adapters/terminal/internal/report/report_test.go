@@ -8,81 +8,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+	"github.com/one-harsh/panel/adapters/internal/layout"
 )
 
-var laidOut = composed{
-	summary: "# Blocked\n\nOne unrounded amount.",
-	threads: []thread{
-		{severity: surfacev1.FindingSeverityAdvisory, anchor: wholeChange, body: "**Problem.** Y is untested."},
-		{severity: surfacev1.FindingSeverityBlocking, anchor: lines("app/orders.py", 2, 3), body: "**Problem.** Not rounded."},
-		{anchor: file("app/x.py"), body: "**Problem.** Z is untested."},
-	},
-}
-
-func TestDocument_TheSummaryThenEachThreadUnderItsPlaceWhatBlocksFirstAndNoneLeftOut(t *testing.T) {
-	assert.Equal(t, "# Blocked\n\nOne unrounded amount.\n\n## Blocking (1)\n"+
-		"\n### `app/orders.py:2–3`\n\n**Problem.** Not rounded.\n"+
-		"\n\n## Advisory (2)\n"+
-		"\n### `the change as a whole`\n\n**Problem.** Y is untested.\n"+
-		"\n### `app/x.py`\n\n**Problem.** Z is untested.\n\n", document(laidOut, "", true))
-	assert.Equal(t, "# Approvable\n", document(composed{summary: "# Approvable"}, "", true))
-}
-
-func TestDocument_AGroupWithNoThreadsHasNoHeading(t *testing.T) {
-	blocking, advisory := laidOut.threads[1], laidOut.threads[0]
-
-	onlyBlocking := document(composed{summary: "# Blocked", threads: []thread{blocking}}, "", true)
-	onlyAdvisory := document(composed{summary: "# Approvable, with advisories", threads: []thread{advisory}}, "", true)
-
-	assert.Equal(t, "# Blocked\n\n## Blocking (1)\n\n### `app/orders.py:2–3`\n\n**Problem.** Not rounded.\n\n", onlyBlocking)
-	assert.Equal(t, "# Approvable, with advisories\n\n## Advisory (1)\n\n### `the change as a whole`\n\n**Problem.** Y is untested.\n\n", onlyAdvisory)
-}
-
-func TestDocument_NothingInItCanDriveAReadersTerminal(t *testing.T) {
-	document := document(composed{summary: "# Blocked\n\nx" + clearScreen + " " + controlSequenceByte + "31m" + bell + " y"}, "", true)
-
-	assert.NotContains(t, document, escape)
-	assert.NotContains(t, document, bell)
-	assert.NotContains(t, document, controlSequenceByte)
-}
-
-func TestDocument_AProposalsCodeIsKeptAsWritten(t *testing.T) {
-	proposal := "```html\n<p>Fish &#38; chips</p>\n```"
-
-	document := document(composed{summary: "# Blocked", threads: []thread{{anchor: wholeChange, body: proposal}}}, "", true)
-
-	assert.Contains(t, document, proposal)
-}
-
-// The details follow the summary, folded away where a Markdown reader can open
-// them, and laid out plainly where nothing folds.
-func TestDocument_TheDetailsFollowTheSummaryFoldedOrPlain(t *testing.T) {
-	report := composed{summary: "# Approvable", details: section{title: "Usage *per* persona", body: "| a |"}}
-
-	assert.Equal(t, "# Approvable\n\n<details>\n<summary>Usage \\*per\\* persona</summary>\n\n| a |\n\n</details>\n", document(report, "", true))
-	assert.Equal(t, "# Approvable\n\n## Usage \\*per\\* persona\n\n| a |\n", document(report, "", false))
-}
-
-// The operator's line ends the review, after every thread, set apart small
-// where a Markdown reader sees it and in italics where nothing is smaller.
-func TestDocument_TheTrailerEndsTheReview(t *testing.T) {
-	report := composed{
-		summary: "# Approvable, with advisories",
-		threads: []thread{{severity: surfacev1.FindingSeverityAdvisory, anchor: wholeChange, body: "Z"}},
-	}
-	trailer := "powered by [GraphN](https://graphn.ai)" + bell
-
-	assert.True(t, strings.HasSuffix(document(report, trailer, true), "Z\n\n<sub>powered by [GraphN](https://graphn.ai)"+replaced+"</sub>\n"))
-	assert.True(t, strings.HasSuffix(document(report, trailer, false), "Z\n\n*powered by [GraphN](https://graphn.ai)"+replaced+"*\n"))
-}
-
-func TestMarkdown_ComposesThePublicationIntoOneDocument(t *testing.T) {
+func TestMarkdown_IsTheSharedLayoutEscapedAsPlainMarkdown(t *testing.T) {
 	p := publication()
 	p.Trailer = ptr("powered by GLM 5.3")
 
-	assert.Equal(t, document(compose(p), "powered by GLM 5.3", true), Layout{}.Markdown(p, true))
-	assert.Equal(t, document(compose(p), "powered by GLM 5.3", false), Layout{}.Markdown(p, false))
+	assert.Equal(t, layout.Markdown(p, layout.CommonMark, true), Layout{}.Markdown(p, true))
+	assert.Equal(t, layout.Markdown(p, layout.CommonMark, false), Layout{}.Markdown(p, false))
 }
 
 const wrapAt = 100

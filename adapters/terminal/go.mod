@@ -4,6 +4,7 @@ go 1.25.8
 
 require (
 	github.com/charmbracelet/glamour v1.0.0
+	github.com/one-harsh/panel/adapters/internal v0.0.0
 	github.com/one-harsh/panel/protocol v0.0.0
 	github.com/stretchr/testify v1.11.1
 )
@@ -42,3 +43,5 @@ require (
 )
 
 replace github.com/one-harsh/panel/protocol => ../../protocol
+
+replace github.com/one-harsh/panel/adapters/internal => ../internal

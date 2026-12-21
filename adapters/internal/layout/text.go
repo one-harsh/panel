@@ -1,4 +1,4 @@
-package report
+package layout
 
 import (
 	"fmt"
@@ -34,16 +34,22 @@ func valueOf[T any](value *T) T {
 	return *value
 }
 
+// What escaping a review's text needs is the renderer's to say, so an adapter
+// lays a review out with the profile of the surface it publishes to.
+type Profile struct {
+	structural string
+}
+
 // Only what can start Markdown structure is escaped, so a renderer shows the
 // text as it was written, without backslashes.
-const structural = "!#()*+-.<>[\\]_`{|}"
+var CommonMark = Profile{structural: "!#()*+-.<>[\\]_`{|}"}
 
 // Text a review quotes, whether a model wrote it or a file holds it, is shown
 // as text: nothing in it can start a heading, a list, a link or markup, break
 // a line, or drive a terminal. An ampersand becomes a reference to itself,
 // because a numeric character reference such as &#27; is decoded by every
 // renderer, into a terminal's escape character among others.
-func inline(text string) string {
+func (p Profile) inline(text string) string {
 	var b strings.Builder
 	spaced := false
 	for _, r := range text {
@@ -58,7 +64,7 @@ func inline(text string) string {
 			b.WriteRune(unicode.ReplacementChar)
 		case r == '&':
 			b.WriteString("&amp;")
-		case strings.ContainsRune(structural, r):
+		case strings.ContainsRune(p.structural, r):
 			b.WriteByte('\\')
 			b.WriteRune(r)
 		default:
