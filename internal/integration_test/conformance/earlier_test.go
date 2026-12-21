@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -116,4 +117,12 @@ func TestConformance_ALensAndTheSynthesizerAreGivenAnEarlierFinding(t *testing.T
 	assert.NotEmpty(t, reviewed.Summary)
 	assert.True(t, slices.ContainsFunc(reviewed.Findings, func(f review.Finding) bool { return f.ID == earlier.ID }),
 		"the earlier finding stands under its own id, alone or leading a merge")
+	// A real model words the threshold its own way, so a finding stands apart
+	// on the same issue when it names it in any of the ways the fixture allows.
+	threshold := regexp.MustCompile(`(?i)\b(ten|eleven|11)\b|>=|>\s*10\b`)
+	for _, finding := range reviewed.Findings {
+		substance := finding.Substance.Problem + " " + finding.Substance.Impact + " " + finding.Substance.Remedy
+		assert.False(t, finding.ID != earlier.ID && threshold.MatchString(substance),
+			"%s stands beside the earlier finding on the same threshold, unmerged: %s", finding.ID, finding.Substance.Problem)
+	}
 }

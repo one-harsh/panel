@@ -26,9 +26,11 @@ type Turn struct {
 // Scout places every block in one partition every lens examines, leaving out
 // the blocks its assignment says are unchanged and reviewing any file the
 // change marks as generated, each lens finds nothing, and the Synthesizer
-// merges nothing.
+// merges nothing. Widen, when given, has the default Scout widen a narrowed
+// plan with it as the reason, placing every block.
 type Script struct {
 	Scout       func(Turn) inference.Response
+	Widen       string
 	Lens        func(lens review.Lens, partition review.PartitionID, turn Turn) inference.Response
 	Synthesizer func(Turn) inference.Response
 }
@@ -80,7 +82,7 @@ func NewModel(t *testing.T, script Script) *Model {
 		case scout && script.Scout != nil:
 			return script.Scout(turn), nil
 		case scout:
-			return Call("submit_plan", cleanPlan(request)), nil
+			return Call("submit_plan", cleanPlan(request, script.Widen)), nil
 		case task == SynthesizerTask && script.Synthesizer != nil:
 			return script.Synthesizer(turn), nil
 		case task == SynthesizerTask:
@@ -130,7 +132,7 @@ func ToolCall(id, tool, input string) inference.Block {
 
 // The plan the default Scout submits, read from its own opening, so it holds
 // for whatever change a scenario sets up.
-func cleanPlan(request inference.Request) string {
+func cleanPlan(request inference.Request, widen string) string {
 	var shown strings.Builder
 	for _, segment := range request.Opening {
 		shown.WriteString(segment.Text)
@@ -142,7 +144,7 @@ func cleanPlan(request inference.Request) string {
 	}
 	unchanged := map[string]bool{}
 	task := request.Messages[0].Content[0].Text
-	if _, listed, found := strings.Cut(task, opening.UnchangedLine); found {
+	if _, listed, found := strings.Cut(task, opening.UnchangedLine); found && widen == "" {
 		listed, _, _ = strings.Cut(listed, ".")
 		for _, number := range strings.Split(listed, ", ") {
 			unchanged[number] = true
@@ -162,6 +164,7 @@ func cleanPlan(request inference.Request) string {
 	numbers = slices.DeleteFunc(numbers, func(number string) bool { return unchanged[number] })
 	plan, _ := json.Marshal(map[string]any{
 		"intent": "The change as written.",
+		"widen":  widen,
 		"partitions": []map[string]any{{
 			"hunks":     numbers,
 			"questions": []string{"Does it do what it says?"},

@@ -539,6 +539,32 @@ Leave these out of the partitions and plan the rest, but work out risks over the
 	}
 }
 
+// Nothing is silently lost: a narrowed review the Scout never planned records
+// the whole change, and says why, rather than a scope with no reason.
+func TestReview_ANarrowedReviewTheScoutDidNotPlanSaysWhyItsScopeIsWhole(t *testing.T) {
+	reader := newReader(t, files(), changePatch())
+	reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return(earlierHead, nil).Once()
+	reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(true, nil).Once()
+	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).
+		Return([]review.Hunk{{Path: "app/orders.py", OldStart: 3, OldLines: 1, NewStart: 3, NewLines: 1}}, nil).Once()
+	runner := NewMockRunner(t)
+	runner.EXPECT().Run(mock.Anything, mock.MatchedBy(func(a persona.Assignment) bool { return a.Persona == "scout" }), mock.Anything).
+		Return(persona.Result{Shortfall: "its budget ran out before it finished", RanOut: true}, nil).Once()
+	runner.EXPECT().Run(mock.Anything, mock.MatchedBy(func(a persona.Assignment) bool { return a.Persona == "synthesizer" }), mock.Anything).
+		Return(persona.Result{Shortfall: "its model refused to continue"}, nil).Once()
+	c := newConvener(t, runner, reader, 1_000_000)
+	c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{Outcome: review.OutcomeIncomplete}).Once()
+
+	artifact, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base, Previous: previousOf(movedOn(), earlierOpen, earlierFixed)})
+
+	require.NoError(t, err)
+	assert.Equal(t, review.ScopeWhole, artifact.Plan.Scope)
+	assert.Empty(t, artifact.Plan.Since)
+	assert.Equal(t, "the Scout did not plan the narrowed review, so every changed hunk is listed as not examined", artifact.Plan.ScopeReason)
+	require.NotEmpty(t, artifact.Coverage.Shortfalls)
+	assert.Equal(t, []review.Hunk{editOrders, addY, newClient, newTest}, artifact.Coverage.Shortfalls[0].Hunks)
+}
+
 // Intact holds every carried open finding to be in what the Synthesizer
 // composed; one missing all the same stands as it was carried, never as an
 // empty finding.

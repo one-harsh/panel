@@ -313,9 +313,9 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	// plan, that is every changed hunk, not examined.
 	default:
 		c.logger.WithContext(ctx).Warn("review not planned: every changed hunk is listed as not examined")
-		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, Excluded: r.found.Excluded}}
-		if r.scoping.since == "" {
-			r.planned.Plan.ScopeReason = r.scoping.reason
+		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, ScopeReason: r.scoping.reason, Excluded: r.found.Excluded}}
+		if r.scoping.since != "" {
+			r.planned.Plan.ScopeReason = "the Scout did not plan the narrowed review, so every changed hunk is listed as not examined"
 		}
 		unplanned := slices.DeleteFunc(slices.Clone(r.hunks), func(hunk review.Hunk) bool {
 			return slices.ContainsFunc(r.found.Excluded, func(e review.Exclusion) bool { return e.Hunk == hunk })

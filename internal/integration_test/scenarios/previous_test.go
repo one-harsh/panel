@@ -369,3 +369,33 @@ func TestPrevious_ASecondReviewWidensToTheWholeChange(t *testing.T) {
 		})
 	}
 }
+
+// The Scout may widen a narrowed review when the rest of the change alters
+// what it sets out to do: the whole change is then placed and examined, and
+// the Scout's reason is the scope's.
+func TestPrevious_TheScoutWidensASecondReviewToTheWholeChange(t *testing.T) {
+	fixture, firstPath := reviewedOnce(t)
+	first := writtenArtifact(t, firstPath)
+	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = price * quantity\n    return amount  # named\n")
+	fixture.Commit("Say the amount is named")
+	const reason = "The new commit makes the amount the schema's own."
+	m := integration_test.NewModel(t, integration_test.Script{Widen: reason})
+	secondPath := filepath.Join(t.TempDir(), "second.json")
+
+	reviewAgain(t, m, "--previous", firstPath, "--artifact", secondPath)
+
+	second := writtenArtifact(t, secondPath)
+	plan := second.Plan
+	assert.Equal(t, review.ScopeWhole, plan.Scope)
+	assert.Equal(t, reason, plan.ScopeReason)
+	assert.Empty(t, plan.Since)
+	assert.Empty(t, plan.ExaminedEarlier)
+	require.Len(t, plan.Partitions, 1)
+	assert.Equal(t, []string{"REVIEW.md", "app/orders.py", "gen/x_pb2.py", "proto/x.proto", "tests/test_orders.py"}, pathsOf(plan.Partitions[0].Hunks),
+		"every block is placed, the unchanged ones included")
+	assert.Equal(t, first.Findings, second.Findings, "the earlier finding is carried")
+	assert.Empty(t, second.Coverage.Shortfalls)
+	scout := m.ScoutRequests()
+	require.NotEmpty(t, scout)
+	assert.Contains(t, scout[0].Messages[0].Content[0].Text, opening.UnchangedLine, "the plan the Scout widened was narrowed")
+}
