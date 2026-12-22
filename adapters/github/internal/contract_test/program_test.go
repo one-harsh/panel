@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/pem"
 	"io"
 	"os"
@@ -58,13 +57,14 @@ func TestProgram_AnAppIdThatIsNotOneIsMisuse(t *testing.T) {
 func TestProgram_AKeyFileThatIsNotAKeyIsRefusedWithoutQuotingIt(t *testing.T) {
 	secret := "s3cr3t-not-a-key-but-private"
 	path := filepath.Join(t.TempDir(), "app.pem")
-	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: []byte(secret)}), 0o600))
+	held := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: []byte(secret)})
+	require.NoError(t, os.WriteFile(path, held, 0o600))
 
 	output := misused(t, "--app-id", "42", "--key-file", path)
 
 	assert.Contains(t, output, "--key-file")
 	assert.NotContains(t, output, secret)
-	assert.NotContains(t, output, base64.StdEncoding.EncodeToString([]byte(secret))[:16])
+	noKeyMaterial(t, output, held)
 	assert.NoFileExists(t, path, "deleted once read, even when it holds no key")
 }
 
@@ -100,10 +100,21 @@ func TestProgram_TheKeyNeverAppearsInWhatItWrites(t *testing.T) {
 	require.NoError(t, cmd.Wait(), stderr.String())
 
 	all := written.String() + stderr.String() + failed.Message
+	noKeyMaterial(t, all, encoded)
+	assert.NotContains(t, all, "eyJ", "no JWT")
+}
+
+// Every line of the key's base64 body, and the body joined, so no part of it
+// passes unseen whatever width it was wrapped at.
+func noKeyMaterial(t *testing.T, written string, encoded []byte) {
+	t.Helper()
+	var body []string
 	for _, line := range strings.Split(strings.TrimSpace(string(encoded)), "\n") {
 		if !strings.HasPrefix(line, "-----") {
-			assert.NotContains(t, all, line)
+			body = append(body, line)
+			assert.NotContains(t, written, line)
 		}
 	}
-	assert.NotContains(t, all, "eyJ", "no JWT")
+	require.NotEmpty(t, body)
+	assert.NotContains(t, written, strings.Join(body, ""))
 }

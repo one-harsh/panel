@@ -43,10 +43,23 @@ func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error
 	if options.AppID <= 0 {
 		return nil, fmt.Errorf("the App id %d is not a GitHub App's", options.AppID)
 	}
-	auth := &appAuth{next: base, appID: options.AppID, key: options.Key}
-	return newClient(api, &http.Client{Transport: transport.RequestLog(auth, log, "panel-github"), Timeout: requestTimeout}, auth), nil
+	auth := &appAuth{next: base, api: api, appID: options.AppID, key: options.Key}
+	return newClient(api, transport.RequestLog(auth, log, "panel-github"), auth), nil
 }
 
-func newClient(api *url.URL, client *http.Client, auth *appAuth) *Client {
+const maxRedirects = 10
+
+func newClient(api *url.URL, layered http.RoundTripper, auth *appAuth) *Client {
+	client := &http.Client{Transport: layered, Timeout: requestTimeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		// A redirect elsewhere is answered as it came, never followed with
+		// GitHub's credential.
+		if next.URL.Scheme != api.Scheme || next.URL.Host != api.Host {
+			return http.ErrUseLastResponse
+		}
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		}
+		return nil
+	}}
 	return &Client{api: api, http: client, auth: auth}
 }

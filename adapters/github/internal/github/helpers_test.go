@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -39,16 +40,22 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	rt := NewMockRoundTripper(t)
-	auth := &appAuth{next: rt, appID: 42, key: rsaKey(t)}
 	base, err := url.Parse(api)
 	require.NoError(t, err)
-	return fixture{client: newClient(base, &http.Client{Transport: auth}, auth), rt: rt}
+	auth := &appAuth{next: rt, api: base, appID: 42, key: rsaKey(t)}
+	return fixture{client: newClient(base, auth, auth), rt: rt}
 }
 
-// opened is a client past Open, holding a token for acme/shop.
+// opened is a client past Open, holding a token for acme/shop that lasts
+// another hour, and minting the next from installation 7.
 func opened(t *testing.T) fixture {
+	return holding(t, time.Now().Add(time.Hour))
+}
+
+func holding(t *testing.T, expires time.Time) fixture {
 	f := newFixture(t)
-	f.client.auth.hold(token)
+	f.client.auth.mint = f.client.minting(7, []byte(`{}`))
+	f.client.auth.held = installationToken{value: token, expires: expires}
 	f.client.owner, f.client.name = "acme", "shop"
 	return f
 }

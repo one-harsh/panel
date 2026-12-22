@@ -47,23 +47,23 @@ func verifiedClaims(t *testing.T, signed string, key *rsa.PublicKey) (issuer str
 	return claims.Issuer, claims.IssuedAt, claims.ExpiresAt
 }
 
-func credentialSent(t *testing.T, f fixture) string {
+func credentialSent(t *testing.T, f fixture, ctx context.Context) string {
 	t.Helper()
 	var sent string
 	f.rt.EXPECT().RoundTrip(mock.Anything).RunAndReturn(func(r *http.Request) (*http.Response, error) {
 		sent = r.Header.Get("Authorization")
 		return answer(200, "{}", nil), nil
 	}).Once()
-	require.NoError(t, read(f))
+	require.NoError(t, f.client.call(ctx, http.MethodGet, pullPath, nil, &struct{}{}))
 	return sent
 }
 
-func TestAppAuth_SignsAsTheAppUntilATokenIsHeldThenWithTheTokenAlone(t *testing.T) {
-	f := newFixture(t)
+func TestAppAuth_SignsTheAppsEndpointsAsTheAppAndTheRestWithTheToken(t *testing.T) {
+	f := opened(t)
 	key := f.client.auth.key
 	now := time.Now()
 
-	signed, found := strings.CutPrefix(credentialSent(t, f), "Bearer ")
+	signed, found := strings.CutPrefix(credentialSent(t, f, asApp(context.Background())), "Bearer ")
 	require.True(t, found)
 	issuer, issued, expires := verifiedClaims(t, signed, &key.PublicKey)
 	assert.Equal(t, "42", issuer)
@@ -71,9 +71,83 @@ func TestAppAuth_SignsAsTheAppUntilATokenIsHeldThenWithTheTokenAlone(t *testing.
 	assert.Greater(t, expires, now.Unix())
 	assert.LessOrEqual(t, expires-issued, int64((10 * time.Minute).Seconds()))
 
-	f.client.auth.hold(token)
-	assert.Equal(t, "Bearer "+token, credentialSent(t, f))
-	assert.Nil(t, f.client.auth.key, "the key is dropped once the token is made")
+	assert.Equal(t, "Bearer "+token, credentialSent(t, f, context.Background()))
+}
+
+const renewed = "ghs_thenexttokenthatmustneverleak"
+
+func (f fixture) mints(credential string) {
+	f.rt.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
+		return r.Method == http.MethodPost && r.URL.Path == "/app/installations/7/access_tokens" && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ey")
+	})).RunAndReturn(replying(201, `{"token":"`+credential+`","expires_at":"`+time.Now().Add(time.Hour).Format(time.RFC3339)+`"}`, nil)).Once()
+}
+
+func (f fixture) asks(credential string, status int) {
+	f.rt.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
+		return r.URL.Path == pullPath && r.Header.Get("Authorization") == "Bearer "+credential
+	})).RunAndReturn(replying(status, `{}`, nil)).Once()
+}
+
+func TestAppAuth_ATokenAboutToExpireIsMadeAgainFirst(t *testing.T) {
+	f := holding(t, time.Now().Add(2*time.Minute))
+	f.mints(renewed)
+	f.asks(renewed, 200)
+
+	require.NoError(t, read(f))
+	assert.Equal(t, renewed, f.client.auth.held.value)
+}
+
+func TestAppAuth_ARefusedTokenIsMadeAgainOnceAndTheRequestSentAgain(t *testing.T) {
+	f := opened(t)
+	f.asks(token, 401)
+	f.mints(renewed)
+	f.asks(renewed, 200)
+
+	require.NoError(t, read(f))
+}
+
+func TestAppAuth_ASecondRefusalStands(t *testing.T) {
+	f := opened(t)
+	f.asks(token, 401)
+	f.mints(renewed)
+	f.asks(renewed, 401)
+
+	var refused *surfacev1.NotPermitted
+	require.ErrorAs(t, read(f), &refused)
+	assert.Contains(t, refused.Message, "even once made again")
+}
+
+func TestAppAuth_TheCredentialGoesToTheAPIAlone(t *testing.T) {
+	f := opened(t)
+	for _, elsewhere := range []string{"https://elsewhere.test/repos", "http://api.github.test/repos"} {
+		f.rt.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
+			return r.URL.String() == elsewhere && r.Header.Get("Authorization") == ""
+		})).RunAndReturn(replying(200, "", nil)).Once()
+		req, err := http.NewRequest(http.MethodGet, elsewhere, nil)
+		require.NoError(t, err)
+
+		resp, err := f.client.auth.RoundTrip(req)
+
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+	}
+}
+
+func TestClient_NeverFollowsARedirectElsewhere(t *testing.T) {
+	f := opened(t)
+	f.on(http.MethodGet, pullPath, 302, `{"message":"moved"}`, http.Header{"Location": {"https://elsewhere.test/steal"}})
+
+	var failed *surfacev1.CouldNotRead
+	require.ErrorAs(t, read(f), &failed)
+	assert.Contains(t, failed.Message, "302")
+}
+
+func TestClient_FollowsARedirectOnTheAPI(t *testing.T) {
+	f := opened(t)
+	f.on(http.MethodGet, pullPath, 301, ``, http.Header{"Location": {api + "/repositories/1/pulls/42"}})
+	f.on(http.MethodGet, "/repositories/1/pulls/42", 200, `{}`, nil)
+
+	assert.NoError(t, read(f))
 }
 
 func TestAppAuth_NothingIsSentOnceTheTokenIsRevoked(t *testing.T) {
@@ -82,6 +156,7 @@ func TestAppAuth_NothingIsSentOnceTheTokenIsRevoked(t *testing.T) {
 
 	var refused *surfacev1.NotPermitted
 	assert.ErrorAs(t, read(f), &refused)
+	assert.ErrorAs(t, f.client.call(asApp(context.Background()), http.MethodGet, "/app", nil, nil), &refused, "nor as the App")
 }
 
 func TestParseKey_TakesAnRSAKeyInEitherPEMForm(t *testing.T) {
@@ -155,11 +230,12 @@ func authorized(escapedPath, credential string) any {
 	})
 }
 
-func TestOpen_MintsAReadOnlyTokenForThisRepositoryAloneAndDropsTheKey(t *testing.T) {
+func TestOpen_MintsAReadOnlyTokenForThisRepositoryAlone(t *testing.T) {
 	f := newFixture(t)
 	var minted map[string]any
+	expires := time.Now().Add(time.Hour).Truncate(time.Second).UTC()
 	f.rt.EXPECT().RoundTrip(authorized("/repos/acme/shop/installation", "Bearer ey")).RunAndReturn(replying(200, installed, nil)).Once()
-	f.rt.EXPECT().RoundTrip(minting(t, &minted)).RunAndReturn(replying(201, `{"token":"`+token+`","expires_at":"2026-12-21T13:00:00Z"}`, nil)).Once()
+	f.rt.EXPECT().RoundTrip(minting(t, &minted)).RunAndReturn(replying(201, `{"token":"`+token+`","expires_at":"`+expires.Format(time.RFC3339)+`"}`, nil)).Once()
 
 	access, err := f.client.Open(context.Background(), "acme", "shop")
 
@@ -167,8 +243,8 @@ func TestOpen_MintsAReadOnlyTokenForThisRepositoryAloneAndDropsTheKey(t *testing
 	assert.Equal(t, Access{Issues: true, Checks: true}, access)
 	assert.Equal(t, []any{"shop"}, minted["repositories"])
 	assert.Equal(t, map[string]any{"pull_requests": "read", "contents": "read", "issues": "read", "checks": "read", "statuses": "read"}, minted["permissions"])
-	assert.Nil(t, f.client.auth.key, "the key is dropped once the token is made")
-	assert.Equal(t, token, f.client.auth.token)
+	assert.Equal(t, installationToken{value: token, expires: expires}, f.client.auth.held)
+	assert.NotNil(t, f.client.auth.key, "kept to make the token again")
 }
 
 func TestOpen_ReadsOnlyWhatTheInstallationGrants(t *testing.T) {
@@ -243,6 +319,7 @@ func TestRevoke_EndsTheTokenOnce(t *testing.T) {
 
 	require.NoError(t, f.client.Revoke(context.Background()))
 	assert.False(t, f.client.auth.holding())
+	assert.Nil(t, f.client.auth.key, "nothing is left that could act on GitHub")
 	require.NoError(t, f.client.Revoke(context.Background()), "nothing is left to revoke")
 }
 
@@ -251,6 +328,7 @@ func TestRevoke_SaysWhenItFails(t *testing.T) {
 	f.on(http.MethodDelete, "/installation/token", 500, "", nil)
 
 	assert.Error(t, f.client.Revoke(context.Background()))
+	assert.True(t, f.client.auth.holding(), "a token not revoked is still held, to be revoked again")
 }
 
 func TestRevoke_NothingToRevokeBeforeATokenIsMade(t *testing.T) {

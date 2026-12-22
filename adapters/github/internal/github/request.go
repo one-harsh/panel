@@ -64,7 +64,7 @@ func (c *Client) send(ctx context.Context, r request, body []byte) (http.Header,
 		return nil, nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: the answer is over %d bytes", r, maxBody)}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, failure(r, resp.StatusCode, data)
+		return nil, nil, failure(r, resp.StatusCode, resp.Header, data)
 	}
 	return resp.Header, data, nil
 }
@@ -72,10 +72,17 @@ func (c *Client) send(ctx context.Context, r request, body []byte) (http.Header,
 func unsent(r request, err error) error {
 	var (
 		refused *surfacev1.NotPermitted
+		unread  *surfacev1.CouldNotRead
+		unknown *surfacev1.NotThisAdapters
 		failed  *url.Error
 	)
-	if errors.As(err, &refused) {
+	switch {
+	case errors.As(err, &refused):
 		return refused
+	case errors.As(err, &unread):
+		return unread
+	case errors.As(err, &unknown):
+		return unknown
 	}
 	if errors.As(err, &failed) {
 		err = failed.Err
@@ -83,14 +90,20 @@ func unsent(r request, err error) error {
 	return &surfacev1.CouldNotRead{Retryable: true, Message: fmt.Sprintf("%s: %v", r, err)}
 }
 
-func failure(r request, status int, body []byte) error {
+func failure(r request, status int, header http.Header, body []byte) error {
 	message := fmt.Sprintf("%s: %d %s", r, status, http.StatusText(status))
 	if text := hostText(body); text != "" {
 		message += ": " + text
 	}
 	switch {
+	// Panel retries a retryable answer within its own bound, so a rate limit
+	// is answered at once rather than waited out here. GitHub answers a
+	// primary limit spent, or a secondary limit, with a 403.
+	case status == http.StatusTooManyRequests,
+		status == http.StatusForbidden && (header.Get("X-RateLimit-Remaining") == "0" || header.Get("Retry-After") != ""):
+		return &surfacev1.CouldNotRead{Retryable: true, Message: message + " (GitHub's rate limit)"}
 	case status == http.StatusUnauthorized:
-		return &surfacev1.NotPermitted{Message: message + " (GitHub refused the App's credential; an installation token lasts an hour)"}
+		return &surfacev1.NotPermitted{Message: message + " (GitHub refused the App's credential, even once made again)"}
 	case status == http.StatusForbidden:
 		return &surfacev1.NotPermitted{Message: message}
 	case status == http.StatusNotFound || status == http.StatusGone:

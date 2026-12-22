@@ -26,7 +26,6 @@ func TestSend_EachStatusIsOneOfTheProtocolsAnswers(t *testing.T) {
 		answer    error
 		retryable bool
 	}{
-		401: {answer: &surfacev1.NotPermitted{}},
 		403: {answer: &surfacev1.NotPermitted{}},
 		404: {answer: &surfacev1.NotThisAdapters{}},
 		410: {answer: &surfacev1.NotThisAdapters{}},
@@ -49,11 +48,26 @@ func TestSend_EachStatusIsOneOfTheProtocolsAnswers(t *testing.T) {
 	}
 }
 
-func TestSend_AnExpiredTokenSaysHowLongOneLasts(t *testing.T) {
-	f := opened(t)
-	f.on(http.MethodGet, pullPath, 401, `{"message":"Bad credentials"}`, nil)
+func TestSend_ARateLimitIsAnsweredAtOnceForPanelToTryAgain(t *testing.T) {
+	for name, header := range map[string]http.Header{
+		"a 429":                          {},
+		"a 403, the primary limit spent": {"X-Ratelimit-Remaining": {"0"}},
+		"a 403, a secondary limit":       {"Retry-After": {"60"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			status := 403
+			if name == "a 429" {
+				status = 429
+			}
+			f := opened(t)
+			f.on(http.MethodGet, pullPath, status, `{"message":"API rate limit exceeded"}`, header)
 
-	assert.ErrorContains(t, read(f), "an installation token lasts an hour")
+			var failed *surfacev1.CouldNotRead
+			require.ErrorAs(t, read(f), &failed)
+			assert.True(t, failed.Retryable)
+			assert.Contains(t, failed.Message, "GitHub's rate limit")
+		})
+	}
 }
 
 func TestSend_WhatGitHubSaysIsBounded(t *testing.T) {

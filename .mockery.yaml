@@ -30,6 +30,8 @@ packages:
             outpkg: github
           - dir: adapters/github/internal/contract_test
             outpkg: contract_test
+          - dir: adapters/github/cmd/panel-github
+            outpkg: main
   github.com/one-harsh/panel/internal/inference:
     interfaces:
       Provider:

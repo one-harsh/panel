@@ -34,7 +34,7 @@ type given struct {
 	keyFile string
 }
 
-func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) int {
+func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer, base http.RoundTripper) int {
 	g, err := parse(args, errOut)
 	switch {
 	case errors.Is(err, flag.ErrHelp):
@@ -51,7 +51,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		fmt.Fprintln(errOut, "panel-github:", err)
 		return exitMisuse
 	}
-	host, err := github.New(http.DefaultTransport, errOut, github.Options{API: g.api, AppID: g.appID, Key: key})
+	host, err := github.New(base, errOut, github.Options{API: g.api, AppID: g.appID, Key: key})
 	if err != nil {
 		fmt.Fprintln(errOut, "panel-github:", err)
 		return exitMisuse
