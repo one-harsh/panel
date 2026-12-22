@@ -285,8 +285,8 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 		c.unplanned(ctx, r, reason, "the change is too large to plan")
 		return nil
 	}
-	if mapped := r.surveyed.Mapped(); len(mapped) > 0 {
-		c.logger.WithContext(ctx).Info("change too large to read whole: planning from a map", logging.Bytes(len(mapped.Show())))
+	if len(r.surveyed.Mapped()) > 0 {
+		c.logger.WithContext(ctx).Info("change too large to read whole: planning from a map", logging.Bytes(r.surveyed.DiffBytes()))
 	}
 	scoped := declare.Scoping{Since: r.scoping.since, Reason: r.scoping.reason, Unchanged: r.surveyed.Unchanged()}
 	scout := kit.NewScout(c.reader, r.trees, r.surveyed.Hunks(), r.surveyed.Mapped(), r.found.Excluded, r.found.MarkedByChange, r.applied, scoped, c.logger)

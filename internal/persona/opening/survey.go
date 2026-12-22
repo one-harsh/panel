@@ -42,6 +42,7 @@ type Surveyed struct {
 	hunks          map[string][]review.Hunk
 	unchanged      []string
 	mapped         tools.Blocks
+	diffBytes      int
 	unplanned      string
 	issuesNotWhole int
 }
@@ -111,6 +112,7 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 		hunks:          hunks,
 		unchanged:      unchanged,
 		mapped:         mapped,
+		diffBytes:      len(diff),
 		issuesNotWhole: issuesNotWhole,
 	}, nil
 }
@@ -131,6 +133,10 @@ func (s Surveyed) Unchanged() []string {
 // for one its Scout is shown whole.
 func (s Surveyed) Mapped() tools.Blocks {
 	return slices.Clone(s.mapped)
+}
+
+func (s Surveyed) DiffBytes() int {
+	return s.diffBytes
 }
 
 // Unplanned is why the change cannot be planned at all, and empty when it can.

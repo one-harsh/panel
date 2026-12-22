@@ -571,6 +571,22 @@ func TestReview_ANarrowedReviewTheScoutDidNotPlanSaysWhyItsScopeIsWhole(t *testi
 	assert.Equal(t, []review.Hunk{editOrders, addY, newClient, newTest}, artifact.Coverage.Shortfalls[0].Hunks)
 }
 
+func TestReview_ANarrowedReviewTooLargeToPlanSaysWhyItsScopeIsWhole(t *testing.T) {
+	patch := patchTooLargeToPlan()
+	reader := newReaderOf(t, files(), patch, patch.Hunks)
+	reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return(earlierHead, nil).Once()
+	reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(true, nil).Once()
+	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return(patch.Hunks[:1], nil).Once()
+	c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
+	c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{Outcome: review.OutcomeIncomplete}).Once()
+
+	artifact, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base, Previous: previousOf(movedOn())})
+
+	require.NoError(t, err)
+	assert.Equal(t, review.ScopeWhole, artifact.Plan.Scope)
+	assert.Equal(t, "the change is too large to plan, so every changed hunk is listed as not examined", artifact.Plan.ScopeReason)
+}
+
 // Intact holds every carried open finding to be in what the Synthesizer
 // composed; one missing all the same stands as it was carried, never as an
 // empty finding.

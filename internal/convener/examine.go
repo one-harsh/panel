@@ -205,6 +205,11 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 }
 
 func (c *Convener) preparePartition(ctx context.Context, r *reviewing, partition review.Partition) (opening.Prepared, error) {
+	// The plan's own measure decides: a diff made again from these paths can
+	// come out larger, and what the plan accepted is never refused here.
+	if slices.Contains(r.planned.TooLarge, partition.ID) {
+		return opening.Prepared{}, fmt.Errorf("its one block is over the %d KiB of diff a Specialist can be given", tools.MaxPartitionBytes>>10)
+	}
 	trees, gathered := r.trees, r.gathered
 	// Git sees a rename only when both its paths are asked for; given the new
 	// one alone, it shows a file added whole, which matches no planned hunk.
@@ -223,11 +228,6 @@ func (c *Convener) preparePartition(ctx context.Context, r *reviewing, partition
 	diff, err := opening.PartitionDiff(full, partition.Hunks)
 	if err != nil {
 		return opening.Prepared{}, err
-	}
-	// The plan holds every partition of several blocks to this, so one past it
-	// is a single block, which nothing can split.
-	if len(r.surveyed.Mapped()) > 0 && len(diff.Text) > tools.MaxPartitionBytes {
-		return opening.Prepared{}, fmt.Errorf("one block of it is over the %d KiB of diff a Specialist can be given", tools.MaxPartitionBytes>>10)
 	}
 	var excerpts []opening.Excerpt
 	for _, ref := range partition.Orientation {

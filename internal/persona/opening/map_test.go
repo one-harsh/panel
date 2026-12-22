@@ -58,10 +58,31 @@ func TestPrepareSurvey_AMappedBlockReadsAsTheWholeDiffShowsIt(t *testing.T) {
 	assert.Contains(t, blocks[3].Text, "+C = 3", "a marked file's too, for the Scout to decide on it")
 }
 
-func TestPrepareSurvey_BlocksNoSpecialistCanBeGivenAreNamed(t *testing.T) {
+func TestPrepareSurvey_TheAssignmentSaysHowToPlanFromTheMap(t *testing.T) {
 	surveyed, _ := prepareSurvey(t, grow(survey(), "data/big.txt", 2, tools.MaxPartitionBytes))
 
-	assert.Contains(t, surveyed.Assignment(), "larger than that: h5, h6.")
+	assert.Equal(t, `<assignment role="scout">
+This change is too large to read whole, so you are given a map of it in place of its diff: every file and every block, `+
+		`with the number, the place and the lines added and removed of each. A file of more than 50 blocks has only its own line. `+
+		`Read with read_blocks what you need to see to plan: what the change is made of, and what it decides. `+
+		`Place the rest with their file, by path and size, without reading them, and never say of a block you did not read what it holds. `+
+		`Blocks may be placed by range, such as h12-h19.
+A partition holds at most 256 KiB of diff, all a Specialist is given at once. These are each larger than that: h5, h6. `+
+		`Place each alone in a partition of its own; it is listed as not examined.
+</assignment>`, surveyed.Assignment())
+}
+
+func TestPrepareSurvey_APathReplacedByAnotherKindIsMappedAsDeletedAndAdded(t *testing.T) {
+	s := grow(survey(), "data/big.txt", 3, 100<<10)
+	gone, came := review.Hunk{Path: "conf", OldStart: 1, OldLines: 1}, review.Hunk{Path: "conf", NewStart: 1, NewLines: 2}
+	s.Diff.Text += "diff --git a/conf b/conf\ndeleted file mode 120000\n--- a/conf\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-etc/conf\n" +
+		"diff --git a/conf b/conf\nnew file mode 100644\n--- /dev/null\n+++ b/conf\n@@ -0,0 +1,2 @@\n+a\n+b\n"
+	s.Diff.Hunks, s.Hunks = append(s.Diff.Hunks, gone, came), append(s.Hunks, gone, came)
+
+	_, text := prepareSurvey(t, s)
+
+	assert.Contains(t, text, "\n[h8] conf (deleted) +0 -1, blocks: 1\n  [h8] @@ -1,1 +0,0 @@ +0 -1\n"+
+		"[h9] conf (added) +2 -0, blocks: 1\n  [h9] @@ -0,0 +1,2 @@ +2 -0\n")
 }
 
 // What is left out counts toward the map's size, as the Scout is given both.

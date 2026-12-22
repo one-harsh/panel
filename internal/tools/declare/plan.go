@@ -26,7 +26,10 @@ type Planned struct {
 	Risks []review.RiskFlag
 	// Kept apart from the exclusions, so the rules can flag each one: the
 	// Scout's judgement alone never takes code out of review.
-	LeftOut  []LeftOut
+	LeftOut []LeftOut
+	// Partitions of one block larger than a Specialist can be given, which
+	// nothing can split.
+	TooLarge []review.PartitionID
 	Finished bool
 }
 
@@ -73,6 +76,7 @@ func (p *Planning) Planned() Planned {
 	planned.Plan.ExaminedEarlier = slices.Clone(planned.Plan.ExaminedEarlier)
 	planned.Risks = slices.Clone(planned.Risks)
 	planned.LeftOut = slices.Clone(planned.LeftOut)
+	planned.TooLarge = slices.Clone(planned.TooLarge)
 	return planned
 }
 
@@ -210,6 +214,7 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 
 	excludedBy := p.generatedDecisions(submitted.Generated, unchanged, fail)
 	placed := map[string]string{}
+	var tooLarge []review.PartitionID
 	for i, partition := range submitted.Partitions {
 		id := review.PartitionID("p" + strconv.Itoa(i+1))
 		where := fmt.Sprintf("partition %d", i+1)
@@ -255,7 +260,11 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 				said = refused
 			}
 		}
-		if size := len(held.Show()); len(held) > 1 && size > tools.MaxPartitionBytes {
+		switch size := len(held.Show()); {
+		case size <= tools.MaxPartitionBytes:
+		case len(held) == 1:
+			tooLarge = append(tooLarge, id)
+		default:
 			fail("%s holds %d KiB of diff, and a Specialist is given at most %d: split it", where, size>>10, tools.MaxPartitionBytes>>10)
 		}
 		lengths := []prose{{where + "'s connections", partition.Connections, connectionsWords}}
@@ -326,7 +335,7 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 		problems = append(problems, overLimits(prose{fmt.Sprintf("risk %d's reason", i+1), risk.Reason, riskReasonWords})...)
 		risks = append(risks, review.RiskFlag{Source: review.RiskFromScout, Reason: risk.Reason})
 	}
-	return Planned{Plan: plan, Risks: risks, LeftOut: leftOut, Finished: true}, problems
+	return Planned{Plan: plan, Risks: risks, LeftOut: leftOut, TooLarge: tooLarge, Finished: true}, problems
 }
 
 // Excluding a file the change marked itself needs the source it is generated

@@ -198,8 +198,14 @@ func showBlocks(wanted tools.Blocks) string {
 	}
 	shown := wanted[:fit].Show()
 	if len(shown) > maxDiffBytes {
-		shown = shown[:strings.LastIndexByte(shown[:maxDiffBytes], '\n')+1] +
-			fmt.Sprintf("Only the start of %s is shown; read the rest of %s with read_file.\n", wanted[0].Number, wanted[0].Path)
+		_, lines, _ := strings.Cut(wanted[0].Text, "\n")
+		// The file's header and the block's own are no excerpt of it.
+		if end := strings.LastIndexByte(shown[:maxDiffBytes], '\n') + 1; end > len(shown)-len(lines) {
+			shown = shown[:end] + fmt.Sprintf("Only the start of %s is shown; read the rest of %s with read_file.\n", wanted[0].Number, wanted[0].Path)
+		} else {
+			shown = fmt.Sprintf("%s is not shown, as no line of it ends within the %d KiB one call returns; read %s with read_file instead.\n",
+				wanted[0].Number, maxDiffBytes>>10, wanted[0].Path)
+		}
 	}
 	if fit < len(wanted) {
 		shown += fmt.Sprintf("Nothing from %s on is shown, past what one call returns; read it with another.\n", wanted[fit].Number)

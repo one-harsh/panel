@@ -398,3 +398,18 @@ func TestReadBlocks_RefusesWhatPanelNeverIssued(t *testing.T) {
 		assert.ErrorContains(t, err, reason, input)
 	}
 }
+
+func TestReadBlocks_ABlockWithNoWholeLineToShowIsNotShown(t *testing.T) {
+	s, _, _ := newToolset(t)
+	for name, header := range map[string]string{"under its header": "diff --git a/min.js b/min.js\n", "alone": ""} {
+		t.Run(name, func(t *testing.T) {
+			long := tools.Block{Number: "h1", Path: "min.js", Header: header, Text: "@@ -0,0 +1,1 @@\n+" + strings.Repeat("x", maxDiffBytes) + "\n"}
+
+			shown, err := run(t, s.ReadBlocks(tools.Blocks{long, {Number: "h2", Text: "@@ -1,1 +1,1 @@\n"}}), `{"blocks":["h1-h2"]}`)
+
+			require.NoError(t, err)
+			assert.Equal(t, "h1 is not shown, as no line of it ends within the 48 KiB one call returns; read min.js with read_file instead.\n"+
+				"Nothing from h2 on is shown, past what one call returns; read it with another.\n", shown)
+		})
+	}
+}

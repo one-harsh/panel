@@ -620,8 +620,10 @@ func TestSubmitPlan_RefusesSeveralBlocksTooLargeForOneSpecialist(t *testing.T) {
 	_, err := submit(t, mappedPlanning(t, half, 1, 1, half), validPlan())
 	assert.ErrorContains(t, err, "partition 1 holds 256 KiB of diff, and a Specialist is given at most 256: split it")
 
-	_, err = submit(t, mappedPlanning(t, half, tools.MaxPartitionBytes+1), validPlan())
-	assert.NoError(t, err, "one block alone cannot be split")
+	planning := mappedPlanning(t, half, tools.MaxPartitionBytes+1)
+	_, err = submit(t, planning, validPlan())
+	require.NoError(t, err, "one block alone cannot be split")
+	assert.Equal(t, []review.PartitionID{"p2"}, planning.Planned().TooLarge)
 }
 
 func TestSubmitPlan_OffersRangesOnlyForAMappedChange(t *testing.T) {
