@@ -19,7 +19,9 @@ type client struct {
 }
 
 func NewSender(config Config) Sender {
-	settings := []option.RequestOption{option.WithAPIKey(config.APIKey)}
+	// The provider retries only what these retries leave out, so the SDK's
+	// retries are pinned rather than left to its defaults.
+	settings := []option.RequestOption{option.WithAPIKey(config.APIKey), option.WithMaxRetries(2)}
 	if config.BaseURL != "" {
 		settings = append(settings, option.WithBaseURL(config.BaseURL))
 	}
@@ -42,8 +44,9 @@ func (c *client) Send(ctx context.Context, params sdk.MessageNewParams) (*sdk.Me
 			return nil, err
 		}
 	}
+	// What a stream spent before it failed is returned with its failure.
 	if err := stream.Err(); err != nil {
-		return nil, err
+		return &message, err
 	}
 	return &message, nil
 }

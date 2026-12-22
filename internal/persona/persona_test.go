@@ -598,6 +598,18 @@ func TestRun_AFailedRequestIsAShortfallCarryingTheUsageSoFar(t *testing.T) {
 	}, got)
 }
 
+func TestRun_WhatAFailedRequestSpentIsCountedInTheUsage(t *testing.T) {
+	f := newFixture(t)
+	f.provider.EXPECT().Complete(mock.Anything, mock.Anything).
+		Return(inference.Response{}, &inference.Error{Kind: inference.ErrorTransient, Err: errors.New("dropped"),
+			Spent: inference.Usage{InputTokens: 20, CachedTokens: 500, OutputTokens: 30}}).Once()
+
+	got := f.run(t, assignment(), nil)
+
+	assert.Equal(t, inference.Usage{InputTokens: 20, CachedTokens: 500, OutputTokens: 30}, got.Usage)
+	assert.Zero(t, got.Turns, "a failed request is no turn")
+}
+
 func TestRun_ARefusalOrAReplyPastTheOutputLimitIsAShortfall(t *testing.T) {
 	for stop, want := range map[inference.StopReason]string{
 		inference.StopRefused:     "its model refused to continue",

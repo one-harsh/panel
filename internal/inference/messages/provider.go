@@ -28,10 +28,20 @@ type Sender interface {
 type Provider struct {
 	sender Sender
 	logger *logging.Logger
+	retry  retry
 }
 
+// The SDK retries a failure the response's status names; one that arrives
+// after the answer has begun, mid-stream, reaches Panel unretried.
+type retry struct {
+	attempts int
+	backoff  time.Duration
+}
+
+var midStreamRetry = retry{attempts: 3, backoff: 2 * time.Second}
+
 func New(sender Sender, logger *logging.Logger) *Provider {
-	return &Provider{sender: sender, logger: logger}
+	return &Provider{sender: sender, logger: logger, retry: midStreamRetry}
 }
 
 func (p *Provider) Complete(ctx context.Context, request inference.Request) (inference.Response, error) {
@@ -42,9 +52,9 @@ func (p *Provider) Complete(ctx context.Context, request inference.Request) (inf
 
 	log := p.logger.WithContext(ctx)
 	started := time.Now()
-	message, err := p.sender.Send(ctx, params)
+	message, err := p.send(ctx, params)
 	if err != nil {
-		return inference.Response{}, fmt.Errorf("model request: %w", classify(err))
+		return inference.Response{}, fmt.Errorf("model request: %w", err)
 	}
 	response, err := fromMessage(message)
 	if err != nil {
@@ -58,6 +68,66 @@ func (p *Provider) Complete(ctx context.Context, request inference.Request) (inf
 	return response, nil
 }
 
+func (p *Provider) send(ctx context.Context, params sdk.MessageNewParams) (*sdk.Message, error) {
+	log := p.logger.WithContext(ctx)
+	var spent sdk.Usage
+	for attempt := 1; ; attempt++ {
+		message, err := p.sender.Send(ctx, params)
+		if err == nil {
+			// What a failed attempt spent before it failed is spent all the
+			// same, so the persona's allowance is charged for it too.
+			message.Usage.InputTokens += spent.InputTokens
+			message.Usage.CacheReadInputTokens += spent.CacheReadInputTokens
+			message.Usage.CacheCreationInputTokens += spent.CacheCreationInputTokens
+			message.Usage.OutputTokens += spent.OutputTokens
+			return message, nil
+		}
+		if message != nil {
+			spent.InputTokens += message.Usage.InputTokens
+			spent.CacheReadInputTokens += message.Usage.CacheReadInputTokens
+			spent.CacheCreationInputTokens += message.Usage.CacheCreationInputTokens
+			spent.OutputTokens += message.Usage.OutputTokens
+		}
+		classified := classify(err)
+		if attempt >= p.retry.attempts || !retriedHere(classified) {
+			var failed *inference.Error
+			if errors.As(classified, &failed) {
+				failed.Spent = usageOf(spent)
+			}
+			return nil, classified
+		}
+		wait := p.retry.backoff << (attempt - 1)
+		log.Warn("model request failed, trying again", logging.Attempt(attempt), logging.Duration(wait), logging.Error(classified))
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+// A failure whose response status the SDK already retried (see NewSender) is
+// not retried again here, so the two never multiply.
+func retriedHere(err error) bool {
+	var failed *inference.Error
+	if !errors.As(err, &failed) || failed.Kind != inference.ErrorTransient {
+		return false
+	}
+	var answered *sdk.Error
+	if !errors.As(err, &answered) {
+		return true
+	}
+	switch status := answered.StatusCode; {
+	case status == http.StatusRequestTimeout, status == http.StatusConflict,
+		status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
+		return false
+	default:
+		return true
+	}
+}
+
 func classify(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
@@ -65,6 +135,14 @@ func classify(err error) error {
 	var failed *sdk.Error
 	if !errors.As(err, &failed) {
 		return &inference.Error{Kind: inference.ErrorTransient, Err: err}
+	}
+	// The error's type says what failed whatever status carries it, such as
+	// an error event that arrives mid-stream after a successful status.
+	switch failed.Type() {
+	case sdk.ErrorTypeAPIError, sdk.ErrorTypeOverloadedError, sdk.ErrorTypeTimeoutError:
+		return &inference.Error{Kind: inference.ErrorTransient, Err: err}
+	case sdk.ErrorTypeRateLimitError:
+		return &inference.Error{Kind: inference.ErrorRateLimited, Err: err}
 	}
 	switch status := failed.StatusCode; {
 	case status == http.StatusTooManyRequests:
@@ -272,12 +350,7 @@ func unseal(reasoning inference.Reasoning) (sdk.ContentBlockParamUnion, error) {
 
 func fromMessage(message *sdk.Message) (inference.Response, error) {
 	response := inference.Response{
-		Usage: inference.Usage{
-			InputTokens:      int(message.Usage.InputTokens),
-			CachedTokens:     int(message.Usage.CacheReadInputTokens),
-			CacheWriteTokens: int(message.Usage.CacheCreationInputTokens),
-			OutputTokens:     int(message.Usage.OutputTokens),
-		},
+		Usage: usageOf(message.Usage),
 	}
 
 	switch message.StopReason {
@@ -330,4 +403,13 @@ func fromMessage(message *sdk.Message) (inference.Response, error) {
 		}
 	}
 	return response, nil
+}
+
+func usageOf(usage sdk.Usage) inference.Usage {
+	return inference.Usage{
+		InputTokens:      int(usage.InputTokens),
+		CachedTokens:     int(usage.CacheReadInputTokens),
+		CacheWriteTokens: int(usage.CacheCreationInputTokens),
+		OutputTokens:     int(usage.OutputTokens),
+	}
 }
