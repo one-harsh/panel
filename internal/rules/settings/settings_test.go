@@ -249,6 +249,9 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"a repository with no name": {
 			oneProvider + itsModel + aBudget + "repositories: {\"\": {acting: on}}\n", "repositories: a repository's name cannot be empty",
 		},
+		"a repository's name holding a space": {
+			oneProvider + itsModel + aBudget + "repositories: {\" acme/shop \": {acting: on}}\n", "holds a space",
+		},
 		"an unknown repository setting": {
 			oneProvider + itsModel + aBudget + "repositories: {acme/shop: {approval: {enabled_by: both}}}\n", "approval",
 		},

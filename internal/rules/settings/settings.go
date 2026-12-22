@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -264,6 +265,11 @@ func check(loaded Settings) error {
 	for name, repository := range loaded.Configured {
 		if strings.TrimSpace(name) == "" {
 			return errors.New("repositories: a repository's name cannot be empty")
+		}
+		// A name the front end gives never holds a space, so one that does
+		// would silently never match and leave the repository a guest.
+		if strings.ContainsFunc(name, unicode.IsSpace) {
+			return fmt.Errorf("repositories: %q holds a space, which no repository's name does", name)
 		}
 		if err := rules.CheckActing("acting", repository.Acting); err != nil {
 			return fmt.Errorf("repositories.%s.%w", name, err)

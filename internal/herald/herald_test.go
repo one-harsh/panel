@@ -170,6 +170,8 @@ func TestActionsFor_OnlyWhatTheVerdictCallsForAndTheRulesEnabled(t *testing.T) {
 		"approvable clean":           {review.OutcomeApprovableClean, all, surfacev1.Actions{RequestChanges: "withdraw", Approve: true, Check: "success"}},
 		"only acting enabled, on a blocked change": {review.OutcomeBlocked, &review.EnabledActions{Acting: true},
 			surfacev1.Actions{RequestChanges: "withdraw", Check: "failure"}},
+		"only acting enabled, on an approvable change": {review.OutcomeApprovableClean, &review.EnabledActions{Acting: true},
+			surfacev1.Actions{RequestChanges: "withdraw", Approve: true, Check: "success"}},
 		"only requesting changes enabled": {review.OutcomeBlocked, &review.EnabledActions{RequestChanges: true}, surfacev1.Actions{RequestChanges: "set", Check: "none"}},
 		"nothing enabled, as for a guest": {review.OutcomeBlocked, &review.EnabledActions{}, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
 		"an artifact that recorded none":  {review.OutcomeApprovableClean, nil, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
