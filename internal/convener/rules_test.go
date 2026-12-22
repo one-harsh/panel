@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
@@ -149,6 +150,35 @@ func TestReview_TheActionsEnabledForTheRepositoryAreRecorded(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, &tc.enabled, artifact.EnabledActions, "the ask at the base revision counts, never the head's")
 			assert.Equal(t, tc.refused, artifact.RulesNotApplied)
+		})
+	}
+}
+
+func TestReview_WarnsOfTheIssuesNoPersonaIsShownWhole(t *testing.T) {
+	long := strings.Repeat("a line of the issue\n", 2_000)
+	for name, tc := range map[string]struct {
+		issues []review.Issue
+		want   int
+	}{
+		"both fit":             {[]review.Issue{{Reference: "#1", Title: "a", Body: "b"}, {Reference: "#2", Title: "c", Body: "d"}}, 0},
+		"one cut, one unshown": {[]review.Issue{{Reference: "#1", Title: "a", Body: long}, {Reference: "#2", Title: "c", Body: "d"}}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tree, patch := regeneratedOnly()
+			c, out := loggedConvener(t, newReaderOf(t, tree, patch, []review.Hunk{regenerated}))
+			c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{}).Once()
+			linked := change
+			linked.Issues = tc.issues
+
+			_, err := c.Review(t.Context(), Request{Change: linked, BaseRevision: base})
+
+			require.NoError(t, err)
+			if tc.want == 0 {
+				assert.NotContains(t, out.String(), "linked issues not shown whole")
+				return
+			}
+			assert.Contains(t, out.String(), "linked issues not shown whole")
+			assert.Contains(t, out.String(), fmt.Sprintf(`"%s":%d`, logging.KeyProblems, tc.want))
 		})
 	}
 }

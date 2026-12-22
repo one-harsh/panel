@@ -269,6 +269,18 @@ func TestPrepareSurvey_AReadmeWithNoWholeLineInItsCapIsNamedNotShown(t *testing.
 	}
 }
 
+func TestPrepareSurvey_CountsTheIssuesNotShownWhole(t *testing.T) {
+	s := survey()
+	whole, _ := prepareSurvey(t, s)
+	long := review.Issue{Reference: "#8", Title: "Long", Body: strings.Repeat("x\n", maxIssuesBytes)}
+	s.Change.Issues = append(s.Change.Issues, long, review.Issue{Reference: "#9", Title: "Late", Body: "Short."})
+
+	cut, _ := prepareSurvey(t, s)
+
+	assert.Zero(t, whole.IssuesNotWhole())
+	assert.Equal(t, 2, cut.IssuesNotWhole())
+}
+
 func TestPrepareSurvey_SaysSoWhenOnlyListedFilesChanged(t *testing.T) {
 	s := survey()
 	s.Diff = repository.Patch{Text: "diff --git a/gen_pb2.py b/gen_pb2.py\n@@ -1,3 +1,3 @@\n-A = 1\n+A = 2\n", Hunks: s.Diff.Hunks[2:3]}

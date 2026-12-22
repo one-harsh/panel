@@ -17,6 +17,7 @@ const (
 	kindMarked         kind = "marked_as_generated"
 	kindDescription    kind = "description"
 	kindIssue          kind = "issue"
+	kindIssuesNotShown kind = "issues_not_shown"
 	kindPlan           kind = "plan"
 	kindDiff           kind = "diff"
 	kindOrientation    kind = "orientation"

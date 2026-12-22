@@ -158,7 +158,7 @@ rules:
     enabled: <optional; whether Panel requests changes on a blocked change: true, the default, or false>
     tunable: <optional; whether a repository's rules may change that: true, the default, or false>
 repositories:
-  <a repository, as the front end names it, such as acme/shop>:
+  <a repository, as the front end names it, upper or lower case alike, such as acme/shop>:
     acting: <optional; whether Panel approves and fails checks on this repository: off, the default, on, or repository>
 guests:
   acting: <optional; the same, for every repository not named under repositories: off, the default, on, or repository>

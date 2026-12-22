@@ -37,11 +37,12 @@ type Survey struct {
 }
 
 type Surveyed struct {
-	opening    []inference.Segment
-	assignment string
-	hunks      map[string][]review.Hunk
-	unchanged  []string
-	unplanned  string
+	opening        []inference.Segment
+	assignment     string
+	hunks          map[string][]review.Hunk
+	unchanged      []string
+	unplanned      string
+	issuesNotWhole int
 }
 
 // The Scout places what it reads: each block of the diff it is shown gets a
@@ -81,7 +82,7 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 			"the change is too large to read whole: %d KiB of diff, and the most is %d KiB", len(diff)>>10, maxSurveyBytes>>10)}, nil
 	}
 
-	parts, _ := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
+	parts, _, issuesNotWhole := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
 	if strings.TrimSpace(diff) == "" {
 		parts = append(parts, "The diff shows no lines outside the files listed below.")
 	} else {
@@ -94,10 +95,11 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 		parts = append(parts, wrap(kindMarked, describeMarked(s.MarkedByChange, s.Diff.Hunks, numbers)))
 	}
 	return Surveyed{
-		opening:    []inference.Segment{{Text: strings.Join(parts, "\n\n")}},
-		assignment: scoutAssignment(s.Rules, s.Flagged, unchanged),
-		hunks:      hunks,
-		unchanged:  unchanged,
+		opening:        []inference.Segment{{Text: strings.Join(parts, "\n\n")}},
+		assignment:     scoutAssignment(s.Rules, s.Flagged, unchanged),
+		hunks:          hunks,
+		unchanged:      unchanged,
+		issuesNotWhole: issuesNotWhole,
 	}, nil
 }
 
@@ -116,6 +118,10 @@ func (s Surveyed) Unchanged() []string {
 // Unplanned is why the change cannot be planned at all, and empty when it can.
 func (s Surveyed) Unplanned() string {
 	return s.unplanned
+}
+
+func (s Surveyed) IssuesNotWhole() int {
+	return s.issuesNotWhole
 }
 
 const UnchangedLine = "Unchanged since the last complete review, which examined them: "

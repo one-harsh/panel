@@ -128,16 +128,20 @@ type Repository struct {
 }
 
 // A repository is named as its front end names the change's repository, and
-// one not named is a guest.
+// one not named is a guest. Case does not tell two apart, as it does not on a
+// code host: a repository spelled another way would otherwise be a guest, which
+// may be allowed more than the operator gave it.
 type Repositories struct {
 	Configured map[string]Repository `yaml:"repositories"`
 	Guests     Repository            `yaml:"guests"`
 }
 
 func (r Repositories) Enablement(repository string) rules.Enablement {
-	configured, named := r.Configured[repository]
-	if !named {
-		configured = r.Guests
+	configured, named := r.Guests, false
+	for name, given := range r.Configured {
+		if strings.EqualFold(name, repository) {
+			configured, named = given, true
+		}
 	}
 	return rules.Enablement{Acting: cmp.Or(configured.Acting, rules.ActingOff), Guest: !named}
 }
@@ -270,6 +274,11 @@ func check(loaded Settings) error {
 		// would silently never match and leave the repository a guest.
 		if strings.ContainsFunc(name, unicode.IsSpace) {
 			return fmt.Errorf("repositories: %q holds a space, which no repository's name does", name)
+		}
+		for other := range loaded.Configured {
+			if other != name && strings.EqualFold(other, name) {
+				return fmt.Errorf("repositories: %q and %q name one repository, as case does not tell two apart; keep one", min(name, other), max(name, other))
+			}
 		}
 		if err := rules.CheckActing("acting", repository.Acting); err != nil {
 			return fmt.Errorf("repositories.%s.%w", name, err)

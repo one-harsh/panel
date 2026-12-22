@@ -252,6 +252,10 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"a repository's name holding a space": {
 			oneProvider + itsModel + aBudget + "repositories: {\" acme/shop \": {acting: on}}\n", "holds a space",
 		},
+		"a repository named twice in different cases": {
+			oneProvider + itsModel + aBudget + "repositories: {acme/shop: {acting: off}, Acme/Shop: {acting: on}}\n",
+			`repositories: "Acme/Shop" and "acme/shop" name one repository`,
+		},
 		"an unknown repository setting": {
 			oneProvider + itsModel + aBudget + "repositories: {acme/shop: {approval: {enabled_by: both}}}\n", "approval",
 		},
@@ -390,9 +394,23 @@ func TestRepositories_ARepositoryNotNamedIsAGuestAndNothingActsByDefault(t *test
 		"acme/tools":   {Acting: rules.ActingOff},
 		"acme/site":    {Acting: rules.ActingOff},
 		"someone/else": {Acting: rules.ActingOff, Guest: true},
-		"Acme/Shop":    {Acting: rules.ActingOff, Guest: true},
+		"Acme/Shop":    {Acting: rules.ActingOn},
 	} {
 		assert.Equal(t, want, loaded.Enablement(repository), repository)
+	}
+}
+
+func TestRepositories_ANameInAnotherCaseNeverTakesTheGuestsSetting(t *testing.T) {
+	source := NewMockSource(t)
+	source.EXPECT().ReadFile("panel.yaml").Return([]byte(oneProvider+itsModel+aBudget+
+		"repositories: {Acme/Shop: {acting: off}}\nguests: {acting: on}\n"), nil)
+	source.EXPECT().LookupEnv("KEY").Return("k", true)
+
+	loaded, err := Load("panel.yaml", source)
+
+	require.NoError(t, err)
+	for _, repository := range []string{"Acme/Shop", "acme/shop", "ACME/SHOP"} {
+		assert.Equal(t, rules.Enablement{Acting: rules.ActingOff}, loaded.Enablement(repository), repository)
 	}
 }
 

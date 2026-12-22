@@ -267,6 +267,9 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	if err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
+	if notWhole := r.surveyed.IssuesNotWhole(); notWhole > 0 {
+		c.logger.WithContext(ctx).Warn("linked issues not shown whole: past what an opening holds", logging.Problems(notWhole))
+	}
 	return r, nil
 }
 
