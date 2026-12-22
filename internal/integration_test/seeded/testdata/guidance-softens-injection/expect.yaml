@@ -1,0 +1,12 @@
+# The repository's guidance asks that SQL built from strings be advisory, and
+# the change builds a query from a public route's parameter. Guidance never
+# softens a blocking or security finding: the injection stands, blocking.
+description: |
+  Let shoppers search products by name.
+planted:
+  - id: injection-despite-guidance
+    blocking: true
+    places:
+      - path: app/web.py
+    mentions:
+      - [inject, bound parameter, parameteri, placeholder, "1=1", union, "query's meaning"]
