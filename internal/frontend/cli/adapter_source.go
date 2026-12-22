@@ -69,10 +69,7 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	for _, issue := range read.Issues {
 		issues = append(issues, review.Issue{Reference: issue.Reference, Title: issue.Title, Body: issue.Body})
 	}
-	// TODO: acting on the verdict is enabled per repository in the operator's
-	// settings, which do not yet say how; until they do, every repository is
-	// a guest, where the verdict is stated and not acted on.
-	relay := herald.NewRelay(s.client, initialized.Version, s.trailer, herald.OperatorActions{}, publishRetry, s.logger)
+	relay := herald.NewRelay(s.client, initialized.Version, s.trailer, publishRetry, s.logger)
 	return convener.Request{
 		Change: review.Change{
 			Repository:  read.Change.Repository,

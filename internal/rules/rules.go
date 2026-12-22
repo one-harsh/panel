@@ -55,6 +55,9 @@ type Repository struct {
 	NeverSkip []NeverSkip      `yaml:"never_skip"`
 	Exclude   []Exclude        `yaml:"exclude"`
 	Risk      []Risk           `yaml:"risk"`
+	// Asks that count only where the operator lets the repository decide.
+	Acting         Acting `yaml:"acting"`
+	RequestChanges *bool  `yaml:"request_changes"`
 }
 
 type schemaVersion int
@@ -78,11 +81,12 @@ type RepositoryLenses struct {
 }
 
 type Operator struct {
-	Lenses    OperatorLenses `yaml:"lenses"`
-	NeverSkip []NeverSkip    `yaml:"never_skip"`
-	Exclude   []Exclude      `yaml:"exclude"`
-	Risk      []Risk         `yaml:"risk"`
-	Guidance  string         `yaml:"guidance"`
+	Lenses         OperatorLenses `yaml:"lenses"`
+	NeverSkip      []NeverSkip    `yaml:"never_skip"`
+	Exclude        []Exclude      `yaml:"exclude"`
+	Risk           []Risk         `yaml:"risk"`
+	Guidance       string         `yaml:"guidance"`
+	RequestChanges RequestChanges `yaml:"request_changes"`
 }
 
 type OperatorLenses struct {
@@ -145,6 +149,9 @@ func Parse(data []byte) (Repository, error) {
 		return Repository{}, err
 	}
 	if err := checkRisk(parsed.Risk); err != nil {
+		return Repository{}, err
+	}
+	if err := checkActing("acting", parsed.Acting, ActingOn, ActingOff); err != nil {
 		return Repository{}, err
 	}
 	return parsed, nil

@@ -94,6 +94,7 @@ type Convener struct {
 	cacheLifetime        time.Duration
 	outputCeiling        int
 	operator             rules.Operator
+	repositories         settings.Repositories
 	settingsInRepository string
 	logger               *logging.Logger
 	now                  func() time.Time
@@ -108,13 +109,14 @@ type Config struct {
 	CacheLifetime        time.Duration
 	OutputCeiling        int
 	Operator             rules.Operator
+	Repositories         settings.Repositories
 	SettingsInRepository string
 	Logger               *logging.Logger
 }
 
 func New(config Config) *Convener {
 	return &Convener{runner: config.Runner, gate: config.Gate, reader: config.Reader, model: config.Model, budget: config.Budget,
-		cacheLifetime: config.CacheLifetime, outputCeiling: config.OutputCeiling, operator: config.Operator, settingsInRepository: config.SettingsInRepository, logger: config.Logger, now: time.Now}
+		cacheLifetime: config.CacheLifetime, outputCeiling: config.OutputCeiling, operator: config.Operator, repositories: config.Repositories, settingsInRepository: config.SettingsInRepository, logger: config.Logger, now: time.Now}
 }
 
 func closingReserve(tokenCap int) int {
@@ -130,6 +132,7 @@ type reviewing struct {
 	trees    tools.Trees
 	hunks    []review.Hunk
 	applied  rules.Rules
+	enabled  review.EnabledActions
 	changed  ruleChanges
 	found    exclusion.Found
 	gathered gathered
@@ -215,7 +218,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		return nil, err
 	}
 	r.taken = takenIDs(r.carried)
-	if r.applied, err = c.rules(ctx, request.BaseRevision); err != nil {
+	if r.applied, r.enabled, err = c.rules(ctx, request); err != nil {
 		return nil, err
 	}
 
@@ -343,6 +346,7 @@ func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 		Retracted:       r.retracted,
 		Risks:           risks,
 		RulesNotApplied: append(r.applied.NotApplied, r.gathered.notApplied...),
+		EnabledActions:  &r.enabled,
 		Coverage:        coverage,
 		Verdict:         verdict,
 		Summary:         r.summary,
@@ -356,24 +360,29 @@ func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 // A change cannot rewrite the rules it is reviewed under, so the repository's
 // are read at the base revision; what cannot be read fails the review rather
 // than letting it run as though the repository had no rules.
-func (c *Convener) rules(ctx context.Context, base review.Revision) (rules.Rules, error) {
-	content, err := c.reader.File(ctx, base, rules.File)
+func (c *Convener) rules(ctx context.Context, request Request) (rules.Rules, review.EnabledActions, error) {
+	content, err := c.reader.File(ctx, request.BaseRevision, rules.File)
 	var repositoryRules rules.Repository
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 	case err != nil:
-		return rules.Rules{}, fmt.Errorf("convener: %s at the base revision: %w", rules.File, err)
+		return rules.Rules{}, review.EnabledActions{}, fmt.Errorf("convener: %s at the base revision: %w", rules.File, err)
 	default:
 		if repositoryRules, err = rules.Parse(content); err != nil {
 			c.logger.WithContext(ctx).Warn("review not run: the repository's rules cannot be read", logging.Error(err))
-			return rules.Rules{}, fmt.Errorf("convener: %s at the base revision: %w", rules.File, err)
+			return rules.Rules{}, review.EnabledActions{}, fmt.Errorf("convener: %s at the base revision: %w", rules.File, err)
 		}
 	}
+	log := c.logger.WithContext(ctx)
 	applied := rules.Merge(c.operator, repositoryRules)
+	enablement := c.repositories.Enablement(request.Change.Repository)
+	enabled, refused := rules.Enabled(c.operator, enablement, repositoryRules)
+	applied.NotApplied = append(applied.NotApplied, refused...)
+	log.Info("actions enabled for the repository", logging.EnabledActions(enablement.Guest, enabled)...)
 	if len(applied.NotApplied) > 0 {
-		c.logger.WithContext(ctx).Warn("repository rules not applied: the operator's rules do not admit them", logging.Problems(len(applied.NotApplied)))
+		log.Warn("repository rules not applied: the operator's rules do not admit them", logging.Problems(len(applied.NotApplied)))
 	}
-	return applied, nil
+	return applied, enabled, nil
 }
 
 // A change that edits the repository's rules is still reviewed under the

@@ -156,23 +156,28 @@ func TestPublicationOf_AnEmptyReviewStillCarriesEveryList(t *testing.T) {
 		`"excluded":[],"rules_not_applied":[],"usage":[]}`, string(encoded))
 }
 
-func TestActionsFor_OnlyWhatTheVerdictCallsForAndTheOperatorEnabled(t *testing.T) {
-	all := OperatorActions{Approve: true, RequestChanges: true, Check: true}
+func TestActionsFor_OnlyWhatTheVerdictCallsForAndTheRulesEnabled(t *testing.T) {
+	all := &review.EnabledActions{Acting: true, RequestChanges: true}
 	for name, tc := range map[string]struct {
 		outcome review.Outcome
-		actions OperatorActions
+		enabled *review.EnabledActions
 		want    surfacev1.Actions
 	}{
-		"blocked":                         {review.OutcomeBlocked, all, surfacev1.Actions{RequestChanges: "set", Check: "failure"}},
-		"needs a person":                  {review.OutcomeNeedsPerson, all, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
-		"incomplete":                      {review.OutcomeIncomplete, all, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
-		"approvable with advisories":      {review.OutcomeApprovableWithAdvisories, all, surfacev1.Actions{RequestChanges: "withdraw", Approve: true, Check: "success"}},
-		"approvable clean":                {review.OutcomeApprovableClean, all, surfacev1.Actions{RequestChanges: "withdraw", Approve: true, Check: "success"}},
-		"nothing enabled, as for a guest": {review.OutcomeApprovableClean, OperatorActions{}, surfacev1.Actions{RequestChanges: "leave", Check: "none"}},
-		"only requesting changes enabled": {review.OutcomeBlocked, OperatorActions{RequestChanges: true}, surfacev1.Actions{RequestChanges: "set", Check: "none"}},
+		"blocked":                    {review.OutcomeBlocked, all, surfacev1.Actions{RequestChanges: "set", Check: "failure"}},
+		"needs a person":             {review.OutcomeNeedsPerson, all, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
+		"incomplete":                 {review.OutcomeIncomplete, all, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
+		"approvable with advisories": {review.OutcomeApprovableWithAdvisories, all, surfacev1.Actions{RequestChanges: "withdraw", Approve: true, Check: "success"}},
+		"approvable clean":           {review.OutcomeApprovableClean, all, surfacev1.Actions{RequestChanges: "withdraw", Approve: true, Check: "success"}},
+		"only acting enabled, on a blocked change": {review.OutcomeBlocked, &review.EnabledActions{Acting: true},
+			surfacev1.Actions{RequestChanges: "withdraw", Check: "failure"}},
+		"only acting enabled, on an approvable change": {review.OutcomeApprovableClean, &review.EnabledActions{Acting: true},
+			surfacev1.Actions{RequestChanges: "withdraw", Approve: true, Check: "success"}},
+		"only requesting changes enabled": {review.OutcomeBlocked, &review.EnabledActions{RequestChanges: true}, surfacev1.Actions{RequestChanges: "set", Check: "none"}},
+		"nothing enabled, as for a guest": {review.OutcomeBlocked, &review.EnabledActions{}, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
+		"an artifact that recorded none":  {review.OutcomeApprovableClean, nil, surfacev1.Actions{RequestChanges: "withdraw", Check: "none"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.want, actionsFor(tc.outcome, tc.actions))
+			assert.Equal(t, tc.want, actionsFor(tc.outcome, tc.enabled))
 		})
 	}
 }
@@ -200,12 +205,15 @@ func TestRelay_PublishesOnlyOnceTheChangeStillStands(t *testing.T) {
 	logger, err := logging.New(logging.Config{Output: &out})
 	require.NoError(t, err)
 
-	err = NewRelay(adapter, surfacev1.Version1_1, "trailer", OperatorActions{RequestChanges: true}, noRetryWait, logger).Publish(t.Context(), onAHost())
+	reviewed := onAHost()
+	reviewed.EnabledActions = &review.EnabledActions{RequestChanges: true}
+
+	err = NewRelay(adapter, surfacev1.Version1_1, "trailer", noRetryWait, logger).Publish(t.Context(), reviewed)
 
 	require.NoError(t, err)
 	assert.Equal(t, keyOf(onAHost()), params.Key)
 	assert.Equal(t, asReviewed, params.Change)
-	assert.Equal(t, surfacev1.Actions{RequestChanges: "set", Check: "none"}, params.Actions)
+	assert.Equal(t, surfacev1.Actions{RequestChanges: "set", Check: "none"}, params.Actions, "the actions are the artifact's")
 	assert.Len(t, params.Review.Findings, 2)
 	var entry map[string]any
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
@@ -229,7 +237,7 @@ func TestRelay_AnOutdatedReviewPublishesNothing(t *testing.T) {
 			adapter := NewMockAdapter(t)
 			adapter.EXPECT().StillStands(mock.Anything, surfacev1.StillStandsParams{Change: asReviewed}).Return(answer, nil).Once()
 
-			err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+			err := NewRelay(adapter, surfacev1.Version1_1, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 			assert.ErrorIs(t, err, ErrOutdated)
 		})
@@ -240,7 +248,7 @@ func TestRelay_AFailedReadOfStandingIsAFailureNeverAnAnswer(t *testing.T) {
 	adapter := NewMockAdapter(t)
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, &surfacev1.NotPermitted{Message: "no"}).Once()
 
-	err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+	err := NewRelay(adapter, surfacev1.Version1_1, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 	assert.NotErrorIs(t, err, ErrOutdated)
 	assert.ErrorContains(t, err, "whether the change still stands could not be read")
@@ -254,11 +262,11 @@ func TestRelay_ARetryableReadOfStandingUsesAnAttempt(t *testing.T) {
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, retryable).Once()
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Once()
 	adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, nil).Once()
-	require.NoError(t, NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost()))
+	require.NoError(t, NewRelay(adapter, surfacev1.Version1_1, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost()))
 
 	exhausted := NewMockAdapter(t)
 	exhausted.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, retryable).Times(3)
-	err := NewRelay(exhausted, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+	err := NewRelay(exhausted, surfacev1.Version1_1, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 	assert.ErrorIs(t, err, retryable)
 	assert.ErrorContains(t, err, "herald: whether the change still stands could not be read: could not be read")
 }
@@ -270,7 +278,7 @@ func TestRelay_ReadsAndPublicationsShareOneBoundOfAttempts(t *testing.T) {
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Twice()
 	adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Retryable: true}).Twice()
 
-	err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+	err := NewRelay(adapter, surfacev1.Version1_1, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 	assert.ErrorContains(t, err, "herald: could not publish")
 }
@@ -284,7 +292,7 @@ func TestRelay_AChangeThatMovedAfterAFailedPublicationEndsItAtOnce(t *testing.T)
 	failed := adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Retryable: true}).Once().NotBefore(first)
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &moved), nil).Once().NotBefore(failed)
 
-	err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+	err := NewRelay(adapter, surfacev1.Version1_1, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 	assert.Equal(t, ErrOutdated, err)
 }
@@ -317,7 +325,7 @@ func TestRelay_APublicationIsRetriedOnlyWhileNothingIsVisibleAndTheAdapterSaysIt
 				return surfacev1.PublishResult{}, nil
 			}).Times(tc.publishes)
 
-			err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+			err := NewRelay(adapter, surfacev1.Version1_1, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 			if tc.want == "" {
 				assert.NoError(t, err)
@@ -342,7 +350,7 @@ func TestRelay_AReviewGivenUpOnWhileWaitingToRetryPublishesNothingMore(t *testin
 	}).Once()
 	retry := Retry{Attempts: 3, Backoff: time.Hour}
 
-	err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, retry, logging.Nop()).Publish(ctx, onAHost())
+	err := NewRelay(adapter, surfacev1.Version1_1, "", retry, logging.Nop()).Publish(ctx, onAHost())
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -418,7 +426,7 @@ func TestRelay_ClosedFindingsCrossOnlyAtTheVersionAgreed(t *testing.T) {
 			logger, err := logging.New(logging.Config{Output: &out})
 			require.NoError(t, err)
 
-			require.NoError(t, NewRelay(adapter, version, "", OperatorActions{}, noRetryWait, logger).Publish(t.Context(), reReviewed()))
+			require.NoError(t, NewRelay(adapter, version, "", noRetryWait, logger).Publish(t.Context(), reReviewed()))
 
 			assert.Len(t, params.Review.Closed, closed)
 			assert.Len(t, params.Review.Findings, 2)

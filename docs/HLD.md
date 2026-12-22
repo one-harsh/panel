@@ -295,7 +295,7 @@ Both forms are read from the base revision (2.3): prose guidance in the reposito
 
 ## 7.4 Approval, blocking and requesting changes
 
-Panel always reports, and comments where its surface allows. Acting on the verdict — approving, or failing a check that blocks merging — is off until enabled for a repository, in one of three ways the operator chooses per repository: by the operator alone, by the repository's configuration, or only when both agree. Where enabled, Panel approves a change that is approvable in either form and fails its check only on a blocked one, or on a run that failed (3.2), so the absence of a review never reads as approval. On needs a person or incomplete it does neither: withholding approval is what sends the change to a person.
+Panel always reports, and comments where its surface allows. Acting on the verdict — approving, or failing a check that blocks merging — is off until enabled for a repository: by the operator alone, or by the repository's own configuration where the operator lets it decide. Where enabled, Panel approves a change that is approvable in either form and fails its check only on a blocked one, or on a run that failed (3.2), so the absence of a review never reads as approval. On needs a person or incomplete it does neither: withholding approval is what sends the change to a person.
 
 Requesting changes on a blocked verdict is on by default and is a tunable rule. Panel withdraws its own request at the first review whose verdict is no longer blocked (4.4).
 

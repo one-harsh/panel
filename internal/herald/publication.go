@@ -15,20 +15,23 @@ func changeOf(change review.Change) surfacev1.Change {
 	}
 }
 
-// Rules decide the verdict, and the actions follow from it and from what the
-// operator enabled. Withholding approval on needs a person or incomplete is
+// Rules decide the verdict and which actions are enabled, and the actions
+// follow from both; withholding approval on needs a person or incomplete is
 // what sends the change to a person.
-func actionsFor(outcome review.Outcome, actions OperatorActions) surfacev1.Actions {
-	taken := surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}
-	approvable := outcome == review.OutcomeApprovableClean || outcome == review.OutcomeApprovableWithAdvisories
-	if actions.RequestChanges {
-		taken.RequestChanges = surfacev1.ActionsRequestChangesWithdraw
-		if outcome == review.OutcomeBlocked {
-			taken.RequestChanges = surfacev1.ActionsRequestChangesSet
-		}
+func actionsFor(outcome review.Outcome, recorded *review.EnabledActions) surfacev1.Actions {
+	var enabled review.EnabledActions
+	if recorded != nil {
+		enabled = *recorded
 	}
-	taken.Approve = actions.Approve && approvable
-	if actions.Check {
+	approvable := outcome == review.OutcomeApprovableClean || outcome == review.OutcomeApprovableWithAdvisories
+	// With requesting changes off, Panel's own standing request is withdrawn
+	// rather than left stranded.
+	taken := surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesWithdraw, Check: surfacev1.ActionsCheckNone}
+	if enabled.RequestChanges && outcome == review.OutcomeBlocked {
+		taken.RequestChanges = surfacev1.ActionsRequestChangesSet
+	}
+	taken.Approve = enabled.Acting && approvable
+	if enabled.Acting {
 		switch {
 		case outcome == review.OutcomeBlocked:
 			taken.Check = surfacev1.ActionsCheckFailure

@@ -1,0 +1,126 @@
+package scenarios
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/integration_test"
+	"github.com/one-harsh/panel/internal/review"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+// A review against an adapter declaring every action, published on the host;
+// what the artifact records and what the adapter was told to do.
+func actedOn(t *testing.T, onMain map[string]string, operator string, provider func(t *testing.T) inference.Provider) (review.Artifact, map[string]any) {
+	t.Helper()
+	_, settingsPath, change := onTheHostWith(t, onMain, operator)
+	h := hostAnswering(t, map[string]answer{
+		surfacev1.MethodInitialize:  result(declaringEverything),
+		surfacev1.MethodReadChange:  readChange(change),
+		surfacev1.MethodStillStands: stands(change),
+		surfacev1.MethodPublish:     result(`{"threads":[]}`),
+	})
+	artifactPath := filepath.Join(t.TempDir(), "review.json")
+
+	code, _, stderr := reviewOnHost(t, settingsPath, provider(t), h, "--artifact", artifactPath)
+
+	require.Equal(t, 0, code, stderr)
+	var artifact review.Artifact
+	require.NoError(t, json.Unmarshal([]byte(read(t, filepath.Dir(artifactPath), "review.json")), &artifact))
+	require.Len(t, h.sent("publish"), 1)
+	return artifact, h.sent("publish")[0]
+}
+
+// The blocking finding the orders script raises.
+func blocking(t *testing.T) inference.Provider { return answering(t) }
+
+// Nothing found and nothing needing a person.
+func clean(t *testing.T) inference.Provider {
+	return integration_test.NewModel(t, integration_test.Script{}).Provider
+}
+
+func actions(requestChanges string, approve bool, check string) map[string]any {
+	return map[string]any{"request_changes": requestChanges, "approve": approve, "check": check}
+}
+
+func publishedRulesNotApplied(publish map[string]any) []any {
+	return publish["review"].(map[string]any)["rules_not_applied"].([]any)
+}
+
+// Where the operator turns acting on, Panel approves an approvable change and
+// fails the check on a blocked one, and requests changes on it by default.
+func TestActing_AConfiguredRepositoryActingOnApprovesWhatIsApprovableAndFailsWhatIsBlocked(t *testing.T) {
+	const operator = "repositories:\n  acme/shop: {acting: on}\n"
+	for name, tc := range map[string]struct {
+		provider func(t *testing.T) inference.Provider
+		outcome  review.Outcome
+		want     map[string]any
+	}{
+		"approvable": {clean, review.OutcomeApprovableClean, actions("withdraw", true, "success")},
+		"blocked":    {blocking, review.OutcomeBlocked, actions("set", false, "failure")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			artifact, publish := actedOn(t, nil, operator, tc.provider)
+
+			assert.Equal(t, tc.outcome, artifact.Verdict.Outcome)
+			assert.Equal(t, &review.EnabledActions{Acting: true, RequestChanges: true}, artifact.EnabledActions)
+			assert.Equal(t, tc.want, publish["actions"])
+		})
+	}
+}
+
+// A guest is acted on not at all by default, not even by requesting changes,
+// and what its rules ask of that is said rather than dropped.
+func TestActing_AGuestActsOnNothingAndItsAskIsListedAsNotApplied(t *testing.T) {
+	onMain := map[string]string{".panel.yaml": "version: 1\nacting: on\nrequest_changes: true\n"}
+
+	artifact, publish := actedOn(t, onMain, "repositories:\n  acme/docs: {acting: on}\n", blocking)
+
+	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
+	assert.Equal(t, &review.EnabledActions{}, artifact.EnabledActions)
+	assert.Equal(t, actions("withdraw", false, "none"), publish["actions"], "the verdict is stated, and no request of Panel's is left standing")
+	assert.Equal(t, []review.RuleNotApplied{
+		{File: ".panel.yaml", Rule: "acting: on", Reason: "the operator has not let guests decide whether Panel acts on a review's verdict"},
+		{File: ".panel.yaml", Rule: "request_changes: true", Reason: "the operator has not let guests decide whether Panel requests changes"},
+	}, artifact.RulesNotApplied)
+	assert.Equal(t, []any{
+		map[string]any{"file": ".panel.yaml", "rule": "acting: on", "reason": "the operator has not let guests decide whether Panel acts on a review's verdict"},
+		map[string]any{"file": ".panel.yaml", "rule": "request_changes: true", "reason": "the operator has not let guests decide whether Panel requests changes"},
+	}, publishedRulesNotApplied(publish))
+}
+
+// Where the operator lets the repository decide, its rules at the target do.
+func TestActing_ARepositoryTheOperatorLetsDecideActsAsItsRulesSay(t *testing.T) {
+	const operator = "repositories:\n  acme/shop: {acting: repository}\n"
+	for name, tc := range map[string]struct {
+		rules    string
+		provider func(t *testing.T) inference.Provider
+		enabled  review.EnabledActions
+		want     map[string]any
+	}{
+		"its rules say nothing": {"", clean, review.EnabledActions{RequestChanges: true}, actions("withdraw", false, "none")},
+		"acting on, approvable": {"version: 1\nacting: on\n", clean, review.EnabledActions{Acting: true, RequestChanges: true},
+			actions("withdraw", true, "success")},
+		"acting off, approvable": {"version: 1\nacting: off\n", clean, review.EnabledActions{RequestChanges: true}, actions("withdraw", false, "none")},
+		"acting on, requesting changes off, blocked": {"version: 1\nacting: on\nrequest_changes: false\n", blocking,
+			review.EnabledActions{Acting: true}, actions("withdraw", false, "failure")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var onMain map[string]string
+			if tc.rules != "" {
+				onMain = map[string]string{".panel.yaml": tc.rules}
+			}
+
+			artifact, publish := actedOn(t, onMain, operator, tc.provider)
+
+			assert.Equal(t, &tc.enabled, artifact.EnabledActions)
+			assert.Empty(t, artifact.RulesNotApplied)
+			assert.Equal(t, tc.want, publish["actions"])
+		})
+	}
+}

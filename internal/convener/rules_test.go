@@ -15,6 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules"
+	"github.com/one-harsh/panel/internal/rules/settings"
 )
 
 // A tree whose target has moved to tip since the change branched, with the
@@ -114,6 +115,42 @@ func TestReview_WhatTheRepositoryAskedForAndDidNotGetIsRecorded(t *testing.T) {
 		Source: review.RiskFromRules, Category: "guidance_left_out",
 		Reason: "the guidance in REVIEW.md was left out, past what a review follows; which guidance counts depends on the files the change touches",
 	}, "a person decides whether the review stands without it")
+}
+
+// Rules decide what Panel may do about the verdict, worked out once from the
+// operator's settings for the change's repository and the rules at the base
+// revision, and recorded so a review publishes its actions from its artifact.
+func TestReview_TheActionsEnabledForTheRepositoryAreRecorded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		repositories settings.Repositories
+		enabled      review.EnabledActions
+		refused      []review.RuleNotApplied
+	}{
+		"a guest, by default": {settings.Repositories{}, review.EnabledActions{}, []review.RuleNotApplied{
+			{File: ".panel.yaml", Rule: "acting: on", Reason: "the operator has not let guests decide whether Panel acts on a review's verdict"},
+		}},
+		"configured, acting off": {settings.Repositories{Configured: map[string]settings.Repository{"acme/orders": {Acting: rules.ActingOff}}},
+			review.EnabledActions{RequestChanges: true}, []review.RuleNotApplied{
+				{File: ".panel.yaml", Rule: "acting: on", Reason: "the operator has not let this repository decide whether Panel acts on a review's verdict"},
+			}},
+		"configured, the repository decides": {settings.Repositories{Configured: map[string]settings.Repository{"acme/orders": {Acting: rules.ActingRepository}}},
+			review.EnabledActions{Acting: true, RequestChanges: true}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tree, patch := regeneratedOnly()
+			tree[base][".panel.yaml"] = "version: 1\nacting: on\n"
+			tree[head][".panel.yaml"] = "version: 1\nacting: off\n"
+			c := newConvener(t, NewMockRunner(t), newReaderOf(t, tree, patch, []review.Hunk{regenerated}), 500_000)
+			c.repositories = tc.repositories
+			c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{}).Once()
+
+			artifact, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
+
+			require.NoError(t, err)
+			assert.Equal(t, &tc.enabled, artifact.EnabledActions, "the ask at the base revision counts, never the head's")
+			assert.Equal(t, tc.refused, artifact.RulesNotApplied)
+		})
+	}
 }
 
 // A change cannot rewrite the rules it is reviewed under, nor the operator's
