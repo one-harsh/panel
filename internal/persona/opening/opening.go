@@ -22,6 +22,10 @@ const (
 	// and pointers around it, so what counts as read is exactly what was
 	// shown of the note.
 	maxNotesBytes = 20 << 10
+	// Every persona that examines pays for the linked issues on every turn too,
+	// so they get what the notes get, all of them together. Titles count: they
+	// are as much the issue's author's to lengthen as the body.
+	maxIssuesBytes = 20 << 10
 	// The README is the Scout's alone.
 	maxReadmeBytes = 16 << 10
 )
@@ -106,14 +110,14 @@ func (p Prepared) Assignment(lens review.Lens) (string, error) {
 }
 
 func reviewMaterial(r Review) (string, []review.CodeRef) {
-	parts, shown := contextMaterial(r.OperatorGuidance, r.Guidance, r.Notes, r.Listing, Note{}, r.Change)
+	parts, shown, _ := contextMaterial(r.OperatorGuidance, r.Guidance, r.Notes, r.Listing, Note{}, r.Change)
 	parts = append(parts, wrap(kindPlan, describePlan(r.Plan)))
 	return strings.Join(parts, "\n\n"), shown
 }
 
 // Guidance is followed, never evaluated, so it stands apart from the material,
 // ahead of it: every persona is given the same, so it leads what they share.
-func contextMaterial(operatorGuidance string, guidance, notes []Note, listing []string, readme Note, change review.Change) ([]string, []review.CodeRef) {
+func contextMaterial(operatorGuidance string, guidance, notes []Note, listing []string, readme Note, change review.Change) ([]string, []review.CodeRef, int) {
 	var parts []string
 	var shown []review.CodeRef
 	if strings.TrimSpace(operatorGuidance) != "" {
@@ -173,10 +177,36 @@ func contextMaterial(operatorGuidance string, guidance, notes []Note, listing []
 	} else {
 		parts = append(parts, wrap(kindDescription, change.Description))
 	}
-	for _, issue := range change.Issues {
-		parts = append(parts, wrap(kindIssue, issue.Reference+": "+issue.Title+"\n\n"+issue.Body))
+	issues, notWhole := issueMaterial(change.Issues)
+	return append(parts, issues...), shown, notWhole
+}
+
+// No tool reads an issue, so what is left out is said to be out of reach
+// rather than pointed to.
+func issueMaterial(issues []review.Issue) ([]string, int) {
+	var parts, unshown []string
+	left, notWhole := maxIssuesBytes, 0
+	for _, issue := range issues {
+		text, cut := cutNote(issue.Title+"\n\n"+issue.Body, left)
+		if cut {
+			left = 0
+			notWhole++
+		}
+		if text == "" {
+			unshown = append(unshown, issue.Reference)
+			continue
+		}
+		parts = append(parts, wrap(kindIssue, issue.Reference+": "+text))
+		if cut {
+			parts = append(parts, "Only the start of that issue is shown; the rest of it is not available in this review.")
+			continue
+		}
+		left -= len(text)
 	}
-	return parts, shown
+	if len(unshown) > 0 {
+		parts = append(parts, wrap(kindIssuesNotShown, strings.Join(unshown, "\n")), "Those issues are linked to the change but not shown; their text is not available in this review.")
+	}
+	return parts, notWhole
 }
 
 // A repository's guidance file is for the files under its directory.

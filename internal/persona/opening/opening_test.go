@@ -235,6 +235,52 @@ func TestPrepare_NotesShareOneCapAndThosePastItAreListedByPath(t *testing.T) {
 	assert.Contains(t, prepared.Shown(), review.CodeRef{Path: "CLAUDE.md", StartLine: 1, EndLine: maxNotesBytes/len(line) - 150, At: review.SideBase})
 }
 
+func TestPrepare_IssuesUpToTheirBoundAreShownWhole(t *testing.T) {
+	r, p := inputs()
+	first := review.Issue{Reference: "#1", Title: "First", Body: "One.\n"}
+	second := review.Issue{Reference: "#2", Title: "Second"}
+	room := maxIssuesBytes - len(first.Title+first.Body+second.Title) - 2*len("\n\n")
+	second.Body = strings.Repeat("x", room)
+	r.Change.Issues = []review.Issue{first, second}
+
+	text := prepare(t, r, p).Opening()[0].Text
+
+	assert.Contains(t, text, "\n</material>\n\n<material kind=\"issue\">\n#1: First\n\nOne.\n\n</material>\n\n"+
+		"<material kind=\"issue\">\n#2: Second\n\n"+second.Body+"\n</material>\n\n<material kind=\"plan\">")
+}
+
+func TestPrepare_IssuesShareOneBoundAndWhatIsNotShownIsSaid(t *testing.T) {
+	r, p := inputs()
+	line := strings.Repeat("x", 99) + "\n"
+	r.Change.Issues = []review.Issue{
+		{Reference: "#1", Title: "First", Body: strings.Repeat(line, 150)},
+		{Reference: "#2", Title: "Second", Body: strings.Repeat(line, 150)},
+		{Reference: "#3", Title: "Third", Body: "Short."},
+		{Reference: "#4", Title: "Fourth", Body: "Short."},
+	}
+
+	text := prepare(t, r, p).Opening()[0].Text
+
+	assert.Equal(t, maxIssuesBytes/len(line), strings.Count(text, line[:99]))
+	inOrder(t, text, "#1: First\n\n"+line, "#2: Second\n\n"+line, line[:99]+"\n</material>\n\n"+
+		"Only the start of that issue is shown; the rest of it is not available in this review.\n\n"+
+		"<material kind=\"issues_not_shown\">\n#3\n#4\n</material>\n\n"+
+		"Those issues are linked to the change but not shown; their text is not available in this review.")
+	assert.Equal(t, 1, strings.Count(text, "Only the start of that issue is shown"))
+	assert.NotContains(t, text, "Short.")
+}
+
+func TestPrepare_AnIssueOfOneLongLineIsShownByItsTitle(t *testing.T) {
+	r, p := inputs()
+	r.Change.Issues = []review.Issue{{Reference: "#1", Title: "First", Body: strings.Repeat("x", maxIssuesBytes)}}
+
+	text := prepare(t, r, p).Opening()[0].Text
+
+	assert.Contains(t, text, "#1: First\n")
+	assert.Contains(t, text, "Only the start of that issue is shown")
+	assert.NotContains(t, text, "xxx")
+}
+
 func TestPrepare_OrientationPastTheAllowanceOrUnreadableIsListedNotShown(t *testing.T) {
 	r, p := inputs()
 	big := make([]string, 1000)
