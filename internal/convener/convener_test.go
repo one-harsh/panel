@@ -3,6 +3,7 @@ package convener
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -59,6 +60,27 @@ func TestReview_AScoutThatDoesNotPlanLeavesEveryChangedHunkNotExamined(t *testin
 			assert.Equal(t, persona.Budget{Tokens: tc.scoutTokens}, given.Budget)
 		})
 	}
+}
+
+// Nothing is silently lost: a change too large to plan runs no persona, and
+// still lists every changed hunk.
+func TestReview_AChangeTooLargeToPlanLeavesEveryChangedHunkNotExamined(t *testing.T) {
+	var patch repository.Patch
+	for i := range 4_000 {
+		path := fmt.Sprintf("app/%04d.py", i)
+		patch.Text += "diff --git a/" + path + " b/" + path + "\n--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1,1 @@\n+x\n"
+		patch.Hunks = append(patch.Hunks, review.Hunk{Path: path, NewStart: 1, NewLines: 1})
+	}
+	c := newConvener(t, NewMockRunner(t), newReaderOf(t, files(), patch, patch.Hunks), 500_000)
+	c.gate.(*MockGate).EXPECT().Decide([]review.Finding(nil), mock.Anything, mock.Anything).Return(review.Verdict{Outcome: review.OutcomeIncomplete}).Once()
+
+	artifact, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
+
+	require.NoError(t, err)
+	require.Len(t, artifact.Coverage.Shortfalls, 1)
+	assert.Equal(t, patch.Hunks, artifact.Coverage.Shortfalls[0].Hunks)
+	assert.Contains(t, artifact.Coverage.Shortfalls[0].Reason, "the change is too large to ")
+	assert.Empty(t, artifact.Usage)
 }
 
 // A Scout whose model failed, rather than ran out, leaves nothing to publish.
