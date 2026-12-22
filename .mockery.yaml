@@ -11,6 +11,27 @@ packages:
   github.com/one-harsh/panel/adapters/terminal/internal/adapter:
     interfaces:
       Layout:
+  github.com/one-harsh/panel/adapters/github/internal/adapter:
+    interfaces:
+      Host:
+  # The adapters' HTTP layers and calls are tested against the standard
+  # library's seam. Only each package's own tests use these mocks, so
+  # testify stays out of the adapters' programs.
+  net/http:
+    config:
+      inpackage: false
+      filename: "mock_{{.InterfaceNameSnake}}_test.go"
+    interfaces:
+      RoundTripper:
+        configs:
+          - dir: adapters/internal/transport
+            outpkg: transport
+          - dir: adapters/github/internal/github
+            outpkg: github
+          - dir: adapters/github/internal/contract_test
+            outpkg: contract_test
+          - dir: adapters/github/cmd/panel-github
+            outpkg: main
   github.com/one-harsh/panel/internal/inference:
     interfaces:
       Provider:

@@ -1,0 +1,310 @@
+package github
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+// What a key file failed on is said without a byte of what it holds.
+func ParseKey(data []byte) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, errors.New("the key file holds no PEM-encoded key")
+	}
+	switch block.Type {
+	case "RSA PRIVATE KEY":
+		key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, errors.New("the key file's RSA private key cannot be parsed")
+		}
+		return key, nil
+	case "PRIVATE KEY":
+		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, errors.New("the key file's private key cannot be parsed")
+		}
+		key, ok := parsed.(*rsa.PrivateKey)
+		if !ok {
+			return nil, errors.New("the key file's private key is not an RSA key, and a GitHub App signs with RSA")
+		}
+		return key, nil
+	}
+	return nil, errors.New("the key file's PEM block is not a private key")
+}
+
+// GitHub refuses a JWT that lives longer than ten minutes, and a clock behind
+// its own makes a fresh one look issued in the future.
+const (
+	jwtBackdate = 60 * time.Second
+	jwtLife     = 9 * time.Minute
+	renewBefore = 5 * time.Minute
+)
+
+type installationToken struct {
+	value   string
+	expires time.Time
+}
+
+type appAuth struct {
+	next  http.RoundTripper
+	api   *url.URL
+	appID int64
+	key   *rsa.PrivateKey
+
+	renewing sync.Mutex
+	mu       sync.Mutex
+	mint     func(ctx context.Context) (installationToken, error)
+	held     installationToken
+}
+
+type asAppKey struct{}
+
+// GitHub's App endpoints, finding an installation and minting its token,
+// take the App's JWT; everything else takes the installation token.
+func asApp(ctx context.Context) context.Context { return context.WithValue(ctx, asAppKey{}, true) }
+
+func (a *appAuth) RoundTrip(req *http.Request) (*http.Response, error) {
+	// The credential holds authority on GitHub alone, so a request anywhere
+	// else, such as a redirect the client was not stopped from following,
+	// goes without it.
+	if req.URL.Scheme != a.api.Scheme || req.URL.Host != a.api.Host {
+		return a.next.RoundTrip(req)
+	}
+	if req.Context().Value(asAppKey{}) != nil {
+		signed, err := a.jwt()
+		if err != nil {
+			return nil, refuse(req, err)
+		}
+		return a.next.RoundTrip(withCredential(req, signed))
+	}
+	current, err := a.token(req.Context())
+	if err != nil {
+		return nil, refuse(req, err)
+	}
+	resp, err := a.next.RoundTrip(withCredential(req, current))
+	replayable := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || !replayable {
+		return resp, err
+	}
+	// A token GitHub refuses may have expired or been revoked early, so it is
+	// made again once and the request sent again; a second refusal stands.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+	resp.Body.Close()
+	renewed, err := a.renew(req.Context())
+	if err != nil {
+		return nil, err
+	}
+	again := withCredential(req, renewed)
+	if req.GetBody != nil {
+		if again.Body, err = req.GetBody(); err != nil {
+			return nil, err
+		}
+	}
+	return a.next.RoundTrip(again)
+}
+
+func withCredential(req *http.Request, credential string) *http.Request {
+	signed := req.Clone(req.Context())
+	signed.Header.Set("Authorization", "Bearer "+credential)
+	return signed
+}
+
+func refuse(req *http.Request, err error) error {
+	if req.Body != nil {
+		req.Body.Close()
+	}
+	return err
+}
+
+func (a *appAuth) token(ctx context.Context) (string, error) {
+	a.mu.Lock()
+	held, mint := a.held, a.mint
+	a.mu.Unlock()
+	if mint == nil {
+		return "", &surfacev1.NotPermitted{Message: "no installation token is held: none was made, or it was revoked"}
+	}
+	if held.value != "" && (held.expires.IsZero() || time.Until(held.expires) > renewBefore) {
+		return held.value, nil
+	}
+	return a.renew(ctx)
+}
+
+func (a *appAuth) renew(ctx context.Context) (string, error) {
+	a.renewing.Lock()
+	defer a.renewing.Unlock()
+	a.mu.Lock()
+	mint := a.mint
+	a.mu.Unlock()
+	if mint == nil {
+		return "", &surfacev1.NotPermitted{Message: "no installation token is held: none was made, or it was revoked"}
+	}
+	made, err := mint(ctx)
+	if err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	a.held = made
+	a.mu.Unlock()
+	return made.value, nil
+}
+
+func (a *appAuth) jwt() (string, error) {
+	if a.key == nil {
+		return "", &surfacev1.NotPermitted{Message: "the App's key was dropped once its token was revoked"}
+	}
+	now := time.Now()
+	claims, err := json.Marshal(struct {
+		IssuedAt  int64  `json:"iat"`
+		ExpiresAt int64  `json:"exp"`
+		Issuer    string `json:"iss"`
+	}{now.Add(-jwtBackdate).Unix(), now.Add(jwtLife).Unix(), strconv.FormatInt(a.appID, 10)})
+	if err != nil {
+		return "", err
+	}
+	// TODO: the live lane confirms GitHub takes the App id as a string iss.
+	encode := base64.RawURLEncoding.EncodeToString
+	signing := encode([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + encode(claims)
+	digest := sha256.Sum256([]byte(signing))
+	signature, err := rsa.SignPKCS1v15(rand.Reader, a.key, crypto.SHA256, digest[:])
+	if err != nil {
+		return "", &surfacev1.NotPermitted{Message: fmt.Sprintf("signing the App's JWT: %v", err)}
+	}
+	return signing + "." + encode(signature), nil
+}
+
+func (a *appAuth) holding() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.held.value != ""
+}
+
+// Once the token is revoked the review is over, so nothing is left that
+// could act on GitHub, the App's key included.
+func (a *appAuth) drop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.held, a.mint, a.key = installationToken{}, nil, nil
+}
+
+type Access struct {
+	Issues bool
+	Checks bool
+}
+
+type installation struct {
+	ID          int64             `json:"id"`
+	Permissions map[string]string `json:"permissions"`
+}
+
+func (i installation) grants(permission string) bool {
+	level := i.Permissions[permission]
+	return level == "read" || level == "write"
+}
+
+// A name GitHub could not have given is refused before it becomes part of a
+// request's path.
+var (
+	ownerName      = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
+	repositoryName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+)
+
+func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
+	if c.owner != "" {
+		return Access{}, &surfacev1.NotPermitted{Message: fmt.Sprintf("the installation token for %s/%s is already made", c.owner, c.name)}
+	}
+	if !ownerName.MatchString(owner) || !repositoryName.MatchString(name) || name == "." || name == ".." {
+		return Access{}, &surfacev1.NotThisAdapters{Message: fmt.Sprintf("%q/%q cannot name a repository on GitHub", owner, name)}
+	}
+	var found installation
+	if err := c.call(asApp(ctx), http.MethodGet, "/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name)+"/installation", nil, &found); err != nil {
+		var unknown *surfacev1.NotThisAdapters
+		if errors.As(err, &unknown) {
+			unknown.Message = fmt.Sprintf("the App is not installed on %s/%s: %s", owner, name, unknown.Message)
+		}
+		return Access{}, err
+	}
+	var missing []string
+	for _, needed := range []string{"pull_requests", "contents"} {
+		if !found.grants(needed) {
+			missing = append(missing, needed)
+		}
+	}
+	if len(missing) > 0 {
+		return Access{}, &surfacev1.NotPermitted{Message: fmt.Sprintf(
+			"the App's installation on %s/%s cannot read %s", owner, name, strings.Join(missing, " or "))}
+	}
+	access := Access{Issues: found.grants("issues"), Checks: found.grants("checks") && found.grants("statuses")}
+	// An extension is given only the authority its work needs: the token reads
+	// this one repository, whatever more the installation grants.
+	permissions := map[string]string{"pull_requests": "read", "contents": "read"}
+	if access.Issues {
+		permissions["issues"] = "read"
+	}
+	if access.Checks {
+		permissions["checks"], permissions["statuses"] = "read", "read"
+	}
+	// TODO: publishing asks for pull requests and checks to write.
+	body, err := json.Marshal(map[string]any{"repositories": []string{name}, "permissions": permissions})
+	if err != nil {
+		return Access{}, err
+	}
+	c.auth.mu.Lock()
+	c.auth.mint = c.minting(found.ID, body)
+	c.auth.mu.Unlock()
+	if _, err := c.auth.renew(ctx); err != nil {
+		return Access{}, err
+	}
+	c.owner, c.name = owner, name
+	return access, nil
+}
+
+// The key stays in memory, never on disk, because an installation token
+// lasts an hour and a review may outlast it.
+func (c *Client) minting(installation int64, body []byte) func(ctx context.Context) (installationToken, error) {
+	path := fmt.Sprintf("/app/installations/%d/access_tokens", installation)
+	return func(ctx context.Context) (installationToken, error) {
+		var minted struct {
+			Token     string    `json:"token"`
+			ExpiresAt time.Time `json:"expires_at"`
+		}
+		if err := c.call(asApp(ctx), http.MethodPost, path, body, &minted); err != nil {
+			return installationToken{}, err
+		}
+		if minted.Token == "" {
+			return installationToken{}, &surfacev1.CouldNotRead{Message: fmt.Sprintf("POST %s: GitHub answered without a token", path)}
+		}
+		return installationToken{value: minted.Token, expires: minted.ExpiresAt}, nil
+	}
+}
+
+// An installation token outlives the review by up to an hour unless it is
+// revoked when the review is done.
+func (c *Client) Revoke(ctx context.Context) error {
+	if !c.auth.holding() {
+		return nil
+	}
+	if err := c.call(ctx, http.MethodDelete, "/installation/token", nil, nil); err != nil {
+		return err
+	}
+	c.auth.drop()
+	return nil
+}
