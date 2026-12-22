@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
@@ -68,12 +69,13 @@ type appAuth struct {
 	next  http.RoundTripper
 	api   *url.URL
 	appID int64
-	key   *rsa.PrivateKey
+	// Making a token holds mu and signs with the key, so mu cannot guard the
+	// key too.
+	key atomic.Pointer[rsa.PrivateKey]
 
-	renewing sync.Mutex
-	mu       sync.Mutex
-	mint     func(ctx context.Context) (installationToken, error)
-	held     installationToken
+	mu   sync.Mutex
+	mint func(ctx context.Context) (installationToken, error)
+	held installationToken
 }
 
 type asAppKey struct{}
@@ -96,7 +98,7 @@ func (a *appAuth) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return a.next.RoundTrip(withCredential(req, signed))
 	}
-	current, err := a.token(req.Context())
+	current, err := a.token(req.Context(), "")
 	if err != nil {
 		return nil, refuse(req, err)
 	}
@@ -109,7 +111,7 @@ func (a *appAuth) RoundTrip(req *http.Request) (*http.Response, error) {
 	// made again once and the request sent again; a second refusal stands.
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
 	resp.Body.Close()
-	renewed, err := a.renew(req.Context())
+	renewed, err := a.token(req.Context(), current)
 	if err != nil {
 		return nil, err
 	}
@@ -135,40 +137,29 @@ func refuse(req *http.Request, err error) error {
 	return err
 }
 
-func (a *appAuth) token(ctx context.Context) (string, error) {
+func (a *appAuth) token(ctx context.Context, refused string) (string, error) {
+	// Held until the token is made, so requests that need a new one at the
+	// same time wait for one rather than each making their own.
 	a.mu.Lock()
-	held, mint := a.held, a.mint
-	a.mu.Unlock()
-	if mint == nil {
+	defer a.mu.Unlock()
+	if a.mint == nil {
 		return "", &surfacev1.NotPermitted{Message: "no installation token is held: none was made, or it was revoked"}
 	}
-	if held.value != "" && (held.expires.IsZero() || time.Until(held.expires) > renewBefore) {
-		return held.value, nil
+	fresh := a.held.expires.IsZero() || time.Until(a.held.expires) > renewBefore
+	if a.held.value != "" && a.held.value != refused && fresh {
+		return a.held.value, nil
 	}
-	return a.renew(ctx)
-}
-
-func (a *appAuth) renew(ctx context.Context) (string, error) {
-	a.renewing.Lock()
-	defer a.renewing.Unlock()
-	a.mu.Lock()
-	mint := a.mint
-	a.mu.Unlock()
-	if mint == nil {
-		return "", &surfacev1.NotPermitted{Message: "no installation token is held: none was made, or it was revoked"}
-	}
-	made, err := mint(ctx)
+	made, err := a.mint(ctx)
 	if err != nil {
 		return "", err
 	}
-	a.mu.Lock()
 	a.held = made
-	a.mu.Unlock()
 	return made.value, nil
 }
 
 func (a *appAuth) jwt() (string, error) {
-	if a.key == nil {
+	key := a.key.Load()
+	if key == nil {
 		return "", &surfacev1.NotPermitted{Message: "the App's key was dropped once its token was revoked"}
 	}
 	now := time.Now()
@@ -184,7 +175,7 @@ func (a *appAuth) jwt() (string, error) {
 	encode := base64.RawURLEncoding.EncodeToString
 	signing := encode([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + encode(claims)
 	digest := sha256.Sum256([]byte(signing))
-	signature, err := rsa.SignPKCS1v15(rand.Reader, a.key, crypto.SHA256, digest[:])
+	signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
 	if err != nil {
 		return "", &surfacev1.NotPermitted{Message: fmt.Sprintf("signing the App's JWT: %v", err)}
 	}
@@ -202,7 +193,8 @@ func (a *appAuth) holding() bool {
 func (a *appAuth) drop() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.held, a.mint, a.key = installationToken{}, nil, nil
+	a.held, a.mint = installationToken{}, nil
+	a.key.Store(nil)
 }
 
 type Access struct {
@@ -212,6 +204,7 @@ type Access struct {
 
 type installation struct {
 	ID          int64             `json:"id"`
+	AppSlug     string            `json:"app_slug"`
 	Permissions map[string]string `json:"permissions"`
 }
 
@@ -270,10 +263,24 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 	c.auth.mu.Lock()
 	c.auth.mint = c.minting(found.ID, body)
 	c.auth.mu.Unlock()
-	if _, err := c.auth.renew(ctx); err != nil {
+	if _, err := c.auth.token(ctx, ""); err != nil {
 		return Access{}, err
 	}
-	c.owner, c.name = owner, name
+	// TODO: the live lane confirms an App's bot user is found as
+	// <slug>[bot], so Panel's own comments are told apart by its id.
+	var bot struct {
+		ID int64 `json:"id"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/users/"+url.PathEscape(found.AppSlug+"[bot]"), nil, &bot); err != nil {
+		// The App is installed on the repository, so a bot user GitHub does
+		// not find is a read that failed, never a repository it does not hold.
+		var unknown *surfacev1.NotThisAdapters
+		if errors.As(err, &unknown) {
+			err = &surfacev1.CouldNotRead{Message: "the App's bot user: " + unknown.Message}
+		}
+		return Access{}, err
+	}
+	c.owner, c.name, c.bot = owner, name, bot.ID
 	return access, nil
 }
 
@@ -296,8 +303,9 @@ func (c *Client) minting(installation int64, body []byte) func(ctx context.Conte
 	}
 }
 
-// An installation token outlives the review by up to an hour unless it is
-// revoked when the review is done.
+// The token held when the review is done would outlive it by up to an hour
+// unless it is revoked. One replaced before then is not: GitHub refused it, or
+// it was minutes from expiring by itself.
 func (c *Client) Revoke(ctx context.Context) error {
 	if !c.auth.holding() {
 		return nil

@@ -99,8 +99,7 @@ func failure(r request, status int, header http.Header, body []byte) error {
 	// Panel retries a retryable answer within its own bound, so a rate limit
 	// is answered at once rather than waited out here. GitHub answers a
 	// primary limit spent, or a secondary limit, with a 403.
-	case status == http.StatusTooManyRequests,
-		status == http.StatusForbidden && (header.Get("X-RateLimit-Remaining") == "0" || header.Get("Retry-After") != ""):
+	case status == http.StatusTooManyRequests, status == http.StatusForbidden && limited(header):
 		return &surfacev1.CouldNotRead{Retryable: true, Message: message + " (GitHub's rate limit)"}
 	case status == http.StatusUnauthorized:
 		return &surfacev1.NotPermitted{Message: message + " (GitHub refused the App's credential, even once made again)"}
@@ -115,8 +114,10 @@ func failure(r request, status int, header http.Header, body []byte) error {
 	}
 }
 
-// What GitHub says about a failure is its text, not Panel's: bounded, and
-// passed on only for the operator to read.
+func limited(header http.Header) bool {
+	return header.Get("X-RateLimit-Remaining") == "0" || header.Get("Retry-After") != ""
+}
+
 func hostText(body []byte) string {
 	var answer struct {
 		Message string `json:"message"`
@@ -124,7 +125,13 @@ func hostText(body []byte) string {
 	if json.Unmarshal(body, &answer) != nil {
 		return ""
 	}
-	text := []rune(strings.TrimSpace(answer.Message))
+	return bounded(answer.Message)
+}
+
+// What GitHub says about a failure is its text, not Panel's: bounded, and
+// passed on only for the operator to read.
+func bounded(said string) string {
+	text := []rune(strings.TrimSpace(said))
 	if len(text) > hostTextCap {
 		return string(text[:hostTextCap]) + "…"
 	}

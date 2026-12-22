@@ -72,11 +72,18 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 		return answering(200, `{"id":7,"app_slug":"panel","permissions":{"pull_requests":"read","contents":"read"}}`)(r)
 	}).Once()
 	base.EXPECT().RoundTrip(asking(http.MethodPost, "/app/installations/7/access_tokens")).RunAndReturn(answering(201, `{"token":"`+token+`"}`)).Once()
-	base.EXPECT().RoundTrip(mock.Anything).Return(nil, errors.New("connection reset by peer")).Maybe()
+	base.EXPECT().RoundTrip(asking(http.MethodGet, "/users/panel[bot]")).RunAndReturn(answering(200, `{"id":900}`)).Once()
+	base.EXPECT().RoundTrip(asking(http.MethodGet, "/repos/acme/shop/pulls/42")).RunAndReturn(answering(200, `{"state":"open","head":{"sha":"9f2c"},"base":{"ref":"main"}}`)).Once()
+	base.EXPECT().RoundTrip(mock.Anything).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/compare/main...9f2c") {
+			return answering(502, `{"message":"Server Error"}`)(r)
+		}
+		return nil, errors.New("connection reset by peer")
+	}).Maybe()
 	var log strings.Builder
 	host, err := github.New(base, &log, github.Options{API: "https://api.github.test", AppID: 42, Key: key})
 	require.NoError(t, err)
-	calling := serving(t, adapter.New(host))
+	calling := serving(t, adapter.New(host, io.Discard))
 	ctx := context.Background()
 
 	var answers []string

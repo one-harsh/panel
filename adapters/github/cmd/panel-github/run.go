@@ -56,7 +56,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		fmt.Fprintln(errOut, "panel-github:", err)
 		return exitMisuse
 	}
-	served := server.Serve(ctx, in, out, adapter.New(host))
+	served := server.Serve(ctx, in, out, adapter.New(host, errOut))
 	revoking, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
 	defer cancel()
 	if err := host.Revoke(revoking); err != nil {

@@ -18,6 +18,7 @@ import (
 const (
 	api   = "https://api.github.test"
 	token = "ghs_installationtokenthatmustneverleak"
+	bot   = int64(900)
 )
 
 var generated = sync.OnceValues(func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, 2048) })
@@ -42,7 +43,8 @@ func newFixture(t *testing.T) fixture {
 	rt := NewMockRoundTripper(t)
 	base, err := url.Parse(api)
 	require.NoError(t, err)
-	auth := &appAuth{next: rt, api: base, appID: 42, key: rsaKey(t)}
+	auth := &appAuth{next: rt, api: base, appID: 42}
+	auth.key.Store(rsaKey(t))
 	return fixture{client: newClient(base, auth, auth), rt: rt}
 }
 
@@ -56,7 +58,7 @@ func holding(t *testing.T, expires time.Time) fixture {
 	f := newFixture(t)
 	f.client.auth.mint = f.client.minting(7, []byte(`{}`))
 	f.client.auth.held = installationToken{value: token, expires: expires}
-	f.client.owner, f.client.name = "acme", "shop"
+	f.client.owner, f.client.name, f.client.bot = "acme", "shop", bot
 	return f
 }
 

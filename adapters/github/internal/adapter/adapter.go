@@ -2,7 +2,9 @@ package adapter
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,14 +15,23 @@ import (
 
 type Host interface {
 	Open(ctx context.Context, owner, name string) (github.Access, error)
+	PullRequest(ctx context.Context, number int) (github.PullRequest, error)
+	MergeBase(ctx context.Context, target string, head surfacev1.Revision) (surfacev1.Revision, error)
+	ClosingIssues(ctx context.Context, number int) ([]surfacev1.Issue, error)
+	Discussion(ctx context.Context, pr github.PullRequest) ([]surfacev1.Comment, error)
+	Checks(ctx context.Context, head surfacev1.Revision) ([]surfacev1.Check, error)
 }
 
 type Adapter struct {
-	host Host
+	host       Host
+	log        io.Writer
+	repository string
+	number     int
+	access     github.Access
 }
 
-func New(host Host) *Adapter {
-	return &Adapter{host: host}
+func New(host Host, log io.Writer) *Adapter {
+	return &Adapter{host: host, log: log}
 }
 
 func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializeParams) (surfacev1.InitializeResult, error) {
@@ -37,26 +48,88 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 		return surfacev1.InitializeResult{}, &surfacev1.NotThisAdapters{
 			Message: fmt.Sprintf("%q is not a pull request on GitHub, which names one by its number", params.Change)}
 	}
-	// TODO: reading a pull request, the change after this scaffold, finds the
-	// pull request here and declares each read the installation allows.
-	if _, err := a.host.Open(ctx, owner, name); err != nil {
+	access, err := a.host.Open(ctx, owner, name)
+	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	// A capability means it takes effect, and nothing beyond the core is
-	// built yet.
-	return surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{}}, nil
+	if _, err := a.host.PullRequest(ctx, number); err != nil {
+		return surfacev1.InitializeResult{}, err
+	}
+	a.repository, a.number, a.access = params.Repository, number, access
+
+	// A capability means it takes effect: each read is declared only where the
+	// installation lets the adapter make it.
+	// TODO: publishing declares threads, and actions from the target's
+	// rulesets.
+	yes := true
+	reads := &surfacev1.CapabilitiesReads{Discussion: &yes}
+	if access.Issues {
+		reads.Issues = &yes
+	} else {
+		fmt.Fprintln(a.log, "panel-github: the App's installation cannot read issues, so the review goes without the issues the pull request closes")
+	}
+	if access.Checks {
+		reads.Checks = &yes
+	} else {
+		fmt.Fprintln(a.log, "panel-github: the App's installation cannot read both checks and commit statuses, so the review goes without the head's checks")
+	}
+	return surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{Reads: reads}}, nil
 }
 
-// TODO: reading a pull request is the change after this scaffold; until
-// then nothing is read, and trying again cannot help.
-func (a *Adapter) ReadChange(context.Context) (surfacev1.ReadChangeResult, error) {
-	return surfacev1.ReadChangeResult{}, &surfacev1.CouldNotRead{Message: "this adapter does not read pull requests from GitHub yet"}
+func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, error) {
+	pr, err := a.host.PullRequest(ctx, a.number)
+	if err != nil {
+		return surfacev1.ReadChangeResult{}, asRead(err)
+	}
+	mergeBase, err := a.host.MergeBase(ctx, pr.Target, pr.Head)
+	if err != nil {
+		return surfacev1.ReadChangeResult{}, asRead(err)
+	}
+	result := surfacev1.ReadChangeResult{
+		Change:      surfacev1.Change{Repository: a.repository, Head: pr.Head, Target: pr.Target, MergeBase: mergeBase},
+		Description: pr.Description,
+	}
+	if result.Discussion, err = a.host.Discussion(ctx, pr); err != nil {
+		return surfacev1.ReadChangeResult{}, asRead(err)
+	}
+	if a.access.Issues {
+		if result.Issues, err = a.host.ClosingIssues(ctx, a.number); err != nil {
+			return surfacev1.ReadChangeResult{}, asRead(err)
+		}
+	}
+	// Checks are the head's as read here, so they never describe other code
+	// than the change returned.
+	if a.access.Checks {
+		if result.Checks, err = a.host.Checks(ctx, pr.Head); err != nil {
+			return surfacev1.ReadChangeResult{}, asRead(err)
+		}
+	}
+	return result, nil
 }
 
-// TODO: reading a pull request is the change after this scaffold; until
-// then whether the change stands cannot be read, so nothing is published.
-func (a *Adapter) StillStands(context.Context, surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error) {
-	return surfacev1.StillStandsResult{}, &surfacev1.CouldNotRead{Message: "this adapter does not read pull requests from GitHub yet"}
+func (a *Adapter) StillStands(ctx context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error) {
+	if params.Change.Repository != a.repository {
+		return surfacev1.StillStandsResult{Stands: false}, nil
+	}
+	pr, err := a.host.PullRequest(ctx, a.number)
+	var gone *surfacev1.NotThisAdapters
+	if errors.As(err, &gone) {
+		return surfacev1.StillStandsResult{Stands: false}, nil
+	}
+	if err != nil {
+		return surfacev1.StillStandsResult{}, err
+	}
+	// GitHub closes a pull request whose branch is deleted, so a closed one
+	// covers both ways a change stops being held.
+	if !pr.Open {
+		return surfacev1.StillStandsResult{Stands: false}, nil
+	}
+	mergeBase, err := a.host.MergeBase(ctx, pr.Target, pr.Head)
+	if err != nil {
+		return surfacev1.StillStandsResult{}, asRead(err)
+	}
+	now := surfacev1.Change{Repository: a.repository, Head: pr.Head, Target: pr.Target, MergeBase: mergeBase}
+	return surfacev1.StillStandsResult{Stands: now == params.Change, Now: &now}, nil
 }
 
 // TODO: publishing to GitHub (the pending review, its threads, the check
@@ -64,4 +137,14 @@ func (a *Adapter) StillStands(context.Context, surfacev1.StillStandsParams) (sur
 // visible, and trying again cannot help.
 func (a *Adapter) Publish(context.Context, surfacev1.PublishParams) (surfacev1.PublishResult, error) {
 	return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: "this adapter does not publish to GitHub yet"}
+}
+
+// A pull request found at initialize that a later read cannot find is a read
+// that failed, never a change that is not this adapter's.
+func asRead(err error) error {
+	var unknown *surfacev1.NotThisAdapters
+	if errors.As(err, &unknown) {
+		return &surfacev1.CouldNotRead{Message: unknown.Message}
+	}
+	return err
 }
