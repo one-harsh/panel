@@ -12,6 +12,7 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules"
 	"github.com/one-harsh/panel/internal/tools"
+	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
 func specialist(t *testing.T, lens review.Lens) Specialist {
@@ -66,7 +67,7 @@ func TestSpecialist_WhatItWasGivenCountsAsReadAndFinishingEndsIt(t *testing.T) {
 func TestScout_ReadsWithTheLensesToolsAndDeclaresOnlyAPlan(t *testing.T) {
 	scout := NewScout(repository.NewMockReader(t), tools.Trees{Standing: review.Standing{Head: "head", MergeBase: "base"}, Base: "tip"},
 		map[string][]review.Hunk{"h1": {{Path: "a.py", NewStart: 1, NewLines: 1}}}, nil, nil,
-		rules.Rules{Lenses: []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}}, logging.Nop())
+		rules.Rules{Lenses: []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}}, declare.Scoping{}, logging.Nop())
 
 	var kinds []string
 	for _, definition := range scout.Box.Definitions() {

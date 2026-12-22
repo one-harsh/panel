@@ -15,6 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules/exclusion"
 )
 
 const earlierHead review.Revision = "0a1b2c3d4e5f"
@@ -33,11 +34,14 @@ var (
 	}
 )
 
+// A complete earlier review, which examined every file of the change.
 func previousOf(standing review.Standing, findings ...review.Finding) *review.Artifact {
 	return &review.Artifact{
 		Version:  review.ArtifactVersion,
 		Change:   review.Change{Repository: change.Repository, Standing: standing},
+		Plan:     review.Plan{Scope: review.ScopeWhole, Partitions: []review.Partition{{ID: "p1", Hunks: []review.Hunk{editOrders, addY, newClient, newTest}}}},
 		Findings: findings,
+		Verdict:  review.Verdict{Outcome: review.OutcomeApprovableWithAdvisories, Holds: []review.Outcome{}},
 	}
 }
 
@@ -108,25 +112,47 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 	}
 }
 
-// Every case carries the findings, since the whole change is examined anyway;
-// which case held is logged.
-func TestCarry_SaysHowThePreviousReviewRelatesToThisOne(t *testing.T) {
+// Every case carries the findings; the plan's scope is the change since the
+// earlier head only when that review was complete and the change moved on
+// from it, and which case held is logged.
+func TestCarry_DecidesThePlansScope(t *testing.T) {
+	unfinished := func(change func(*review.Artifact)) *review.Artifact {
+		previous := previousOf(movedOn(), earlierOpen, earlierFixed)
+		change(previous)
+		return previous
+	}
 	for name, tc := range map[string]struct {
-		earlier  review.Standing
+		previous *review.Artifact
 		inRepo   bool
 		ancestor bool
+		since    review.Revision
 		reason   string
 	}{
-		"the change has not moved":     {earlier: standing, reason: "the change has not moved since"},
-		"another target":               {earlier: review.Standing{Head: earlierHead, MergeBase: base, Target: "release"}, reason: "it was of another target"},
-		"a moved merge base":           {earlier: review.Standing{Head: earlierHead, MergeBase: "older", Target: "main"}, reason: "the merge base moved"},
-		"a head this checkout lacks":   {earlier: movedOn(), reason: "its head is not in this checkout"},
-		"a head not in the history":    {earlier: movedOn(), inRepo: true, reason: "the change's history was rewritten"},
-		"a head the change moved from": {earlier: movedOn(), inRepo: true, ancestor: true, reason: "the change moved on from its head"},
+		"an incomplete earlier review": {previous: unfinished(func(a *review.Artifact) {
+			a.Verdict = review.Verdict{Outcome: review.OutcomeIncomplete, Holds: []review.Outcome{review.OutcomeIncomplete}}
+		}), reason: "the earlier review was not complete"},
+		"an earlier review short of coverage behind a blocker": {previous: unfinished(func(a *review.Artifact) {
+			a.Verdict = review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked, review.OutcomeIncomplete}}
+		}), reason: "the earlier review was not complete"},
+		"an earlier review with a shortfall": {previous: unfinished(func(a *review.Artifact) {
+			a.Coverage.Shortfalls = []review.Shortfall{{Partition: "p1", Reason: "its budget ran out"}}
+		}), reason: "the earlier review was not complete"},
+		"an earlier review with no verdict": {previous: unfinished(func(a *review.Artifact) { a.Verdict = review.Verdict{} }),
+			reason: "the earlier review was not complete"},
+		"the change has not moved": {previous: previousOf(standing, earlierOpen, earlierFixed), reason: "the change has not moved since the earlier review"},
+		"another target": {previous: previousOf(review.Standing{Head: earlierHead, MergeBase: base, Target: "release"}, earlierOpen, earlierFixed),
+			reason: "the earlier review was of another target"},
+		"a moved merge base": {previous: previousOf(review.Standing{Head: earlierHead, MergeBase: "older", Target: "main"}, earlierOpen, earlierFixed),
+			reason: "the merge base moved since the earlier review"},
+		"a head this checkout lacks": {previous: previousOf(movedOn(), earlierOpen, earlierFixed), reason: "the earlier review's head is not in this checkout"},
+		"a head not in the history": {previous: previousOf(movedOn(), earlierOpen, earlierFixed), inRepo: true,
+			reason: "the change's history was rewritten since the earlier review"},
+		"a head the change moved on from": {previous: previousOf(movedOn(), earlierOpen, earlierFixed), inRepo: true, ancestor: true,
+			since: earlierHead, reason: "the last complete review, at 0a1b2c3d4e5f, examined what is unchanged since"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			reader := repository.NewMockReader(t)
-			if tc.earlier == movedOn() {
+			if complete(*tc.previous) && tc.previous.Change.Standing == movedOn() {
 				if tc.inRepo {
 					reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return(earlierHead, nil).Once()
 					reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(tc.ancestor, nil).Once()
@@ -136,27 +162,45 @@ func TestCarry_SaysHowThePreviousReviewRelatesToThisOne(t *testing.T) {
 			}
 			c, out := loggedConvener(t, reader)
 
-			carried, err := c.carry(t.Context(), Request{Change: change, Previous: previousOf(tc.earlier, earlierOpen, earlierFixed)})
+			carried, scoped, err := c.carry(t.Context(), Request{Change: change, Previous: tc.previous})
 
 			require.NoError(t, err)
 			assert.Equal(t, []review.Finding{earlierOpen, earlierFixed}, carried, "every earlier finding, each closure intact")
-			var entry map[string]any
-			require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
+			assert.Equal(t, tc.since, scoped.since)
+			assert.Equal(t, tc.reason, scoped.reason)
+			entry := logged(t, out)
 			assert.Equal(t, "previous review carried", entry["msg"])
 			assert.Equal(t, tc.reason, entry[logging.KeyReason])
-			assert.Equal(t, string(tc.earlier.Head), entry[logging.KeyPreviousHead])
+			wantScope := review.ScopeWhole
+			if tc.since != "" {
+				wantScope = review.ScopeDelta
+			}
+			assert.Equal(t, string(wantScope), entry[logging.KeyScope])
+			assert.Equal(t, string(tc.previous.Change.Standing.Head), entry[logging.KeyPreviousHead])
 			assert.EqualValues(t, 2, entry[logging.KeyCarried])
 		})
 	}
 }
 
-func TestCarry_NoPreviousReviewCarriesNothing(t *testing.T) {
-	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
+func logged(t *testing.T, out *bytes.Buffer) map[string]any {
+	t.Helper()
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
+	return entry
+}
 
-	carried, err := c.carry(t.Context(), Request{Change: change})
+func TestCarry_NoPreviousReviewCarriesNothingAndExaminesTheWholeChange(t *testing.T) {
+	c, out := loggedConvener(t, repository.NewMockReader(t))
+
+	carried, scoped, err := c.carry(t.Context(), Request{Change: change})
 
 	require.NoError(t, err)
 	assert.Nil(t, carried)
+	assert.Equal(t, scoping{}, scoped)
+	entry := logged(t, out)
+	assert.Equal(t, "the whole change is examined", entry["msg"])
+	assert.Equal(t, "there is no earlier review", entry[logging.KeyReason])
+	assert.Equal(t, string(review.ScopeWhole), entry[logging.KeyScope])
 }
 
 // What Panel cannot read is never taken as absent: a history git cannot read
@@ -177,7 +221,7 @@ func TestCarry_AHistoryThatCannotBeReadReviewsNothing(t *testing.T) {
 			expect(reader)
 			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
 
-			_, err := c.carry(t.Context(), Request{Change: change, Previous: previousOf(movedOn(), earlierOpen)})
+			_, _, err := c.carry(t.Context(), Request{Change: change, Previous: previousOf(movedOn(), earlierOpen)})
 
 			assert.ErrorIs(t, err, gone)
 			assert.NotErrorIs(t, err, ErrPrevious)
@@ -349,4 +393,182 @@ func TestIntact_RefusesAnEarlierFindingLostOrOutranked(t *testing.T) {
 			assert.ErrorContains(t, intact(tc.earlier, []review.Finding{blocking}, tc.reviewed), tc.want)
 		})
 	}
+}
+
+func narrowing(hunks []review.Hunk, excluded []review.Exclusion, earlier review.Plan) *reviewing {
+	return &reviewing{
+		request: Request{Change: change},
+		hunks:   hunks,
+		found:   exclusion.Found{Excluded: excluded},
+		scoping: scoping{since: earlierHead, reason: "the last complete review, at 0a1b2c3d4e5f, examined what is unchanged since", earlier: earlier},
+	}
+}
+
+// Nothing is silently lost: a hunk is left out of the plan's scope only when
+// nothing since the earlier head reaches its lines and the earlier review
+// examined its file; any doubt leaves it in.
+func TestNarrow_LeavesOutOnlyHunksUnchangedInFilesTheEarlierReviewExamined(t *testing.T) {
+	logo := review.Hunk{Path: "img/logo.png"}
+	cut := review.Hunk{Path: "app/util.py", OldStart: 5, OldLines: 2, NewStart: 4}
+	vendored := review.Hunk{Path: "vendor/lib.py", NewStart: 1, NewLines: 3}
+	hunks := []review.Hunk{editOrders, addY, newClient, newTest, logo, cut, vendored}
+	earlier := review.Plan{
+		Partitions: []review.Partition{{ID: "p1", Hunks: []review.Hunk{editOrders, addY, logo}}},
+		// Examined there or at a review before it, as this one records it.
+		ExaminedEarlier: []review.Hunk{newTest, cut},
+		Excluded:        []review.Exclusion{{Hunk: newClient, Reason: "generated"}},
+	}
+	moved := []review.Hunk{
+		{Path: "app/orders.py", OldStart: 3, OldLines: 1, NewStart: 3, NewLines: 1},
+		{Path: "proto/x.proto", OldStart: 8, OldLines: 1, NewStart: 9, NewLines: 2},
+		{Path: "img/logo.png"},
+		{Path: "app/util.py", OldStart: 5, OldLines: 1, NewStart: 4},
+	}
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return(moved, nil).Once()
+	c, out := loggedConvener(t, reader)
+	r := narrowing(hunks, []review.Exclusion{{Hunk: vendored, Reason: "vendored"}}, earlier)
+
+	require.NoError(t, c.narrow(t.Context(), r))
+
+	assert.Equal(t, []review.Hunk{addY, newTest}, r.unchanged,
+		"its lines touched, its file excluded earlier, a file changed with no line, or lines cut beside it: each is examined anew")
+	assert.Equal(t, earlierHead, r.scoping.since)
+	entry := logged(t, out)
+	assert.Equal(t, "plan narrowed to what changed since the earlier review", entry["msg"])
+	assert.Equal(t, string(review.ScopeDelta), entry[logging.KeyScope])
+	assert.Equal(t, string(earlierHead), entry[logging.KeyPreviousHead])
+	assert.EqualValues(t, 2, entry[logging.KeyUnchanged])
+}
+
+func TestNarrow_NothingLeftToExamineAnewExaminesTheWholeChange(t *testing.T) {
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return([]review.Hunk{{Path: "vendor/lib.py", NewStart: 1, NewLines: 1}}, nil).Once()
+	c, out := loggedConvener(t, reader)
+	vendored := review.Hunk{Path: "vendor/lib.py", NewStart: 1, NewLines: 3}
+	r := narrowing([]review.Hunk{editOrders, vendored}, []review.Exclusion{{Hunk: vendored, Reason: "vendored"}},
+		review.Plan{Partitions: []review.Partition{{ID: "p1", Hunks: []review.Hunk{editOrders}}}})
+
+	require.NoError(t, c.narrow(t.Context(), r))
+
+	assert.Empty(t, r.unchanged)
+	assert.Equal(t, scoping{reason: "nothing changed since the earlier review is left to examine"}, r.scoping)
+	entry := logged(t, out)
+	assert.Equal(t, "the whole change is examined", entry["msg"])
+	assert.Equal(t, string(review.ScopeWhole), entry[logging.KeyScope])
+}
+
+// What Panel cannot read is never taken as absent: what changed since the
+// earlier head, unread, fails the review rather than narrowing it.
+func TestNarrow_WhatChangedSinceThatCannotBeReadFailsTheReview(t *testing.T) {
+	gone := errors.New("git is gone")
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return(nil, gone).Once()
+	c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
+
+	err := c.narrow(t.Context(), narrowing([]review.Hunk{editOrders}, nil, review.Plan{}))
+
+	assert.ErrorIs(t, err, gone)
+}
+
+// A re-review examines anew only what changed since the last complete review,
+// and records every other hunk as examined there; the Scout may widen it to
+// the whole change, saying why.
+func TestReview_ANarrowedReviewRecordsTheHunksOutsideItsScopeAsExaminedEarlier(t *testing.T) {
+	const narrowed = `{"intent":"Name the amount.","partitions":[{"hunks":["h1"],"questions":["Does total still return the product?"],` +
+		`"lenses":["correctness","security","intent_and_scope","tests"]}]}`
+	const widened = `{"intent":"Name the amount.","widen":"The new commit makes the amount the schema's own.","partitions":[` +
+		`{"hunks":["h1","h2","h3","h4"],"questions":["Does total still return the product?"],"lenses":["correctness","security","intent_and_scope","tests"]}],` +
+		`"generated":[{"path":"gen/x_pb2.py","decision":"review"}]}`
+	for name, tc := range map[string]struct {
+		plan       string
+		scope      review.Scope
+		since      review.Revision
+		reason     string
+		partition  []review.Hunk
+		examinedAt []review.Hunk
+	}{
+		"narrowed": {plan: narrowed, scope: review.ScopeDelta, since: earlierHead,
+			reason:    "the last complete review, at 0a1b2c3d4e5f, examined what is unchanged since",
+			partition: []review.Hunk{editOrders}, examinedAt: []review.Hunk{addY, newClient, newTest}},
+		"widened by the Scout": {plan: widened, scope: review.ScopeWhole, reason: "The new commit makes the amount the schema's own.",
+			partition: []review.Hunk{editOrders, addY, newClient, newTest}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := newReader(t, files(), changePatch())
+			reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return(earlierHead, nil).Once()
+			reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(true, nil).Once()
+			reader.EXPECT().Hunks(mock.Anything, earlierHead, head).
+				Return([]review.Hunk{{Path: "app/orders.py", OldStart: 3, OldLines: 1, NewStart: 3, NewLines: 1}}, nil).Once()
+			var scoutTask string
+			runner := NewMockRunner(t)
+			runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+				func(ctx context.Context, a persona.Assignment, box persona.Toolbox) (persona.Result, error) {
+					switch a.Persona {
+					case "scout":
+						scoutTask = a.Task
+						_, err := box.Run(ctx, "submit_plan", []byte(tc.plan))
+						return persona.Result{Finished: true}, err
+					case "synthesizer":
+						return persona.Result{Shortfall: "its model refused to continue"}, nil
+					}
+					_, err := box.Run(ctx, "finish", []byte(`{}`))
+					return persona.Result{Finished: true}, err
+				})
+			c := newConvener(t, runner, reader, 1_000_000)
+			c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{Outcome: review.OutcomeApprovableWithAdvisories}).Once()
+
+			artifact, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base, Previous: previousOf(movedOn(), earlierOpen, earlierFixed)})
+
+			require.NoError(t, err)
+			assert.Equal(t, `<assignment role="scout">
+Unchanged since the last complete review, which examined them: h2, h3, h4.
+Leave these out of the partitions and plan the rest, but work out risks over the whole change. `+
+				`Only if the rest changes what the change sets out to do, or how its parts connect, give widen and place every block.
+</assignment>`, scoutTask)
+			plan := artifact.Plan
+			assert.Equal(t, tc.scope, plan.Scope)
+			assert.Equal(t, tc.since, plan.Since)
+			assert.Equal(t, tc.reason, plan.ScopeReason)
+			require.Len(t, plan.Partitions, 1)
+			assert.Equal(t, tc.partition, plan.Partitions[0].Hunks)
+			assert.Equal(t, tc.examinedAt, plan.ExaminedEarlier)
+			assert.Empty(t, plan.Excluded)
+			assert.Equal(t, []review.Finding{earlierOpen, earlierFixed}, artifact.Findings)
+		})
+	}
+}
+
+// Nothing is silently lost: a narrowed review the Scout never planned records
+// the whole change, and says why, rather than a scope with no reason.
+func TestReview_ANarrowedReviewTheScoutDidNotPlanSaysWhyItsScopeIsWhole(t *testing.T) {
+	reader := newReader(t, files(), changePatch())
+	reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return(earlierHead, nil).Once()
+	reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(true, nil).Once()
+	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).
+		Return([]review.Hunk{{Path: "app/orders.py", OldStart: 3, OldLines: 1, NewStart: 3, NewLines: 1}}, nil).Once()
+	runner := NewMockRunner(t)
+	runner.EXPECT().Run(mock.Anything, mock.MatchedBy(func(a persona.Assignment) bool { return a.Persona == "scout" }), mock.Anything).
+		Return(persona.Result{Shortfall: "its budget ran out before it finished", RanOut: true}, nil).Once()
+	runner.EXPECT().Run(mock.Anything, mock.MatchedBy(func(a persona.Assignment) bool { return a.Persona == "synthesizer" }), mock.Anything).
+		Return(persona.Result{Shortfall: "its model refused to continue"}, nil).Once()
+	c := newConvener(t, runner, reader, 1_000_000)
+	c.gate.(*MockGate).EXPECT().Decide(mock.Anything, mock.Anything, mock.Anything).Return(review.Verdict{Outcome: review.OutcomeIncomplete}).Once()
+
+	artifact, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base, Previous: previousOf(movedOn(), earlierOpen, earlierFixed)})
+
+	require.NoError(t, err)
+	assert.Equal(t, review.ScopeWhole, artifact.Plan.Scope)
+	assert.Empty(t, artifact.Plan.Since)
+	assert.Equal(t, "the Scout did not plan the narrowed review, so every changed hunk is listed as not examined", artifact.Plan.ScopeReason)
+	require.NotEmpty(t, artifact.Coverage.Shortfalls)
+	assert.Equal(t, []review.Hunk{editOrders, addY, newClient, newTest}, artifact.Coverage.Shortfalls[0].Hunks)
+}
+
+// Intact holds every carried open finding to be in what the Synthesizer
+// composed; one missing all the same stands as it was carried, never as an
+// empty finding.
+func TestInOrder_KeepsACarriedOpenFindingTheComposedListLacks(t *testing.T) {
+	assert.Equal(t, []review.Finding{earlierOpen, earlierFixed, blocking},
+		inOrder([]review.Finding{earlierOpen, earlierFixed}, []review.Finding{blocking}))
 }
