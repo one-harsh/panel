@@ -16,7 +16,10 @@ func Markdown(publication surfacev1.Publication, profile Profile, collapsed bool
 func document(report composed, trailer string, collapsed bool, profile Profile) string {
 	var b strings.Builder
 	b.WriteString(report.summary)
-	if details := report.details; details.body != "" {
+	for _, details := range []section{report.closed, report.details} {
+		if details.body == "" {
+			continue
+		}
 		if collapsed {
 			fmt.Fprintf(&b, "\n\n<details>\n<summary>%s</summary>\n\n%s\n\n</details>", profile.inline(details.title), details.body)
 		} else {

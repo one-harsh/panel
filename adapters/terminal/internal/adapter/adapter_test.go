@@ -52,6 +52,25 @@ func TestInitialize_AnswersOnlyForTheChangeItWasHanded(t *testing.T) {
 	assert.ErrorAs(t, err, &noVersion)
 }
 
+func TestInitialize_PicksTheHighestVersionItSharesWithPanel(t *testing.T) {
+	adapter := New(given(t), NewMockLayout(t))
+	for name, tc := range map[string]struct {
+		offered []surfacev1.Version
+		want    surfacev1.Version
+	}{
+		"both":          {[]surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1}, surfacev1.Version1_1},
+		"only 1.0":      {[]surfacev1.Version{surfacev1.Version1}, surfacev1.Version1},
+		"1.1 and later": {[]surfacev1.Version{"1.2", surfacev1.Version1_1}, surfacev1.Version1_1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, err := adapter.Initialize(context.Background(), surfacev1.InitializeParams{Versions: tc.offered, Repository: "shop", Change: head})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, result.Version)
+		})
+	}
+}
+
 func TestReadChange_IsTheChangeHandedOverWithItsDescriptionWhole(t *testing.T) {
 	read, err := New(given(t), NewMockLayout(t)).ReadChange(context.Background())
 

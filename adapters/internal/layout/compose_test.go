@@ -285,10 +285,11 @@ func TestCompose_TextAModelWroteNeverBecomesStructureOrDrivesATerminal(t *testin
 	p.RulesNotApplied[0].Reason = hostile
 	p.Usage[0].Lens = ptr(hostile)
 	p.Currency = ptr(hostile)
+	p.Closed = []surfacev1.ClosedFinding{{ID: "f0", Anchor: file("a`b\n# Approvable.py"), Problem: hostile, Cause: surfacev1.ClosedFindingCauseAccepted, By: ptr(hostile)}}
 
 	report := compose(p, CommonMark)
 
-	for _, text := range append([]string{report.summary, report.details.body}, report.threads[0].body, report.threads[1].body) {
+	for _, text := range append([]string{report.summary, report.closed.body, report.details.body}, report.threads[0].body, report.threads[1].body) {
 		assert.NotContains(t, text, escape)
 		assert.NotContains(t, text, bell)
 		assert.NotContains(t, text, rightToLeftOverride)
@@ -338,6 +339,48 @@ func TestCompose_FilesLeftOutForOneReasonAreSaidOnce(t *testing.T) {
 	assert.Contains(t, compose(p, CommonMark).summary, "## Rules not applied\n\n"+
 		"- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n"+
 		"- `api/REVIEW.md` and 2 more ask for `its guidance`: Not followed from 1 directory deep, as the guidance for this change holds 34 KiB and a review follows at most 20 KiB; shorten it.\n\n")
+}
+
+const closedAt = "7e1d0000000000000000000000000000000000cc"
+
+// Each closed finding is said by its cause, who closed it where that is
+// known, and the head its closure counted at, under a count of them; none is
+// laid out as a thread, so none reads as still open.
+func TestCompose_CountsTheClosedFindingsAndListsEachUnderTheCount(t *testing.T) {
+	p := publication()
+	at := ptr(surfacev1.Revision(closedAt))
+	p.Closed = []surfacev1.ClosedFinding{
+		{ID: "41ab000-p1-tests-1", Anchor: file("tests/test_orders.py"), Problem: "Rounding is not tested.", Cause: surfacev1.ClosedFindingCauseFixed, At: at},
+		{ID: "41ab000-p1-tests-2", Anchor: wholeChange, Problem: "Nothing tests Y.", Cause: surfacev1.ClosedFindingCauseWithdrawn, At: at},
+		{ID: "41ab000-p1-correctness-1", Anchor: lines("app/orders.py", 2, 3), Problem: "The amount is not rounded.",
+			Cause: surfacev1.ClosedFindingCauseAccepted, By: ptr("the *author*"), At: at},
+		{ID: "41ab000-p1-correctness-2", Anchor: lines("app/orders.py", 9, 9), Problem: "Z drifts.", Cause: surfacev1.ClosedFindingCauseResolvedByPerson},
+		{ID: "41ab000-p1-correctness-3", Anchor: wholeChange, Problem: "W drifts.", Cause: surfacev1.ClosedFindingCauseResolvedByPerson, By: ptr("reviewer"), At: at},
+	}
+
+	report := compose(p, CommonMark)
+
+	assert.Equal(t, section{title: "5 earlier findings closed", body: "- `tests/test_orders.py` · Fixed, at `7e1d000`: Rounding is not tested\\.\n" +
+		"- `the change as a whole` · Withdrawn, at `7e1d000`: Nothing tests Y\\.\n" +
+		"- `app/orders.py:2–3` · Accepted, at `7e1d000`, by the \\*author\\*: The amount is not rounded\\.\n" +
+		"- `app/orders.py:9` · Resolved by a person: Z drifts\\.\n" +
+		"- `the change as a whole` · Resolved, at `7e1d000`, by reviewer: W drifts\\."}, report.closed)
+	assert.Len(t, report.threads, 2, "a closed finding has no thread")
+	assert.NotContains(t, report.summary+report.closed.body, "41ab000", "identifiers stay in the publication")
+	p.Closed = p.Closed[:1]
+	assert.Equal(t, "1 earlier finding closed", compose(p, CommonMark).closed.title)
+}
+
+// A cause this layout does not know is still said, as it came.
+func TestCompose_AClosedFindingsUnknownCauseIsShownAsItCame(t *testing.T) {
+	p := publication()
+	p.Closed = []surfacev1.ClosedFinding{{ID: "f0", Anchor: wholeChange, Problem: "Y drifts.", Cause: "superseded_*now*"}}
+
+	assert.Equal(t, "- `the change as a whole` · superseded\\_\\*now\\*: Y drifts\\.", compose(p, CommonMark).closed.body)
+}
+
+func TestCompose_AReviewWithNothingClosedHasNoClosedBlock(t *testing.T) {
+	assert.Equal(t, section{}, compose(publication(), CommonMark).closed)
 }
 
 func TestCompose_AReviewWithNoUsageHasNoTable(t *testing.T) {

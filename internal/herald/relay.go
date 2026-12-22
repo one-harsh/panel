@@ -35,14 +35,15 @@ var ErrOutdated = errors.New("herald: the change has moved since it was reviewed
 
 type Relay struct {
 	adapter Adapter
+	version surfacev1.Version
 	trailer string
 	actions OperatorActions
 	retries Retry
 	logger  *logging.Logger
 }
 
-func NewRelay(adapter Adapter, trailer string, actions OperatorActions, retry Retry, logger *logging.Logger) *Relay {
-	return &Relay{adapter: adapter, trailer: trailer, actions: actions, retries: retry, logger: logger}
+func NewRelay(adapter Adapter, version surfacev1.Version, trailer string, actions OperatorActions, retry Retry, logger *logging.Logger) *Relay {
+	return &Relay{adapter: adapter, version: version, trailer: trailer, actions: actions, retries: retry, logger: logger}
 }
 
 // A review publishes once, and only while its change still stands as
@@ -55,8 +56,12 @@ func (r *Relay) Publish(ctx context.Context, artifact review.Artifact) error {
 	params := surfacev1.PublishParams{
 		Key:     keyOf(artifact),
 		Change:  change,
-		Review:  publicationOf(artifact, r.trailer),
+		Review:  publicationOf(artifact, r.trailer, r.version),
 		Actions: actionsFor(artifact.Verdict.Outcome, r.actions),
+	}
+	if closed := closedIn(artifact); closed > 0 && len(params.Review.Closed) == 0 {
+		log.Info("closed findings are left to the artifact, as the surface's version has no place for them",
+			logging.Closed(closed), logging.ProtocolVersion(string(r.version)))
 	}
 	err := r.retry(ctx, log, func(attempt int) error {
 		if err := r.stands(ctx, log, change); err != nil {

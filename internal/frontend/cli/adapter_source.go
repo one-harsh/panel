@@ -30,7 +30,9 @@ type adapterSource struct {
 // reviewed: the head and merge base it names, and its target, where the
 // repository's rules are read.
 func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, error) {
-	_, err := s.client.Initialize(ctx, surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: s.repository, Change: s.change})
+	initialized, err := s.client.Initialize(ctx, surfacev1.InitializeParams{
+		Versions: []surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1}, Repository: s.repository, Change: s.change,
+	})
 	if err != nil {
 		return convener.Request{}, nil, err
 	}
@@ -70,7 +72,7 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	// TODO: acting on the verdict is enabled per repository in the operator's
 	// settings, which do not yet say how; until they do, every repository is
 	// a guest, where the verdict is stated and not acted on.
-	relay := herald.NewRelay(s.client, s.trailer, herald.OperatorActions{}, publishRetry, s.logger)
+	relay := herald.NewRelay(s.client, initialized.Version, s.trailer, herald.OperatorActions{}, publishRetry, s.logger)
 	return convener.Request{
 		Change: review.Change{
 			Repository:  read.Change.Repository,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
@@ -34,9 +35,13 @@ func New(given Given, layout Layout) *Adapter {
 	return &Adapter{given: given, layout: layout}
 }
 
+// Highest first: the adapter picks the highest version it shares with Panel.
+var speaks = []surfacev1.Version{surfacev1.Version1_1, surfacev1.Version1}
+
 func (a *Adapter) Initialize(_ context.Context, params surfacev1.InitializeParams) (surfacev1.InitializeResult, error) {
-	if !offered(params.Versions, surfacev1.Version1) {
-		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks version 1.0"}
+	shared := slices.IndexFunc(speaks, func(version surfacev1.Version) bool { return slices.Contains(params.Versions, version) })
+	if shared < 0 {
+		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks versions 1.1 and 1.0"}
 	}
 	// A session started for another change than the one handed over would
 	// publish a review where nobody asked for it.
@@ -45,7 +50,7 @@ func (a *Adapter) Initialize(_ context.Context, params surfacev1.InitializeParam
 			Message: fmt.Sprintf("this adapter was handed %s at %s", a.given.Change.Repository, a.given.Change.Head),
 		}
 	}
-	return surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{}}, nil
+	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: surfacev1.Capabilities{}}, nil
 }
 
 func (a *Adapter) ReadChange(context.Context) (surfacev1.ReadChangeResult, error) {
@@ -93,13 +98,4 @@ func (a *Adapter) Publish(_ context.Context, params surfacev1.PublishParams) (su
 		return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: fmt.Sprintf("the report: %v", err)}
 	}
 	return surfacev1.PublishResult{Threads: []surfacev1.Placement{}}, nil
-}
-
-func offered(versions []surfacev1.Version, wanted surfacev1.Version) bool {
-	for _, version := range versions {
-		if version == wanted {
-			return true
-		}
-	}
-	return false
 }

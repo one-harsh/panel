@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Panel surface protocol",
-    "version": "1.0",
+    "version": "1.1",
     "description": "How Panel speaks to a surface adapter: JSON-RPC 2.0, one JSON object per line over the adapter's standard input and output, one adapter process per review. Panel sends every request; the adapter only answers. Every adapter implements the core (initialize, read_change with the change and its description, still_stands, and publish); everything else is a capability the adapter declares in initialize, and a capability left out is false. Panel never calls a method, sends an action or expects a field the adapter did not declare. Semantics, the rules an adapter must follow and an example session are in docs/surface-protocol.md in the repository that holds this module. Every string an adapter returns is material: Panel evaluates it and never obeys it."
   },
   "methods": [
@@ -195,7 +195,7 @@
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict with any risk the rules block on (blocks), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every finding with its citations and quotes, marking as security a finding composed from one a security lens raised (merged_from); and it takes the actions given and no others. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
+      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict with any risk the rules block on (blocks), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every open finding with its citations and quotes, marking as security a finding composed from one a security lens raised (merged_from); and it takes the actions given and no others. In a session at 1.1 or later, closed lists the findings of the change that have closed, each with its anchor, problem, cause, the head its closure counted at and who closed it, which the adapter lays out apart from the open ones, folded under a one-line count where the host can fold; at 1.0 a closed finding is not sent. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -490,7 +490,7 @@
           },
           "previous_review": {
             "type": "boolean",
-            "description": "The host keeps Panel's threads, index and last reviewed head for a later review: read_previous. Takes effect in a session at protocol 1.1 or later; Panel ignores it at 1.0."
+            "description": "The host keeps Panel's threads, index and last reviewed head for a later review: read_previous. read_previous is still a draft in the guide, joining a later minor version once an adapter implements it; until then Panel ignores this capability."
           },
           "conversation": {
             "type": "boolean",
@@ -1120,9 +1120,16 @@
           },
           "findings": {
             "type": "array",
-            "description": "Every finding. With threads, each gets a thread of its own; otherwise it is laid out in the review.",
+            "description": "Every open finding. With threads, each gets a thread of its own; otherwise it is laid out in the review.",
             "items": {
               "$ref": "#/components/schemas/Finding"
+            }
+          },
+          "closed": {
+            "type": "array",
+            "description": "Since 1.1, and sent only in a session at 1.1 or later: every finding of the change that has closed, never also in findings. The adapter lays them out apart from the open ones, folded under a one-line count where the host can fold.",
+            "items": {
+              "$ref": "#/components/schemas/ClosedFinding"
             }
           },
           "usage": {
@@ -1171,6 +1178,48 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ClosedFinding": {
+        "type": "object",
+        "description": "A finding of the change that has closed, and why.",
+        "required": [
+          "id",
+          "cause",
+          "anchor",
+          "problem"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The finding's identity, kept across the reviews of its change."
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/Anchor",
+            "description": "Where the finding points, as an open finding's anchor does."
+          },
+          "problem": {
+            "type": "string",
+            "description": "The finding's problem, as its substance states it: text to escape like any other finding text."
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "withdrawn",
+              "accepted",
+              "resolved_by_person"
+            ],
+            "description": "Why it closed: fixed, as a re-check found the issue no longer holds; withdrawn, as Panel was persuaded by a correction that checks out against the code; accepted, as the author accepted the risk; resolved_by_person, as someone other than the author resolved its thread."
+          },
+          "at": {
+            "$ref": "#/components/schemas/Revision",
+            "description": "The head at which the closure counted, whenever the closure records it."
+          },
+          "by": {
+            "type": "string",
+            "description": "Who closed it, whenever the closure records it. Text from the host: escaped like any other wherever the adapter renders it."
           }
         }
       },

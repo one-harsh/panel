@@ -14,7 +14,8 @@ import (
 
 type composed struct {
 	summary string
-	// For a reader who wants it, so a layout may tuck it away.
+	// For a reader who wants them, so a layout may tuck them away.
+	closed  section
 	details section
 	threads []thread
 }
@@ -62,7 +63,8 @@ func compose(publication surfacev1.Publication, profile Profile) composed {
 	listNotApplied(&b, publication.RulesNotApplied, profile)
 	listUsage(&b, publication, profile)
 
-	report := composed{summary: strings.TrimSpace(b.String()), details: usagePerPersona(publication.Usage, valueOf(publication.Currency), profile)}
+	report := composed{summary: strings.TrimSpace(b.String()), closed: closedFindings(publication.Closed, profile),
+		details: usagePerPersona(publication.Usage, valueOf(publication.Currency), profile)}
 	for _, finding := range findings {
 		report.threads = append(report.threads, thread{severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile)})
 	}
@@ -351,6 +353,46 @@ func listUsage(b *strings.Builder, publication surfacev1.Publication, profile Pr
 	} else {
 		b.WriteString(", at a cost not known.\n")
 	}
+}
+
+var closedAs = map[surfacev1.ClosedFindingCause]string{
+	surfacev1.ClosedFindingCauseFixed:            "Fixed",
+	surfacev1.ClosedFindingCauseWithdrawn:        "Withdrawn",
+	surfacev1.ClosedFindingCauseAccepted:         "Accepted",
+	surfacev1.ClosedFindingCauseResolvedByPerson: "Resolved by a person",
+}
+
+// Settled findings are counted and listed apart from the open ones, so none
+// reads as still open, each said where it points as an open one is. Who
+// closed one is text from the host, and its problem a model's, both shown as
+// text.
+func closedFindings(closed []surfacev1.ClosedFinding, profile Profile) section {
+	if len(closed) == 0 {
+		return section{}
+	}
+	title := "1 earlier finding closed"
+	if len(closed) > 1 {
+		title = fmt.Sprintf("%d earlier findings closed", len(closed))
+	}
+	var b strings.Builder
+	for _, finding := range closed {
+		said, known := closedAs[finding.Cause]
+		if !known {
+			said = profile.inline(string(finding.Cause))
+		}
+		by := profile.inline(valueOf(finding.By))
+		if by != "" && finding.Cause == surfacev1.ClosedFindingCauseResolvedByPerson {
+			said = "Resolved"
+		}
+		if at := string(valueOf(finding.At)); at != "" {
+			said += ", at " + code(at[:min(len(at), 7)])
+		}
+		if by != "" {
+			said += ", by " + by
+		}
+		fmt.Fprintf(&b, "- %s · %s: %s\n", code(place(finding.Anchor)), said, profile.inline(finding.Problem))
+	}
+	return section{title: title, body: strings.TrimSuffix(b.String(), "\n")}
 }
 
 type usageRow struct {

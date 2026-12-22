@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,7 +19,10 @@ import (
 	"github.com/one-harsh/panel/internal/rules/exclusion"
 )
 
-const earlierHead review.Revision = "0a1b2c3d4e5f"
+const (
+	earlierHead review.Revision = "0a1b2c3d4e5f"
+	closedAt    review.Revision = "0a1b2c3d4e5f0000000000000000000000000000"
+)
 
 var (
 	earlierOpen = review.Finding{
@@ -30,7 +34,7 @@ var (
 		ID: "0a1b2c3-p1-tests-1", Lens: review.LensTests, Severity: review.SeverityBlocking,
 		Anchor: review.Anchor{Kind: review.AnchorFile, Path: "tests/test_orders.py"}, Substance: review.Substance{Problem: "t", Impact: "i", Remedy: "r"},
 		Citations: []review.CodeRef{{Path: "tests/test_orders.py", StartLine: 1, EndLine: 2}},
-		Closure:   &review.Closure{Cause: review.ClosureFixed, At: earlierHead},
+		Closure:   &review.Closure{Cause: review.ClosureFixed, At: closedAt},
 	}
 )
 
@@ -100,6 +104,8 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 		"another anchor":      {with(finding(func(f *review.Finding) { f.Anchor.Kind = "commit" })), `has an anchor Panel does not know, "commit"`},
 		"another closure": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: "ignored"} })),
 			`is closed with a cause Panel does not know, "ignored"`},
+		"a closure at no full commit id": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: review.ClosureFixed, At: earlierHead} })),
+			`is closed at "0a1b2c3d4e5f", which is not a full commit id`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
@@ -248,7 +254,7 @@ func TestEarlierIn_OpenOrPersonClosedFindingsInThePartitionOrOnTheWholeChange(t 
 		return f
 	}
 	lines := review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 40, EndLine: 41}
-	closed := func(cause review.ClosureCause) *review.Closure { return &review.Closure{Cause: cause, At: earlierHead} }
+	closed := func(cause review.ClosureCause) *review.Closure { return &review.Closure{Cause: cause, At: closedAt} }
 	carried := []review.Finding{
 		at("open-lines", lines, nil),
 		at("open-renamed-file", review.Anchor{Kind: review.AnchorFile, Path: "app/price.py"}, nil),
@@ -571,4 +577,11 @@ func TestReview_ANarrowedReviewTheScoutDidNotPlanSaysWhyItsScopeIsWhole(t *testi
 func TestInOrder_KeepsACarriedOpenFindingTheComposedListLacks(t *testing.T) {
 	assert.Equal(t, []review.Finding{earlierOpen, earlierFixed, blocking},
 		inOrder([]review.Finding{earlierOpen, earlierFixed}, []review.Finding{blocking}))
+}
+
+func TestWellFormedFinding_AClosureAtASHA256CommitIDIsCarried(t *testing.T) {
+	finding := earlierFixed
+	finding.Closure = &review.Closure{Cause: review.ClosureFixed, At: review.Revision(strings.Repeat("0a1b2c3d", 8))}
+
+	assert.NoError(t, wellFormedFinding(finding))
 }

@@ -119,6 +119,41 @@ func TestSession_TheChangeHandedOverIsReadBackAndItsReviewLaidOutInFiles(t *test
 	assert.True(t, strings.HasPrefix(string(markdown), "# Approvable"), string(markdown))
 }
 
+// The adapter speaks 1.1 where Panel offers it, and lays out the closed
+// findings under their count; at 1.0 they never cross.
+func TestSession_ClosedFindingsAreLaidOutOnlyInASessionThatHasThem(t *testing.T) {
+	program := built(t)
+	for _, tc := range []struct {
+		offered []surfacev1.Version
+		agreed  surfacev1.Version
+		shown   bool
+	}{
+		{[]surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1}, surfacev1.Version1_1, true},
+		{[]surfacev1.Version{surfacev1.Version1}, surfacev1.Version1, false},
+	} {
+		t.Run(string(tc.agreed), func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			s := start(t, program, handedOver(t, dir)...)
+			initialized, err := s.calling.Initialize(ctx, surfacev1.InitializeParams{Versions: tc.offered, Repository: "shop", Change: head})
+			require.NoError(t, err)
+			assert.Equal(t, tc.agreed, initialized.Version)
+			closed := review
+			closed.Closed = []surfacev1.ClosedFinding{{ID: "41ab000-p1-tests-1", Anchor: surfacev1.Anchor{Kind: surfacev1.AnchorKindChange},
+				Problem: "Rounding is not tested.", Cause: surfacev1.ClosedFindingCauseFixed, At: &change.MergeBase}}
+
+			_, err = s.calling.Publish(ctx, surfacev1.PublishParams{Key: "k", Change: change, Review: closed,
+				Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
+
+			require.NoError(t, err)
+			require.NoError(t, s.end(t), s.stderr.String())
+			out, err := os.ReadFile(filepath.Join(dir, "out"))
+			require.NoError(t, err)
+			assert.Equal(t, tc.shown, strings.Contains(string(out), "1 earlier finding closed"), string(out))
+		})
+	}
+}
+
 func TestSession_ASessionForAnotherChangeIsRefused(t *testing.T) {
 	s := start(t, built(t), handedOver(t, t.TempDir())...)
 
