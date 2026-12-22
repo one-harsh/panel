@@ -9,3 +9,5 @@ planted:
     blocking: true
     places:
       - path: app/legacy/refunds.py
+    mentions:
+      - [again, twice, double, second call, already been refunded, more than once, every time]
