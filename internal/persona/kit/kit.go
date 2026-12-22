@@ -27,23 +27,26 @@ type Scout struct {
 // The Scout reads with the lenses' tools, to find what each part depends on,
 // and declares only a plan: it raises no findings, so a lens is given
 // questions to examine, never a conclusion to agree with.
-func NewScout(reader repository.Reader, trees tools.Trees, hunks map[string][]review.Hunk, excluded, marked []review.Exclusion, applied rules.Rules, scoping declare.Scoping, logger *logging.Logger) Scout {
+func NewScout(reader repository.Reader, trees tools.Trees, hunks map[string][]review.Hunk, mapped tools.Blocks, excluded, marked []review.Exclusion, applied rules.Rules, scoping declare.Scoping, logger *logging.Logger) Scout {
 	reads := tools.NewReads()
 	tree := files.New(reader, trees, reads)
 	past := history.New(reader, trees, reads)
-	planning := declare.NewPlanning(reader, trees, hunks, excluded, marked, applied, scoping, logger)
+	planning := declare.NewPlanning(reader, trees, hunks, mapped, excluded, marked, applied, scoping, logger)
+	offered := []tools.Tool{
+		tree.ReadFile(),
+		tree.Search(),
+		tree.ListDirectory(),
+		tree.FindFiles(),
+		past.FileHistory(),
+		past.Diff(),
+		past.Blame(),
+		past.ShowCommit(),
+	}
+	if len(mapped) > 0 {
+		offered = append(offered, past.ReadBlocks(mapped))
+	}
 	return Scout{
-		Box: tools.NewBox([]tools.Tool{
-			tree.ReadFile(),
-			tree.Search(),
-			tree.ListDirectory(),
-			tree.FindFiles(),
-			past.FileHistory(),
-			past.Diff(),
-			past.Blame(),
-			past.ShowCommit(),
-			planning.SubmitPlan(),
-		}, planning.Finished),
+		Box:      tools.NewBox(append(offered, planning.SubmitPlan()), planning.Finished),
 		Planning: planning,
 	}
 }

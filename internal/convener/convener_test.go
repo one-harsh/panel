@@ -62,15 +62,20 @@ func TestReview_AScoutThatDoesNotPlanLeavesEveryChangedHunkNotExamined(t *testin
 	}
 }
 
-// Nothing is silently lost: a change too large to plan runs no persona, and
-// still lists every changed hunk.
-func TestReview_AChangeTooLargeToPlanLeavesEveryChangedHunkNotExamined(t *testing.T) {
+func patchTooLargeToPlan() repository.Patch {
 	var patch repository.Patch
 	for i := range 4_000 {
 		path := fmt.Sprintf("app/%04d.py", i)
 		patch.Text += "diff --git a/" + path + " b/" + path + "\n--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1,1 @@\n+x\n"
 		patch.Hunks = append(patch.Hunks, review.Hunk{Path: path, NewStart: 1, NewLines: 1})
 	}
+	return patch
+}
+
+// Nothing is silently lost: a change too large to plan runs no persona, and
+// still lists every changed hunk.
+func TestReview_AChangeTooLargeToPlanLeavesEveryChangedHunkNotExamined(t *testing.T) {
+	patch := patchTooLargeToPlan()
 	c := newConvener(t, NewMockRunner(t), newReaderOf(t, files(), patch, patch.Hunks), 500_000)
 	c.gate.(*MockGate).EXPECT().Decide([]review.Finding(nil), mock.Anything, mock.Anything).Return(review.Verdict{Outcome: review.OutcomeIncomplete}).Once()
 
@@ -79,7 +84,7 @@ func TestReview_AChangeTooLargeToPlanLeavesEveryChangedHunkNotExamined(t *testin
 	require.NoError(t, err)
 	require.Len(t, artifact.Coverage.Shortfalls, 1)
 	assert.Equal(t, patch.Hunks, artifact.Coverage.Shortfalls[0].Hunks)
-	assert.Contains(t, artifact.Coverage.Shortfalls[0].Reason, "the change is too large to ")
+	assert.Equal(t, "the change is too large to plan: its map is 267 KiB, and the most Panel takes is 192 KiB", artifact.Coverage.Shortfalls[0].Reason)
 	assert.Empty(t, artifact.Usage)
 }
 

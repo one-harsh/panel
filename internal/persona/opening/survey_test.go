@@ -292,20 +292,18 @@ func TestPrepareSurvey_SaysSoWhenOnlyListedFilesChanged(t *testing.T) {
 	assert.Empty(t, surveyed.Hunks())
 }
 
-func TestPrepareSurvey_ADiffTooLargeToReadWholeIsNotPlanned(t *testing.T) {
+func TestPrepareSurvey_MapsADiffTooLargeToReadWhole(t *testing.T) {
 	lines := maxSurveyBytes / len("+x = 1\n")
 	big := "diff --git a/big.py b/big.py\n@@ -0,0 +1," + strconv.Itoa(lines) + " @@\n" + strings.Repeat("+x = 1\n", lines)
 	hunk := review.Hunk{Path: "big.py", NewStart: 1, NewLines: lines}
 	s := Survey{Diff: repository.Patch{Text: big, Hunks: []review.Hunk{hunk}}, Hunks: []review.Hunk{hunk}, Rules: rules.Rules{Lenses: lenses}}
 
-	surveyed, err := PrepareSurvey(s)
-	require.NoError(t, err)
-	assert.Contains(t, surveyed.Unplanned(), "the change is too large to read whole")
-	assert.Empty(t, surveyed.Opening())
+	surveyed, _ := prepareSurvey(t, s)
+	assert.NotEmpty(t, surveyed.Mapped())
 
 	s.Excluded = []review.Exclusion{{Hunk: hunk, Reason: "generated"}}
 	surveyed, _ = prepareSurvey(t, s)
-	assert.Empty(t, surveyed.Unplanned(), "a file left out of the diff does not count against it")
+	assert.Empty(t, surveyed.Mapped(), "a file left out of the diff does not count against it")
 }
 
 func TestPrepareSurvey_RefusesADiffAndHunksThatDisagree(t *testing.T) {

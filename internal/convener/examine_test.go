@@ -3,6 +3,7 @@ package convener
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,9 +14,12 @@ import (
 
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/persona"
+	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules"
 	"github.com/one-harsh/panel/internal/rules/settings"
+	"github.com/one-harsh/panel/internal/tools"
 )
 
 // A runner whose personas each end without finishing, recording what each
@@ -276,4 +280,28 @@ func TestExamine_APartitionThatCannotBeReadOnACancelledReviewIsAnError(t *testin
 	err := c.examine(ctx, r)
 
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// The plan decides what is too large, so a partition it accepted is examined
+// even where its diff, made again from its own paths, comes out larger.
+func TestExamine_OnlyAPartitionThePlanFoundTooLargeIsNotExamined(t *testing.T) {
+	grown := changePatch()
+	grown.Text += "+" + strings.Repeat("x", 2*tools.MaxPartitionBytes) + "\n"
+	surveyed, err := opening.PrepareSurvey(opening.Survey{Diff: grown, Hunks: []review.Hunk{editOrders, addY, newClient, newTest}, Rules: rules.Merge(rules.Operator{}, rules.Repository{})})
+	require.NoError(t, err)
+	require.NotEmpty(t, surveyed.Mapped())
+	runner, given := recording(t, nil)
+	c := newConvener(t, runner, newReader(t, files(), grown), 1_000_000)
+	r := afterPlan(partitionPlan(), time.Time{})
+	r.surveyed, r.planned.TooLarge = surveyed, []review.PartitionID{"p2"}
+
+	require.NoError(t, c.examine(t.Context(), r))
+
+	require.Len(t, given(), 2)
+	for _, assignment := range given() {
+		assert.Equal(t, review.PartitionID("p1"), assignment.Partition)
+	}
+	last := r.shortfalls[len(r.shortfalls)-1]
+	assert.Equal(t, review.PartitionID("p2"), last.Partition)
+	assert.Equal(t, "its material could not be prepared: its one block is over the 256 KiB of diff a Specialist can be given", last.Reason)
 }
