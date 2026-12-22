@@ -253,30 +253,6 @@ func TestReview_WhatFallsShortIsListedAndWhatWasFoundIsKept(t *testing.T) {
 	assert.Contains(t, artifact.Verdict.Holds, review.OutcomeIncomplete)
 }
 
-func TestReview_AChangeTooLargeToReadWholeIsNotReviewed(t *testing.T) {
-	fixture, standing := ordersChange(t)
-	fixture.Write("data/big.txt", strings.Repeat("a line of data that is not code\n", 10_000))
-	standing.Head = review.Revision(fixture.Commit("Add a large file"))
-	m := integration_test.NewModel(t, integration_test.Script{})
-	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
-	c := convener.New(convener.Config{
-		Runner:        persona.NewRunner(m.Provider, nil, logging.Nop()),
-		Gate:          gate.Gate{},
-		Reader:        reader,
-		Model:         settings.Model{Name: "some-model"},
-		Budget:        settings.Budget{TokenCap: 1_000_000},
-		CacheLifetime: settings.DefaultCacheLifetime,
-		OutputCeiling: settings.DefaultMaxOutputTokens,
-		Operator:      rules.Operator{},
-		Logger:        logging.Nop(),
-	})
-
-	_, err := c.Review(t.Context(), convener.Request{Change: review.Change{Standing: standing}, BaseRevision: standing.MergeBase})
-
-	assert.ErrorContains(t, err, "too large to read whole")
-	assert.Empty(t, m.Requests(integration_test.ScoutTask))
-}
-
 // With nothing scripted, any change is reviewed clean, so a scenario writes
 // only the personas it is about.
 func TestModel_WithNothingScriptedAChangeIsReviewedClean(t *testing.T) {

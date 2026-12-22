@@ -18,8 +18,6 @@ import (
 // its diff, so no plan rests on code its Scout never saw.
 const maxSurveyBytes = 256 << 10
 
-var ErrTooLarge = errors.New("opening: the change is too large to read whole")
-
 // Guidance and Notes come from the base revision, and Listing and Readme from
 // the merge base, so a change cannot choose the context it is planned in.
 type Survey struct {
@@ -43,6 +41,7 @@ type Surveyed struct {
 	assignment string
 	hunks      map[string][]review.Hunk
 	unchanged  []string
+	unplanned  string
 }
 
 // The Scout places what it reads: each block of the diff it is shown gets a
@@ -78,7 +77,8 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 	marked := paths(s.MarkedByChange)
 	diff := numberedDiff(s.Diff, numbers, func(path string) bool { return excluded[path] || marked[path] })
 	if len(diff) > maxSurveyBytes {
-		return Surveyed{}, fmt.Errorf("%w: %d KiB of diff, and the most is %d KiB", ErrTooLarge, len(diff)>>10, maxSurveyBytes>>10)
+		return Surveyed{hunks: hunks, unplanned: fmt.Sprintf(
+			"the change is too large to read whole: %d KiB of diff, and the most is %d KiB", len(diff)>>10, maxSurveyBytes>>10)}, nil
 	}
 
 	parts, _ := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
@@ -111,6 +111,11 @@ func (s Surveyed) Assignment() string {
 
 func (s Surveyed) Unchanged() []string {
 	return slices.Clone(s.unchanged)
+}
+
+// Unplanned is why the change cannot be planned at all, and empty when it can.
+func (s Surveyed) Unplanned() string {
+	return s.unplanned
 }
 
 const UnchangedLine = "Unchanged since the last complete review, which examined them: "

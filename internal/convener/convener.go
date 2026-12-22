@@ -166,9 +166,8 @@ func (r *reviewing) charged() int {
 // Review returns an error only when nothing was reviewed: the request has no
 // base revision, its token cap or time limit leaves nothing for the review, the
 // previous review it hands in cannot be carried, the repository's rules or the
-// change could not be read, the change is too large
-// to read whole or was never planned, or the review was cancelled. Anything
-// that falls short after the plan is recorded in the artifact instead.
+// change could not be read, the Scout's model failed, or the review was
+// cancelled. Anything else that falls short is recorded in the artifact.
 func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact, error) {
 	ctx = logging.Bind(ctx, logging.Review(request.Change)...)
 	r, err := c.prepare(ctx, request)
@@ -265,13 +264,6 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		OperatorGuidance: c.operator.Guidance, Guidance: r.gathered.guidance, Notes: r.gathered.notes, Listing: r.gathered.listing, Readme: r.gathered.readme, Change: change,
 		Diff: diff, Hunks: hunks, Excluded: r.found.Excluded, MarkedByChange: r.found.MarkedByChange, Unchanged: r.unchanged, Rules: r.applied, Flagged: r.changed.told(),
 	})
-	if errors.Is(err, opening.ErrTooLarge) {
-		// HLD-Deviation (the Scout plans every review, from a map above a
-		// size threshold): nothing plans from a map, so a change too large to
-		// read whole is not reviewed.
-		c.logger.WithContext(ctx).Warn("review not run: the change is too large to read whole")
-		return nil, fmt.Errorf("convener: %w", err)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
@@ -283,6 +275,13 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	// no plan for the Scout to make.
 	if len(r.surveyed.Hunks()) == 0 {
 		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, ScopeReason: r.scoping.reason, Excluded: r.found.Excluded}, Finished: true}
+		return nil
+	}
+	if reason := r.surveyed.Unplanned(); reason != "" {
+		// HLD-Deviation (the Scout plans every review, from a map above a
+		// size threshold): nothing plans from a map, so a change too large to
+		// read whole is published with every hunk not examined.
+		c.unplanned(ctx, r, reason)
 		return nil
 	}
 	scoped := declare.Scoping{Since: r.scoping.since, Reason: r.scoping.reason, Unchanged: r.surveyed.Unchanged()}
@@ -312,20 +311,25 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	case !result.RanOut:
 		c.logger.WithContext(ctx).Warn("review not run: the Scout did not plan it")
 		return fmt.Errorf("%w: %s", ErrNotPlanned, result.Shortfall)
-	// A review that exhausts its budget still publishes what it found: with no
-	// plan, that is every changed hunk, not examined.
 	default:
-		c.logger.WithContext(ctx).Warn("review not planned: every changed hunk is listed as not examined")
-		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, ScopeReason: r.scoping.reason, Excluded: r.found.Excluded}}
-		if r.scoping.since != "" {
-			r.planned.Plan.ScopeReason = "the Scout did not plan the narrowed review, so every changed hunk is listed as not examined"
-		}
-		unplanned := slices.DeleteFunc(slices.Clone(r.hunks), func(hunk review.Hunk) bool {
-			return slices.ContainsFunc(r.found.Excluded, func(e review.Exclusion) bool { return e.Hunk == hunk })
-		})
-		r.shortfalls = append(r.shortfalls, review.Shortfall{Hunks: unplanned, Reason: "the Scout did not plan the review (" + result.Shortfall + ")"})
+		c.unplanned(ctx, r, result.Shortfall)
 	}
 	return nil
+}
+
+// A review that exhausts its budget still publishes what it found, and so
+// does one whose change is too large to plan: with no plan, that is every
+// changed hunk, not examined.
+func (c *Convener) unplanned(ctx context.Context, r *reviewing, reason string) {
+	c.logger.WithContext(ctx).Warn("review not planned: every changed hunk is listed as not examined", logging.Reason(reason))
+	r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, ScopeReason: r.scoping.reason, Excluded: r.found.Excluded}}
+	if r.scoping.since != "" {
+		r.planned.Plan.ScopeReason = "the Scout did not plan the narrowed review, so every changed hunk is listed as not examined"
+	}
+	unplanned := slices.DeleteFunc(slices.Clone(r.hunks), func(hunk review.Hunk) bool {
+		return slices.ContainsFunc(r.found.Excluded, func(e review.Exclusion) bool { return e.Hunk == hunk })
+	})
+	r.shortfalls = append(r.shortfalls, review.Shortfall{Hunks: unplanned, Reason: "the Scout did not plan the review (" + reason + ")"})
 }
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
