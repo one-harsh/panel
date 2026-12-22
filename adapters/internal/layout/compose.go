@@ -376,7 +376,10 @@ func closedFindings(closed []surfacev1.ClosedFinding, profile Profile) section {
 	}
 	var b strings.Builder
 	for _, finding := range closed {
-		said := closedAs[finding.Cause]
+		said, known := closedAs[finding.Cause]
+		if !known {
+			said = profile.inline(string(finding.Cause))
+		}
 		by := profile.inline(valueOf(finding.By))
 		if by != "" && finding.Cause == surfacev1.ClosedFindingCauseResolvedByPerson {
 			said = "Resolved"

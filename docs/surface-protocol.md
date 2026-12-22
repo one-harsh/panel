@@ -29,7 +29,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 | `reads` | issues, discussion and checks in `read_change` | adapters whose host has them |
 | `threads` | a finding's own thread on lines, on a file, or about the whole change; replies; resolving and reopening | adapters whose host has threads |
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
-| `previous_review` | `read_previous`, and closures published on threads (1.1): as replies with `threads.replies`, resolved or reopened with `threads.resolving` too | adapters whose host keeps Panel's threads and record |
+| `previous_review` | `read_previous`, and closures published on threads (a draft, for a later minor version): as replies with `threads.replies`, resolved or reopened with `threads.resolving` too | adapters whose host keeps Panel's threads and record |
 | `conversation` | `read_message` and `answer` (1.2) | adapters on which Panel can be addressed |
 
 Three rules make it work:
@@ -71,7 +71,7 @@ initialize ─▶ read_change ─▶ [read_previous] ─▶ … review runs …
 
 ### `initialize`
 
-Always first. `change` is the host's own name for the change, such as a pull request number, as the front end was given it; it is not the `Change` that `read_change` returns. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs. A capability whose methods belong to a later version than the one agreed, such as `previous_review` in a session at 1.0, is ignored, though what it needs is still checked. Panel never sends a field of a later version than the one agreed, such as `publish`'s `closed` in a session at 1.0.
+Always first. `change` is the host's own name for the change, such as a pull request number, as the front end was given it; it is not the `Change` that `read_change` returns. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs. A capability whose methods belong to a later version than the one agreed, such as `previous_review` while its calls are still a draft, is ignored, though what it needs is still checked. Panel never sends a field of a later version than the one agreed, such as `publish`'s `closed` in a session at 1.0.
 
 ### `read_change`
 
@@ -96,9 +96,9 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 
 `key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and Panel retries within its bound when `retryable` says it may help; true, and the review is out and only an action failed.
 
-### `read_previous` (1.1, with `previous_review`)
+### `read_previous` (draft, with `previous_review`)
 
-A draft; it joins the OpenRPC document once an adapter implements it.
+A draft; it joins the OpenRPC document in a later minor version, once an adapter implements it.
 
 ```jsonc
 → {}
@@ -112,9 +112,9 @@ A draft; it joins the OpenRPC document once an adapter implements it.
 
 `last_reviewed` comes only from a record Panel's own identity wrote; any other record, or none, is `null`, and the review covers the whole change. `threads` is every thread Panel opened, whether or not the index names it (DL-002). `resolved_by: "host"` is a thread the host resolved on its own, such as GitLab resolving an outdated thread after a push, which closes nothing. An error fails the review.
 
-### Replies, resolving and reopening (1.1, with `threads.replies` and `threads.resolving`)
+### Replies, resolving and reopening (draft, with `threads.replies` and `threads.resolving`)
 
-`publish` gains, per finding, the closure Panel recorded at this review, and the adapter replies on the thread, resolves it or reopens it accordingly. Specified with re-review.
+A draft, joining a later minor version once an adapter implements it. `publish` gains, per finding, the closure Panel recorded at this review, and the adapter replies on the thread, resolves it or reopens it accordingly. Specified with re-review.
 
 ### `read_message` and `answer` (1.2, with `conversation`)
 

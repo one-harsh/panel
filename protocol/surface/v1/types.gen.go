@@ -69,8 +69,9 @@ type Capabilities struct {
 	Conversation *bool `json:"conversation,omitempty,omitzero"`
 
 	// The host keeps Panel's threads, index and last reviewed head for a later
-	// review: read_previous. Takes effect in a session at protocol 1.1 or later;
-	// Panel ignores it at 1.0.
+	// review: read_previous. read_previous is still a draft in the guide, joining a
+	// later minor version once an adapter implements it; until then Panel ignores
+	// this capability.
 	PreviousReview *bool `json:"previous_review,omitempty,omitzero"`
 
 	// What read_change returns beyond the change and its description. A field not

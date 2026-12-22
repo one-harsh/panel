@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -576,4 +577,11 @@ func TestReview_ANarrowedReviewTheScoutDidNotPlanSaysWhyItsScopeIsWhole(t *testi
 func TestInOrder_KeepsACarriedOpenFindingTheComposedListLacks(t *testing.T) {
 	assert.Equal(t, []review.Finding{earlierOpen, earlierFixed, blocking},
 		inOrder([]review.Finding{earlierOpen, earlierFixed}, []review.Finding{blocking}))
+}
+
+func TestWellFormedFinding_AClosureAtASHA256CommitIDIsCarried(t *testing.T) {
+	finding := earlierFixed
+	finding.Closure = &review.Closure{Cause: review.ClosureFixed, At: review.Revision(strings.Repeat("0a1b2c3d", 8))}
+
+	assert.NoError(t, wellFormedFinding(finding))
 }

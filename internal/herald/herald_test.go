@@ -431,3 +431,20 @@ func TestRelay_ClosedFindingsCrossOnlyAtTheVersionAgreed(t *testing.T) {
 		})
 	}
 }
+
+func TestClosedOf_EachCauseCrossesUnderItsProtocolName(t *testing.T) {
+	for cause, want := range map[review.ClosureCause]surfacev1.ClosedFindingCause{
+		review.ClosureFixed:            surfacev1.ClosedFindingCauseFixed,
+		review.ClosureWithdrawn:        surfacev1.ClosedFindingCauseWithdrawn,
+		review.ClosureAccepted:         surfacev1.ClosedFindingCauseAccepted,
+		review.ClosureResolvedByPerson: surfacev1.ClosedFindingCauseResolvedByPerson,
+	} {
+		finding := advisory
+		finding.Closure = &review.Closure{Cause: cause, By: "the author", At: closedAt}
+
+		closed := closedOf(finding)
+
+		assert.Equal(t, want, closed.Cause, string(cause))
+		assert.Equal(t, "the author", *closed.By, string(cause))
+	}
+}

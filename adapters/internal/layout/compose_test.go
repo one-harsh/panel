@@ -371,6 +371,14 @@ func TestCompose_CountsTheClosedFindingsAndListsEachUnderTheCount(t *testing.T) 
 	assert.Equal(t, "1 earlier finding closed", compose(p, CommonMark).closed.title)
 }
 
+// A cause this layout does not know is still said, as it came.
+func TestCompose_AClosedFindingsUnknownCauseIsShownAsItCame(t *testing.T) {
+	p := publication()
+	p.Closed = []surfacev1.ClosedFinding{{ID: "f0", Anchor: wholeChange, Problem: "Y drifts.", Cause: "superseded_*now*"}}
+
+	assert.Equal(t, "- `the change as a whole` · superseded\\_\\*now\\*: Y drifts\\.", compose(p, CommonMark).closed.body)
+}
+
 func TestCompose_AReviewWithNothingClosedHasNoClosedBlock(t *testing.T) {
 	assert.Equal(t, section{}, compose(publication(), CommonMark).closed)
 }
