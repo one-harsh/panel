@@ -49,7 +49,7 @@ func newPlanningOf(t *testing.T, applied rules.Rules, first review.Hunk, marked 
 		"h2": {newB},
 		"h3": {marked.Hunk},
 		"h4": {editProto},
-	}, []review.Exclusion{trusted}, []review.Exclusion{marked}, applied, Scoping{}, logging.Nop()), reader
+	}, nil, []review.Exclusion{trusted}, []review.Exclusion{marked}, applied, Scoping{}, logging.Nop()), reader
 }
 
 func allLenses(skipping ...review.Lens) ([]review.Lens, []review.LensSkip) {
@@ -574,4 +574,59 @@ func TestSubmitPlan_AWideningOfAPlanAlreadyWholeIsIgnored(t *testing.T) {
 	assert.Equal(t, review.ScopeWhole, planning.Planned().Plan.Scope)
 	assert.Empty(t, planning.Planned().Plan.ScopeReason)
 	assert.Contains(t, out.String(), "widen ignored: the plan's scope is already the whole change")
+}
+
+// A change planned from a map, its blocks of the sizes given.
+func mappedPlanning(t *testing.T, sizes ...int) *Planning {
+	planning, reader := newPlanning(t)
+	expectFile(reader, "head", "lib/util.py", "a\nb\nc\n", nil)
+	for i, size := range sizes {
+		planning.mapped = append(planning.mapped, tools.Block{Number: fmt.Sprintf("h%d", i+1), Text: strings.Repeat("x", size)})
+	}
+	return planning
+}
+
+func TestSubmitPlan_PlacesTheBlocksOfAMappedChangeByRange(t *testing.T) {
+	planning := mappedPlanning(t, 1, 1, 1, 1)
+	plan := validPlan()
+	plan.Partitions = plan.Partitions[:1]
+	plan.Partitions[0].Hunks = []string{"[h1-h3]", "h4"}
+	plan.Generated = []generatedDecision{{Path: "x_pb2.py", Decision: "review"}}
+
+	accepted, err := submit(t, planning, plan)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Accepted: p1 holds h1-h3, h4.", accepted)
+	assert.Equal(t, []review.Hunk{editX, addW, newB, newClient, editProto}, planning.Planned().Plan.Partitions[0].Hunks)
+}
+
+func TestSubmitPlan_RefusesARangeForEachReasonItCannotBePlaced(t *testing.T) {
+	planning := mappedPlanning(t, 1, 1, 1, 1)
+	planning.scoping = Scoping{Since: earlierHead, Unchanged: []string{"h1", "h2"}}
+	plan := validPlan()
+	plan.Partitions[0].Hunks = []string{"h1-h4"}
+	plan.Partitions[1].Hunks = []string{"h2-h9"}
+
+	_, err := submit(t, planning, plan)
+
+	assert.ErrorContains(t, err, "partition 1 places h1, which is unchanged since the last complete review")
+	assert.NotContains(t, err.Error(), "partition 1 places h2", "a run refused for one reason is answered once")
+	assert.ErrorContains(t, err, "partition 1 places h3, a block of x_pb2.py, which the plan excludes")
+	assert.ErrorContains(t, err, `partition 2 places "h2-h9", which is not a number in the diff`)
+}
+
+func TestSubmitPlan_RefusesSeveralBlocksTooLargeForOneSpecialist(t *testing.T) {
+	half := tools.MaxPartitionBytes / 2
+	_, err := submit(t, mappedPlanning(t, half, 1, 1, half), validPlan())
+	assert.ErrorContains(t, err, "partition 1 holds 256 KiB of diff, and a Specialist is given at most 256: split it")
+
+	_, err = submit(t, mappedPlanning(t, half, tools.MaxPartitionBytes+1), validPlan())
+	assert.NoError(t, err, "one block alone cannot be split")
+}
+
+func TestSubmitPlan_OffersRangesOnlyForAMappedChange(t *testing.T) {
+	whole, _ := newPlanning(t)
+
+	assert.Contains(t, whole.SubmitPlan().Definition.Description, "in exactly one partition, by its number, except any your assignment says are unchanged.")
+	assert.Contains(t, mappedPlanning(t, 1).SubmitPlan().Definition.Description, "by its number, or a range of them, such as h12-h19, except any")
 }

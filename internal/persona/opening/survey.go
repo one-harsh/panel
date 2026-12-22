@@ -12,10 +12,10 @@ import (
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules"
+	"github.com/one-harsh/panel/internal/tools"
 )
 
-// The most a Scout reads whole. A larger change is never planned from part of
-// its diff, so no plan rests on code its Scout never saw.
+// The most a Scout reads whole; it plans a larger change from a map.
 const maxSurveyBytes = 256 << 10
 
 // Guidance and Notes come from the base revision, and Listing and Readme from
@@ -41,6 +41,7 @@ type Surveyed struct {
 	assignment     string
 	hunks          map[string][]review.Hunk
 	unchanged      []string
+	mapped         tools.Blocks
 	unplanned      string
 	issuesNotWhole int
 }
@@ -76,29 +77,40 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 	}
 
 	marked := paths(s.MarkedByChange)
-	diff := numberedDiff(s.Diff, numbers, func(path string) bool { return excluded[path] || marked[path] })
-	if len(diff) > maxSurveyBytes {
-		return Surveyed{hunks: hunks, unplanned: fmt.Sprintf(
-			"the change is too large to read whole: %d KiB of diff, and the most is %d KiB", len(diff)>>10, maxSurveyBytes>>10)}, nil
+	numbered := cutBlocks(s.Diff, numbers)
+	shown := slices.DeleteFunc(slices.Clone(numbered), func(b tools.Block) bool { return marked[b.Path] })
+	diff := strings.TrimSuffix(shown.Show(), "\n")
+
+	var mapped tools.Blocks
+	var changed []string
+	switch {
+	case len(diff) > maxSurveyBytes:
+		mapped = numbered
+		changed = append(changed, wrap(kindMap, describeMap(shown, hunks, len(diff))))
+	case strings.TrimSpace(diff) == "":
+		changed = append(changed, "The diff shows no lines outside the files listed below.")
+	default:
+		changed = append(changed, wrap(kindDiff, diff))
+	}
+	if len(s.Excluded) > 0 {
+		changed = append(changed, wrap(kindExcluded, describeExcluded(s.Excluded)))
+	}
+	if len(s.MarkedByChange) > 0 {
+		changed = append(changed, wrap(kindMarked, describeMarked(s.MarkedByChange, s.Diff.Hunks, numbers)))
+	}
+	material := strings.Join(changed, "\n\n")
+	if len(mapped) > 0 && len(material) > maxMapBytes {
+		return Surveyed{hunks: hunks, mapped: mapped, unplanned: fmt.Sprintf(
+			"the change is too large to plan: its map is %d KiB, and the most Panel takes is %d KiB", len(material)>>10, maxMapBytes>>10)}, nil
 	}
 
 	parts, _, issuesNotWhole := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
-	if strings.TrimSpace(diff) == "" {
-		parts = append(parts, "The diff shows no lines outside the files listed below.")
-	} else {
-		parts = append(parts, wrap(kindDiff, diff))
-	}
-	if len(s.Excluded) > 0 {
-		parts = append(parts, wrap(kindExcluded, describeExcluded(s.Excluded)))
-	}
-	if len(s.MarkedByChange) > 0 {
-		parts = append(parts, wrap(kindMarked, describeMarked(s.MarkedByChange, s.Diff.Hunks, numbers)))
-	}
 	return Surveyed{
-		opening:        []inference.Segment{{Text: strings.Join(parts, "\n\n")}},
-		assignment:     scoutAssignment(s.Rules, s.Flagged, unchanged),
+		opening:        []inference.Segment{{Text: strings.Join(append(parts, material), "\n\n")}},
+		assignment:     scoutAssignment(s.Rules, s.Flagged, unchanged, mapped),
 		hunks:          hunks,
 		unchanged:      unchanged,
+		mapped:         mapped,
 		issuesNotWhole: issuesNotWhole,
 	}, nil
 }
@@ -115,6 +127,12 @@ func (s Surveyed) Unchanged() []string {
 	return slices.Clone(s.unchanged)
 }
 
+// Mapped is every numbered block of a change planned from a map, and nothing
+// for one its Scout is shown whole.
+func (s Surveyed) Mapped() tools.Blocks {
+	return slices.Clone(s.mapped)
+}
+
 // Unplanned is why the change cannot be planned at all, and empty when it can.
 func (s Surveyed) Unplanned() string {
 	return s.unplanned
@@ -129,13 +147,16 @@ const UnchangedLine = "Unchanged since the last complete review, which examined 
 // The rules stand in the assignment rather than among what the Scout
 // evaluates, since it must follow them; a review under the default rules that
 // flag nothing is given exactly the assignment it always was. Which blocks
-// are unchanged is Panel's own word, never the material's, so it stands there
-// too.
-func scoutAssignment(applied rules.Rules, flagged, unchanged []string) string {
-	if applied.Default() && len(flagged) == 0 && len(unchanged) == 0 {
+// are unchanged, and how to plan from a map, are Panel's own word, never the
+// material's, so they stand there too.
+func scoutAssignment(applied rules.Rules, flagged, unchanged []string, mapped tools.Blocks) string {
+	if applied.Default() && len(flagged) == 0 && len(unchanged) == 0 && len(mapped) == 0 {
 		return `<assignment role="scout"/>`
 	}
 	var sections []string
+	if len(mapped) > 0 {
+		sections = append(sections, mapLines(mapped))
+	}
 	if !applied.Default() {
 		sections = append(sections, ruleLines(applied))
 	}
@@ -275,35 +296,39 @@ func blockOf(hunk review.Hunk, blocks []review.Hunk, candidates []int) (int, boo
 	return found, start+lines <= blockStart+blockLines
 }
 
-// A number stands on its own line above its block: no line of a diff starts
-// with "[", so it cannot be read as part of the code. A file that changed
-// without a changed line has no block header, so its number stands above the
-// file's.
-func numberedDiff(diff repository.Patch, numbers map[int]string, hidden func(string) bool) string {
-	var b strings.Builder
-	next, hide := 0, false
+func cutBlocks(diff repository.Patch, numbers map[int]string) tools.Blocks {
+	var (
+		blocks       tools.Blocks
+		header, text strings.Builder
+	)
+	next, current := 0, -1
+	finish := func() {
+		if number, numbered := numbers[current]; numbered {
+			blocks = append(blocks, tools.Block{Number: number, Path: diff.Hunks[current].Path, Header: header.String(), Text: text.String()})
+		}
+		current = -1
+		text.Reset()
+	}
 	for line := range strings.Lines(diff.Text) {
-		switch {
-		case strings.HasPrefix(line, "diff --git ") && next < len(diff.Hunks):
-			block := diff.Hunks[next]
-			hide = hidden(block.Path)
-			if lineless(block) {
-				if !hide {
-					fmt.Fprintf(&b, "[%s]\n", numbers[next])
-				}
+		opensFile := strings.HasPrefix(line, "diff --git ")
+		if next < len(diff.Hunks) && (opensFile || strings.HasPrefix(line, "@@ ")) {
+			finish()
+			if opensFile {
+				header.Reset()
+			}
+			if !opensFile || lineless(diff.Hunks[next]) {
+				current = next
 				next++
 			}
-		case strings.HasPrefix(line, "@@ ") && next < len(diff.Hunks):
-			if !hide {
-				fmt.Fprintf(&b, "[%s]\n", numbers[next])
-			}
-			next++
 		}
-		if !hide {
-			b.WriteString(line)
+		if current < 0 {
+			header.WriteString(line)
+		} else {
+			text.WriteString(line)
 		}
 	}
-	return strings.TrimSuffix(b.String(), "\n")
+	finish()
+	return blocks
 }
 
 func describeExcluded(excluded []review.Exclusion) string {

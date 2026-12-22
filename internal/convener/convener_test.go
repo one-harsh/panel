@@ -79,7 +79,7 @@ func TestReview_AChangeTooLargeToPlanLeavesEveryChangedHunkNotExamined(t *testin
 	require.NoError(t, err)
 	require.Len(t, artifact.Coverage.Shortfalls, 1)
 	assert.Equal(t, patch.Hunks, artifact.Coverage.Shortfalls[0].Hunks)
-	assert.Contains(t, artifact.Coverage.Shortfalls[0].Reason, "the change is too large to ")
+	assert.Equal(t, "the change is too large to plan: its map is 267 KiB, and the most Panel takes is 192 KiB", artifact.Coverage.Shortfalls[0].Reason)
 	assert.Empty(t, artifact.Usage)
 }
 

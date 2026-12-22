@@ -1,8 +1,11 @@
 package conformance
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -120,7 +123,7 @@ func TestConformance_TheScoutPlansASmallChange(t *testing.T) {
 	t.Cleanup(func() { _ = transcript.Close() })
 	t.Logf("transcript: %s", transcriptPath)
 
-	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), found.Excluded, found.MarkedByChange, defaults, declare.Scoping{}, logging.Nop())
+	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), surveyed.Mapped(), found.Excluded, found.MarkedByChange, defaults, declare.Scoping{}, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:       "scout",
 		Model:         model.Name,
@@ -208,7 +211,7 @@ func TestConformance_TheScoutPlansANarrowedReReview(t *testing.T) {
 	t.Logf("transcript: %s", transcriptPath)
 
 	scoping := declare.Scoping{Since: base, Reason: "the last complete review examined what is unchanged since", Unchanged: surveyed.Unchanged()}
-	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), found.Excluded, found.MarkedByChange, defaults, scoping, logging.Nop())
+	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: standing.MergeBase}, surveyed.Hunks(), surveyed.Mapped(), found.Excluded, found.MarkedByChange, defaults, scoping, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
 		Persona:       "scout",
 		Model:         model.Name,
@@ -242,4 +245,82 @@ func TestConformance_TheScoutPlansANarrowedReReview(t *testing.T) {
 		assert.True(t, placed, "a widened plan places every block")
 		assert.NotEmpty(t, planned.Plan.ScopeReason, "a widened plan says why")
 	}
+}
+
+// A change over the size its Scout reads whole: the discount, and rate tables
+// too large to read.
+func ordersChangeWithRates(t *testing.T) (string, review.Revision, review.Revision) {
+	t.Helper()
+	fixture := integration_test.NewRepository(t)
+	fixture.Write("app/orders.py", ordersBase)
+	fixture.Write("app/discount.py", discountPy)
+	fixture.Write("tests/test_orders.py", testsBase)
+	base := review.Revision(fixture.Commit("base"))
+	fixture.Write("app/orders.py", ordersAfter)
+	fixture.Write("tests/test_orders.py", testsChange)
+	for region := range 12 {
+		rates := "zone,weight_kg,price_cents\n"
+		for row := range 2_000 {
+			rates += fmt.Sprintf("%c%02d,%d,%d\n", 'A'+rune(region), row/50, row%50+1, 400+row*7+region*13)
+		}
+		fixture.Write(fmt.Sprintf("data/rates/region_%02d.csv", region+1), rates)
+	}
+	head := review.Revision(fixture.Commit("Give orders of ten or more a bulk discount, and add the regions' rates"))
+	return fixture.Dir, base, head
+}
+
+// A Scout plans from a map: it reads the code it plans around, and places
+// every block, in partitions a Specialist can be given.
+func TestConformance_TheScoutPlansFromAMap(t *testing.T) {
+	provider, model := configuredProvider(t)
+	ctx := t.Context()
+
+	dir, base, head := ordersChangeWithRates(t)
+	reader := repository.NewGit(dir, repository.Exec{}, logging.Nop())
+	standing := review.Standing{Head: head, MergeBase: base, Target: "main"}
+	hunks, err := reader.Hunks(ctx, base, head)
+	require.NoError(t, err)
+	diff, err := reader.Diff(ctx, base, head, nil, repository.DiffContext{Lines: tools.ContextLines})
+	require.NoError(t, err)
+	defaults := rules.Merge(rules.Operator{}, rules.Repository{})
+	surveyed, err := opening.PrepareSurvey(opening.Survey{
+		Change: review.Change{
+			Standing:    standing,
+			Description: "Orders of ten or more items get 10 percent off. Also adds the shipping rate tables for twelve regions, exported from the carrier.",
+		},
+		Diff: diff, Hunks: hunks, Rules: defaults,
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, surveyed.Mapped())
+
+	transcriptPath := filepath.Join(t.TempDir(), "review.jsonl")
+	transcript, err := persona.CreateTranscriptFile(transcriptPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = transcript.Close() })
+	scout := kit.NewScout(reader, tools.Trees{Standing: standing, Base: base}, surveyed.Hunks(), surveyed.Mapped(), nil, nil, defaults, declare.Scoping{}, logging.Nop())
+	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(ctx, persona.Assignment{
+		Persona:       "scout",
+		Model:         model.Name,
+		Effort:        model.Effort,
+		Charter:       charter.Scout(),
+		Opening:       surveyed.Opening(),
+		Task:          surveyed.Assignment(),
+		OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
+		Budget:        persona.Budget{Tokens: 150_000},
+	}, scout.Box)
+	require.NoError(t, err)
+
+	t.Logf("turns %d: fresh %d, stored %d, reused %d, output %d",
+		result.Turns, result.Usage.InputTokens, result.Usage.CacheWriteTokens, result.Usage.CachedTokens, result.Usage.OutputTokens)
+	var placed []review.Hunk
+	for _, partition := range scout.Planning.Planned().Plan.Partitions {
+		placed = append(placed, partition.Hunks...)
+		t.Logf("%s, examined by %v, holds %v; connections %q; questions %q",
+			partition.ID, partition.Lenses, partition.Hunks, partition.Assessment.Connections, partition.Assessment.Questions)
+	}
+	require.True(t, result.Finished, "the Scout fell short: %s", result.Shortfall)
+	assert.ElementsMatch(t, hunks, placed)
+	recorded, err := os.ReadFile(transcriptPath)
+	require.NoError(t, err)
+	assert.True(t, strings.Contains(string(recorded), "+    amount = price * quantity"), "the Scout read the code it planned around")
 }

@@ -224,6 +224,11 @@ func (c *Convener) preparePartition(ctx context.Context, r *reviewing, partition
 	if err != nil {
 		return opening.Prepared{}, err
 	}
+	// The plan holds every partition of several blocks to this, so one past it
+	// is a single block, which nothing can split.
+	if len(r.surveyed.Mapped()) > 0 && len(diff.Text) > tools.MaxPartitionBytes {
+		return opening.Prepared{}, fmt.Errorf("one block of it is over the %d KiB of diff a Specialist can be given", tools.MaxPartitionBytes>>10)
+	}
 	var excerpts []opening.Excerpt
 	for _, ref := range partition.Orientation {
 		excerpts = append(excerpts, c.excerpt(ctx, trees, ref))

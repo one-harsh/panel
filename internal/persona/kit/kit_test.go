@@ -66,7 +66,7 @@ func TestSpecialist_WhatItWasGivenCountsAsReadAndFinishingEndsIt(t *testing.T) {
 
 func TestScout_ReadsWithTheLensesToolsAndDeclaresOnlyAPlan(t *testing.T) {
 	scout := NewScout(repository.NewMockReader(t), tools.Trees{Standing: review.Standing{Head: "head", MergeBase: "base"}, Base: "tip"},
-		map[string][]review.Hunk{"h1": {{Path: "a.py", NewStart: 1, NewLines: 1}}}, nil, nil,
+		map[string][]review.Hunk{"h1": {{Path: "a.py", NewStart: 1, NewLines: 1}}}, nil, nil, nil,
 		rules.Rules{Lenses: []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests}}, declare.Scoping{}, logging.Nop())
 
 	var kinds []string
@@ -86,6 +86,14 @@ func TestScout_ReadsWithTheLensesToolsAndDeclaresOnlyAPlan(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, scout.Box.Finished())
 	assert.Len(t, scout.Planning.Planned().Plan.Partitions, 1)
+}
+
+func TestScout_ReadsBlocksOnlyOfAChangePlannedFromAMap(t *testing.T) {
+	scout := NewScout(repository.NewMockReader(t), tools.Trees{}, nil, tools.Blocks{{Number: "h1"}}, nil, nil, rules.Rules{}, declare.Scoping{}, logging.Nop())
+
+	kind, offered := scout.Box.Kind("read_blocks")
+	assert.True(t, offered)
+	assert.Equal(t, tools.KindRead, kind)
 }
 
 func TestSynthesizer_HasOnlyItsDeclarationAndSubmittingEndsIt(t *testing.T) {

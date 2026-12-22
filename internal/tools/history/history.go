@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -148,6 +149,62 @@ func (s *Toolset) Diff() tools.Tool {
 			return patch.Text, nil
 		},
 	}
+}
+
+// The Scout alone reads blocks, and it raises no findings, so what is shown
+// here is not marked as read.
+func (s *Toolset) ReadBlocks(blocks tools.Blocks) tools.Tool {
+	return tools.Tool{
+		Kind: tools.KindRead,
+		Definition: inference.Tool{
+			Name: "read_blocks",
+			Description: fmt.Sprintf("Show blocks of the change named by their numbers in its map, each as the change's diff shows it, "+
+				"under its number and its file's header. At most %d KiB comes back at once.", maxDiffBytes>>10),
+			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+				`"blocks":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Numbers of the blocks, such as h3, or ranges of them, such as h3-h7."}},` +
+				`"required":["blocks"],"additionalProperties":false}`),
+		},
+		Run: func(_ context.Context, input json.RawMessage) (string, error) {
+			var args struct {
+				Blocks []string `json:"blocks"`
+			}
+			if err := tools.Decode(input, &args); err != nil {
+				return "", fmt.Errorf("the input is not what read_blocks takes: %w", err)
+			}
+			if len(args.Blocks) == 0 {
+				return "", errors.New("name at least one block")
+			}
+			wanted := map[string]bool{}
+			for _, raw := range args.Blocks {
+				named := blocks.Named(raw)
+				if len(named) == 0 {
+					return "", fmt.Errorf("%q is not a number in the map", raw)
+				}
+				for _, block := range named {
+					wanted[block.Number] = true
+				}
+			}
+			return showBlocks(slices.DeleteFunc(slices.Clone(blocks), func(b tools.Block) bool { return !wanted[b.Number] })), nil
+		},
+	}
+}
+
+func showBlocks(wanted tools.Blocks) string {
+	fit := 1
+	for size := len(wanted[:1].Show()); fit < len(wanted); fit++ {
+		if size += len(wanted[fit].Header) + len(wanted[fit].Text); size > maxDiffBytes {
+			break
+		}
+	}
+	shown := wanted[:fit].Show()
+	if len(shown) > maxDiffBytes {
+		shown = shown[:strings.LastIndexByte(shown[:maxDiffBytes], '\n')+1] +
+			fmt.Sprintf("Only the start of %s is shown; read the rest of %s with read_file.\n", wanted[0].Number, wanted[0].Path)
+	}
+	if fit < len(wanted) {
+		shown += fmt.Sprintf("Nothing from %s on is shown, past what one call returns; read it with another.\n", wanted[fit].Number)
+	}
+	return shown
 }
 
 func (s *Toolset) Blame() tools.Tool {
