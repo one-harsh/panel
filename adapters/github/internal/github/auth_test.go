@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,7 +61,7 @@ func credentialSent(t *testing.T, f fixture, ctx context.Context) string {
 
 func TestAppAuth_SignsTheAppsEndpointsAsTheAppAndTheRestWithTheToken(t *testing.T) {
 	f := opened(t)
-	key := f.client.auth.key
+	key := f.client.auth.key.Load()
 	now := time.Now()
 
 	signed, found := strings.CutPrefix(credentialSent(t, f, asApp(context.Background())), "Bearer ")
@@ -104,6 +105,60 @@ func TestAppAuth_ARefusedTokenIsMadeAgainOnceAndTheRequestSentAgain(t *testing.T
 	f.asks(renewed, 200)
 
 	require.NoError(t, read(f))
+}
+
+const together = 8
+
+func readTogether(t *testing.T, f fixture) {
+	t.Helper()
+	var reading sync.WaitGroup
+	for range together {
+		reading.Go(func() { assert.NoError(t, read(f)) })
+	}
+	reading.Wait()
+}
+
+func TestAppAuth_RequestsThatFindTheTokenAboutToExpireMakeOneBetweenThem(t *testing.T) {
+	f := holding(t, time.Now().Add(2*time.Minute))
+	f.rt.EXPECT().RoundTrip(to(http.MethodPost, "/app/installations/7/access_tokens")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		// Long enough for the others to come asking while it is made.
+		time.Sleep(50 * time.Millisecond)
+		return answer(201, `{"token":"`+renewed+`"}`, nil), nil
+	}).Once()
+	f.rt.EXPECT().RoundTrip(authorized(pullPath, "Bearer "+renewed)).RunAndReturn(replying(200, `{}`, nil)).Times(together)
+
+	readTogether(t, f)
+}
+
+func TestAppAuth_RequestsRefusedTogetherMakeOneTokenBetweenThem(t *testing.T) {
+	f := opened(t)
+	var refused sync.WaitGroup
+	refused.Add(together)
+	f.rt.EXPECT().RoundTrip(authorized(pullPath, "Bearer "+token)).RunAndReturn(func(*http.Request) (*http.Response, error) {
+		refused.Done()
+		refused.Wait()
+		return answer(401, `{}`, nil), nil
+	}).Times(together)
+	f.mints(renewed)
+	f.rt.EXPECT().RoundTrip(authorized(pullPath, "Bearer "+renewed)).RunAndReturn(replying(200, `{}`, nil)).Times(together)
+
+	readTogether(t, f)
+}
+
+func TestAppAuth_ATokenMadeWhileTheCredentialIsDroppedIsNotKept(t *testing.T) {
+	f := holding(t, time.Now().Add(2*time.Minute))
+	var dropping sync.WaitGroup
+	f.rt.EXPECT().RoundTrip(to(http.MethodPost, "/app/installations/7/access_tokens")).RunAndReturn(func(*http.Request) (*http.Response, error) {
+		dropping.Go(f.client.auth.drop)
+		time.Sleep(50 * time.Millisecond)
+		return answer(201, `{"token":"`+renewed+`"}`, nil), nil
+	}).Once()
+
+	_, err := f.client.auth.token(context.Background(), "")
+
+	require.NoError(t, err)
+	dropping.Wait()
+	assert.False(t, f.client.auth.holding())
 }
 
 func TestAppAuth_ASecondRefusalStands(t *testing.T) {
@@ -236,6 +291,7 @@ func TestOpen_MintsAReadOnlyTokenForThisRepositoryAlone(t *testing.T) {
 	expires := time.Now().Add(time.Hour).Truncate(time.Second).UTC()
 	f.rt.EXPECT().RoundTrip(authorized("/repos/acme/shop/installation", "Bearer ey")).RunAndReturn(replying(200, installed, nil)).Once()
 	f.rt.EXPECT().RoundTrip(minting(t, &minted)).RunAndReturn(replying(201, `{"token":"`+token+`","expires_at":"`+expires.Format(time.RFC3339)+`"}`, nil)).Once()
+	f.rt.EXPECT().RoundTrip(authorized("/users/panel-review%5Bbot%5D", "Bearer "+token)).RunAndReturn(replying(200, `{"id":900,"login":"panel-review[bot]"}`, nil)).Once()
 
 	access, err := f.client.Open(context.Background(), "acme", "shop")
 
@@ -244,7 +300,8 @@ func TestOpen_MintsAReadOnlyTokenForThisRepositoryAlone(t *testing.T) {
 	assert.Equal(t, []any{"shop"}, minted["repositories"])
 	assert.Equal(t, map[string]any{"pull_requests": "read", "contents": "read", "issues": "read", "checks": "read", "statuses": "read"}, minted["permissions"])
 	assert.Equal(t, installationToken{value: token, expires: expires}, f.client.auth.held)
-	assert.NotNil(t, f.client.auth.key, "kept to make the token again")
+	assert.NotNil(t, f.client.auth.key.Load(), "kept to make the token again")
+	assert.Equal(t, bot, f.client.bot)
 }
 
 func TestOpen_ReadsOnlyWhatTheInstallationGrants(t *testing.T) {
@@ -252,6 +309,7 @@ func TestOpen_ReadsOnlyWhatTheInstallationGrants(t *testing.T) {
 	f.on(http.MethodGet, "/repos/acme/shop/installation", 200, `{"id":7,"app_slug":"p","permissions":{"pull_requests":"read","contents":"read","checks":"read"}}`, nil)
 	var minted map[string]any
 	f.rt.EXPECT().RoundTrip(minting(t, &minted)).RunAndReturn(replying(201, `{"token":"`+token+`"}`, nil)).Once()
+	f.rt.EXPECT().RoundTrip(mock.Anything).RunAndReturn(replying(200, `{"id":1}`, nil)).Once()
 
 	access, err := f.client.Open(context.Background(), "acme", "shop")
 
@@ -293,6 +351,19 @@ func TestOpen_ATokenGitHubDoesNotHandOverIsAFailedRead(t *testing.T) {
 	require.ErrorAs(t, err, &failed)
 }
 
+func TestOpen_ABotUserGitHubDoesNotFindIsAFailedRead(t *testing.T) {
+	f := newFixture(t)
+	f.on(http.MethodGet, "/repos/acme/shop/installation", 200, installed, nil)
+	f.mints(token)
+	f.on(http.MethodGet, "/users/panel-review[bot]", 404, `{"message":"Not Found"}`, nil)
+
+	_, err := f.client.Open(context.Background(), "acme", "shop")
+
+	var failed *surfacev1.CouldNotRead
+	require.ErrorAs(t, err, &failed)
+	assert.Contains(t, failed.Message, "bot user")
+}
+
 func TestOpen_ANameGitHubCouldNotHaveGivenNeverReachesARequest(t *testing.T) {
 	for _, name := range [][2]string{{"..", "shop"}, {"acme", ".."}, {"acme", "."}, {"ac/me", "shop"}, {"acme", "sh?op"}, {"-acme", "shop"}, {"acme", ""}} {
 		_, err := newFixture(t).client.Open(context.Background(), name[0], name[1])
@@ -319,7 +390,7 @@ func TestRevoke_EndsTheTokenOnce(t *testing.T) {
 
 	require.NoError(t, f.client.Revoke(context.Background()))
 	assert.False(t, f.client.auth.holding())
-	assert.Nil(t, f.client.auth.key, "nothing is left that could act on GitHub")
+	assert.Nil(t, f.client.auth.key.Load(), "nothing is left that could act on GitHub")
 	require.NoError(t, f.client.Revoke(context.Background()), "nothing is left to revoke")
 }
 

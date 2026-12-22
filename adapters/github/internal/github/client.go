@@ -26,6 +26,7 @@ type Client struct {
 	auth *appAuth
 
 	owner, name string
+	bot         int64
 }
 
 const requestTimeout = 30 * time.Second
@@ -43,7 +44,8 @@ func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error
 	if options.AppID <= 0 {
 		return nil, fmt.Errorf("the App id %d is not a GitHub App's", options.AppID)
 	}
-	auth := &appAuth{next: base, api: api, appID: options.AppID, key: options.Key}
+	auth := &appAuth{next: base, api: api, appID: options.AppID}
+	auth.key.Store(options.Key)
 	return newClient(api, transport.RequestLog(auth, log, "panel-github"), auth), nil
 }
 
