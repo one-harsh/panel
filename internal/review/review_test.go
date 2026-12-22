@@ -105,6 +105,20 @@ func TestFinding_AMergeCarriesEachMemberWholeOnTheWire(t *testing.T) {
 		`"anchor":{"kind":"file","path":"a.py"},"substance":{"problem":"p","impact":"i","remedy":"r"}}`, string(decoded.MergedFrom[0]))
 }
 
+func TestArtifact_TheActionsEnabledAreOnTheWireAndAbsentWhenNoneWereRecorded(t *testing.T) {
+	recorded, err := json.Marshal(Artifact{EnabledActions: &EnabledActions{Acting: true}})
+	require.NoError(t, err)
+	none, err := json.Marshal(Artifact{})
+	require.NoError(t, err)
+
+	var decoded struct {
+		EnabledActions json.RawMessage `json:"enabled_actions"`
+	}
+	require.NoError(t, json.Unmarshal(recorded, &decoded))
+	assert.JSONEq(t, `{"acting":true,"request_changes":false}`, string(decoded.EnabledActions))
+	assert.NotContains(t, string(none), "enabled_actions", "an artifact that recorded none leaves the field out, so it stays additive")
+}
+
 func TestPersonaUsage_AnUnknownCostIsAbsentAndAFreeOneIsZero(t *testing.T) {
 	free := 0.0
 	unknown, err := json.Marshal(PersonaUsage{Persona: "scout"})

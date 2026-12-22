@@ -52,7 +52,9 @@ func Enabled(operator Operator, enablement Enablement, repository Repository) (r
 	case ActingRepository:
 		enabled.Acting = repository.Acting == ActingOn
 	}
-	if repository.Acting != "" && !decides && (repository.Acting == ActingOn) != enabled.Acting {
+	// An ask that does not count is listed even where the outcome agrees, so a
+	// repository's maintainers can tell an ignored rule from an honoured one.
+	if repository.Acting != "" && !decides {
 		refuse("acting: "+string(repository.Acting), undecided+" whether Panel acts on a review's verdict")
 	}
 
@@ -67,7 +69,7 @@ func Enabled(operator Operator, enablement Enablement, repository Repository) (r
 	// changes.
 	case enablement.Guest && !decides:
 		enabled.RequestChanges = enabled.RequestChanges && enabled.Acting
-		if asked != nil && *asked != enabled.RequestChanges {
+		if asked != nil {
 			refuse(rule, undecided+" whether Panel requests changes")
 		}
 	case enablement.Guest && !enabled.Acting:
@@ -76,10 +78,10 @@ func Enabled(operator Operator, enablement Enablement, repository Repository) (r
 		// at all by default and leaves other guest defaults to the operator;
 		// until that is settled, requesting changes follows acting.
 		enabled.RequestChanges = false
-		if asked != nil && *asked {
+		if asked != nil {
 			refuse(rule, "this guest's rules do not turn acting on, and for a guest requesting changes follows acting")
 		}
-	case asked != nil && *asked != enabled.RequestChanges:
+	case asked != nil:
 		if !operator.RequestChanges.tunable() {
 			refuse(rule, fmt.Sprintf("the operator's rules make requesting changes %s, which a repository cannot change", onOrOff(enabled.RequestChanges)))
 			break
