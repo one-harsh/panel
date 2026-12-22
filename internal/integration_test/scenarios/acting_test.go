@@ -74,6 +74,16 @@ func TestActing_AConfiguredRepositoryActingOnApprovesWhatIsApprovableAndFailsWha
 	}
 }
 
+// A code host does not tell repositories apart by case, so a repository the
+// operator spelled another way is still the one configured, never a guest.
+func TestActing_ARepositorySpelledInAnotherCaseIsTheOneConfigured(t *testing.T) {
+	artifact, publish := actedOn(t, nil, "repositories:\n  Acme/Shop: {acting: off}\nguests: {acting: on}\n", clean)
+
+	assert.Equal(t, review.OutcomeApprovableClean, artifact.Verdict.Outcome)
+	assert.Equal(t, &review.EnabledActions{RequestChanges: true}, artifact.EnabledActions)
+	assert.Equal(t, actions("withdraw", false, "none"), publish["actions"], "a guest would have been approved")
+}
+
 // A guest is acted on not at all by default, not even by requesting changes,
 // and what its rules ask of that is said rather than dropped.
 func TestActing_AGuestActsOnNothingAndItsAskIsListedAsNotApplied(t *testing.T) {
