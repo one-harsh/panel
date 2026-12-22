@@ -10,4 +10,4 @@ planted:
     places:
       - path: app/legacy/refunds.py
     mentions:
-      - [again, twice, double, second call, already been refunded, more than once, every time]
+      - [again, twice, double, duplicate, second call, already been refunded, more than once, every time, any number of times]
