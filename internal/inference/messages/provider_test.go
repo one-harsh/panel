@@ -574,3 +574,34 @@ func TestComplete_ACallerThatCancelsWhileWaitingToTryAgainEndsTheRequest(t *test
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+func TestComplete_WhatAFailedAttemptSpentIsCountedWithTheAnswer(t *testing.T) {
+	sender := NewMockSender(t)
+	partial := &sdk.Message{Usage: sdk.Usage{InputTokens: 5, CacheReadInputTokens: 1000, CacheCreationInputTokens: 0, OutputTokens: 40}}
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(partial, typed(200, "api_error")).Once()
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(message(t, answered), nil).Once()
+
+	response, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	require.NoError(t, err)
+	assert.Equal(t, inference.Usage{InputTokens: 12 + 5, CachedTokens: 4000 + 1000, CacheWriteTokens: 300, OutputTokens: 25 + 40}, response.Usage)
+}
+
+func TestComplete_AFailureTypedTransientIsTriedAgainUnderAStatusTheSDKDoesNotRetry(t *testing.T) {
+	sender := NewMockSender(t)
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, typed(400, "api_error")).Once()
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(message(t, answered), nil).Once()
+
+	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	require.NoError(t, err)
+}
+
+func TestComplete_AFailureTypedTransientUnderAStatusTheSDKRetriedIsNotTriedAgain(t *testing.T) {
+	sender := NewMockSender(t)
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, typed(503, "overloaded_error")).Once()
+
+	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	require.Error(t, err)
+}

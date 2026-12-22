@@ -70,10 +70,23 @@ func (p *Provider) Complete(ctx context.Context, request inference.Request) (inf
 
 func (p *Provider) send(ctx context.Context, params sdk.MessageNewParams) (*sdk.Message, error) {
 	log := p.logger.WithContext(ctx)
+	var spent sdk.Usage
 	for attempt := 1; ; attempt++ {
 		message, err := p.sender.Send(ctx, params)
 		if err == nil {
+			// What a failed attempt spent before it failed is spent all the
+			// same, so the persona's allowance is charged for it too.
+			message.Usage.InputTokens += spent.InputTokens
+			message.Usage.CacheReadInputTokens += spent.CacheReadInputTokens
+			message.Usage.CacheCreationInputTokens += spent.CacheCreationInputTokens
+			message.Usage.OutputTokens += spent.OutputTokens
 			return message, nil
+		}
+		if message != nil {
+			spent.InputTokens += message.Usage.InputTokens
+			spent.CacheReadInputTokens += message.Usage.CacheReadInputTokens
+			spent.CacheCreationInputTokens += message.Usage.CacheCreationInputTokens
+			spent.OutputTokens += message.Usage.OutputTokens
 		}
 		classified := classify(err)
 		if attempt >= p.retry.attempts || !retriedHere(classified) {
@@ -91,15 +104,24 @@ func (p *Provider) send(ctx context.Context, params sdk.MessageNewParams) (*sdk.
 	}
 }
 
-// A failure whose response status the SDK already retried is not retried
-// again here, so the two never multiply.
+// A failure whose response status the SDK already retried (see NewSender) is
+// not retried again here, so the two never multiply.
 func retriedHere(err error) bool {
 	var failed *inference.Error
 	if !errors.As(err, &failed) || failed.Kind != inference.ErrorTransient {
 		return false
 	}
 	var answered *sdk.Error
-	return !errors.As(err, &answered) || answered.StatusCode < http.StatusBadRequest
+	if !errors.As(err, &answered) {
+		return true
+	}
+	switch status := answered.StatusCode; {
+	case status == http.StatusRequestTimeout, status == http.StatusConflict,
+		status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
+		return false
+	default:
+		return true
+	}
 }
 
 func classify(err error) error {
