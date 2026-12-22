@@ -120,7 +120,7 @@ tasks:
     internal: true
     cmds:
       - mkdir -p tmp
-      - printf 'go %s\n\nuse (\n\t..\n\t../protocol\n\t../adapters/internal\n\t../adapters/terminal\n)\n' "$(awk '/^go /{print $2}' go.mod)" > tmp/go.work
+      - printf 'go %s\n\nuse (\n\t..\n\t../protocol\n\t../adapters/internal\n\t../adapters/terminal\n\t../adapters/github\n)\n' "$(awk '/^go /{print $2}' go.mod)" > tmp/go.work
 
   generate:mocks:check:
     desc: Verify the generated mocks are current
@@ -164,20 +164,22 @@ tasks:
         fi
 
   vet:
-    desc: Run go vet on Panel, the protocol module, the adapters' shared module and the terminal adapter's module
+    desc: Run go vet on Panel, the protocol module, the adapters' shared module, and the terminal and GitHub adapters' modules
     cmds:
       - go vet ./...
       - go -C protocol vet ./...
       - go -C adapters/internal vet ./...
       - go -C adapters/terminal vet ./...
+      - go -C adapters/github vet ./...
 
   lint:golangci:
-    desc: "Run golangci-lint v2 on Panel, the protocol module, the adapters' shared module and the terminal adapter's module (go run, pinned; must match .golangci.yml v2)"
+    desc: "Run golangci-lint v2 on Panel, the protocol module, the adapters' shared module, and the terminal and GitHub adapters' modules (go run, pinned; must match .golangci.yml v2)"
     cmds:
       - sh -c 'go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
       - sh -c 'cd protocol && go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
       - sh -c 'cd adapters/internal && go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
       - sh -c 'cd adapters/terminal && go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
+      - sh -c 'cd adapters/github && go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run ./...'
     env:
       GOLANGCI_LINT_VERSION: '{{.GOLANGCI_LINT_VERSION}}'
 
@@ -188,12 +190,13 @@ tasks:
       - task: test:integration
 
   test:unit:
-    desc: Run unit tests (every package outside the integration harness and the terminal adapter's contract test, the protocol module's, the adapters' shared module's and the terminal adapter's)
+    desc: Run unit tests (every package outside the integration harness and the adapters' contract tests, the protocol module's, the adapters' shared module's, and the terminal and GitHub adapters')
     cmds:
       - go test {{.GO_TEST_FLAGS}} $(go list ./... | grep -v /internal/integration_test)
       - go -C protocol test {{.GO_TEST_FLAGS}} ./...
       - go -C adapters/internal test {{.GO_TEST_FLAGS}} ./...
       - go -C adapters/terminal test {{.GO_TEST_FLAGS}} $(go -C adapters/terminal list ./... | grep -v /internal/contract_test)
+      - go -C adapters/github test {{.GO_TEST_FLAGS}} $(go -C adapters/github list ./... | grep -v /internal/contract_test)
 
   test:cover:
     desc: Unit-test coverage of hand-written code, gated at MIN_COVERAGE
@@ -208,15 +211,17 @@ tasks:
       - |
         PKGS=$(go list ./... | grep -v /internal/integration_test)
         go test {{.GO_TEST_FLAGS}} -coverprofile=coverage.out -covermode=atomic $PKGS
-        # The protocol module, the adapters' shared module and the terminal
-        # adapter's are each tested within themselves, as they are published,
-        # and counted with the rest.
+        # The protocol module, the adapters' shared module and each adapter's
+        # are each tested within themselves, as they are published, and
+        # counted with the rest.
         go -C protocol test {{.GO_TEST_FLAGS}} -coverprofile=../coverage.protocol.out -covermode=atomic ./...
         tail -n +2 coverage.protocol.out >> coverage.out
         go -C adapters/internal test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.adapters.out -covermode=atomic ./...
         tail -n +2 coverage.adapters.out >> coverage.out
         go -C adapters/terminal test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.terminal.out -covermode=atomic $(go -C adapters/terminal list ./... | grep -v /internal/contract_test)
         tail -n +2 coverage.terminal.out >> coverage.out
+        go -C adapters/github test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.github.out -covermode=atomic $(go -C adapters/github list ./... | grep -v /internal/contract_test)
+        tail -n +2 coverage.github.out >> coverage.out
         grep -Ev '{{.EXCLUDE_RE}}' coverage.out > coverage.filtered.out
         export GOWORK={{.WORKSPACE}}
         echo
@@ -228,10 +233,11 @@ tasks:
         awk -v t="$TOTAL" -v m="{{.MIN_COVERAGE}}" 'BEGIN { if (t+0 < m+0) { print "FAIL: coverage below gate"; exit 1 } print "OK"; exit 0 }'
 
   test:integration:
-    desc: Run integration scenarios end to end through real orchestration, and the terminal adapter's contract test over pipes
+    desc: Run integration scenarios end to end through real orchestration, and the adapters' contract tests over pipes
     cmds:
       - go test {{.GO_TEST_FLAGS}} -timeout 15m ./internal/integration_test/...
       - go -C adapters/terminal test {{.GO_TEST_FLAGS}} ./internal/contract_test/...
+      - go -C adapters/github test {{.GO_TEST_FLAGS}} ./internal/contract_test/...
 
   test:conformance:
     desc: Run the conformance lane against a real model (needs PANEL_SETTINGS; every run costs money). RUN='^TestConformanceReuse_', with PANEL_SETTINGS naming settings for Claude, runs the checks of Panel's cache marks, which only a provider that honours the marks can run
@@ -267,19 +273,21 @@ tasks:
         go test -count=1 -v -timeout 60m -run '^TestSeeded$' ./internal/integration_test/seeded/...
 
   build:
-    desc: Compile-check every module, then build panel and panel-terminal into bin/
+    desc: Compile-check every module, then build panel, panel-terminal and panel-github into bin/
     cmds:
       - task: build:check
       - task: build:panel
       - task: build:terminal
+      - task: build:github
 
   build:check:
-    desc: Compile-check Panel, the protocol module, the adapters' shared module and the terminal adapter's module (no artifacts)
+    desc: Compile-check Panel, the protocol module, the adapters' shared module, and the terminal and GitHub adapters' modules (no artifacts)
     cmds:
       - CGO_ENABLED=0 go build ./...
       - CGO_ENABLED=0 go -C protocol build ./...
       - CGO_ENABLED=0 go -C adapters/internal build ./...
       - CGO_ENABLED=0 go -C adapters/terminal build ./...
+      - CGO_ENABLED=0 go -C adapters/github build ./...
 
   build:panel:
     desc: Build the panel binary into bin/
@@ -293,21 +301,28 @@ tasks:
       - mkdir -p bin
       - CGO_ENABLED=0 go -C adapters/terminal build -o ../../bin/panel-terminal ./cmd/panel-terminal
 
+  build:github:
+    desc: Build the GitHub adapter, panel-github, into bin/
+    cmds:
+      - mkdir -p bin
+      - CGO_ENABLED=0 go -C adapters/github build -o ../../bin/panel-github ./cmd/panel-github
+
   run:
-    desc: Build panel and panel-terminal, and run panel (pass arguments after --)
+    desc: Build panel and its adapters, and run panel (pass arguments after --)
     deps: [build]
     cmds:
       - ./bin/panel {{.CLI_ARGS}}
 
   tidy:
-    desc: Tidy module dependencies, Panel's, the protocol module's, the adapters' shared module's and the terminal adapter's
+    desc: Tidy module dependencies, Panel's, the protocol module's, the adapters' shared module's, and the terminal and GitHub adapters'
     cmds:
       - go mod tidy
       - go -C protocol mod tidy
       - go -C adapters/internal mod tidy
       - go -C adapters/terminal mod tidy
+      - go -C adapters/github mod tidy
 
   clean:
     desc: Remove build artifacts
     cmds:
-      - rm -rf bin/ coverage.out coverage.filtered.out coverage.protocol.out coverage.adapters.out coverage.terminal.out
+      - rm -rf bin/ coverage.out coverage.filtered.out coverage.protocol.out coverage.adapters.out coverage.terminal.out coverage.github.out
