@@ -161,6 +161,8 @@ func TestEnabled_AGuestRequestsChangesOnlyWhereItsVerdictIsActedOn(t *testing.T)
 		"repository, asks on, mandatory, asked off": {RequestChanges{Tunable: &no}, ActingRepository, ActingOn, &no, review.EnabledActions{Acting: true, RequestChanges: true},
 			[]review.RuleNotApplied{refusal("request_changes: false", mandatoryOn)}},
 		"repository, asks on, the rule off, asked on": {RequestChanges{Enabled: &no}, ActingRepository, ActingOn, &yes, review.EnabledActions{Acting: true, RequestChanges: true}, nil},
+		"repository, asks on, mandatory off, asked on": {RequestChanges{Enabled: &no, Tunable: &no}, ActingRepository, ActingOn, &yes, review.EnabledActions{Acting: true},
+			[]review.RuleNotApplied{refusal("request_changes: true", mandatoryOff)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			enabled, refused := Enabled(Operator{RequestChanges: tc.rule}, Enablement{Acting: tc.operator, Guest: true},
