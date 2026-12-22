@@ -2,7 +2,10 @@ package surfacev1
 
 import "encoding/json"
 
-const Version1 Version = "1.0"
+const (
+	Version1   Version = "1.0"
+	Version1_1 Version = "1.1"
+)
 
 const (
 	MethodInitialize  = "initialize"

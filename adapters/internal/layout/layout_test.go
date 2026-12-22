@@ -62,6 +62,22 @@ func TestDocument_TheDetailsFollowTheSummaryFoldedOrPlain(t *testing.T) {
 	assert.Equal(t, "# Approvable\n\n## Usage \\*per\\* persona\n\n| a |\n", document(report, "", false, CommonMark))
 }
 
+// The closed findings are a block of their own under their count, before
+// the usage, folded where a Markdown reader can open it and plain where
+// nothing folds.
+func TestDocument_TheClosedFindingsFoldUnderTheirCount(t *testing.T) {
+	report := composed{
+		summary: "# Approvable",
+		closed:  section{title: "1 earlier finding closed", body: "- Fixed, at `7e1d000`"},
+		details: section{title: "Usage per persona", body: "| a |"},
+	}
+
+	assert.Equal(t, "# Approvable\n\n<details>\n<summary>1 earlier finding closed</summary>\n\n- Fixed, at `7e1d000`\n\n</details>"+
+		"\n\n<details>\n<summary>Usage per persona</summary>\n\n| a |\n\n</details>\n", document(report, "", true, CommonMark))
+	assert.Equal(t, "# Approvable\n\n## 1 earlier finding closed\n\n- Fixed, at `7e1d000`\n\n## Usage per persona\n\n| a |\n",
+		document(report, "", false, CommonMark))
+}
+
 // The operator's line ends the review, after every thread, set apart small
 // where a Markdown reader sees it and in italics where nothing is smaller.
 func TestDocument_TheTrailerEndsTheReview(t *testing.T) {

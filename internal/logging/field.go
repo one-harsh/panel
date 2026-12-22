@@ -47,6 +47,8 @@ const (
 	KeyCarried          = "carried"
 	KeyScope            = "scope"
 	KeyUnchanged        = "unchanged_hunks"
+	KeyClosed           = "closed"
+	KeyProtocolVersion  = "protocol_version"
 )
 
 // A review binds to head, merge base and target together, so the three are
@@ -191,4 +193,12 @@ func Scope(scope review.Scope) Field {
 
 func Unchanged(hunks int) Field {
 	return contextlogging.IntField(KeyUnchanged, hunks)
+}
+
+func Closed(findings int) Field {
+	return contextlogging.IntField(KeyClosed, findings)
+}
+
+func ProtocolVersion(version string) Field {
+	return contextlogging.StringField(KeyProtocolVersion, version)
 }

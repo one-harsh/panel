@@ -97,7 +97,7 @@ func standing(stands bool, now *surfacev1.Change) surfacev1.StillStandsResult {
 var noRetryWait = Retry{Attempts: 3}
 
 func TestPublicationOf_TheReviewInPanelsOwnTermsWithNothingLeftOut(t *testing.T) {
-	publication := publicationOf(onAHost(), "powered by [Panel](https://example.com)")
+	publication := publicationOf(onAHost(), "powered by [Panel](https://example.com)", surfacev1.Version1_1)
 
 	encoded, err := json.Marshal(publication)
 	require.NoError(t, err)
@@ -149,7 +149,7 @@ func TestPublicationOf_TheReviewInPanelsOwnTermsWithNothingLeftOut(t *testing.T)
 }
 
 func TestPublicationOf_AnEmptyReviewStillCarriesEveryList(t *testing.T) {
-	encoded, err := json.Marshal(publicationOf(review.Artifact{Verdict: review.Verdict{Outcome: review.OutcomeApprovableClean}}, ""))
+	encoded, err := json.Marshal(publicationOf(review.Artifact{Verdict: review.Verdict{Outcome: review.OutcomeApprovableClean}}, "", surfacev1.Version1_1))
 
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"verdict":{"outcome":"approvable_clean","holds":[]},"summary":"","risks":[],"shortfalls":[],"findings":[],`+
@@ -200,7 +200,7 @@ func TestRelay_PublishesOnlyOnceTheChangeStillStands(t *testing.T) {
 	logger, err := logging.New(logging.Config{Output: &out})
 	require.NoError(t, err)
 
-	err = NewRelay(adapter, "trailer", OperatorActions{RequestChanges: true}, noRetryWait, logger).Publish(t.Context(), onAHost())
+	err = NewRelay(adapter, surfacev1.Version1_1, "trailer", OperatorActions{RequestChanges: true}, noRetryWait, logger).Publish(t.Context(), onAHost())
 
 	require.NoError(t, err)
 	assert.Equal(t, keyOf(onAHost()), params.Key)
@@ -229,7 +229,7 @@ func TestRelay_AnOutdatedReviewPublishesNothing(t *testing.T) {
 			adapter := NewMockAdapter(t)
 			adapter.EXPECT().StillStands(mock.Anything, surfacev1.StillStandsParams{Change: asReviewed}).Return(answer, nil).Once()
 
-			err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+			err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 			assert.ErrorIs(t, err, ErrOutdated)
 		})
@@ -240,7 +240,7 @@ func TestRelay_AFailedReadOfStandingIsAFailureNeverAnAnswer(t *testing.T) {
 	adapter := NewMockAdapter(t)
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, &surfacev1.NotPermitted{Message: "no"}).Once()
 
-	err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+	err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 	assert.NotErrorIs(t, err, ErrOutdated)
 	assert.ErrorContains(t, err, "whether the change still stands could not be read")
@@ -254,11 +254,11 @@ func TestRelay_ARetryableReadOfStandingUsesAnAttempt(t *testing.T) {
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, retryable).Once()
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Once()
 	adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, nil).Once()
-	require.NoError(t, NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost()))
+	require.NoError(t, NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost()))
 
 	exhausted := NewMockAdapter(t)
 	exhausted.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, retryable).Times(3)
-	err := NewRelay(exhausted, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+	err := NewRelay(exhausted, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 	assert.ErrorIs(t, err, retryable)
 	assert.ErrorContains(t, err, "herald: whether the change still stands could not be read: could not be read")
 }
@@ -270,7 +270,7 @@ func TestRelay_ReadsAndPublicationsShareOneBoundOfAttempts(t *testing.T) {
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Twice()
 	adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Retryable: true}).Twice()
 
-	err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+	err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 	assert.ErrorContains(t, err, "herald: could not publish")
 }
@@ -284,7 +284,7 @@ func TestRelay_AChangeThatMovedAfterAFailedPublicationEndsItAtOnce(t *testing.T)
 	failed := adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Retryable: true}).Once().NotBefore(first)
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &moved), nil).Once().NotBefore(failed)
 
-	err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+	err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 	assert.Equal(t, ErrOutdated, err)
 }
@@ -317,7 +317,7 @@ func TestRelay_APublicationIsRetriedOnlyWhileNothingIsVisibleAndTheAdapterSaysIt
 				return surfacev1.PublishResult{}, nil
 			}).Times(tc.publishes)
 
-			err := NewRelay(adapter, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+			err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
 
 			if tc.want == "" {
 				assert.NoError(t, err)
@@ -342,7 +342,7 @@ func TestRelay_AReviewGivenUpOnWhileWaitingToRetryPublishesNothingMore(t *testin
 	}).Once()
 	retry := Retry{Attempts: 3, Backoff: time.Hour}
 
-	err := NewRelay(adapter, "", OperatorActions{}, retry, logging.Nop()).Publish(ctx, onAHost())
+	err := NewRelay(adapter, surfacev1.Version1_1, "", OperatorActions{}, retry, logging.Nop()).Publish(ctx, onAHost())
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -352,7 +352,7 @@ func TestPublicationOf_SaysWhichRisksTheRulesBlockOn(t *testing.T) {
 		{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: "the rules do not parse"},
 		{Source: review.RiskFromRules, Category: "repository_rules_changed", Reason: "the change edits .panel.yaml"},
 		{Source: review.RiskFromScout, Category: review.RulesUnreadable, Reason: "the rules look odd"},
-	}}, "")
+	}}, "", surfacev1.Version1_1)
 
 	encoded, err := json.Marshal(publication.Risks)
 	require.NoError(t, err)
@@ -361,4 +361,73 @@ func TestPublicationOf_SaysWhichRisksTheRulesBlockOn(t *testing.T) {
 		{"source": "rules", "category": "repository_rules_changed", "reason": "the change edits .panel.yaml"},
 		{"source": "scout", "category": "repository_rules_unreadable", "reason": "the rules look odd"}
 	]`, string(encoded))
+}
+
+const closedAt = "7e1d0000000000000000000000000000000000cc"
+
+// An earlier finding fixed, one a person resolved, and one still open.
+func reReviewed() review.Artifact {
+	a := onAHost()
+	fixed, resolved := advisory, merged
+	fixed.ID, fixed.Closure = "41ab000-p1-tests-1", &review.Closure{Cause: review.ClosureFixed, At: closedAt}
+	resolved.ID, resolved.Closure = "41ab000-p1-correctness-1", &review.Closure{Cause: review.ClosureResolvedByPerson, By: "reviewer"}
+	a.Findings = append([]review.Finding{fixed, resolved}, a.Findings...)
+	return a
+}
+
+func TestPublicationOf_AtOneOneAClosedFindingIsListedApartFromTheOpenOnes(t *testing.T) {
+	publication := publicationOf(reReviewed(), "", surfacev1.Version1_1)
+
+	encoded, err := json.Marshal(publication.Closed)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[
+		{"id": "41ab000-p1-tests-1", "anchor": {"kind": "change"}, "problem": "Nothing tests Y.", "cause": "fixed", "at": "`+closedAt+`"},
+		{"id": "41ab000-p1-correctness-1", "anchor": {"kind": "lines", "path": "app/orders.py", "start_line": 2, "end_line": 3},
+		 "problem": "The amount is not rounded.", "cause": "resolved_by_person", "by": "reviewer"}
+	]`, string(encoded))
+	var open []string
+	for _, finding := range publication.Findings {
+		open = append(open, finding.ID)
+	}
+	assert.Equal(t, []string{"p2-tests-1", "p1-correctness-1"}, open, "a closed finding is never also an open one")
+}
+
+func TestPublicationOf_AtOneZeroAClosedFindingIsLeftToTheArtifact(t *testing.T) {
+	publication := publicationOf(reReviewed(), "", surfacev1.Version1)
+
+	assert.Nil(t, publication.Closed)
+	var open []string
+	for _, finding := range publication.Findings {
+		open = append(open, finding.ID)
+	}
+	assert.Equal(t, []string{"p2-tests-1", "p1-correctness-1"}, open, "a closed finding laid out among the open ones would read as open")
+}
+
+func TestRelay_ClosedFindingsCrossOnlyAtTheVersionAgreed(t *testing.T) {
+	for version, closed := range map[surfacev1.Version]int{surfacev1.Version1: 0, surfacev1.Version1_1: 2} {
+		t.Run(string(version), func(t *testing.T) {
+			adapter := NewMockAdapter(t)
+			now := asReviewed
+			adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Once()
+			var params surfacev1.PublishParams
+			adapter.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, p surfacev1.PublishParams) (surfacev1.PublishResult, error) {
+				params = p
+				return surfacev1.PublishResult{}, nil
+			}).Once()
+			var out bytes.Buffer
+			logger, err := logging.New(logging.Config{Output: &out})
+			require.NoError(t, err)
+
+			require.NoError(t, NewRelay(adapter, version, "", OperatorActions{}, noRetryWait, logger).Publish(t.Context(), reReviewed()))
+
+			assert.Len(t, params.Review.Closed, closed)
+			assert.Len(t, params.Review.Findings, 2)
+			if closed == 0 {
+				assert.Contains(t, out.String(), `"closed":2`, "what the surface is not sent is said in the log")
+				assert.Contains(t, out.String(), `"protocol_version":"1.0"`)
+			} else {
+				assert.NotContains(t, out.String(), "left to the artifact")
+			}
+		})
+	}
 }

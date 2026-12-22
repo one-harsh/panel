@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/one-harsh/panel/internal/logging"
@@ -57,8 +58,10 @@ func (c *Convener) relate(ctx context.Context, previous review.Artifact, now rev
 	switch {
 	case !complete(previous):
 		return "", "the earlier review was not complete", nil
-	// Narrowed, a re-review requested on a change that has not moved would
-	// examine nothing, which is never what it is requested for.
+	// HLD-Deviation (re-review scope): an unmoved change's re-review should
+	// examine nothing anew and only re-check its open findings. With no
+	// re-check yet, it would do nothing, so the whole change is examined until
+	// re-checks land.
 	case earlier.Head == now.Head && earlier.MergeBase == now.MergeBase && earlier.Target == now.Target:
 		return "", "the change has not moved since the earlier review", nil
 	case earlier.Target != now.Target:
@@ -244,10 +247,18 @@ func wellFormedFinding(finding review.Finding) error {
 	}
 	switch finding.Closure.Cause {
 	case review.ClosureFixed, review.ClosureWithdrawn, review.ClosureAccepted, review.ClosureResolvedByPerson:
-		return nil
+	default:
+		return fmt.Errorf("is closed with a cause Panel does not know, %q", finding.Closure.Cause)
 	}
-	return fmt.Errorf("is closed with a cause Panel does not know, %q", finding.Closure.Cause)
+	// The head a closure counted at is published as a revision, so one that is
+	// not a full commit id would fail the review only once it was spent.
+	if at := finding.Closure.At; at != "" && !fullCommitID.MatchString(string(at)) {
+		return fmt.Errorf("is closed at %q, which is not a full commit id", at)
+	}
+	return nil
 }
+
+var fullCommitID = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // Every id a carried finding holds, its merged members' included, so no new
 // id meets one.

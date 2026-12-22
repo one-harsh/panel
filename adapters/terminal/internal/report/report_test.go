@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/adapters/internal/layout"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 func TestMarkdown_IsTheSharedLayoutEscapedAsPlainMarkdown(t *testing.T) {
@@ -135,4 +136,23 @@ func TestTerminal_EndsWithTheTrailer(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, report, "powered by GLM 5.3")
+}
+
+// Nothing folds at a terminal, so the closed findings are laid out under
+// their count; the Markdown report folds them away under it.
+func TestTerminal_LaysOutTheClosedFindingsUnderTheirCount(t *testing.T) {
+	p := publication()
+	p.Closed = []surfacev1.ClosedFinding{{ID: "41ab000-p1-tests-1", Anchor: wholeChange, Problem: "Rounding is not tested.",
+		Cause: surfacev1.ClosedFindingCauseFixed, At: ptr(surfacev1.Revision("7e1d0000000000000000000000000000000000cc"))}}
+
+	report, err := Layout{}.Terminal(p, false, false, wrapAt)
+	require.NoError(t, err)
+
+	at := -1
+	for _, part := range []string{"Findings", "1 earlier finding closed", "the change as a whole · Fixed, at 7e1d000: Rounding is not tested.", "Usage per persona", "Blocking (1)"} {
+		next := strings.Index(report[max(at, 0):], part)
+		require.GreaterOrEqual(t, next, 0, part)
+		at = max(at, 0) + next
+	}
+	assert.Contains(t, Layout{}.Markdown(p, true), "<details>\n<summary>1 earlier finding closed</summary>\n\n- `the change as a whole` · Fixed, at `7e1d000`: Rounding is not tested\\.\n\n</details>")
 }

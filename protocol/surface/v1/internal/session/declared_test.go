@@ -98,3 +98,25 @@ func TestDeclared_AReadIsPresentExactlyWhenDeclared(t *testing.T) {
 		})
 	}
 }
+
+func TestDeclared_AClosedFindingGoesOutOnlyAtTheVersionThatHasIt(t *testing.T) {
+	closed := `,"closed":[{"id":"f0","anchor":{"kind":"change"},"problem":"p","cause":"fixed","at":"` + head + `"}]`
+	for version, want := range map[surfacev1.Version]bool{surfacev1.Version1: false, surfacev1.Version1_1: true} {
+		for _, side := range []Side{Calling, Answering} {
+			t.Run(string(version), func(t *testing.T) {
+				s := newSession(t, side)
+				_, _, err := exchange(s, surfacev1.MethodInitialize, `{"versions":["1.0","1.1"],"repository":"acme/shop","change":"42"}`,
+					`{"version":"`+string(version)+`","capabilities":{}}`)
+				require.NoError(t, err)
+
+				sent, _, err := exchange(s, surfacev1.MethodPublish, publishParams(cited, closed), `{"threads":[]}`)
+
+				require.NoError(t, err)
+				var published struct{ Review map[string]json.RawMessage }
+				require.NoError(t, json.Unmarshal(sent, &published))
+				_, present := published.Review["closed"]
+				assert.Equal(t, want, present)
+			})
+		}
+	}
+}

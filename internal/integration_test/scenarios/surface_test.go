@@ -146,7 +146,7 @@ func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(
 			require.Equal(t, 0, code, stderr)
 			assert.True(t, strings.HasPrefix(stdout, "\nTranscript: "), "nothing of the review goes to the terminal when it goes to a surface: %q", stdout)
 			assert.Equal(t, []string{"initialize", "read_change", "still_stands", "publish"}, h.asked())
-			assert.Equal(t, map[string]any{"versions": []any{"1.0"}, "repository": "acme/shop", "change": "42"}, h.sent("initialize")[0])
+			assert.Equal(t, map[string]any{"versions": []any{"1.0", "1.1"}, "repository": "acme/shop", "change": "42"}, h.sent("initialize")[0])
 
 			var artifact review.Artifact
 			require.NoError(t, json.Unmarshal([]byte(read(t, filepath.Dir(artifactPath), "review.json")), &artifact))

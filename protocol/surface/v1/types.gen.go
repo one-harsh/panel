@@ -163,6 +163,39 @@ const CheckStateNeutral CheckState = "neutral"
 const CheckStatePending CheckState = "pending"
 const CheckStateSuccess CheckState = "success"
 
+// A finding of the change that has closed, and why.
+type ClosedFinding struct {
+	// Where the finding points, as an open finding's anchor does.
+	Anchor Anchor `json:"anchor"`
+
+	// The head at which the closure counted, whenever the closure records it.
+	At *Revision `json:"at,omitempty,omitzero"`
+
+	// Who closed it, whenever the closure records it. Text from the host: escaped
+	// like any other wherever the adapter renders it.
+	By *string `json:"by,omitempty,omitzero"`
+
+	// Why it closed: fixed, as a re-check found the issue no longer holds; withdrawn,
+	// as Panel was persuaded by a correction that checks out against the code;
+	// accepted, as the author accepted the risk; resolved_by_person, as someone other
+	// than the author resolved its thread.
+	Cause ClosedFindingCause `json:"cause"`
+
+	// The finding's identity, kept across the reviews of its change.
+	ID string `json:"id"`
+
+	// The finding's problem, as its substance states it: text to escape like any
+	// other finding text.
+	Problem string `json:"problem"`
+}
+
+type ClosedFindingCause string
+
+const ClosedFindingCauseAccepted ClosedFindingCause = "accepted"
+const ClosedFindingCauseFixed ClosedFindingCause = "fixed"
+const ClosedFindingCauseResolvedByPerson ClosedFindingCause = "resolved_by_person"
+const ClosedFindingCauseWithdrawn ClosedFindingCause = "withdrawn"
+
 // Lines of code. Without at, they are on the head.
 type CodeRef struct {
 	// Which tree the lines are on: the head, the merge base, or the base revision
@@ -397,14 +430,19 @@ type Placement struct {
 // from the change and is rendered so it starts nothing on the host; so are the
 // change's repository and target wherever the adapter renders them.
 type Publication struct {
+	// Since 1.1, and sent only in a session at 1.1 or later: every finding of the
+	// change that has closed, never also in findings. The adapter lays them out apart
+	// from the open ones, folded under a one-line count where the host can fold.
+	Closed []ClosedFinding `json:"closed,omitempty,omitzero"`
+
 	// The currency of estimated_cost.
 	Currency *string `json:"currency,omitempty,omitzero"`
 
 	// Hunks the rules left out of the review, with why.
 	Excluded []Exclusion `json:"excluded"`
 
-	// Every finding. With threads, each gets a thread of its own; otherwise it is
-	// laid out in the review.
+	// Every open finding. With threads, each gets a thread of its own; otherwise it
+	// is laid out in the review.
 	Findings []Finding `json:"findings"`
 
 	// When the review finished.
