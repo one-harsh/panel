@@ -428,7 +428,7 @@ func TestComplete_AFailedRequestIsAnError(t *testing.T) {
 	failed := errors.New("overloaded")
 	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, failed)
 
-	_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
 
 	assert.ErrorIs(t, err, failed)
 }
@@ -449,13 +449,18 @@ func TestComplete_SaysWhatKindOfFailureEndedTheRequest(t *testing.T) {
 		"no such model":           {&sdk.Error{StatusCode: 404}, inference.ErrorRejected},
 		"a request it cannot use": {&sdk.Error{StatusCode: 400}, inference.ErrorInvalid},
 		"a request too large":     {&sdk.Error{StatusCode: 413}, inference.ErrorInvalid},
+		"failed mid-stream":       {typed(200, "api_error"), inference.ErrorTransient},
+		"overloaded mid-stream":   {typed(200, "overloaded_error"), inference.ErrorTransient},
+		"failed, whatever status": {typed(400, "api_error"), inference.ErrorTransient},
+		"rate limited by type":    {typed(200, "rate_limit_error"), inference.ErrorRateLimited},
+		"refused by type":         {typed(200, "invalid_request_error"), inference.ErrorInvalid},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			sender := NewMockSender(t)
 			sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, c.failure)
 
-			_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+			_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
 
 			var failed *inference.Error
 			require.ErrorAs(t, err, &failed)
@@ -500,4 +505,72 @@ func TestComplete_AsksForTheEffortItIsGivenAndLeavesItToTheProviderOtherwise(t *
 	_, sent = complete(t, request, message(t, answered))
 
 	assert.NotContains(t, wire(t, sent), "output_config")
+}
+
+// The SDK fills an error's type from the body the API sent.
+func typed(status int, kind string) *sdk.Error {
+	failed := &sdk.Error{StatusCode: status}
+	if err := failed.UnmarshalJSON([]byte(`{"type":"error","error":{"type":"` + kind + `","message":"m"}}`)); err != nil {
+		panic(err)
+	}
+	return failed
+}
+
+func quick(p *Provider) *Provider {
+	p.retry.backoff = 0
+	return p
+}
+
+func TestComplete_AFailureMidStreamIsTriedAgain(t *testing.T) {
+	sender := NewMockSender(t)
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, typed(200, "api_error")).Once()
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(message(t, answered), nil).Once()
+
+	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	require.NoError(t, err)
+}
+
+func TestComplete_AFailureMidStreamIsTriedAgainOnlyABoundedNumberOfTimes(t *testing.T) {
+	sender := NewMockSender(t)
+	failed := typed(200, "overloaded_error")
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, failed).Times(midStreamRetry.attempts)
+
+	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	var given *inference.Error
+	require.ErrorAs(t, err, &given)
+	assert.Equal(t, inference.ErrorTransient, given.Kind)
+	assert.ErrorIs(t, err, failed)
+}
+
+func TestComplete_AFailureTheSDKRetriedForItsStatusIsNotTriedAgain(t *testing.T) {
+	sender := NewMockSender(t)
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, &sdk.Error{StatusCode: 503}).Once()
+
+	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	require.Error(t, err)
+}
+
+func TestComplete_ARequestTheModelCannotUseIsNotTriedAgain(t *testing.T) {
+	sender := NewMockSender(t)
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, typed(200, "invalid_request_error")).Once()
+
+	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	require.Error(t, err)
+}
+
+func TestComplete_ACallerThatCancelsWhileWaitingToTryAgainEndsTheRequest(t *testing.T) {
+	sender := NewMockSender(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	sender.EXPECT().Send(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, sdk.MessageNewParams) (*sdk.Message, error) {
+		cancel()
+		return nil, typed(200, "api_error")
+	}).Once()
+
+	_, err := New(sender, logging.Nop()).Complete(ctx, inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	assert.ErrorIs(t, err, context.Canceled)
 }

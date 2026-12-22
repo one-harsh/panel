@@ -28,10 +28,20 @@ type Sender interface {
 type Provider struct {
 	sender Sender
 	logger *logging.Logger
+	retry  retry
 }
 
+// The SDK retries a failure the response's status names; one that arrives
+// after the answer has begun, mid-stream, reaches Panel unretried.
+type retry struct {
+	attempts int
+	backoff  time.Duration
+}
+
+var midStreamRetry = retry{attempts: 3, backoff: 2 * time.Second}
+
 func New(sender Sender, logger *logging.Logger) *Provider {
-	return &Provider{sender: sender, logger: logger}
+	return &Provider{sender: sender, logger: logger, retry: midStreamRetry}
 }
 
 func (p *Provider) Complete(ctx context.Context, request inference.Request) (inference.Response, error) {
@@ -42,9 +52,9 @@ func (p *Provider) Complete(ctx context.Context, request inference.Request) (inf
 
 	log := p.logger.WithContext(ctx)
 	started := time.Now()
-	message, err := p.sender.Send(ctx, params)
+	message, err := p.send(ctx, params)
 	if err != nil {
-		return inference.Response{}, fmt.Errorf("model request: %w", classify(err))
+		return inference.Response{}, fmt.Errorf("model request: %w", err)
 	}
 	response, err := fromMessage(message)
 	if err != nil {
@@ -58,6 +68,40 @@ func (p *Provider) Complete(ctx context.Context, request inference.Request) (inf
 	return response, nil
 }
 
+func (p *Provider) send(ctx context.Context, params sdk.MessageNewParams) (*sdk.Message, error) {
+	log := p.logger.WithContext(ctx)
+	for attempt := 1; ; attempt++ {
+		message, err := p.sender.Send(ctx, params)
+		if err == nil {
+			return message, nil
+		}
+		classified := classify(err)
+		if attempt >= p.retry.attempts || !retriedHere(classified) {
+			return nil, classified
+		}
+		wait := p.retry.backoff << (attempt - 1)
+		log.Warn("model request failed, trying again", logging.Attempt(attempt), logging.Duration(wait), logging.Error(classified))
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+// A failure whose response status the SDK already retried is not retried
+// again here, so the two never multiply.
+func retriedHere(err error) bool {
+	var failed *inference.Error
+	if !errors.As(err, &failed) || failed.Kind != inference.ErrorTransient {
+		return false
+	}
+	var answered *sdk.Error
+	return !errors.As(err, &answered) || answered.StatusCode < http.StatusBadRequest
+}
+
 func classify(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
@@ -65,6 +109,14 @@ func classify(err error) error {
 	var failed *sdk.Error
 	if !errors.As(err, &failed) {
 		return &inference.Error{Kind: inference.ErrorTransient, Err: err}
+	}
+	// The error's type says what failed whatever status carries it, such as
+	// an error event that arrives mid-stream after a successful status.
+	switch failed.Type() {
+	case sdk.ErrorTypeAPIError, sdk.ErrorTypeOverloadedError, sdk.ErrorTypeTimeoutError:
+		return &inference.Error{Kind: inference.ErrorTransient, Err: err}
+	case sdk.ErrorTypeRateLimitError:
+		return &inference.Error{Kind: inference.ErrorRateLimited, Err: err}
 	}
 	switch status := failed.StatusCode; {
 	case status == http.StatusTooManyRequests:

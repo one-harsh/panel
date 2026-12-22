@@ -15,8 +15,6 @@ import (
 	"github.com/one-harsh/panel/protocol/surface/v1/client"
 )
 
-// TODO: the bound on trying a publication again is a first guess, the wait
-// doubling from the backoff; measurement settles it.
 var publishRetry = herald.Retry{Attempts: 3, Backoff: time.Second}
 
 type adapterSource struct {
