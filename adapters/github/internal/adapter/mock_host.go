@@ -317,6 +317,65 @@ func (_c *MockHost_Open_Call) RunAndReturn(run func(context.Context, string, str
 	return _c
 }
 
+// OwnReviews provides a mock function with given fields: ctx, number
+func (_m *MockHost) OwnReviews(ctx context.Context, number int) ([]string, error) {
+	ret := _m.Called(ctx, number)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OwnReviews")
+	}
+
+	var r0 []string
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, int) ([]string, error)); ok {
+		return rf(ctx, number)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, int) []string); ok {
+		r0 = rf(ctx, number)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, int) error); ok {
+		r1 = rf(ctx, number)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_OwnReviews_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OwnReviews'
+type MockHost_OwnReviews_Call struct {
+	*mock.Call
+}
+
+// OwnReviews is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+func (_e *MockHost_Expecter) OwnReviews(ctx interface{}, number interface{}) *MockHost_OwnReviews_Call {
+	return &MockHost_OwnReviews_Call{Call: _e.mock.On("OwnReviews", ctx, number)}
+}
+
+func (_c *MockHost_OwnReviews_Call) Run(run func(ctx context.Context, number int)) *MockHost_OwnReviews_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_OwnReviews_Call) Return(_a0 []string, _a1 error) *MockHost_OwnReviews_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_OwnReviews_Call) RunAndReturn(run func(context.Context, int) ([]string, error)) *MockHost_OwnReviews_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PullRequest provides a mock function with given fields: ctx, number
 func (_m *MockHost) PullRequest(ctx context.Context, number int) (github.PullRequest, error) {
 	ret := _m.Called(ctx, number)
@@ -370,6 +429,55 @@ func (_c *MockHost_PullRequest_Call) Return(_a0 github.PullRequest, _a1 error) *
 }
 
 func (_c *MockHost_PullRequest_Call) RunAndReturn(run func(context.Context, int) (github.PullRequest, error)) *MockHost_PullRequest_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Review provides a mock function with given fields: ctx, number, head, body
+func (_m *MockHost) Review(ctx context.Context, number int, head surfacev1.Revision, body string) error {
+	ret := _m.Called(ctx, number, head, body)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Review")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, int, surfacev1.Revision, string) error); ok {
+		r0 = rf(ctx, number, head, body)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Review_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Review'
+type MockHost_Review_Call struct {
+	*mock.Call
+}
+
+// Review is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+//   - head surfacev1.Revision
+//   - body string
+func (_e *MockHost_Expecter) Review(ctx interface{}, number interface{}, head interface{}, body interface{}) *MockHost_Review_Call {
+	return &MockHost_Review_Call{Call: _e.mock.On("Review", ctx, number, head, body)}
+}
+
+func (_c *MockHost_Review_Call) Run(run func(ctx context.Context, number int, head surfacev1.Revision, body string)) *MockHost_Review_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int), args[2].(surfacev1.Revision), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_Review_Call) Return(_a0 error) *MockHost_Review_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Review_Call) RunAndReturn(run func(context.Context, int, surfacev1.Revision, string) error) *MockHost_Review_Call {
 	_c.Call.Return(run)
 	return _c
 }

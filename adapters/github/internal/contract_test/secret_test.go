@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -59,8 +60,8 @@ func asking(method, path string) any {
 }
 
 // The token the App is handed, and the JWT it signs, go to GitHub alone:
-// however calls fail after it is minted, neither reaches the adapter's log or
-// an answer Panel reads.
+// whichever calls succeed or fail after it is minted, neither reaches the
+// adapter's log or an answer Panel reads.
 func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 	const token = "ghs_installationtokenthatmustneverleak"
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -69,39 +70,57 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 	var signed string
 	base.EXPECT().RoundTrip(asking(http.MethodGet, "/repos/acme/shop/installation")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
 		signed = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		return answering(200, `{"id":7,"app_slug":"panel","permissions":{"pull_requests":"read","contents":"read"}}`)(r)
+		return answering(200, `{"id":7,"app_slug":"panel","permissions":{"pull_requests":"write","contents":"read","issues":"read","checks":"read","statuses":"read"}}`)(r)
 	}).Once()
 	base.EXPECT().RoundTrip(asking(http.MethodPost, "/app/installations/7/access_tokens")).RunAndReturn(answering(201, `{"token":"`+token+`"}`)).Once()
-	base.EXPECT().RoundTrip(asking(http.MethodGet, "/users/panel[bot]")).RunAndReturn(answering(200, `{"id":900}`)).Once()
-	base.EXPECT().RoundTrip(asking(http.MethodGet, "/repos/acme/shop/pulls/42")).RunAndReturn(answering(200, `{"state":"open","head":{"sha":"9f2c"},"base":{"ref":"main"}}`)).Once()
-	base.EXPECT().RoundTrip(mock.Anything).RunAndReturn(func(r *http.Request) (*http.Response, error) {
-		if strings.HasSuffix(r.URL.Path, "/compare/main...9f2c") {
-			return answering(502, `{"message":"Server Error"}`)(r)
-		}
-		return nil, errors.New("connection reset by peer")
-	}).Maybe()
+	for _, call := range []struct {
+		method, path, body string
+		times              int
+	}{
+		{http.MethodGet, "/users/panel[bot]", `{"id":900}`, 1},
+		{http.MethodGet, "/repos/acme/shop/pulls/42", `{"state":"open","head":{"sha":"` + string(head) + `"},"base":{"ref":"main"}}`, 3},
+		{http.MethodGet, "/repos/acme/shop/compare/main..." + string(head), `{"merge_base_commit":{"sha":"` + string(mergeBase) + `"}}`, 1},
+		{http.MethodGet, "/repos/acme/shop/issues/42/comments", `[]`, 1},
+		{http.MethodGet, "/repos/acme/shop/pulls/42/comments", `[]`, 1},
+		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews", `[]`, 3},
+		{http.MethodPost, "/graphql", `{"data":{"repository":{"pullRequest":{"closingIssuesReferences":{}}}}}`, 1},
+		{http.MethodGet, "/repos/acme/shop/commits/" + string(head) + "/check-runs", `{}`, 1},
+		{http.MethodGet, "/repos/acme/shop/commits/" + string(head) + "/status", `{}`, 1},
+	} {
+		base.EXPECT().RoundTrip(asking(call.method, call.path)).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+			assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"), call.path)
+			return answering(200, call.body)(r)
+		}).Times(call.times)
+	}
+	base.EXPECT().RoundTrip(asking(http.MethodPost, "/repos/acme/shop/pulls/42/reviews")).RunAndReturn(answering(502, `{"message":"Server Error"}`)).Once()
+	base.EXPECT().RoundTrip(asking(http.MethodPost, "/repos/acme/shop/pulls/42/reviews")).RunAndReturn(answering(200, `{"id":1}`)).Once()
+	base.EXPECT().RoundTrip(mock.Anything).Return(nil, errors.New("connection reset by peer")).Twice()
 	var log strings.Builder
 	host, err := github.New(base, &log, github.Options{API: "https://api.github.test", AppID: 42, Key: key})
 	require.NoError(t, err)
 	calling := serving(t, adapter.New(host, io.Discard))
 	ctx := context.Background()
+	publish := surfacev1.PublishParams{Key: "k", Change: change, Review: review,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
 
-	var answers []string
-	_, err = calling.Initialize(ctx, surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: "acme/shop", Change: "42"})
+	initialized, err := calling.Initialize(ctx, asked)
 	require.NoError(t, err)
-	_, err = calling.ReadChange(ctx)
-	require.Error(t, err)
-	answers = append(answers, err.Error())
-	_, err = calling.StillStands(ctx, surfacev1.StillStandsParams{Change: surfacev1.Change{Repository: "acme/shop", Head: "9f2c", Target: "main", MergeBase: "41ab"}})
-	require.Error(t, err)
-	answers = append(answers, err.Error())
-	err = host.Revoke(ctx)
-	require.Error(t, err)
-	answers = append(answers, err.Error())
+	read, err := calling.ReadChange(ctx)
+	require.NoError(t, err)
+	_, unread := calling.StillStands(ctx, surfacev1.StillStandsParams{Change: change})
+	require.ErrorContains(t, unread, "connection reset by peer")
+	_, unpublished := calling.Publish(ctx, publish)
+	require.ErrorContains(t, unpublished, "502")
+	published, err := calling.Publish(ctx, publish)
+	require.NoError(t, err)
+	unrevoked := host.Revoke(ctx)
+	require.ErrorContains(t, unrevoked, "connection reset by peer")
 
+	answered, err := json.Marshal([]any{initialized, read, published, unread.Error(), unpublished.Error(), unrevoked.Error()})
+	require.NoError(t, err)
 	require.NotEmpty(t, signed)
 	assert.Contains(t, log.String(), "panel-github: POST api.github.test/app/installations/7/access_tokens: 201 Created")
-	for _, written := range append(answers, log.String()) {
+	for _, written := range []string{string(answered), log.String()} {
 		assert.NotContains(t, written, token)
 		assert.NotContains(t, written, signed)
 	}

@@ -21,9 +21,11 @@ const (
 )
 
 var (
+	path   = "orders.py"
+	anchor = surfacev1.Anchor{Kind: surfacev1.AnchorKindFile, Path: &path}
 	change = surfacev1.Change{Repository: "acme/shop", Head: head, Target: "main", MergeBase: mergeBase}
 	pr     = github.PullRequest{Open: true, Head: head, Target: "main", Description: "Round every amount."}
-	asked  = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: "acme/shop", Change: "42"}
+	asked  = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1}, Repository: "acme/shop", Change: "42"}
 )
 
 func served(t *testing.T, host adapter.Host) *client.Client {
@@ -31,7 +33,7 @@ func served(t *testing.T, host adapter.Host) *client.Client {
 	return serving(t, adapter.New(host, io.Discard))
 }
 
-func TestSession_AReviewReadsThePullRequestAndPublishesNothingYet(t *testing.T) {
+func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	ctx := context.Background()
 	host := adapter.NewMockHost(t)
 	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{Issues: true, Checks: true}, nil).Once()
@@ -44,9 +46,9 @@ func TestSession_AReviewReadsThePullRequestAndPublishesNothingYet(t *testing.T) 
 
 	initialized, err := calling.Initialize(ctx, asked)
 	require.NoError(t, err)
-	assert.Equal(t, surfacev1.Version1, initialized.Version)
-	assert.Nil(t, initialized.Capabilities.Threads, "no thread until publishing is built")
-	assert.Nil(t, initialized.Capabilities.Actions, "no action until publishing is built")
+	assert.Equal(t, surfacev1.Version1_1, initialized.Version)
+	assert.Nil(t, initialized.Capabilities.Threads, "every finding is in the review's body")
+	assert.Nil(t, initialized.Capabilities.Actions)
 
 	read, err := calling.ReadChange(ctx)
 	require.NoError(t, err)
@@ -61,12 +63,26 @@ func TestSession_AReviewReadsThePullRequestAndPublishesNothingYet(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, surfacev1.StillStandsResult{Stands: true, Now: &change}, stands)
 
-	_, err = calling.Publish(ctx, surfacev1.PublishParams{Key: "k", Change: change, Review: review,
-		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
+	var posted string
+	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string) error {
+		posted = body
+		return &surfacev1.CouldNotRead{Message: "connection reset", Retryable: true}
+	}).Once()
+	publish := surfacev1.PublishParams{Key: "k", Change: change, Review: review,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
+	_, err = calling.Publish(ctx, publish)
 	var failed *surfacev1.CouldNotPublish
 	require.ErrorAs(t, err, &failed)
 	assert.False(t, failed.Published)
-	assert.False(t, surfacev1.Retryable(err))
+	assert.True(t, surfacev1.Retryable(err), "the answer was lost, so Panel asks again")
+	assert.Contains(t, posted, "**Problem.** Totals drift since \\#\u200b12\\.")
+	assert.Contains(t, posted, "<summary>1 earlier finding closed</summary>", "laid out from 1.1")
+
+	host.EXPECT().OwnReviews(mock.Anything, 42).Return([]string{posted}, nil).Once()
+	published, err := calling.Publish(ctx, publish)
+	require.NoError(t, err, "the review is found, never posted twice")
+	assert.Empty(t, published.Threads)
 }
 
 func TestSession_AReadNotDeclaredNeverCrosses(t *testing.T) {
@@ -120,10 +136,15 @@ func TestSession_ARepositoryWithoutTheAppDoesNotStart(t *testing.T) {
 }
 
 var review = surfacev1.Publication{
-	Verdict:         surfacev1.Verdict{Outcome: surfacev1.OutcomeApprovableClean, Holds: []surfacev1.Outcome{surfacev1.OutcomeApprovableClean}},
-	Risks:           []surfacev1.Risk{},
-	Shortfalls:      []surfacev1.Shortfall{},
-	Findings:        []surfacev1.Finding{},
+	Verdict:    surfacev1.Verdict{Outcome: surfacev1.OutcomeBlocked, Holds: []surfacev1.Outcome{surfacev1.OutcomeBlocked}},
+	Risks:      []surfacev1.Risk{},
+	Shortfalls: []surfacev1.Shortfall{},
+	Findings: []surfacev1.Finding{{
+		ID: "f1", Lens: "correctness", Severity: surfacev1.FindingSeverityBlocking, Anchor: anchor,
+		Substance: surfacev1.Substance{Problem: "Totals drift since #12.", Impact: "Buyers overpay.", Remedy: "Round each amount."},
+		Citations: []surfacev1.CodeRef{{Path: path, StartLine: 3, EndLine: 3}},
+	}},
+	Closed:          []surfacev1.ClosedFinding{{ID: "f0", Anchor: anchor, Problem: "Nothing tests rounding.", Cause: surfacev1.ClosedFindingCauseFixed}},
 	Excluded:        []surfacev1.Exclusion{},
 	RulesNotApplied: []surfacev1.RuleNotApplied{},
 	Usage:           []surfacev1.PersonaUsage{},

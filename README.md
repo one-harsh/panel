@@ -19,7 +19,7 @@ Whether a change may be approved is decided by rules over the findings, never by
 
 ## Status
 
-Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads a repository's own rules on which lenses examine a change, which files are excluded and which need a person's approval, and its `REVIEW.md` guidance; it does not yet review a change again, or publish to a code host through an adapter of its own. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
+Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads a repository's own rules on which lenses examine a change, which files are excluded and which need a person's approval, and its `REVIEW.md` guidance; its GitHub adapter posts a whole review as one post on a pull request, and has yet to be run as a real App. It does not yet review a change again. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
 
 | Piece | State |
 |---|---|
@@ -32,7 +32,7 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | `panel review`, for a branch in a local checkout | Built |
 | Panel reviewing its own pull requests, through a workflow | Built |
 | Repository rules: lenses turned off, paths a lens is never skipped on, exclusions, risk categories, and `REVIEW.md` guidance | Built |
-| The GitHub adapter | Reads a pull request; does not publish yet |
+| The GitHub adapter | Reads a pull request and posts the review as one post; no threads, checks or approvals yet |
 | Re-reviews, other code-host adapters | Not started |
 
 ## Reviewing a branch
@@ -96,7 +96,7 @@ The six invariants, in short:
 | `internal/repository` | Reading the repository under review at a revision |
 | `internal/surface` | The seam to wherever reviews are published: `adapter` starts a surface adapter and speaks the protocol to it |
 | `adapters/terminal` | `panel-terminal`, the terminal adapter, a module of its own: it lays a review out as a report for a terminal or a Markdown file |
-| `adapters/github` | `panel-github`, the GitHub adapter, a module of its own: it acts on GitHub as a GitHub App, through `github`, the only code that knows GitHub's API, and answers the protocol in `adapter`. It reads a pull request; publishing is not built yet |
+| `adapters/github` | `panel-github`, the GitHub adapter, a module of its own: it acts on GitHub as a GitHub App, through `github`, the only code that knows GitHub's API, and answers the protocol in `adapter`. It reads a pull request, and posts the whole review as one comment-only review on the head reviewed. The App needs `pull_requests: write` and `contents: read`, and reads issues and checks where `issues: read`, or `checks: read` with `statuses: read`, is granted too |
 | `adapters/internal` | What surface adapters share, a module of its own that only the adapters under `adapters/` can import: `layout` composes a review into Markdown, escaped for the surface that shows it; `transport` holds the HTTP layers a code host's adapter puts around its calls: a log of each request that never carries a credential |
 | `protocol` | The surface protocol in Go, a module of its own any adapter can import: `jsonrpc` is the wire; `surface/v1` holds version 1's contract, the types generated from it, and its methods and errors, with `client` and `server` each running a call through the session's checks in order |
 | `internal/rules` | The three layers of rules, and operator settings in `settings` |

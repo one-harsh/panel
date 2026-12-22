@@ -35,6 +35,7 @@ func (c *Client) repository() string {
 func (c *Client) PullRequest(ctx context.Context, number int) (PullRequest, error) {
 	var got struct {
 		State string  `json:"state"`
+		Title string  `json:"title"`
 		Body  *string `json:"body"`
 		User  user    `json:"user"`
 		Head  struct {
@@ -55,8 +56,11 @@ func (c *Client) PullRequest(ctx context.Context, number int) (PullRequest, erro
 		number: number,
 		author: got.User.ID,
 	}
-	if got.Body != nil {
-		pr.Description = *got.Body
+	// The author's claim starts in the title, and a pull request may say no
+	// more than that.
+	pr.Description = got.Title
+	if got.Body != nil && *got.Body != "" {
+		pr.Description += "\n\n" + *got.Body
 	}
 	for _, reviewer := range got.RequestedReviewers {
 		pr.reviewers = append(pr.reviewers, reviewer.ID)
@@ -132,7 +136,6 @@ func (c *Client) Discussion(ctx context.Context, pr PullRequest) ([]surfacev1.Co
 	var (
 		conversation []comment
 		lines        []reviewComment
-		reviews      []review
 	)
 	if err := c.pages(ctx, fmt.Sprintf("%s/issues/%d/comments", c.repository(), pr.number), collect(&conversation)); err != nil {
 		return nil, err
@@ -140,7 +143,8 @@ func (c *Client) Discussion(ctx context.Context, pr PullRequest) ([]surfacev1.Co
 	if err := c.pages(ctx, fmt.Sprintf("%s/pulls/%d/comments", c.repository(), pr.number), collect(&lines)); err != nil {
 		return nil, err
 	}
-	if err := c.pages(ctx, fmt.Sprintf("%s/pulls/%d/reviews", c.repository(), pr.number), collect(&reviews)); err != nil {
+	reviews, err := c.reviews(ctx, pr.number)
+	if err != nil {
 		return nil, err
 	}
 

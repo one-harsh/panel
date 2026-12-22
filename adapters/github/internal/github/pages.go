@@ -31,7 +31,7 @@ func (c *Client) pages(ctx context.Context, path string, each func(page []byte) 
 			return decodeFailure(r, err)
 		}
 		if next, err = nextPage(next, header); err != nil {
-			return &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: GitHub named %v", r, err)}
+			return &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: GitHub named %s", r, bounded(err.Error()))}
 		}
 	}
 	return nil

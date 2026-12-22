@@ -70,6 +70,26 @@ func TestInitialize_DeclaresEachReadTheInstallationAllowsAndNothingItCannotPubli
 	}
 }
 
+func TestInitialize_PicksTheHighestVersionShared(t *testing.T) {
+	for _, tc := range []struct {
+		offered []surfacev1.Version
+		want    surfacev1.Version
+	}{
+		{[]surfacev1.Version{"1.0"}, "1.0"},
+		{[]surfacev1.Version{"1.0", "1.1"}, "1.1"},
+		{[]surfacev1.Version{"1.2", "1.1"}, "1.1"},
+	} {
+		host := NewMockHost(t)
+		host.EXPECT().Open(ctx, "acme", "shop").Return(github.Access{}, nil).Once()
+		host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
+
+		got, err := New(host, io.Discard).Initialize(ctx, surfacev1.InitializeParams{Versions: tc.offered, Repository: "acme/shop", Change: "42"})
+
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, got.Version)
+	}
+}
+
 func TestInitialize_NoSharedVersionReachesNoHost(t *testing.T) {
 	_, err := New(NewMockHost(t), io.Discard).Initialize(ctx, surfacev1.InitializeParams{Versions: []surfacev1.Version{"2.0"}, Repository: "acme/shop", Change: "42"})
 
@@ -290,15 +310,4 @@ func TestStillStands_AFailedReadIsAnErrorNeverAnAnswer(t *testing.T) {
 	_, err = a.StillStands(ctx, surfacev1.StillStandsParams{Change: change})
 	var failed *surfacev1.CouldNotRead
 	assert.ErrorAs(t, err, &failed)
-}
-
-func TestPublish_MakesNothingVisibleAndSaysTryingAgainCannotHelp(t *testing.T) {
-	a, _ := initialized(t, github.Access{})
-
-	_, err := a.Publish(ctx, surfacev1.PublishParams{Key: "k", Change: change})
-
-	var failed *surfacev1.CouldNotPublish
-	require.ErrorAs(t, err, &failed)
-	assert.False(t, failed.Published)
-	assert.False(t, surfacev1.Retryable(err))
 }
