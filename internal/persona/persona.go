@@ -315,6 +315,7 @@ func (r *run) keepAlive(ctx context.Context) error {
 			return fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
 		}
 		r.log.Warn("keep-alive request failed", logging.Error(err))
+		r.use(spentBy(err))
 		return nil
 	}
 	r.use(response.Usage)
@@ -352,6 +353,11 @@ func (r *run) turn(ctx context.Context, limit int) (bool, error) {
 			return true, fmt.Errorf("persona %s: %w", r.assignment.Persona, ctx.Err())
 		}
 		r.log.Error("model request failed", logging.Turn(turn), logging.Error(err))
+		spent := spentBy(err)
+		if r.spentWhat == "" {
+			r.allowance.charge(spent)
+		}
+		r.use(spent)
 		r.shortfall("its model request failed: " + err.Error())
 		return true, nil
 	}
@@ -415,6 +421,14 @@ func (r *run) charge(usage inference.Usage) {
 		r.allowance.charge(usage)
 	}
 	r.use(usage)
+}
+
+func spentBy(err error) inference.Usage {
+	var failed *inference.Error
+	if errors.As(err, &failed) {
+		return failed.Spent
+	}
+	return inference.Usage{}
 }
 
 func (r *run) use(usage inference.Usage) {

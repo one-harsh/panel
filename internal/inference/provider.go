@@ -125,6 +125,8 @@ const (
 type Error struct {
 	Kind ErrorKind
 	Err  error
+	// What the failed attempts spent before failing: spent all the same.
+	Spent Usage
 }
 
 func (e *Error) Error() string { return string(e.Kind) + ": " + e.Err.Error() }

@@ -605,3 +605,16 @@ func TestComplete_AFailureTypedTransientUnderAStatusTheSDKRetriedIsNotTriedAgain
 
 	require.Error(t, err)
 }
+
+func TestComplete_WhatEveryFailedAttemptSpentTravelsWithTheFailure(t *testing.T) {
+	sender := NewMockSender(t)
+	partial := &sdk.Message{Usage: sdk.Usage{InputTokens: 5, CacheReadInputTokens: 1000, OutputTokens: 40}}
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(partial, typed(200, "api_error")).Times(midStreamRetry.attempts)
+
+	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	var failed *inference.Error
+	require.ErrorAs(t, err, &failed)
+	n := midStreamRetry.attempts
+	assert.Equal(t, inference.Usage{InputTokens: 5 * n, CachedTokens: 1000 * n, OutputTokens: 40 * n}, failed.Spent)
+}

@@ -90,6 +90,10 @@ func (p *Provider) send(ctx context.Context, params sdk.MessageNewParams) (*sdk.
 		}
 		classified := classify(err)
 		if attempt >= p.retry.attempts || !retriedHere(classified) {
+			var failed *inference.Error
+			if errors.As(classified, &failed) {
+				failed.Spent = usageOf(spent)
+			}
 			return nil, classified
 		}
 		wait := p.retry.backoff << (attempt - 1)
@@ -346,12 +350,7 @@ func unseal(reasoning inference.Reasoning) (sdk.ContentBlockParamUnion, error) {
 
 func fromMessage(message *sdk.Message) (inference.Response, error) {
 	response := inference.Response{
-		Usage: inference.Usage{
-			InputTokens:      int(message.Usage.InputTokens),
-			CachedTokens:     int(message.Usage.CacheReadInputTokens),
-			CacheWriteTokens: int(message.Usage.CacheCreationInputTokens),
-			OutputTokens:     int(message.Usage.OutputTokens),
-		},
+		Usage: usageOf(message.Usage),
 	}
 
 	switch message.StopReason {
@@ -404,4 +403,13 @@ func fromMessage(message *sdk.Message) (inference.Response, error) {
 		}
 	}
 	return response, nil
+}
+
+func usageOf(usage sdk.Usage) inference.Usage {
+	return inference.Usage{
+		InputTokens:      int(usage.InputTokens),
+		CachedTokens:     int(usage.CacheReadInputTokens),
+		CacheWriteTokens: int(usage.CacheCreationInputTokens),
+		OutputTokens:     int(usage.OutputTokens),
+	}
 }
