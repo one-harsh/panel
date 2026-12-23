@@ -55,6 +55,23 @@ func ordersScript() integration_test.Script {
 	}
 }
 
+// The Scout may end a pointer past its file's last line, as its read tools let
+// it, without its plan being refused for it.
+func TestCommand_APointerPastItsFilesEndReachesTheLensesWithinIt(t *testing.T) {
+	script := ordersScript()
+	script.Scout = func(integration_test.Turn) inference.Response {
+		return integration_test.Call("submit_plan", strings.Replace(plan, `"questions":["Does total`,
+			`"orientation":[{"path":"app/orders.py","start_line":2,"end_line":900}],"questions":["Does total`, 1))
+	}
+	m := integration_test.NewModel(t, script)
+
+	artifact, _ := reviewLarge(t, featureBranch(t), m)
+
+	assert.Len(t, m.ScoutRequests(), 1, "the plan is accepted the first time")
+	assert.Equal(t, []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 3}}, artifact.Plan.Partitions[0].Orientation)
+	assert.Empty(t, artifact.Coverage.Shortfalls)
+}
+
 // A finding's id leads with the head its review examined, which only the
 // fixture's commit decides, so the Synthesizer's script names each as shown.
 func minted(turn integration_test.Turn, id string) string {
