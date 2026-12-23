@@ -76,6 +76,7 @@ func TestReview_ARefusalSaysWhichFieldAndWhy(t *testing.T) {
 	for answered, want := range map[string]string{
 		`{"message":"Validation Failed","errors":[{"field":"pull_request_review_thread.line","message":"could not be resolved"}]}`: "Validation Failed; pull_request_review_thread.line could not be resolved",
 		`{"message":"Unprocessable Entity","errors":["Line could not be resolved"]}`:                                               "Unprocessable Entity; Line could not be resolved",
+		`{"message":"Validation Failed","errors":[{"code":"custom"},{},"","Line could not be resolved"]}`:                          "422 Unprocessable Entity: Validation Failed; Line could not be resolved",
 	} {
 		f := opened(t)
 		f.on(http.MethodPost, reviewsPath, 422, answered, nil)

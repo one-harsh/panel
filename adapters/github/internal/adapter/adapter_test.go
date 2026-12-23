@@ -40,16 +40,17 @@ func initialized(t *testing.T, access github.Access) (*Adapter, *MockHost) {
 	return a, host
 }
 
-func TestInitialize_DeclaresEachReadTheInstallationAllowsAndNothingItCannotPublish(t *testing.T) {
+func TestInitialize_DeclaresWhatTheInstallationAllowsAndNothingItCannotPublish(t *testing.T) {
 	for name, tc := range map[string]struct {
 		access  github.Access
 		reads   surfacev1.CapabilitiesReads
+		record  *bool
 		missing []string
 	}{
-		"everything granted": {github.Access{Issues: true, Checks: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes(), Checks: yes()}, nil},
-		"no issues":          {github.Access{Checks: true}, surfacev1.CapabilitiesReads{Discussion: yes(), Checks: yes()}, []string{"cannot read issues"}},
-		"no checks":          {github.Access{Issues: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes()}, []string{"cannot read both checks and commit statuses"}},
-		"neither":            {github.Access{}, surfacev1.CapabilitiesReads{Discussion: yes()}, []string{"cannot read issues", "cannot read both checks and commit statuses"}},
+		"everything granted": {github.Access{Issues: true, Checks: true, Record: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes(), Checks: yes()}, yes(), nil},
+		"no issues":          {github.Access{Checks: true, Record: true}, surfacev1.CapabilitiesReads{Discussion: yes(), Checks: yes()}, yes(), []string{"cannot read issues"}},
+		"no checks":          {github.Access{Issues: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes()}, nil, []string{"cannot read both checks and commit statuses", "cannot write checks"}},
+		"neither":            {github.Access{}, surfacev1.CapabilitiesReads{Discussion: yes()}, nil, []string{"cannot read issues", "cannot read both checks and commit statuses", "cannot write checks"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host := NewMockHost(t)
@@ -61,8 +62,8 @@ func TestInitialize_DeclaresEachReadTheInstallationAllowsAndNothingItCannotPubli
 
 			require.NoError(t, err)
 			assert.Equal(t, surfacev1.Version1, got.Version)
-			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes()}}, got.Capabilities)
-			assert.Equal(t, len(tc.missing), strings.Count(log.String(), "\n"), "one line for each read the review goes without")
+			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes()}, Record: tc.record}, got.Capabilities)
+			assert.Equal(t, len(tc.missing), strings.Count(log.String(), "\n"), "one line for each thing the review goes without")
 			for _, missing := range tc.missing {
 				assert.Contains(t, log.String(), missing)
 			}
@@ -77,7 +78,8 @@ func TestInitialize_PicksTheHighestVersionShared(t *testing.T) {
 	}{
 		{[]surfacev1.Version{"1.0"}, "1.0"},
 		{[]surfacev1.Version{"1.0", "1.1"}, "1.1"},
-		{[]surfacev1.Version{"1.2", "1.1"}, "1.1"},
+		{[]surfacev1.Version{"1.0", "1.1", "1.2"}, "1.2"},
+		{[]surfacev1.Version{"1.3", "1.2"}, "1.2"},
 	} {
 		host := NewMockHost(t)
 		host.EXPECT().Open(ctx, "acme", "shop").Return(github.Access{}, nil).Once()

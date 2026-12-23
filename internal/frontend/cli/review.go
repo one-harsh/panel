@@ -33,11 +33,11 @@ func record(ctx context.Context, artifact review.Artifact, publisher Publisher, 
 		defer fmt.Fprintf(out, "\nTranscript: %s\n", transcript)
 	}
 	if o.artifact != "" {
-		encoded, err := json.MarshalIndent(artifact, "", "  ")
+		encoded, err := artifact.Encoded()
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(o.artifact, append(encoded, '\n'), 0o600); err != nil {
+		if err := os.WriteFile(o.artifact, encoded, 0o600); err != nil {
 			return fmt.Errorf("the artifact: %w", err)
 		}
 	}

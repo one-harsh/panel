@@ -62,6 +62,9 @@ func undeclaredLeft(params json.RawMessage, version surfacev1.Version, declared 
 	if !version.AtLeast(surfacev1.Version1_1) {
 		publish.Review.Closed = nil
 	}
+	if !version.AtLeast(surfacev1.Version1_2) || !on(declared.Record) {
+		publish.Record = nil
+	}
 	return json.Marshal(publish)
 }
 

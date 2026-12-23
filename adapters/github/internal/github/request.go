@@ -32,7 +32,11 @@ func (c *Client) resolve(path string, query url.Values) (*url.URL, error) {
 	if err != nil {
 		return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("the request %s: %v", path, err)}
 	}
-	target.RawQuery = query.Encode()
+	asked := target.Query()
+	for name, values := range query {
+		asked[name] = values
+	}
+	target.RawQuery = asked.Encode()
 	return target, nil
 }
 
@@ -145,10 +149,11 @@ func hostText(body []byte) string {
 			Message string `json:"message"`
 		}
 		var plain string
-		if json.Unmarshal(raw, &plain) == nil {
+		if json.Unmarshal(raw, &plain) != nil && json.Unmarshal(raw, &refusal) == nil {
+			plain = strings.TrimSpace(refusal.Field + " " + refusal.Message)
+		}
+		if plain != "" {
 			said += "; " + plain
-		} else if json.Unmarshal(raw, &refusal) == nil {
-			said += "; " + strings.TrimSpace(refusal.Field+" "+refusal.Message)
 		}
 	}
 	return bounded(said)

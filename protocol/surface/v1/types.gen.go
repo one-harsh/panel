@@ -64,8 +64,9 @@ type Capabilities struct {
 	// Actions that would take effect on this repository. Panel sends only these.
 	Actions *CapabilitiesActions `json:"actions,omitempty,omitzero"`
 
-	// Panel can be addressed on this host: read_message and answer. Takes effect in a
-	// session at protocol 1.2 or later; Panel ignores it earlier.
+	// Panel can be addressed on this host: read_message and answer. Both are still a
+	// draft in the guide, joining a later minor version once an adapter implements
+	// them; until then Panel ignores this capability.
 	Conversation *bool `json:"conversation,omitempty,omitzero"`
 
 	// The host keeps Panel's threads, index and last reviewed head for a later
@@ -77,6 +78,11 @@ type Capabilities struct {
 	// What read_change returns beyond the change and its description. A field not
 	// declared is left out of the result; a declared one with nothing in it is empty.
 	Reads *CapabilitiesReads `json:"reads,omitempty,omitzero"`
+
+	// The adapter keeps Panel's record of a review where only Panel's own identity
+	// can write: publish's record. It needs no thread and no reply. Takes effect in a
+	// session at protocol 1.2 or later; Panel ignores it earlier.
+	Record *bool `json:"record,omitempty,omitzero"`
 
 	// Where a finding's thread can sit and what it supports. With none declared,
 	// every finding is laid out in the review itself.
@@ -490,6 +496,9 @@ type PublishParams struct {
 
 	// Key corresponds to the JSON schema field "key".
 	Key string `json:"key"`
+
+	// Record corresponds to the JSON schema field "record".
+	Record *string `json:"record,omitempty,omitzero"`
 
 	// Review corresponds to the JSON schema field "review".
 	Review Publication `json:"review"`

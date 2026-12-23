@@ -29,7 +29,7 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	earlier := slices.IndexFunc(reviews, func(review github.Review) bool { return strings.Contains(review.Body, marker) })
 	if earlier >= 0 {
 		fmt.Fprintln(a.log, "panel-github: an earlier attempt published this review, so it is not published again")
-		return surfacev1.PublishResult{Threads: a.placements(ctx, reviews[earlier].ID)}, nil
+		return a.published(ctx, params, reviews[earlier].ID, true)
 	}
 	diff, err := a.host.Diff(ctx, a.number)
 	if err != nil {
@@ -54,6 +54,13 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	if err != nil {
 		return surfacev1.PublishResult{}, notPublished(err)
 	}
+	return a.published(ctx, params, review, false)
+}
+
+func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams, review int64, retry bool) (surfacev1.PublishResult, error) {
+	if err := a.keepRecord(ctx, params, review, retry); err != nil {
+		return surfacev1.PublishResult{}, err
+	}
 	return surfacev1.PublishResult{Threads: a.placements(ctx, review)}, nil
 }
 
@@ -61,6 +68,8 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, diff map[string][]gith
 	link := func(anchor surfacev1.Anchor) string { return linkTo(a.web, params.Change.Head, anchor) }
 	threaded := map[string]bool{}
 	var comments []github.LineComment
+	// HLD-Deviation (a finding keeps one thread across the reviews of its
+	// change): each publish opens new threads until earlier ones are read back.
 	for _, finding := range params.Review.Findings {
 		if on, ok := spot(finding.Anchor, diff[pathOf(finding.Anchor)]); ok {
 			threaded[finding.ID] = true
@@ -126,10 +135,13 @@ func notPublished(err error) error {
 	if errors.As(err, &refused) {
 		return refused
 	}
-	message := err.Error()
+	return &surfacev1.CouldNotPublish{Message: said(err), Retryable: surfacev1.Retryable(err)}
+}
+
+func said(err error) string {
 	var failed surfacev1.WireError
 	if errors.As(err, &failed) {
-		message = failed.WireMessage()
+		return failed.WireMessage()
 	}
-	return &surfacev1.CouldNotPublish{Message: message, Retryable: surfacev1.Retryable(err)}
+	return err.Error()
 }

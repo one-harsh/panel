@@ -355,7 +355,8 @@ func listUsage(b *strings.Builder, publication surfacev1.Publication, profile Pr
 	// only when both came and agree, never made up from what is missing.
 	b.WriteString("Reviewed")
 	if head := string(profile.host.Reviewed); head != "" {
-		b.WriteString(" " + linked(code(head[:min(len(head), 7)]), profile.host.ReviewedAt))
+		b.WriteString(" ")
+		b.WriteString(linked(code(head[:min(len(head), 7)]), profile.host.ReviewedAt))
 	}
 	if started, finished := publication.StartedAt, publication.FinishedAt; started != nil && finished != nil && !finished.Before(*started) {
 		fmt.Fprintf(b, " in %s", duration(finished.Sub(*started)))

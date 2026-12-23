@@ -243,7 +243,7 @@ func exitFor(err error) (int, string) {
 	case errors.As(err, &misuse{}):
 		return exitMisuse, "panel: " + err.Error()
 	case errors.As(err, &failed) && failed.Published:
-		return exitNotDone, "panel: the review is published, but an action it called for was not taken: " + err.Error()
+		return exitNotDone, "panel: the review is published, but an action it called for, or keeping its record, failed: " + err.Error()
 	}
 	return exitNotDone, "panel: " + err.Error()
 }

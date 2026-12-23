@@ -129,6 +129,9 @@ func TestMarkdown_AFindingOnItsOwnThreadIsCountedAndToldThere(t *testing.T) {
 
 	host.Threaded["three"] = true
 	assert.Contains(t, Markdown(p, GitHub.On(host), true), "3 advisory findings, each in a thread of its own.")
+
+	p.Findings = []surfacev1.Finding{advisory("one")}
+	assert.Contains(t, Markdown(p, GitHub.On(host), true), "1 advisory finding, in a thread of its own.")
 }
 
 func TestThread_SaysAllOfAFindingAsItsReviewWould(t *testing.T) {

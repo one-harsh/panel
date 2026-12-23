@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -92,4 +93,58 @@ func statusState(state string) surfacev1.CheckState {
 		return surfacev1.CheckStatePending
 	}
 	return surfacev1.CheckStateFailure
+}
+
+type CheckRun struct {
+	Head surfacev1.Revision
+	Name string
+	// Panel's own name for the run, which GitHub keeps and does not show.
+	Reference            string
+	Title, Summary, Text string
+}
+
+// Every run, not only the latest of each name, which is all GitHub lists
+// unless asked: a head can carry a run for each review of it.
+func (c *Client) HasCheckRun(ctx context.Context, head surfacev1.Revision, reference string) (bool, error) {
+	found := false
+	err := c.pages(ctx, c.repository()+"/commits/"+url.PathEscape(string(head))+"/check-runs?filter=all", func(page []byte) error {
+		var runs struct {
+			CheckRuns []struct {
+				ExternalID string `json:"external_id"`
+				App        struct {
+					ID int64 `json:"id"`
+				} `json:"app"`
+			} `json:"check_runs"`
+		}
+		if err := json.Unmarshal(page, &runs); err != nil {
+			return err
+		}
+		for _, run := range runs.CheckRuns {
+			found = found || run.App.ID == c.auth.appID && run.ExternalID == reference
+		}
+		return nil
+	})
+	return found, err
+}
+
+// Neutral whatever the verdict: acting on one is off until it is enabled for a
+// repository.
+func (c *Client) CreateCheckRun(ctx context.Context, run CheckRun) error {
+	type output struct {
+		Title   string `json:"title"`
+		Summary string `json:"summary"`
+		Text    string `json:"text,omitempty"`
+	}
+	sent, err := json.Marshal(struct {
+		Name       string             `json:"name"`
+		Head       surfacev1.Revision `json:"head_sha"`
+		ExternalID string             `json:"external_id"`
+		Status     string             `json:"status"`
+		Conclusion string             `json:"conclusion"`
+		Output     output             `json:"output"`
+	}{run.Name, run.Head, run.Reference, "completed", "neutral", output{run.Title, run.Summary, run.Text}})
+	if err != nil {
+		return err
+	}
+	return c.call(ctx, http.MethodPost, c.repository()+"/check-runs", sent, nil)
 }

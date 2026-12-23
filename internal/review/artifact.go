@@ -1,6 +1,9 @@
 package review
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Publication, merge policies and other harnesses build against this version:
 // a change that would break one of them is a new version, never a silent edit.
@@ -52,4 +55,10 @@ type Artifact struct {
 	Currency       string          `json:"currency,omitempty"`
 	StartedAt      time.Time       `json:"started_at"`
 	FinishedAt     time.Time       `json:"finished_at"`
+}
+
+// One encoding, so what a caller keeps and what a surface keeps are the same.
+func (a Artifact) Encoded() ([]byte, error) {
+	encoded, err := json.MarshalIndent(a, "", "  ")
+	return append(encoded, '\n'), err
 }

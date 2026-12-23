@@ -45,7 +45,8 @@ type Profile struct {
 }
 
 // What an adapter knows of where one review is published. Its links are the
-// adapter's own: the review's text never makes one.
+// adapter's own: the review's text never makes one. An address is laid out as
+// it is given, so the adapter escapes whatever in it the change's author chose.
 type Host struct {
 	// The findings, by id, that sit on threads of their own: the review counts
 	// them, and leaves what they say to their threads.

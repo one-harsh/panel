@@ -24,6 +24,8 @@ type Host interface {
 	OwnReviews(ctx context.Context, number int) ([]github.Review, error)
 	Review(ctx context.Context, number int, head surfacev1.Revision, body string, comments []github.LineComment) (int64, error)
 	Threads(ctx context.Context, number int, review int64) ([]github.Thread, error)
+	HasCheckRun(ctx context.Context, head surfacev1.Revision, reference string) (bool, error)
+	CreateCheckRun(ctx context.Context, run github.CheckRun) error
 }
 
 type Adapter struct {
@@ -40,12 +42,12 @@ func New(host Host, log io.Writer) *Adapter {
 }
 
 // Highest first: the adapter picks the highest version it shares with Panel.
-var speaks = []surfacev1.Version{surfacev1.Version1_1, surfacev1.Version1}
+var speaks = []surfacev1.Version{surfacev1.Version1_2, surfacev1.Version1_1, surfacev1.Version1}
 
 func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializeParams) (surfacev1.InitializeResult, error) {
 	shared := slices.IndexFunc(speaks, func(version surfacev1.Version) bool { return slices.Contains(params.Versions, version) })
 	if shared < 0 {
-		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks versions 1.1 and 1.0"}
+		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks versions 1.2, 1.1 and 1.0"}
 	}
 	owner, name, found := strings.Cut(params.Repository, "/")
 	if !found || owner == "" || name == "" || strings.Contains(name, "/") {
@@ -83,9 +85,13 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot read both checks and commit statuses, so the review goes without the head's checks")
 	}
-	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: surfacev1.Capabilities{
-		Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes},
-	}}, nil
+	capabilities := surfacev1.Capabilities{Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes}}
+	if access.Record {
+		capabilities.Record = &yes
+	} else {
+		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write checks, so Panel's record of the review is not kept, and the next review covers the whole change")
+	}
+	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: capabilities}, nil
 }
 
 func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, error) {
