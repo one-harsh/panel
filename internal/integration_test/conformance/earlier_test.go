@@ -77,7 +77,7 @@ func TestConformance_ALensAndTheSynthesizerAreGivenAnEarlierFinding(t *testing.T
 	runner := persona.NewRunner(provider, transcript, logging.Nop())
 	ceiling := operatorSettings(t).Providers[model.Provider].MaxOutputTokens
 
-	specialist := kit.NewSpecialist(reader, change, base, review.LensCorrectness, partition.ID, []review.FindingID{earlier.ID}, logging.Nop())
+	specialist := kit.NewSpecialist(reader, change, base, review.LensCorrectness, partition.ID, []review.FindingID{earlier.ID}, false, logging.Nop())
 	specialist.Reads.Mark(prepared.Shown()...)
 	task, err := prepared.Assignment(review.LensCorrectness)
 	require.NoError(t, err)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ type Declared struct {
 	Findings    []review.Finding
 	Retracted   []review.Retracted
 	Unsupported []Unsupported
+	Rechecked   map[review.FindingID]review.Recheck
 	Finished    bool
 }
 
@@ -67,6 +69,12 @@ type Toolset struct {
 	findings []recorded
 	claims   []refused
 	finished bool
+
+	// Set for a re-check alone, which answers for these and raises nothing.
+	earlier []review.Finding
+	answers map[review.FindingID]review.Recheck
+	// Finish has named the findings left unanswered, which it does once.
+	reminded bool
 }
 
 func New(reads *tools.Reads, change review.Change, taken []review.FindingID, logger *logging.Logger) *Toolset {
@@ -80,7 +88,7 @@ func New(reads *tools.Reads, change review.Change, taken []review.FindingID, log
 func (s *Toolset) Declared(ctx context.Context) Declared {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	declared := Declared{Finished: s.finished}
+	declared := Declared{Finished: s.finished, Rechecked: maps.Clone(s.answers)}
 	for _, f := range s.findings {
 		switch {
 		case f.replacedBy != "":
@@ -159,6 +167,9 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				`"required":["severity","anchor","problem","impact","remedy"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
+			if len(s.earlier) > 0 {
+				return "", errRaisesNothing
+			}
 			var args struct {
 				Severity  review.Severity  `json:"severity"`          // severity of the finding according to the specialist's lens
 				Guidance  review.Severity  `json:"guidance_severity"` // severity of the finding according to the guidance, e.g., REVIEW.md
@@ -544,11 +555,23 @@ func (s *Toolset) Finish() tools.Tool {
 			Description: "Declare that your examination is complete. Call it once, last, whether or not you recorded findings.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 		},
-		Run: func(context.Context, json.RawMessage) (string, error) {
+		Run: func(ctx context.Context, _ json.RawMessage) (string, error) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if s.finished {
 				return "", errFinished
+			}
+			left := s.unanswered()
+			if len(left) > 0 && !s.reminded {
+				s.reminded = true
+				s.logger.WithContext(ctx).Info("finish refused once: earlier findings are left unanswered", logging.Problems(len(left)))
+				return "", fmt.Errorf("not finished: no answer for %s. A finding without one stays open, and a blocking one keeps the change blocked. "+
+					"If any is fixed, answer for it now with recheck_finding; if none is, call finish again", named(left))
+			}
+			// Nothing is silently lost: it stays open. No answer is recorded for
+			// it, since "holds" would say its lens found the issue at this head.
+			for _, finding := range left {
+				s.logger.WithContext(ctx).Info("earlier finding stays open: its re-check finished without an answer for it", logging.Finding(finding.ID))
 			}
 			s.finished = true
 			return "Finished.", nil

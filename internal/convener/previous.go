@@ -59,9 +59,8 @@ func (c *Convener) relate(ctx context.Context, previous review.Artifact, now rev
 	case !complete(previous):
 		return "", "the earlier review was not complete", nil
 	// HLD-Deviation (re-review scope): an unmoved change's re-review should
-	// examine nothing anew and only re-check its open findings. With no
-	// re-check yet, it would do nothing, so the whole change is examined until
-	// re-checks land.
+	// examine nothing anew and only re-check its open findings; it examines
+	// the whole change too, until a plan may hold no partition.
 	case earlier.Head == now.Head && earlier.MergeBase == now.MergeBase && earlier.Target == now.Target:
 		return "", "the change has not moved since the earlier review", nil
 	case earlier.Target != now.Target:
@@ -241,6 +240,14 @@ func wellFormedFinding(finding review.Finding) error {
 	case review.AnchorChange:
 	default:
 		return fmt.Errorf("has an anchor Panel does not know, %q", finding.Anchor.Kind)
+	}
+	for _, recheck := range finding.Rechecks {
+		if recheck.Lens == "" || recheck.Result != review.RecheckHolds && recheck.Result != review.RecheckFixed {
+			return fmt.Errorf("has a re-check Panel does not know, %q by %q", recheck.Result, recheck.Lens)
+		}
+		if !fullCommitID.MatchString(string(recheck.At)) {
+			return fmt.Errorf("was re-checked at %q, which is not a full commit id", recheck.At)
+		}
 	}
 	if finding.Closure == nil {
 		return nil

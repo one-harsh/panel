@@ -63,6 +63,23 @@ type Origin struct {
 	Substance Substance `json:"substance"`
 }
 
+type RecheckResult string
+
+const (
+	RecheckHolds RecheckResult = "holds"
+	RecheckFixed RecheckResult = "fixed"
+)
+
+// A finding closes as fixed only when every lens that raised it says so, so
+// each lens's last answer is kept with the head it was given at.
+type Recheck struct {
+	Lens      Lens          `json:"lens"`
+	Result    RecheckResult `json:"result"`
+	Reason    string        `json:"reason,omitempty"`
+	Citations []CodeRef     `json:"citations,omitempty"`
+	At        Revision      `json:"at"`
+}
+
 type QuoteSource string
 
 const (
@@ -88,6 +105,7 @@ type Finding struct {
 	Quotes     []Quote   `json:"quotes,omitempty"`
 	MergedFrom []Origin  `json:"merged_from,omitempty"`
 	RecursOf   FindingID `json:"recurs_of,omitempty"`
+	Rechecks   []Recheck `json:"rechecks,omitempty"`
 	Closure    *Closure  `json:"closure,omitempty"`
 }
 

@@ -106,6 +106,12 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 			`is closed with a cause Panel does not know, "ignored"`},
 		"a closure at no full commit id": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: review.ClosureFixed, At: earlierHead} })),
 			`is closed at "0a1b2c3d4e5f", which is not a full commit id`},
+		"re-checked at no full commit id": {with(finding(func(f *review.Finding) {
+			f.Rechecks = []review.Recheck{{Lens: review.LensTests, Result: review.RecheckHolds}}
+		})), `was re-checked at "", which is not a full commit id`},
+		"another re-check answer": {with(finding(func(f *review.Finding) {
+			f.Rechecks = []review.Recheck{{Lens: review.LensTests, Result: "wrong", At: closedAt}}
+		})), `has a re-check Panel does not know, "wrong" by "tests"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
@@ -394,6 +400,9 @@ func TestIntact_RefusesAnEarlierFindingLostOrOutranked(t *testing.T) {
 		"the lead's identity changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
 			f.Substance.Problem = "reworded"
 		}, earlierOpen, blocking)}, "0a1b2c3-p1-correctness-1 does not keep its lead's identity"},
+		"what the lead's re-checks answered changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
+			f.Rechecks = []review.Recheck{{Lens: review.LensCorrectness, Result: review.RecheckHolds, At: closedAt}}
+		}, earlierOpen, blocking)}, "0a1b2c3-p1-correctness-1 does not keep its lead's identity"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.ErrorContains(t, intact(tc.earlier, []review.Finding{blocking}, tc.reviewed), tc.want)
@@ -518,6 +527,9 @@ func TestReview_ANarrowedReviewRecordsTheHunksOutsideItsScopeAsExaminedEarlier(t
 					case "synthesizer":
 						return persona.Result{Shortfall: "its model refused to continue"}, nil
 					}
+					if a.Partition == "" {
+						return persona.Result{Shortfall: "its model refused to continue"}, nil
+					}
 					_, err := box.Run(ctx, "finish", []byte(`{}`))
 					return persona.Result{Finished: true}, err
 				})
@@ -556,6 +568,8 @@ func TestReview_ANarrowedReviewTheScoutDidNotPlanSaysWhyItsScopeIsWhole(t *testi
 	runner := NewMockRunner(t)
 	runner.EXPECT().Run(mock.Anything, mock.MatchedBy(func(a persona.Assignment) bool { return a.Persona == "scout" }), mock.Anything).
 		Return(persona.Result{Shortfall: "its budget ran out before it finished", RanOut: true}, nil).Once()
+	runner.EXPECT().Run(mock.Anything, mock.MatchedBy(func(a persona.Assignment) bool { return a.Persona == "specialist" && a.Partition == "" }), mock.Anything).
+		Return(persona.Result{Shortfall: "its model refused to continue"}, nil).Once()
 	runner.EXPECT().Run(mock.Anything, mock.MatchedBy(func(a persona.Assignment) bool { return a.Persona == "synthesizer" }), mock.Anything).
 		Return(persona.Result{Shortfall: "its model refused to continue"}, nil).Once()
 	c := newConvener(t, runner, reader, 1_000_000)
@@ -569,6 +583,8 @@ func TestReview_ANarrowedReviewTheScoutDidNotPlanSaysWhyItsScopeIsWhole(t *testi
 	assert.Equal(t, "the Scout did not plan the narrowed review, so every changed hunk is listed as not examined", artifact.Plan.ScopeReason)
 	require.NotEmpty(t, artifact.Coverage.Shortfalls)
 	assert.Equal(t, []review.Hunk{editOrders, addY, newClient, newTest}, artifact.Coverage.Shortfalls[0].Hunks)
+	assert.Equal(t, review.Shortfall{Lens: review.LensCorrectness, Reason: "earlier findings were not re-checked, so they stay open: its model refused to continue"},
+		artifact.Coverage.Shortfalls[1], "earlier findings are re-checked whether or not the change was planned")
 }
 
 func TestReview_ANarrowedReviewTooLargeToPlanSaysWhyItsScopeIsWhole(t *testing.T) {

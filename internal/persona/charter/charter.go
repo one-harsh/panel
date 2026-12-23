@@ -2,6 +2,7 @@ package charter
 
 import (
 	"embed"
+	"slices"
 
 	"github.com/one-harsh/panel/internal/inference/instruction"
 )
@@ -10,7 +11,7 @@ import (
 // instructions to a model, so nothing generated or fetched may be placed among
 // these files.
 //
-//go:embed framing.md specialists.md scout.md synthesizer.md lenses
+//go:embed framing.md specialists.md scout.md synthesizer.md recheck.md lenses
 var files embed.FS
 
 // Fixed order, so every lens is given the same bytes.
@@ -25,12 +26,21 @@ var forLenses = []string{
 
 var specialists = must(instruction.Embedded(files, forLenses...))
 
+var rechecking = must(instruction.Embedded(files, append(slices.Clone(forLenses), "recheck.md")...))
+
 var scout = must(instruction.Embedded(files, "framing.md", "scout.md"))
 
 var synthesizer = must(instruction.Embedded(files, "framing.md", "synthesizer.md"))
 
 func Specialists() instruction.Text {
 	return specialists
+}
+
+// Instructions are sent ahead of the opening every Specialist of a review
+// shares, so in a review that re-checks earlier findings all of them are given
+// this, and in any other none pays for it.
+func Rechecking() instruction.Text {
+	return rechecking
 }
 
 func Scout() instruction.Text {

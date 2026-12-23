@@ -20,9 +20,11 @@ import (
 	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
+// A re-check has no partition, only the earlier findings it answers for.
 type lensJob struct {
 	partition review.Partition
 	lens      review.Lens
+	earlier   []review.Finding
 	opening   []inference.Segment
 	shown     []review.CodeRef
 	task      string
@@ -43,8 +45,13 @@ type lensOutcome struct {
 func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 	plan := r.planned.Plan
 	left := c.budget.TokenCap - synthesizerTokens - closingReserve(c.budget.TokenCap) - r.charged()
+	rechecks, err := c.rechecks(ctx, r)
+	if err != nil {
+		return err
+	}
+	r.rechecking = len(rechecks) > 0
 	var jobs [][]lensJob
-	count := 0
+	count := len(rechecks)
 	for _, partition := range plan.Partitions {
 		count += len(partition.Lenses)
 	}
@@ -75,6 +82,19 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 			partitionJobs = append(partitionJobs, job)
 		}
 		jobs = append(jobs, partitionJobs)
+	}
+	// With the last partition's lenses, the re-checks wait for the start of
+	// their opening to be stored; with none, the first of them stores it.
+	if r.rechecking {
+		if len(jobs) == 0 {
+			jobs = append(jobs, nil)
+		}
+		for i := range rechecks {
+			if share <= 0 {
+				rechecks[i].unready = "the budget left nothing for it"
+			}
+		}
+		jobs[len(jobs)-1] = append(jobs[len(jobs)-1], rechecks...)
 	}
 
 	outcomes := make([][]lensOutcome, len(jobs))
@@ -133,11 +153,15 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 		return fmt.Errorf("convener: %w", ctx.Err())
 	}
 
+	answered := map[review.Lens]map[review.FindingID]review.Recheck{}
 	for p := range jobs {
 		for i, job := range jobs[p] {
 			outcome := outcomes[p][i]
 			if outcome.err != nil {
 				return outcome.err
+			}
+			if len(job.earlier) > 0 && outcome.declared.Finished {
+				answered[job.lens] = outcome.declared.Rechecked
 			}
 			r.findings = append(r.findings, outcome.declared.Findings...)
 			r.retracted = append(r.retracted, outcome.declared.Retracted...)
@@ -147,6 +171,7 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 			}
 		}
 	}
+	c.reconcile(ctx, r, answered)
 	return nil
 }
 
@@ -155,6 +180,9 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 func shortfallsOf(job lensJob, outcome lensOutcome) []review.Shortfall {
 	var shortfalls []review.Shortfall
 	if reason := cmp.Or(job.unready, outcome.notStarted, outcome.spent.result.Shortfall); !outcome.declared.Finished {
+		if len(job.earlier) > 0 {
+			reason = "earlier findings were not re-checked, so they stay open: " + reason
+		}
 		shortfalls = append(shortfalls, review.Shortfall{Partition: job.partition.ID, Lens: job.lens, Hunks: job.partition.Hunks, Reason: reason})
 	}
 	for _, claim := range outcome.declared.Unsupported {
@@ -177,7 +205,16 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 		return lensOutcome{notStarted: "the review ran out of time"}
 	}
 	ctx = logging.Bind(ctx, logging.Persona("specialist"), logging.Model(c.model.Name), logging.Lens(job.lens), logging.Partition(job.partition.ID))
-	specialist := kit.NewSpecialist(c.reader, r.request.Change, r.trees.Base, job.lens, job.partition.ID, r.taken, c.logger)
+	instructions := charter.Specialists()
+	if r.rechecking {
+		instructions = charter.Rechecking()
+	}
+	var specialist kit.Specialist
+	if len(job.earlier) > 0 {
+		specialist = kit.NewRecheck(c.reader, r.request.Change, r.trees.Base, job.lens, job.earlier, c.logger)
+	} else {
+		specialist = kit.NewSpecialist(c.reader, r.request.Change, r.trees.Base, job.lens, job.partition.ID, r.taken, r.rechecking, c.logger)
+	}
 	specialist.Reads.Mark(job.shown...)
 	started := c.now()
 	result, err := c.runner.Run(ctx, persona.Assignment{
@@ -185,7 +222,7 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 		Lens:          job.lens,
 		Partition:     job.partition.ID,
 		Model:         c.model.Name,
-		Charter:       charter.Specialists(),
+		Charter:       instructions,
 		Opening:       job.opening,
 		Task:          job.task,
 		OutputCeiling: c.outputCeiling,

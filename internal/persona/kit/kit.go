@@ -66,14 +66,21 @@ func NewSynthesizer(earlier, findings []review.Finding, logger *logging.Logger) 
 	}
 }
 
-func NewSpecialist(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, partition review.PartitionID, taken []review.FindingID, logger *logging.Logger) Specialist {
+// Rechecking says whether the review also re-checks earlier findings.
+func NewSpecialist(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, partition review.PartitionID, taken []review.FindingID, rechecking bool, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
-	return specialistWith(reader, change, base, reads, declare.New(reads, change, taken, logger), lens, partition)
+	return specialistWith(reader, change, base, reads, declare.New(reads, change, taken, logger), lens, partition, rechecking)
 }
 
-// Every lens on a partition shares one opening, and tool definitions are sent
-// ahead of it, so every lens is given the same list, in the same order.
-func specialistWith(reader repository.Reader, change review.Change, base review.Revision, reads *tools.Reads, declarations *declare.Toolset, lens review.Lens, partition review.PartitionID) Specialist {
+func NewRecheck(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, earlier []review.Finding, logger *logging.Logger) Specialist {
+	reads := tools.NewReads()
+	return specialistWith(reader, change, base, reads, declare.NewRecheck(reads, change, earlier, logger), lens, "", true)
+}
+
+// Every lens on a partition shares one opening, a re-check shares its start,
+// and tool definitions are sent ahead of it, so every Specialist of a review
+// is given the same list, in the same order.
+func specialistWith(reader repository.Reader, change review.Change, base review.Revision, reads *tools.Reads, declarations *declare.Toolset, lens review.Lens, partition review.PartitionID, rechecking bool) Specialist {
 	trees := tools.Trees{Standing: change.Standing, Base: base}
 	tree := files.New(reader, trees, reads)
 	past := history.New(reader, trees, reads)
@@ -88,10 +95,12 @@ func specialistWith(reader repository.Reader, change review.Change, base review.
 		past.ShowCommit(),
 		declarations.RecordFinding(lens, partition),
 		declarations.RetractFinding(),
-		declarations.Finish(),
+	}
+	if rechecking {
+		offered = append(offered, declarations.RecheckFinding(lens))
 	}
 	return Specialist{
-		Box:          tools.NewBox(offered, declarations.Finished),
+		Box:          tools.NewBox(append(offered, declarations.Finish()), declarations.Finished),
 		Reads:        reads,
 		Declarations: declarations,
 	}
