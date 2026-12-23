@@ -19,7 +19,7 @@ Whether a change may be approved is decided by rules over the findings, never by
 
 ## Status
 
-Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads a repository's own rules on which lenses examine a change, which files are excluded and which need a person's approval, and its `REVIEW.md` guidance; its GitHub adapter posts a whole review as one post on a pull request, and has been run as a GitHub App on a sandbox only. It does not yet review a change again. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
+Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads a repository's own rules on which lenses examine a change, which files are excluded and which need a person's approval, and its `REVIEW.md` guidance; its GitHub adapter posts a review on a pull request, each finding on its lines where GitHub allows, and has been run as a GitHub App on a sandbox only. It does not yet review a change again. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
 
 | Piece | State |
 |---|---|
@@ -32,7 +32,7 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | `panel review`, for a branch in a local checkout | Built |
 | Panel reviewing its own pull requests, through a workflow | Built |
 | Repository rules: lenses turned off, paths a lens is never skipped on, exclusions, risk categories, and `REVIEW.md` guidance | Built |
-| The GitHub adapter | Reads a pull request and posts the review as one post; no threads, checks or approvals yet |
+| The GitHub adapter | Reads a pull request and posts the review, with findings on their lines; no threads on files, checks or approvals yet |
 | Re-reviews, other code-host adapters | Not started |
 
 ## Reviewing a branch

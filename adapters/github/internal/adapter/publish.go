@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/one-harsh/panel/adapters/github/internal/github"
 	"github.com/one-harsh/panel/adapters/internal/layout"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
@@ -19,21 +20,79 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 			Message: fmt.Sprintf("the review is of %s, and this session is for %s", params.Change.Repository, a.repository)}
 	}
 	marker := markerOf(params.Key)
-	body, err := bodyOf(params.Review, marker)
-	if err != nil {
-		return surfacev1.PublishResult{}, err
-	}
 	reviews, err := a.host.OwnReviews(ctx, a.number)
 	if err != nil {
 		return surfacev1.PublishResult{}, notPublished(err)
 	}
 	// An attempt whose answer was lost may still have published the review.
-	if slices.ContainsFunc(reviews, func(review string) bool { return strings.Contains(review, marker) }) {
+	earlier := slices.IndexFunc(reviews, func(review github.Review) bool { return strings.Contains(review.Body, marker) })
+	if earlier >= 0 {
 		fmt.Fprintln(a.log, "panel-github: an earlier attempt published this review, so it is not published again")
-	} else if err := a.host.Review(ctx, a.number, params.Change.Head, body); err != nil {
+		return surfacev1.PublishResult{Threads: a.placements(ctx, reviews[earlier].ID)}, nil
+	}
+	diff, err := a.host.Diff(ctx, a.number)
+	if err != nil {
 		return surfacev1.PublishResult{}, notPublished(err)
 	}
-	return surfacev1.PublishResult{Threads: []surfacev1.Placement{}}, nil
+	body, comments, err := a.laidOut(params, diff)
+	if err != nil {
+		return surfacev1.PublishResult{}, err
+	}
+	review, err := a.host.Review(ctx, a.number, params.Change.Head, body, comments)
+	var refused *github.Refused
+	if errors.As(err, &refused) && len(comments) > 0 {
+		// GitHub refuses a whole review for one line it will not take, and a
+		// review is worth more than where its findings sit.
+		fmt.Fprintf(a.log, "panel-github: GitHub refused the review, so it is posted again with no finding on its lines: %v\n", refused)
+		if body, _, err = a.laidOut(params, nil); err != nil {
+			return surfacev1.PublishResult{}, err
+		}
+		review, err = a.host.Review(ctx, a.number, params.Change.Head, body, nil)
+	}
+	if err != nil {
+		return surfacev1.PublishResult{}, notPublished(err)
+	}
+	return surfacev1.PublishResult{Threads: a.placements(ctx, review)}, nil
+}
+
+func (a *Adapter) laidOut(params surfacev1.PublishParams, diff map[string][]github.Lines) (string, []github.LineComment, error) {
+	link := func(anchor surfacev1.Anchor) string { return linkTo(a.web, params.Change.Head, anchor) }
+	threaded := map[string]bool{}
+	var comments []github.LineComment
+	for _, finding := range params.Review.Findings {
+		if on, ok := spot(finding.Anchor, diff[pathOf(finding.Anchor)]); ok {
+			threaded[finding.ID] = true
+			comments = append(comments, commentOn(finding, on, link(finding.Anchor)))
+		}
+	}
+	body, err := bodyOf(params.Review, layout.Host{
+		Threaded: threaded, LinkTo: link,
+		Reviewed: params.Change.Head, ReviewedAt: a.web + "/commit/" + string(params.Change.Head),
+	}, markerOf(params.Key))
+	return body, comments, err
+}
+
+func pathOf(anchor surfacev1.Anchor) string {
+	if anchor.Path == nil {
+		return ""
+	}
+	return *anchor.Path
+}
+
+// The review is out by now, and each thread carries its finding's id, so a
+// thread that cannot be named here can still be found there.
+func (a *Adapter) placements(ctx context.Context, review int64) []surfacev1.Placement {
+	placed := []surfacev1.Placement{}
+	threads, err := a.host.Threads(ctx, a.number, review)
+	if err != nil {
+		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)
+	}
+	for _, thread := range threads {
+		if finding, ok := findingOf(thread.Body); ok {
+			placed = append(placed, surfacev1.Placement{Finding: finding, Thread: thread.ID})
+		}
+	}
+	return placed
 }
 
 // The key is any text, so it is hashed: nothing in it can end the comment
@@ -48,8 +107,8 @@ const maxBody = 65_536
 // Nothing is silently lost: a review too long for GitHub is refused, never
 // cut short.
 // TODO: what does not fit moves to Panel's check run.
-func bodyOf(review surfacev1.Publication, marker string) (string, error) {
-	body := layout.Markdown(review, layout.GitHub, true) + "\n" + marker
+func bodyOf(review surfacev1.Publication, host layout.Host, marker string) (string, error) {
+	body := layout.Markdown(review, layout.GitHub.On(host), true) + "\n" + marker
 	if length := utf8.RuneCountInString(body); length > maxBody {
 		return "", &surfacev1.CouldNotPublish{
 			Message: fmt.Sprintf("the review is %d characters long, and GitHub takes at most %d in one post", length, maxBody)}

@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
+	"github.com/one-harsh/panel/adapters/internal/layout"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -27,7 +29,7 @@ func TestMarkerOf_IsOneHiddenCommentPerKeyWhateverTheKeyHolds(t *testing.T) {
 }
 
 func TestBodyOf_IsTheReviewEscapedForGitHubThenTheMarker(t *testing.T) {
-	body, err := bodyOf(publishing("Ask @ada.").Review, "<!-- m -->")
+	body, err := bodyOf(publishing("Ask @ada.").Review, layout.Host{}, "<!-- m -->")
 
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(body, "# Approvable\n\nAsk @\u200bada"), body)
@@ -44,7 +46,7 @@ func TestBodyOf_TheMarkerIsTheOnlyHiddenComment(t *testing.T) {
 		Substance: surfacev1.Substance{Problem: hiding, Impact: hiding, Remedy: hiding, Proposal: &hiding},
 	}}
 
-	body, err := bodyOf(review, "<!-- m -->")
+	body, err := bodyOf(review, layout.Host{}, "<!-- m -->")
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(body, "```\n"+hiding+"\n```"), "a proposal is code, where nothing is a comment")
@@ -54,57 +56,131 @@ func TestBodyOf_TheMarkerIsTheOnlyHiddenComment(t *testing.T) {
 }
 
 func TestBodyOf_AReviewOverGitHubsLimitIsRefusedSayingWhy(t *testing.T) {
-	empty, err := bodyOf(publishing("é").Review, "<!-- m -->")
+	empty, err := bodyOf(publishing("é").Review, layout.Host{}, "<!-- m -->")
 	require.NoError(t, err)
 	room := 65_536 - utf8.RuneCountInString(empty)
 
-	_, err = bodyOf(publishing(strings.Repeat("é", room+1)).Review, "<!-- m -->")
+	_, err = bodyOf(publishing(strings.Repeat("é", room+1)).Review, layout.Host{}, "<!-- m -->")
 	assert.NoError(t, err, "characters are counted, not bytes")
 
-	_, err = bodyOf(publishing(strings.Repeat("é", room+2)).Review, "<!-- m -->")
+	_, err = bodyOf(publishing(strings.Repeat("é", room+2)).Review, layout.Host{}, "<!-- m -->")
 	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "the review is 65537 characters long, and GitHub takes at most 65536 in one post"}, err)
 }
 
-func TestPublish_PostsTheReviewOnTheHeadReviewed(t *testing.T) {
+func finding(id string, anchor surfacev1.Anchor) surfacev1.Finding {
+	return surfacev1.Finding{ID: id, Severity: surfacev1.FindingSeverityBlocking, Anchor: anchor,
+		Substance: surfacev1.Substance{Problem: id + " drifts", Impact: "Buyers overpay", Remedy: "Round once"}}
+}
+
+var (
+	orders   = "orders.py"
+	diff     = map[string][]github.Lines{orders: {{Start: 1, End: 9}}}
+	drifting = func() surfacev1.PublishParams {
+		params := publishing("Fine.")
+		params.Review.Findings = []surfacev1.Finding{
+			finding("shown", onLines(orders, 4, 6)), finding("far", onLines(orders, 80, 81)),
+			finding("elsewhere", onLines("ledger.py", 2, 3)), finding("whole", surfacev1.Anchor{Kind: surfacev1.AnchorKindFile, Path: &orders}),
+		}
+		return params
+	}
+)
+
+func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.T) {
 	a, host := initialized(t, github.Access{})
-	body, err := bodyOf(publishing("Fine.").Review, markerOf("k1"))
-	require.NoError(t, err)
-	host.EXPECT().OwnReviews(ctx, 42).Return([]string{"An earlier review." + markerOf("k0")}, nil).Once()
-	host.EXPECT().Review(ctx, 42, head, body).Return(nil).Once()
+	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 6, Body: "An earlier review." + markerOf("k0")}}, nil).Once()
+	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
+	var body string
+	var comments []github.LineComment
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ int, _ surfacev1.Revision, posted string, on []github.LineComment) (int64, error) {
+			body, comments = posted, on
+			return 7, nil
+		}).Once()
+	host.EXPECT().Threads(ctx, 42, int64(7)).RunAndReturn(func(context.Context, int, int64) ([]github.Thread, error) {
+		return []github.Thread{{ID: "T1", Body: comments[0].Body}, {ID: "T2", Body: comments[1].Body}}, nil
+	}).Once()
 
-	got, err := a.Publish(ctx, publishing("Fine."))
+	got, err := a.Publish(ctx, drifting())
 
 	require.NoError(t, err)
-	assert.Equal(t, surfacev1.PublishResult{Threads: []surfacev1.Placement{}}, got)
+	assert.Equal(t, []surfacev1.Placement{{Finding: "shown", Thread: "T1"}, {Finding: "far", Thread: "T2"}}, got.Threads)
+	require.Len(t, comments, 2)
+	assert.Equal(t, github.Lines{Start: 4, End: 6}, comments[0].Lines)
+	assert.True(t, strings.HasPrefix(comments[0].Body, "**Blocking**\n\n**Problem.** shown drifts"), comments[0].Body)
+	assert.Equal(t, github.Lines{Start: 9, End: 9}, comments[1].Lines)
+	assert.Contains(t, comments[1].Body, "https://github.com/acme/shop/blob/"+string(head)+"/orders.py#L80-L81\n\n**Blocking**")
+	// Nothing is silently lost: each finding is told whole, in one place.
+	for _, id := range []string{"elsewhere", "whole"} {
+		assert.Contains(t, body, "**Problem.** "+id+" drifts")
+	}
+	for _, id := range []string{"shown", "far"} {
+		assert.NotContains(t, body, "**Problem.** "+id+" drifts")
+		assert.Contains(t, body, id+" drifts", "the review still names what blocks")
+	}
+}
+
+func TestPublish_ALineGitHubRefusesCostsItsPlaceAndNoFinding(t *testing.T) {
+	a, host := initialized(t, github.Access{})
+	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 2 })).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.MatchedBy(func(body string) bool { return strings.Count(body, "**Problem.**") == 4 }), []github.LineComment(nil)).Return(7, nil).Once()
+	host.EXPECT().Threads(ctx, 42, int64(7)).Return(nil, nil).Once()
+
+	got, err := a.Publish(ctx, drifting())
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Threads)
+}
+
+// The review is out, so nothing after it says that it is not.
+func TestPublish_ThreadsThatCannotBeNamedLeaveTheReviewPublished(t *testing.T) {
+	a, host := initialized(t, github.Access{})
+	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything).Return(7, nil).Once()
+	host.EXPECT().Threads(ctx, 42, int64(7)).Return(nil, &surfacev1.CouldNotRead{Message: "502", Retryable: true}).Once()
+
+	got, err := a.Publish(ctx, drifting())
+
+	require.NoError(t, err)
+	assert.Equal(t, []surfacev1.Placement{}, got.Threads)
 }
 
 func TestPublish_AReviewAlreadyOutUnderItsKeyIsNotPublishedAgain(t *testing.T) {
 	a, host := initialized(t, github.Access{})
-	host.EXPECT().OwnReviews(ctx, 42).Return([]string{"# Approvable\r\n\r\n" + markerOf("k1")}, nil).Once()
+	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Body: "# Approvable\r\n\r\n" + markerOf("k1")}}, nil).Once()
+	host.EXPECT().Threads(ctx, 42, int64(7)).Return([]github.Thread{{ID: "T1", Body: "Drifts.\r\n\r\n" + threadMarkerOf("shown")}}, nil).Once()
 
-	_, err := a.Publish(ctx, publishing("Fine."))
+	got, err := a.Publish(ctx, publishing("Fine."))
 
-	assert.NoError(t, err)
+	require.NoError(t, err)
+	assert.Equal(t, []surfacev1.Placement{{Finding: "shown", Thread: "T1"}}, got.Threads)
 }
 
-func TestPublish_WhatCannotBePublishedReachesNoHost(t *testing.T) {
+func TestPublish_AnotherRepositorysReviewReachesNoHost(t *testing.T) {
 	elsewhere := publishing("Fine.")
 	elsewhere.Change.Repository = "acme/ledger"
-	for name, params := range map[string]surfacev1.PublishParams{
-		"another repository's review": elsewhere,
-		"a review over the limit":     publishing(strings.Repeat("x", 70_000)),
-	} {
-		t.Run(name, func(t *testing.T) {
-			a, _ := initialized(t, github.Access{})
+	a, _ := initialized(t, github.Access{})
 
-			_, err := a.Publish(ctx, params)
+	_, err := a.Publish(ctx, elsewhere)
 
-			var failed *surfacev1.CouldNotPublish
-			require.ErrorAs(t, err, &failed)
-			assert.False(t, failed.Published)
-			assert.False(t, failed.Retryable)
-		})
-	}
+	var failed *surfacev1.CouldNotPublish
+	require.ErrorAs(t, err, &failed)
+	assert.False(t, failed.Published)
+	assert.False(t, failed.Retryable)
+}
+
+func TestPublish_AReviewOverTheLimitIsNotPosted(t *testing.T) {
+	a, host := initialized(t, github.Access{})
+	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().Diff(ctx, 42).Return(nil, nil).Once()
+
+	_, err := a.Publish(ctx, publishing(strings.Repeat("x", 70_000)))
+
+	var failed *surfacev1.CouldNotPublish
+	require.ErrorAs(t, err, &failed)
+	assert.False(t, failed.Published)
 }
 
 // Whichever request failed, nothing is known to be visible, so Panel may try
@@ -113,7 +189,7 @@ func TestPublish_AFailureSaysNothingIsPublishedAndWhetherToTryAgain(t *testing.T
 	refused := &surfacev1.NotPermitted{Message: "403"}
 	for name, tc := range map[string]struct{ failure, want error }{
 		"GitHub down, or its answer lost":        {&surfacev1.CouldNotRead{Message: "502", Retryable: true}, &surfacev1.CouldNotPublish{Message: "502", Retryable: true}},
-		"a commit no longer in the pull request": {&surfacev1.CouldNotRead{Message: "422"}, &surfacev1.CouldNotPublish{Message: "422"}},
+		"a commit no longer in the pull request": {&github.Refused{Failure: &surfacev1.CouldNotRead{Message: "422"}}, &surfacev1.CouldNotPublish{Message: "422"}},
 		"a pull request gone":                    {&surfacev1.NotThisAdapters{Message: "404"}, &surfacev1.CouldNotPublish{Message: "404"}},
 		"not permitted":                          {refused, refused},
 		"anything else":                          {errors.New("odd"), &surfacev1.CouldNotPublish{Message: "odd"}},
@@ -124,8 +200,13 @@ func TestPublish_AFailureSaysNothingIsPublishedAndWhetherToTryAgain(t *testing.T
 			_, err := a.Publish(ctx, publishing("Fine."))
 			assert.Equal(t, tc.want, err, "looking for the review")
 
-			host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
-			host.EXPECT().Review(ctx, 42, head, mock.Anything).Return(tc.failure).Once()
+			host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Twice()
+			host.EXPECT().Diff(ctx, 42).Return(nil, tc.failure).Once()
+			_, err = a.Publish(ctx, publishing("Fine."))
+			assert.Equal(t, tc.want, err, "reading the diff")
+
+			host.EXPECT().Diff(ctx, 42).Return(nil, nil).Once()
+			host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything).Return(0, tc.failure).Once()
 			_, err = a.Publish(ctx, publishing("Fine."))
 			assert.Equal(t, tc.want, err, "posting it")
 		})

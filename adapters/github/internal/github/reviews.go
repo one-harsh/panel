@@ -9,6 +9,23 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
+type Review struct {
+	ID   int64
+	Body string
+}
+
+type LineComment struct {
+	Path  string
+	Lines Lines
+	Body  string
+}
+
+// Named by its first comment, as the discussion names a thread.
+type Thread struct {
+	ID   string
+	Body string
+}
+
 func (c *Client) reviews(ctx context.Context, number int) ([]review, error) {
 	var reviews []review
 	err := c.pages(ctx, fmt.Sprintf("%s/pulls/%d/reviews", c.repository(), number), collect(&reviews))
@@ -17,28 +34,65 @@ func (c *Client) reviews(ctx context.Context, number int) ([]review, error) {
 
 // Told apart by the bot user's id, never by a login or by what a review says,
 // since anyone can write a review that says it is Panel's.
-func (c *Client) OwnReviews(ctx context.Context, number int) ([]string, error) {
+func (c *Client) OwnReviews(ctx context.Context, number int) ([]Review, error) {
 	reviews, err := c.reviews(ctx, number)
 	if err != nil {
 		return nil, err
 	}
-	var bodies []string
+	var own []Review
 	for _, r := range reviews {
 		if r.User.ID == c.bot && r.SubmittedAt != nil {
-			bodies = append(bodies, r.Body)
+			own = append(own, Review{ID: r.ID, Body: r.Body})
 		}
 	}
-	return bodies, nil
+	return own, nil
 }
 
 // One request creates the review and submits it, so it is visible whole or
 // not at all, and it names its commit, so a push never receives it.
 // TODO: a real App confirms GitHub refuses a commit that a force push took
 // out of the pull request.
-func (c *Client) Review(ctx context.Context, number int, head surfacev1.Revision, body string) error {
-	sent, err := json.Marshal(map[string]string{"commit_id": string(head), "event": "COMMENT", "body": body})
-	if err != nil {
-		return err
+func (c *Client) Review(ctx context.Context, number int, head surfacev1.Revision, body string, comments []LineComment) (int64, error) {
+	type placed struct {
+		Path      string `json:"path"`
+		Body      string `json:"body"`
+		Line      int    `json:"line"`
+		Side      string `json:"side"`
+		StartLine int    `json:"start_line,omitempty"`
+		StartSide string `json:"start_side,omitempty"`
 	}
-	return c.call(ctx, http.MethodPost, fmt.Sprintf("%s/pulls/%d/reviews", c.repository(), number), sent, nil)
+	review := struct {
+		Commit   surfacev1.Revision `json:"commit_id"`
+		Event    string             `json:"event"`
+		Body     string             `json:"body"`
+		Comments []placed           `json:"comments,omitempty"`
+	}{Commit: head, Event: "COMMENT", Body: body}
+	for _, comment := range comments {
+		on := placed{Path: comment.Path, Body: comment.Body, Line: comment.Lines.End, Side: "RIGHT"}
+		if comment.Lines.Start < comment.Lines.End {
+			on.StartLine, on.StartSide = comment.Lines.Start, "RIGHT"
+		}
+		review.Comments = append(review.Comments, on)
+	}
+	sent, err := json.Marshal(review)
+	if err != nil {
+		return 0, err
+	}
+	var made struct {
+		ID int64 `json:"id"`
+	}
+	err = c.call(ctx, http.MethodPost, fmt.Sprintf("%s/pulls/%d/reviews", c.repository(), number), sent, &made)
+	return made.ID, err
+}
+
+func (c *Client) Threads(ctx context.Context, number int, review int64) ([]Thread, error) {
+	var comments []reviewComment
+	if err := c.pages(ctx, fmt.Sprintf("%s/pulls/%d/reviews/%d/comments", c.repository(), number, review), collect(&comments)); err != nil {
+		return nil, err
+	}
+	var threads []Thread
+	for _, first := range comments {
+		threads = append(threads, Thread{ID: first.NodeID, Body: first.Body})
+	}
+	return threads, nil
 }

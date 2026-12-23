@@ -20,8 +20,10 @@ type Host interface {
 	ClosingIssues(ctx context.Context, number int) ([]surfacev1.Issue, error)
 	Discussion(ctx context.Context, pr github.PullRequest) ([]surfacev1.Comment, error)
 	Checks(ctx context.Context, head surfacev1.Revision) ([]surfacev1.Check, error)
-	OwnReviews(ctx context.Context, number int) ([]string, error)
-	Review(ctx context.Context, number int, head surfacev1.Revision, body string) error
+	Diff(ctx context.Context, number int) (map[string][]github.Lines, error)
+	OwnReviews(ctx context.Context, number int) ([]github.Review, error)
+	Review(ctx context.Context, number int, head surfacev1.Revision, body string, comments []github.LineComment) (int64, error)
+	Threads(ctx context.Context, number int, review int64) ([]github.Thread, error)
 }
 
 type Adapter struct {
@@ -30,6 +32,7 @@ type Adapter struct {
 	repository string
 	number     int
 	access     github.Access
+	web        string
 }
 
 func New(host Host, log io.Writer) *Adapter {
@@ -58,15 +61,16 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	if _, err := a.host.PullRequest(ctx, number); err != nil {
+	pr, err := a.host.PullRequest(ctx, number)
+	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	a.repository, a.number, a.access = params.Repository, number, access
+	a.repository, a.number, a.access, a.web = params.Repository, number, access, pr.Web
 
 	// A capability means it takes effect: each read is declared only where the
 	// installation lets the adapter make it.
-	// TODO: declare threads once findings are placed on their lines, and
-	// actions from the target's rulesets.
+	// TODO: declare threads on files once a finding about one is placed there,
+	// and actions from the target's rulesets.
 	yes := true
 	reads := &surfacev1.CapabilitiesReads{Discussion: &yes}
 	if access.Issues {
@@ -79,7 +83,9 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot read both checks and commit statuses, so the review goes without the head's checks")
 	}
-	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: surfacev1.Capabilities{Reads: reads}}, nil
+	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: surfacev1.Capabilities{
+		Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes},
+	}}, nil
 }
 
 func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, error) {

@@ -29,7 +29,7 @@ func TestSend_EachStatusIsOneOfTheProtocolsAnswers(t *testing.T) {
 		403: {answer: &surfacev1.NotPermitted{}},
 		404: {answer: &surfacev1.NotThisAdapters{}},
 		410: {answer: &surfacev1.NotThisAdapters{}},
-		422: {answer: &surfacev1.CouldNotRead{}},
+		422: {answer: &Refused{}},
 		500: {answer: &surfacev1.CouldNotRead{}, retryable: true},
 		502: {answer: &surfacev1.CouldNotRead{}, retryable: true},
 	} {

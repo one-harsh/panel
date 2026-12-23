@@ -25,6 +25,7 @@ type section struct {
 }
 
 type thread struct {
+	finding  string
 	severity surfacev1.FindingSeverity
 	anchor   surfacev1.Anchor
 	body     string
@@ -66,7 +67,7 @@ func compose(publication surfacev1.Publication, profile Profile) composed {
 	report := composed{summary: strings.TrimSpace(b.String()), closed: closedFindings(publication.Closed, profile),
 		details: usagePerPersona(publication.Usage, valueOf(publication.Currency), profile)}
 	for _, finding := range findings {
-		report.threads = append(report.threads, thread{severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile)})
+		report.threads = append(report.threads, thread{finding: finding.ID, severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile)})
 	}
 	return report
 }
@@ -154,7 +155,7 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 		b.WriteString("No findings.\n\n")
 		return
 	}
-	advisories := 0
+	advisories, threaded := 0, 0
 	var files []string
 	wholeChange := false
 	for _, finding := range findings {
@@ -164,6 +165,9 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 			continue
 		}
 		advisories++
+		if profile.host.Threaded[finding.ID] {
+			threaded++
+		}
 		path := valueOf(finding.Anchor.Path)
 		switch {
 		case labelsOf(finding) == "":
@@ -180,10 +184,18 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 	if advisories < len(findings) {
 		b.WriteString("\n")
 	}
+	told := "set out below"
+	switch threaded {
+	case 0:
+	case advisories:
+		told = "in a thread of its own"
+	default:
+		told = "in a thread of its own or set out below"
+	}
 	if advisories == 1 {
-		b.WriteString("1 advisory finding, set out below.")
+		fmt.Fprintf(b, "1 advisory finding, %s.", told)
 	} else {
-		fmt.Fprintf(b, "%d advisory findings, each set out below.", advisories)
+		fmt.Fprintf(b, "%d advisory findings, each %s.", advisories, told)
 	}
 	var where []string
 	if len(files) > 0 {
@@ -342,6 +354,9 @@ func listUsage(b *strings.Builder, publication surfacev1.Publication, profile Pr
 	// Both times are optional on the wire: how long the review took is said
 	// only when both came and agree, never made up from what is missing.
 	b.WriteString("Reviewed")
+	if head := string(profile.host.Reviewed); head != "" {
+		b.WriteString(" " + linked(code(head[:min(len(head), 7)]), profile.host.ReviewedAt))
+	}
 	if started, finished := publication.StartedAt, publication.FinishedAt; started != nil && finished != nil && !finished.Before(*started) {
 		fmt.Fprintf(b, " in %s", duration(finished.Sub(*started)))
 	}
