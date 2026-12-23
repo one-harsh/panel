@@ -34,14 +34,16 @@ func TestPullRequest_ReadsTheChangeAndItsDescriptionTitleFirst(t *testing.T) {
 }
 
 func TestPullRequest_WithNoBodyIsDescribedByItsTitle(t *testing.T) {
-	f := opened(t)
-	f.on(http.MethodGet, pullPath, 200, `{"state":"closed","title":"Round amounts","body":null}`, nil)
+	for _, body := range []string{`null`, `""`} {
+		f := opened(t)
+		f.on(http.MethodGet, pullPath, 200, `{"state":"closed","title":"Round amounts","body":`+body+`}`, nil)
 
-	pr, err := f.client.PullRequest(context.Background(), 42)
+		pr, err := f.client.PullRequest(context.Background(), 42)
 
-	require.NoError(t, err)
-	assert.False(t, pr.Open)
-	assert.Equal(t, "Round amounts", pr.Description)
+		require.NoError(t, err)
+		assert.False(t, pr.Open)
+		assert.Equal(t, "Round amounts", pr.Description, body)
+	}
 }
 
 func TestMergeBase_IsTheHeadsWithTheTargetAsItIsNow(t *testing.T) {

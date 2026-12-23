@@ -17,7 +17,6 @@ func (c *Client) reviews(ctx context.Context, number int) ([]review, error) {
 
 // Told apart by the bot user's id, never by a login or by what a review says,
 // since anyone can write a review that says it is Panel's.
-// TODO: a real App confirms a review submitted a second earlier is listed.
 func (c *Client) OwnReviews(ctx context.Context, number int) ([]string, error) {
 	reviews, err := c.reviews(ctx, number)
 	if err != nil {

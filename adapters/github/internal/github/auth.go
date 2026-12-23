@@ -171,7 +171,6 @@ func (a *appAuth) jwt() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// TODO: the live lane confirms GitHub takes the App id as a string iss.
 	encode := base64.RawURLEncoding.EncodeToString
 	signing := encode([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + encode(claims)
 	digest := sha256.Sum256([]byte(signing))
@@ -247,8 +246,9 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 	}
 	access := Access{Issues: found.grants("issues", "read"), Checks: found.grants("checks", "read") && found.grants("statuses", "read")}
 	// An extension is given only the authority its work needs: the token acts
-	// on this one repository, and writes nothing but the review, whatever more
-	// the installation grants.
+	// on this one repository, whatever more the installation grants. GitHub
+	// splits pull_requests: write no further, so the token could also edit the
+	// pull request.
 	permissions := map[string]string{"pull_requests": "write", "contents": "read"}
 	if access.Issues {
 		permissions["issues"] = "read"
@@ -267,8 +267,8 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 	if _, err := c.auth.token(ctx, ""); err != nil {
 		return Access{}, err
 	}
-	// TODO: the live lane confirms an App's bot user is found as
-	// <slug>[bot], so Panel's own comments are told apart by its id.
+	// An App's bot user is <slug>[bot], and Panel's own comments are told
+	// apart by its id.
 	var bot struct {
 		ID int64 `json:"id"`
 	}

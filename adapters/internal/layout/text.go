@@ -49,11 +49,9 @@ const structural = "!#()*+-.<>[\\]_`{|}"
 
 var CommonMark = Profile{}
 
-// GitHub strikes text through between tildes, and links names, issues,
-// commits and addresses in the text it has already rendered, where a
-// backslash is gone.
-// TODO: a real App confirms that text so escaped mentions no one and writes
-// nothing into an issue's timeline.
+// GitHub strikes text through between tildes, and in the text it has already
+// rendered, where a backslash is gone, it links names, issues, commits and
+// addresses, and turns :tada: and $x$ into an emoji and a formula.
 var GitHub = Profile{structural: "~", unlinked: true}
 
 // A zero-width space, which a reader does not see and GitHub links nothing
@@ -61,15 +59,24 @@ var GitHub = Profile{structural: "~", unlinked: true}
 const apart = "\u200b"
 
 var (
-	// What starts a mention, an issue's number after # or GH-, and an address.
-	references = regexp.MustCompile(`(?i)[@#]|\bgh-|www|:/`)
+	// What starts a mention, an issue's number after # or GH-, and an address
+	// with no scheme.
+	references = regexp.MustCompile(`(?i)[@#]|\bgh-|\bwww\b`)
 	// GitHub links a commit from the first seven digits of its id, so no more
 	// than six are left together.
 	commits = regexp.MustCompile(`(?i)([0-9a-f]{4})([0-9a-f]{3})`)
+	// The end of an issue's address is linked by itself, whatever stands
+	// before it.
+	issues = regexp.MustCompile(`(?i)/(issues|pull|discussions)/`)
+	emoji  = regexp.MustCompile(`(?i):([a-z0-9_+-]+:)`)
 )
 
 func unlink(text string) string {
-	return commits.ReplaceAllString(references.ReplaceAllString(text, "$0"+apart), "$1"+apart+"$2"+apart)
+	text = references.ReplaceAllString(text, "$0"+apart)
+	text = issues.ReplaceAllString(text, "$0"+apart)
+	text = emoji.ReplaceAllString(text, ":"+apart+"$1")
+	text = strings.NewReplacer("://", ":/"+apart+"/", "$", apart+"$").Replace(text)
+	return commits.ReplaceAllString(text, "$1"+apart+"$2"+apart)
 }
 
 // Text a review quotes, whether a model wrote it or a file holds it, is shown

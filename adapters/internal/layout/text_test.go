@@ -51,6 +51,9 @@ func TestCode_DelimitersOutlastAnyBacktickRunInside(t *testing.T) {
 
 func TestInline_AnEmptyProfileStillEscapesMarkdown(t *testing.T) {
 	assert.Equal(t, `\# x \<b\>`, Profile{}.inline("# x <b>"))
+	for _, starts := range "!#()*+-.<>[\\]_`{|}" {
+		assert.Equal(t, `\`+string(starts), Profile{}.inline(string(starts)))
+	}
 }
 
 // GitHub links these once the Markdown is rendered, and a mention or an
@@ -66,10 +69,14 @@ func TestInline_OnGitHubTextMentionsNoOneAndLinksNothing(t *testing.T) {
 		"since 9f2c0ab":                            `since 9f2c|0ab|`,
 		"9F2C0000000000000000000000000000000000aa": `9F2C|000|0000|000|0000|000|0000|000|0000|000|000aa`,
 		"acme/shop@9f2c0ab":                        `acme/shop@|9f2c|0ab|`,
-		"see https://github.com/acme/shop/pull/4":  `see https:/|/github\.com/acme/shop/pull/4`,
+		"see https://github.com/acme/shop/pull/4":  `see https:/|/github\.com/acme/shop/pull/|4`,
+		"github.com/a/b/issues/1, /discussions/2":  `github\.com/a/b/issues/|1, /discussions/|2`,
+		"ship :tada: at a::b, x: y":                `ship :|tada: at a::b, x: y`,
+		"set $HOME/$USER$":                         `set |$HOME/|$USER|$`,
 		"see www.github.com/acme/shop":             `see www|\.github\.com/acme/shop`,
 		"~~gone~~":                                 `\~\~gone\~\~`,
 		"a high-level facade, done: 0/1":           `a high\-level facade, done: 0/1`,
+		"awwwards at 12:30/45, http:/x":            `awwwards at 12:30/45, http:/x`,
 	} {
 		assert.Equal(t, want, strings.ReplaceAll(GitHub.inline(text), apart, "|"), text)
 	}
