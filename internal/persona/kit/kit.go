@@ -69,19 +69,20 @@ func NewSynthesizer(earlier, findings []review.Finding, logger *logging.Logger) 
 // Rechecking says whether the review also re-checks earlier findings.
 func NewSpecialist(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, partition review.PartitionID, taken []review.FindingID, rechecking bool, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
-	return specialistWith(reader, change, base, reads, declare.New(reads, change, taken, logger), lens, partition, rechecking)
+	trees := tools.Trees{Standing: change.Standing, Base: base}
+	return specialistWith(reader, trees, reads, declare.New(reader, trees, reads, change, taken, logger), lens, partition, rechecking)
 }
 
 func NewRecheck(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, earlier []review.Finding, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
-	return specialistWith(reader, change, base, reads, declare.NewRecheck(reads, change, earlier, logger), lens, "", true)
+	trees := tools.Trees{Standing: change.Standing, Base: base}
+	return specialistWith(reader, trees, reads, declare.NewRecheck(reader, trees, reads, change, earlier, logger), lens, "", true)
 }
 
 // Every lens on a partition shares one opening, a re-check shares its start,
 // and tool definitions are sent ahead of it, so every Specialist of a review
 // is given the same list, in the same order.
-func specialistWith(reader repository.Reader, change review.Change, base review.Revision, reads *tools.Reads, declarations *declare.Toolset, lens review.Lens, partition review.PartitionID, rechecking bool) Specialist {
-	trees := tools.Trees{Standing: change.Standing, Base: base}
+func specialistWith(reader repository.Reader, trees tools.Trees, reads *tools.Reads, declarations *declare.Toolset, lens review.Lens, partition review.PartitionID, rechecking bool) Specialist {
 	tree := files.New(reader, trees, reads)
 	past := history.New(reader, trees, reads)
 	offered := []tools.Tool{

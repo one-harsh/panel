@@ -10,14 +10,15 @@ import (
 
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/tools"
 )
 
 var errRaisesNothing = errors.New("not recorded: a re-check raises no findings; answer for the earlier ones with recheck_finding")
 
-func NewRecheck(reads *tools.Reads, change review.Change, earlier []review.Finding, logger *logging.Logger) *Toolset {
-	s := New(reads, change, nil, logger)
+func NewRecheck(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change review.Change, earlier []review.Finding, logger *logging.Logger) *Toolset {
+	s := New(reader, trees, reads, change, nil, logger)
 	s.earlier, s.answers = earlier, map[review.FindingID]review.Recheck{}
 	return s
 }

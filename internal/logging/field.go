@@ -32,6 +32,7 @@ const (
 	KeyProblems         = "problems"
 	KeyClaims           = "claims"
 	KeyClaim            = "claim"
+	KeyUnread           = "unread"
 	KeyReason           = "reason"
 	KeyGrantedTokens    = "granted_tokens"
 	KeyOvershootTokens  = "overshoot_tokens"
@@ -176,6 +177,10 @@ func Error(err error) Field {
 
 func Claim(id string) Field {
 	return contextlogging.StringField(KeyClaim, id)
+}
+
+func Unread(lines string) Field {
+	return contextlogging.StringField(KeyUnread, lines)
 }
 
 func PreviousHead(revision review.Revision) Field {

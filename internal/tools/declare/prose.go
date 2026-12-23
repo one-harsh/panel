@@ -12,7 +12,7 @@ import (
 // was said.
 const (
 	oneSentenceWords    = 35
-	sentenceOrTwoWords  = 60
+	sentenceOrTwoWords  = 80
 	shortParagraphWords = 150
 	// Only a sanity cap: on prose no person reads, a refusal costs a whole
 	// rewrite to save a few cheap input tokens.

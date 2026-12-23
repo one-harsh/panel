@@ -12,8 +12,15 @@ import (
 
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/tools"
+)
+
+// Room for what a refused claim usually left unread; more is for the read tools.
+const (
+	maxShownLines = 60
+	maxShownBytes = 8 << 10
 )
 
 var errFinished = errors.New("you have already finished; nothing more can be declared")
@@ -60,6 +67,8 @@ type refused struct {
 }
 
 type Toolset struct {
+	reader repository.Reader
+	trees  tools.Trees
 	reads  *tools.Reads
 	change review.Change
 	taken  map[string]bool
@@ -77,8 +86,8 @@ type Toolset struct {
 	reminded bool
 }
 
-func New(reads *tools.Reads, change review.Change, taken []review.FindingID, logger *logging.Logger) *Toolset {
-	s := &Toolset{reads: reads, change: change, taken: map[string]bool{}, logger: logger}
+func New(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change review.Change, taken []review.FindingID, logger *logging.Logger) *Toolset {
+	s := &Toolset{reader: reader, trees: trees, reads: reads, change: change, taken: map[string]bool{}, logger: logger}
 	for _, id := range taken {
 		s.taken[string(id)] = true
 	}
@@ -231,7 +240,16 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			if args.Anchor.Path != "" {
 				args.Anchor.Path = tools.CleanPath(args.Anchor.Path)
 			}
-			if unread := s.unread(args.Citations); len(unread) > 0 {
+			var slips []string
+			unread := s.unread(args.Citations)
+			if len(unread) > 0 {
+				unread, slips = s.existing(ctx, unread)
+			}
+			if len(unread) == 0 && len(slips) > 0 {
+				s.logger.WithContext(ctx).Info("finding refused: it cites lines that do not exist", logging.Reason(strings.Join(slips, "; ")))
+				return "", fmt.Errorf("not recorded: %s. Correct the citation, then record the finding again", strings.Join(slips, "; "))
+			}
+			if len(unread) > 0 {
 				claim := Unsupported{
 					ID: s.mint(fmt.Sprintf("%s-%s-refused-%d", partition, lens, len(s.claims)+1)), Anchor: args.Anchor, Severity: args.Severity,
 					Substance: substance, Unread: unread,
@@ -244,9 +262,17 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 					s.claims[replacedClaim].refusedAgainAs = claim.ID
 				}
 				s.claims = append(s.claims, refused{claim: claim})
-				s.logger.WithContext(ctx).Info("finding refused: it cites code not read", logging.Claim(claim.ID))
+				s.logger.WithContext(ctx).Info("finding refused: it cites code not read", logging.Claim(claim.ID), logging.Unread(describe(unread)))
+				var absent string
+				if len(slips) > 0 {
+					absent = ". Correct a citation too: " + strings.Join(slips, "; ")
+				}
+				if shown, ok := s.show(ctx, unread); ok {
+					return "", fmt.Errorf("not recorded, and kept as the refused claim %s: you had not read the lines below, which it cites. If the "+
+						"finding stands now that you have, record it again naming %s in replaces%s%s", claim.ID, claim.ID, absent, shown)
+				}
 				return "", fmt.Errorf("not recorded, and kept as the refused claim %s: you have not read %s. Read them, then record "+
-					"the finding again naming %s in replaces", claim.ID, describe(unread), claim.ID)
+					"the finding again naming %s in replaces%s", claim.ID, describe(unread), claim.ID, absent)
 			}
 
 			id := review.FindingID(s.mint(fmt.Sprintf("%s-%s-%d", partition, lens, len(s.findings)+1)))
@@ -490,14 +516,78 @@ func validCitations(citations []review.CodeRef) error {
 	return nil
 }
 
+// What there is to read of what was cited, and what there is not. Reading can
+// never settle a line that does not exist, so it counts against no coverage: a
+// citation of one is a slip, as a misquote is.
+func (s *Toolset) existing(ctx context.Context, citations []review.CodeRef) (real []review.CodeRef, slips []string) {
+	for _, citation := range citations {
+		lines, err := s.lines(ctx, citation)
+		var absent tools.Absent
+		switch {
+		case errors.As(err, &absent):
+			slips = append(slips, absent.Error())
+			continue
+		case err != nil:
+			// Nothing is silently lost: the claim is kept until its code can
+			// be read.
+			s.logger.WithContext(ctx).Warn("cited code could not be read to check it", logging.Error(err))
+		case citation.EndLine > len(lines):
+			slips = append(slips, fmt.Sprintf("%s has %d lines at %s, so there is no line %d", citation.Path, len(lines), tools.Where(citation.At), citation.EndLine))
+			if citation.StartLine > len(lines) {
+				continue
+			}
+			citation.EndLine = len(lines)
+		}
+		real = append(real, citation)
+	}
+	return real, slips
+}
+
+func (s *Toolset) lines(ctx context.Context, ref review.CodeRef) ([]string, error) {
+	side, revision, err := s.trees.Resolve(ref.At)
+	if err != nil {
+		return nil, err
+	}
+	return tools.ReadLines(ctx, s.reader, revision, side, ref.Path)
+}
+
+// Citations may overlap, and each line is named once.
 func (s *Toolset) unread(citations []review.CodeRef) []review.CodeRef {
 	var unread []review.CodeRef
+	named := tools.NewReads()
 	for _, citation := range citations {
-		if !s.reads.Covers(citation) {
-			unread = append(unread, citation)
+		for _, missing := range s.reads.Missing(citation) {
+			unread = append(unread, named.Missing(missing)...)
+			named.Mark(missing)
 		}
 	}
 	return unread
+}
+
+// A few lines are shown in the refusal itself. It saves a turn spent reading
+// them, and a persona whose budget is spent can no longer read.
+func (s *Toolset) show(ctx context.Context, unread []review.CodeRef) (string, bool) {
+	count := 0
+	for _, ref := range unread {
+		count += ref.EndLine - ref.StartLine + 1
+	}
+	if count > maxShownLines {
+		return "", false
+	}
+	var b strings.Builder
+	for _, ref := range unread {
+		lines, err := s.lines(ctx, ref)
+		if err != nil || ref.EndLine > len(lines) {
+			return "", false
+		}
+		fmt.Fprintf(&b, "\n\n%s at %s, lines %d–%d of %d\n%s", ref.Path, tools.Where(ref.At), ref.StartLine, ref.EndLine, len(lines),
+			tools.Numbered(ref.StartLine, lines[ref.StartLine-1:ref.EndLine]))
+	}
+	if b.Len() > maxShownBytes {
+		return "", false
+	}
+	s.reads.Mark(unread...)
+	return b.String(), true
 }
 
 func normalize(citations []review.CodeRef) {
