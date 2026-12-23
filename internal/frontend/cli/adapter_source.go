@@ -22,8 +22,11 @@ type adapterSource struct {
 	reader     repository.Reader
 	repository string
 	change     string
-	trailer    string
-	logger     *logging.Logger
+	// The target's tip, where Panel's own checkout is where the change comes
+	// from; empty where a host names the target, which is then read as a branch.
+	base    review.Revision
+	trailer string
+	logger  *logging.Logger
 }
 
 // On a surface, the host names the change, and the checkout holds what is
@@ -50,17 +53,11 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 			return convener.Request{}, nil, err
 		}
 	}
-	// TODO: a checkout made for one change may hold its target only as a
-	// remote's branch; until a front end says where to find the target's
-	// tip, it is read under the name the host gives it.
-	// A change cannot rewrite the rules it is reviewed under: git reads a bare
-	// name as a tag before a branch, and pushing a tag takes less than merging.
-	base, err := s.reader.Resolve(ctx, "refs/heads/"+read.Change.Target)
-	if errors.Is(err, repository.ErrUnknownRef) {
-		return convener.Request{}, nil, fmt.Errorf("there is no %q in this checkout to read the repository's rules at; fetch the change's target before reviewing", read.Change.Target)
-	}
-	if err != nil {
-		return convener.Request{}, nil, err
+	base := s.base
+	if base == "" {
+		if base, err = s.targetTip(ctx, read.Change.Target); err != nil {
+			return convener.Request{}, nil, err
+		}
 	}
 	if len(read.Discussion) > 0 || len(read.Checks) > 0 {
 		// TODO: people's comments and the checks on the head join a review's
@@ -81,6 +78,19 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 		},
 		BaseRevision: base,
 	}, relay, nil
+}
+
+// TODO: a checkout made for one change may hold its target only as a remote's
+// branch; until a front end says where to find the target's tip, it is read
+// under the name the host gives it.
+func (s *adapterSource) targetTip(ctx context.Context, target string) (review.Revision, error) {
+	// A change cannot rewrite the rules it is reviewed under: git reads a bare
+	// name as a tag before a branch, and pushing a tag takes less than merging.
+	base, err := s.reader.Resolve(ctx, "refs/heads/"+target)
+	if errors.Is(err, repository.ErrUnknownRef) {
+		return "", fmt.Errorf("there is no branch %q in this checkout to read the repository's rules at; fetch the change's target as a local branch of that name before reviewing", target)
+	}
+	return base, err
 }
 
 func (s *adapterSource) Close(ctx context.Context) error { return s.client.Close(ctx) }

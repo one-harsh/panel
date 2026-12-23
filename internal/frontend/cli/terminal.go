@@ -159,6 +159,7 @@ func (s *terminalSource) Read(ctx context.Context) (convener.Request, Publisher,
 		reader:     s.reader,
 		repository: obtained.Change.Repository,
 		change:     string(obtained.Change.Standing.Head),
+		base:       obtained.BaseRevision,
 		trailer:    s.trailer,
 		logger:     s.logger,
 	}

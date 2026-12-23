@@ -259,6 +259,28 @@ func TestCommand_ReviewsWhatIsStagedAndLeavesTheCheckoutAsItWas(t *testing.T) {
 	assert.Equal(t, snapshot, terminal.handed("--head"), "panel-terminal is handed what was reviewed")
 }
 
+// Locally, the person running the command names the target, which need not be a
+// local branch: a workflow's checkout holds it only as the remote's.
+func TestCommand_ReviewsAgainstWhateverRevisionTheTargetNames(t *testing.T) {
+	for name, target := range map[string]func(*integration_test.Repository) string{
+		"a remote's branch": func(r *integration_test.Repository) string {
+			r.Git("update-ref", "refs/remotes/origin/main", "refs/heads/main")
+			r.Git("branch", "-D", "main")
+			return "origin/main"
+		},
+		"a commit": func(r *integration_test.Repository) string { return r.Git("rev-parse", "main") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := featureBranch(t)
+			tip := fixture.Git("rev-parse", "main")
+
+			artifact, _ := reviewLarge(t, fixture, integration_test.NewModel(t, integration_test.Script{}), "--target", target(fixture))
+
+			assert.Equal(t, tip, string(artifact.BaseRevision))
+		})
+	}
+}
+
 func TestCommand_NothingIsReviewedAgainstATargetThatIsNotThere(t *testing.T) {
 	fixture := featureBranch(t)
 	settingsPath, _ := operatorSettings(t)
