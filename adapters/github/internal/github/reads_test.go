@@ -21,7 +21,7 @@ const head = surfacev1.Revision("9f2c0000000000000000000000000000000000aa")
 func TestPullRequest_ReadsTheChangeAndItsDescriptionTitleFirst(t *testing.T) {
 	f := opened(t)
 	f.on(http.MethodGet, pullPath, 200, `{"state":"open","title":"Round amounts","body":"Round every amount.","user":{"id":1},
-		"head":{"sha":"`+string(head)+`"},"base":{"ref":"main"},"requested_reviewers":[{"id":2}]}`, nil)
+		"head":{"sha":"`+string(head)+`"},"base":{"ref":"main","repo":{"html_url":"https://github.com/acme/shop"}},"requested_reviewers":[{"id":2}]}`, nil)
 
 	pr, err := f.client.PullRequest(context.Background(), 42)
 
@@ -30,6 +30,7 @@ func TestPullRequest_ReadsTheChangeAndItsDescriptionTitleFirst(t *testing.T) {
 	assert.Equal(t, head, pr.Head)
 	assert.Equal(t, "main", pr.Target)
 	assert.Equal(t, "Round amounts\n\nRound every amount.", pr.Description)
+	assert.Equal(t, "https://github.com/acme/shop", pr.Web)
 	assert.Equal(t, []int64{2}, pr.reviewers, "the requested reviewers, whose comments count as a reviewer's")
 }
 

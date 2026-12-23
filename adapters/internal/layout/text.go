@@ -41,6 +41,31 @@ func valueOf[T any](value *T) T {
 type Profile struct {
 	structural string
 	unlinked   bool
+	host       Host
+}
+
+// What an adapter knows of where one review is published. Its links are the
+// adapter's own: the review's text never makes one.
+type Host struct {
+	// The findings, by id, that sit on threads of their own: the review counts
+	// them, and leaves what they say to their threads.
+	Threaded map[string]bool
+	// The address of what a finding points at, or none.
+	LinkTo     func(surfacev1.Anchor) string
+	Reviewed   surfacev1.Revision
+	ReviewedAt string
+}
+
+func (p Profile) On(host Host) Profile {
+	p.host = host
+	return p
+}
+
+func linked(text, address string) string {
+	if address == "" {
+		return text
+	}
+	return "[" + text + "](" + address + ")"
 }
 
 // Only what can start Markdown structure is escaped, so a renderer shows the

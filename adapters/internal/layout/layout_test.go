@@ -98,3 +98,42 @@ func TestMarkdown_ComposesThePublicationIntoOneDocument(t *testing.T) {
 	assert.Equal(t, document(compose(p, CommonMark), "powered by GLM 5.3", true, CommonMark), Markdown(p, CommonMark, true))
 	assert.Equal(t, document(compose(p, CommonMark), "powered by GLM 5.3", false, CommonMark), Markdown(p, CommonMark, false))
 }
+
+// Nothing is silently lost: a finding on a thread of its own is still counted
+// in the review, and one with none is still set out there.
+func TestMarkdown_AFindingOnItsOwnThreadIsCountedAndToldThere(t *testing.T) {
+	blocking := func(id string, anchor surfacev1.Anchor) surfacev1.Finding {
+		return surfacev1.Finding{ID: id, Severity: surfacev1.FindingSeverityBlocking, Anchor: anchor, Substance: surfacev1.Substance{Problem: id + " drifts", Impact: "x", Remedy: "y"}}
+	}
+	advisory := func(id string) surfacev1.Finding {
+		found := blocking(id, lines("a.py", 1, 2))
+		found.Severity = surfacev1.FindingSeverityAdvisory
+		return found
+	}
+	p := publication()
+	p.Findings = []surfacev1.Finding{blocking("held", lines("a.py", 4, 6)), blocking("left", lines("b.py", 4, 6)), advisory("one"), advisory("two"), advisory("three")}
+	host := Host{
+		Threaded: map[string]bool{"held": true, "one": true, "two": true},
+		LinkTo:   func(anchor surfacev1.Anchor) string { return "https://host/" + *anchor.Path },
+		Reviewed: "9f2c000aaaa", ReviewedAt: "https://host/commit",
+	}
+
+	got := Markdown(p, GitHub.On(host), true)
+
+	assert.Contains(t, got, "- **Blocking** · `a.py:4–6`: held drifts\n- **Blocking** · `b.py:4–6`: left drifts\n")
+	assert.Contains(t, got, "3 advisory findings, each in a thread of its own or set out below.")
+	assert.Contains(t, got, "## Blocking, not on a line (1)\n\n### [`b.py:4–6`](https://host/b.py)\n")
+	assert.Contains(t, got, "## Advisory, not on a line (1)\n")
+	assert.Equal(t, 2, strings.Count(got, "**Problem.**"))
+	assert.Contains(t, got, "Reviewed [`9f2c000`](https://host/commit)")
+
+	host.Threaded["three"] = true
+	assert.Contains(t, Markdown(p, GitHub.On(host), true), "3 advisory findings, each in a thread of its own.")
+}
+
+func TestThread_SaysAllOfAFindingAsItsReviewWould(t *testing.T) {
+	found := surfacev1.Finding{Severity: surfacev1.FindingSeverityBlocking, Anchor: wholeChange,
+		Substance: surfacev1.Substance{Problem: "Ask @ada" + bell, Impact: "x", Remedy: "y", Proposal: ptr("total = 1")}}
+
+	assert.Equal(t, "**Blocking**\n\n**Problem.** Ask @\u200bada"+replaced+"\n\n**Impact.** x\n\n**Remedy.** y\n\n```\ntotal = 1\n```", Thread(found, GitHub))
+}

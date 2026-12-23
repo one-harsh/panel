@@ -109,10 +109,20 @@ func failure(r request, status int, header http.Header, body []byte) error {
 		return &surfacev1.NotThisAdapters{Message: message}
 	case status >= 500:
 		return &surfacev1.CouldNotRead{Retryable: true, Message: message}
+	case status == http.StatusUnprocessableEntity:
+		return &Refused{Failure: &surfacev1.CouldNotRead{Message: message}}
 	default:
 		return &surfacev1.CouldNotRead{Message: message}
 	}
 }
+
+// GitHub read what was sent and would not take it, so sent otherwise it may.
+type Refused struct {
+	Failure error
+}
+
+func (r *Refused) Error() string { return r.Failure.Error() }
+func (r *Refused) Unwrap() error { return r.Failure }
 
 func limited(header http.Header) bool {
 	return header.Get("X-RateLimit-Remaining") == "0" || header.Get("Retry-After") != ""
@@ -121,11 +131,27 @@ func limited(header http.Header) bool {
 func hostText(body []byte) string {
 	var answer struct {
 		Message string `json:"message"`
+		// Which field was refused, and why, is only here: an object for each,
+		// or on some calls a plain string.
+		Errors []json.RawMessage `json:"errors"`
 	}
 	if json.Unmarshal(body, &answer) != nil {
 		return ""
 	}
-	return bounded(answer.Message)
+	said := answer.Message
+	for _, raw := range answer.Errors {
+		var refusal struct {
+			Field   string `json:"field"`
+			Message string `json:"message"`
+		}
+		var plain string
+		if json.Unmarshal(raw, &plain) == nil {
+			said += "; " + plain
+		} else if json.Unmarshal(raw, &refusal) == nil {
+			said += "; " + strings.TrimSpace(refusal.Field+" "+refusal.Message)
+		}
+	}
+	return bounded(said)
 }
 
 // What GitHub says about a failure is its text, not Panel's: bounded, and

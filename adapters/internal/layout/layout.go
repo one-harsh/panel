@@ -13,6 +13,11 @@ func Markdown(publication surfacev1.Publication, profile Profile, collapsed bool
 	return document(compose(publication, profile), valueOf(publication.Trailer), collapsed, profile)
 }
 
+// What one finding says, for the thread that holds it.
+func Thread(finding surfacev1.Finding, profile Profile) string {
+	return literal(threadOf(finding, profile))
+}
+
 func document(report composed, trailer string, collapsed bool, profile Profile) string {
 	var b strings.Builder
 	b.WriteString(report.summary)
@@ -29,7 +34,12 @@ func document(report composed, trailer string, collapsed bool, profile Profile) 
 	// In one document, what blocks is never found among the advisories.
 	// Nothing is silently lost: a thread that is not blocking is advisory.
 	var blocking, advisory []thread
+	apart := ""
 	for _, thread := range report.threads {
+		if profile.host.Threaded[thread.finding] {
+			apart = ", not on a line"
+			continue
+		}
 		if thread.severity == surfacev1.FindingSeverityBlocking {
 			blocking = append(blocking, thread)
 		} else {
@@ -43,9 +53,13 @@ func document(report composed, trailer string, collapsed bool, profile Profile) 
 		if len(group.threads) == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "\n\n## %s (%d)\n", group.title, len(group.threads))
+		fmt.Fprintf(&b, "\n\n## %s%s (%d)\n", group.title, apart, len(group.threads))
 		for _, thread := range group.threads {
-			fmt.Fprintf(&b, "\n### %s\n\n%s\n", code(place(thread.anchor)), thread.body)
+			at := ""
+			if profile.host.LinkTo != nil {
+				at = profile.host.LinkTo(thread.anchor)
+			}
+			fmt.Fprintf(&b, "\n### %s\n\n%s\n", linked(code(place(thread.anchor)), at), thread.body)
 		}
 	}
 	document := b.String()

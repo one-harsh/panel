@@ -24,7 +24,7 @@ var (
 	ctx    = context.Background()
 	asked  = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: "acme/shop", Change: "42"}
 	change = surfacev1.Change{Repository: "acme/shop", Head: head, Target: "main", MergeBase: mergeBase}
-	pr     = github.PullRequest{Open: true, Head: head, Target: "main", Description: "Round every amount."}
+	pr     = github.PullRequest{Open: true, Head: head, Target: "main", Description: "Round every amount.", Web: "https://github.com/acme/shop"}
 )
 
 func yes() *bool { v := true; return &v }
@@ -61,7 +61,7 @@ func TestInitialize_DeclaresEachReadTheInstallationAllowsAndNothingItCannotPubli
 
 			require.NoError(t, err)
 			assert.Equal(t, surfacev1.Version1, got.Version)
-			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads}, got.Capabilities)
+			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes()}}, got.Capabilities)
 			assert.Equal(t, len(tc.missing), strings.Count(log.String(), "\n"), "one line for each read the review goes without")
 			for _, missing := range tc.missing {
 				assert.Contains(t, log.String(), missing)

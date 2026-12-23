@@ -17,6 +17,8 @@ type PullRequest struct {
 	Head        surfacev1.Revision
 	Target      string
 	Description string
+	// The repository's address in a browser.
+	Web string
 
 	number    int
 	author    int64
@@ -42,7 +44,10 @@ func (c *Client) PullRequest(ctx context.Context, number int) (PullRequest, erro
 			SHA string `json:"sha"`
 		} `json:"head"`
 		Base struct {
-			Ref string `json:"ref"`
+			Ref  string `json:"ref"`
+			Repo struct {
+				URL string `json:"html_url"`
+			} `json:"repo"`
 		} `json:"base"`
 		RequestedReviewers []user `json:"requested_reviewers"`
 	}
@@ -53,6 +58,7 @@ func (c *Client) PullRequest(ctx context.Context, number int) (PullRequest, erro
 		Open:   got.State == "open",
 		Head:   surfacev1.Revision(got.Head.SHA),
 		Target: got.Base.Ref,
+		Web:    got.Base.Repo.URL,
 		number: number,
 		author: got.User.ID,
 	}
@@ -123,6 +129,7 @@ type reviewComment struct {
 }
 
 type review struct {
+	ID          int64      `json:"id"`
 	NodeID      string     `json:"node_id"`
 	User        user       `json:"user"`
 	Association string     `json:"author_association"`

@@ -83,6 +83,8 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 		{http.MethodGet, "/repos/acme/shop/issues/42/comments", `[]`, 1},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/comments", `[]`, 1},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews", `[]`, 3},
+		{http.MethodGet, "/repos/acme/shop/pulls/42/files", `[]`, 2},
+		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews/1/comments", `[]`, 1},
 		{http.MethodPost, "/graphql", `{"data":{"repository":{"pullRequest":{"closingIssuesReferences":{}}}}}`, 1},
 		{http.MethodGet, "/repos/acme/shop/commits/" + string(head) + "/check-runs", `{}`, 1},
 		{http.MethodGet, "/repos/acme/shop/commits/" + string(head) + "/status", `{}`, 1},
@@ -98,7 +100,7 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 	var log strings.Builder
 	host, err := github.New(base, &log, github.Options{API: "https://api.github.test", AppID: 42, Key: key})
 	require.NoError(t, err)
-	calling := serving(t, adapter.New(host, io.Discard))
+	calling := serving(t, adapter.New(host, &log))
 	ctx := context.Background()
 	publish := surfacev1.PublishParams{Key: "k", Change: change, Review: review,
 		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
