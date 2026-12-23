@@ -66,28 +66,32 @@ func NewSynthesizer(earlier, findings []review.Finding, logger *logging.Logger) 
 	}
 }
 
-// Every lens on a partition shares one opening, and tool definitions are sent
-// ahead of it, so every lens is given the same list, in the same order.
 func NewSpecialist(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, partition review.PartitionID, taken []review.FindingID, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
+	return specialistWith(reader, change, base, reads, declare.New(reads, change, taken, logger), lens, partition)
+}
+
+// Every lens on a partition shares one opening, and tool definitions are sent
+// ahead of it, so every lens is given the same list, in the same order.
+func specialistWith(reader repository.Reader, change review.Change, base review.Revision, reads *tools.Reads, declarations *declare.Toolset, lens review.Lens, partition review.PartitionID) Specialist {
 	trees := tools.Trees{Standing: change.Standing, Base: base}
 	tree := files.New(reader, trees, reads)
 	past := history.New(reader, trees, reads)
-	declarations := declare.New(reads, change, taken, logger)
+	offered := []tools.Tool{
+		tree.ReadFile(),
+		tree.Search(),
+		tree.ListDirectory(),
+		tree.FindFiles(),
+		past.FileHistory(),
+		past.Diff(),
+		past.Blame(),
+		past.ShowCommit(),
+		declarations.RecordFinding(lens, partition),
+		declarations.RetractFinding(),
+		declarations.Finish(),
+	}
 	return Specialist{
-		Box: tools.NewBox([]tools.Tool{
-			tree.ReadFile(),
-			tree.Search(),
-			tree.ListDirectory(),
-			tree.FindFiles(),
-			past.FileHistory(),
-			past.Diff(),
-			past.Blame(),
-			past.ShowCommit(),
-			declarations.RecordFinding(lens, partition),
-			declarations.RetractFinding(),
-			declarations.Finish(),
-		}, declarations.Finished),
+		Box:          tools.NewBox(offered, declarations.Finished),
 		Reads:        reads,
 		Declarations: declarations,
 	}

@@ -14,14 +14,16 @@ import (
 var files embed.FS
 
 // Fixed order, so every lens is given the same bytes.
-var specialists = must(instruction.Embedded(files,
+var forLenses = []string{
 	"framing.md",
 	"specialists.md",
 	"lenses/correctness.md",
 	"lenses/security.md",
 	"lenses/intent_and_scope.md",
 	"lenses/tests.md",
-))
+}
+
+var specialists = must(instruction.Embedded(files, forLenses...))
 
 var scout = must(instruction.Embedded(files, "framing.md", "scout.md"))
 
