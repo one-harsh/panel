@@ -22,9 +22,9 @@ import (
 // approved on a merge Panel cannot vouch for.
 func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 	findings := r.findings
-	// HLD-Deviation (every open finding is re-checked by its lens): an earlier
-	// open finding is carried open, and the Gate counts it, until a re-check
-	// can close it.
+	// HLD-Deviation (every open finding is re-checked by its lens): a re-check
+	// that finds an earlier finding fixed is recorded on it and closes nothing
+	// yet, so the finding stays open and the Gate counts it.
 	earlier := stillOpen(r.carried)
 	r.findings = inOrder(r.carried, slices.Concat(earlier, findings))
 	if len(findings) == 0 && len(earlier) == 0 {
@@ -191,5 +191,5 @@ func sameOrigin(a, b review.Origin) bool {
 // Severity and evidence grow with a merge; nothing else of the lead changes.
 func sameIdentity(merged, lead review.Finding) bool {
 	return merged.Lens == lead.Lens && reflect.DeepEqual(merged.Anchor, lead.Anchor) && merged.Substance == lead.Substance &&
-		merged.RecursOf == lead.RecursOf && reflect.DeepEqual(merged.Closure, lead.Closure)
+		merged.RecursOf == lead.RecursOf && reflect.DeepEqual(merged.Rechecks, lead.Rechecks) && reflect.DeepEqual(merged.Closure, lead.Closure)
 }

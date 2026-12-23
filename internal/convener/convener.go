@@ -139,6 +139,9 @@ type reviewing struct {
 	surveyed opening.Surveyed
 	planned  declare.Planned
 	pool     *pool
+	// Whether this review re-checks earlier findings, which every Specialist
+	// of it is told of alike.
+	rechecking bool
 
 	scoping   scoping
 	unchanged []review.Hunk

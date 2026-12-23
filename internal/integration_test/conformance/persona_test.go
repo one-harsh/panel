@@ -112,7 +112,7 @@ func TestConformanceReuse_TwoLensesExamineAPartitionFromOneOpening(t *testing.T)
 	// One after the other, so the first has stored the opening before the
 	// second asks for it.
 	for _, lens := range partition.Lenses {
-		specialist := kit.NewSpecialist(reader, change, change.Standing.MergeBase, lens, partition.ID, nil, logging.Nop())
+		specialist := kit.NewSpecialist(reader, change, change.Standing.MergeBase, lens, partition.ID, nil, false, logging.Nop())
 		specialist.Reads.Mark(prepared.Shown()...)
 		task, err := prepared.Assignment(lens)
 		require.NoError(t, err)
@@ -173,8 +173,8 @@ func firstTurns(t *testing.T, path string) map[review.Lens]persona.Usage {
 		var entry persona.Entry
 		require.NoError(t, json.Unmarshal(lines.Bytes(), &entry))
 		if entry.Event == persona.EventReceived && entry.Turn == 1 && entry.Usage != nil {
-			t.Logf("%s, first turn: fresh %d, stored %d, reused %d",
-				entry.Lens, entry.Usage.InputTokens, entry.Usage.CacheWriteTokens, entry.Usage.CachedTokens)
+			t.Logf("%s %s %s, first turn: fresh %d, stored %d, reused %d",
+				entry.Persona, entry.Partition, entry.Lens, entry.Usage.InputTokens, entry.Usage.CacheWriteTokens, entry.Usage.CachedTokens)
 			turns[entry.Lens] = *entry.Usage
 		}
 	}

@@ -46,6 +46,8 @@ const (
 	KeyPreviousHead     = "previous_head"
 	KeyCarried          = "carried"
 	KeyScope            = "scope"
+	KeyResult           = "result"
+	KeyRechecks         = "rechecks"
 	KeyUnchanged        = "unchanged_hunks"
 	KeyGuest            = "guest"
 	KeyActing           = "acting"
@@ -190,6 +192,14 @@ func Reason(text string) Field {
 
 func Scope(scope review.Scope) Field {
 	return contextlogging.StringField(KeyScope, string(scope))
+}
+
+func Result(result review.RecheckResult) Field {
+	return contextlogging.StringField(KeyResult, string(result))
+}
+
+func Rechecks(lenses int) Field {
+	return contextlogging.IntField(KeyRechecks, lenses)
 }
 
 func Unchanged(hunks int) Field {

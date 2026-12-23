@@ -17,7 +17,7 @@ import (
 
 func specialist(t *testing.T, lens review.Lens) Specialist {
 	change := review.Change{Standing: review.Standing{Head: "head", MergeBase: "base", Target: "main"}}
-	return NewSpecialist(repository.NewMockReader(t), change, "tip", lens, "p1", nil, logging.Nop())
+	return NewSpecialist(repository.NewMockReader(t), change, "tip", lens, "p1", nil, false, logging.Nop())
 }
 
 // Shared inputs, separate reasoning: lenses on one partition share an opening,
@@ -110,4 +110,24 @@ func TestSynthesizer_HasOnlyItsDeclarationAndSubmittingEndsIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, synthesizer.Box.Finished())
 	assert.Len(t, synthesizer.Synthesis.Reviewed().Findings, 1)
+}
+
+// Tool definitions are sent ahead of the opening a re-check shares with the
+// partitions' lenses, so in a review that re-checks all are given the same.
+func TestRecheck_IsGivenTheToolsEveryLensOfItsReviewIs(t *testing.T) {
+	change := review.Change{Standing: review.Standing{Head: "head", MergeBase: "base", Target: "main"}}
+	beside := NewSpecialist(repository.NewMockReader(t), change, "tip", review.LensSecurity, "p1", nil, true, logging.Nop())
+	recheck := NewRecheck(repository.NewMockReader(t), change, "tip", review.LensTests, []review.Finding{{ID: "e1"}}, logging.Nop())
+
+	assert.Equal(t, beside.Box.Definitions(), recheck.Box.Definitions())
+	kind, offered := recheck.Box.Kind("recheck_finding")
+	assert.True(t, offered)
+	assert.Equal(t, tools.KindDeclare, kind)
+
+	_, err := recheck.Box.Run(t.Context(), "recheck_finding", json.RawMessage(`{"id":"e1","result":"holds"}`))
+	require.NoError(t, err)
+	_, err = recheck.Box.Run(t.Context(), "finish", nil)
+	require.NoError(t, err)
+	assert.True(t, recheck.Box.Finished())
+	assert.Equal(t, review.LensTests, recheck.Declarations.Declared(t.Context()).Rechecked["e1"].Lens)
 }

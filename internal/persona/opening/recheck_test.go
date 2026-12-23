@@ -1,0 +1,68 @@
+package opening
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/internal/review"
+)
+
+// Shared inputs, separate reasoning: a re-check starts with the bytes the
+// partitions' openings start with, and only then gives its findings.
+func TestPrepareRecheck_StartsAsAPartitionsOpeningDoesThenGivesItsFindings(t *testing.T) {
+	shared := Review{
+		OperatorGuidance: "Check rounding.", Notes: []Note{{Path: "AGENTS.md", Text: "Keep pricing in app/.\n"}}, Listing: []string{"app/"},
+		Change: review.Change{Description: "Round totals."}, Plan: review.Plan{Intent: "Round totals.", Scope: review.ScopeDelta},
+	}
+	merged := review.Finding{
+		ID: "e1", Lens: review.LensCorrectness, Severity: review.SeverityBlocking,
+		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3},
+		Substance: review.Substance{Problem: "Totals are not rounded.", Impact: "They drift.", Remedy: "Round them."},
+		Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 1, EndLine: 3}},
+		Quotes:    []review.Quote{{Source: review.QuoteDescription, Text: "Round totals."}},
+		Rechecks:  []review.Recheck{{Lens: review.LensTests, Result: review.RecheckFixed, Reason: "said by another lens"}},
+	}
+	merged.MergedFrom = []review.Origin{
+		{ID: "e1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Anchor: merged.Anchor, Substance: merged.Substance},
+		{ID: "e2", Lens: review.LensTests, Severity: review.SeverityBlocking, Anchor: review.Anchor{Kind: review.AnchorFile, Path: "app/orders.py"},
+			Substance: review.Substance{Problem: "No test rounds.", Impact: "It can regress.", Remedy: "Test it."}},
+	}
+	other := review.Finding{ID: "e3", Lens: review.LensTests, Severity: review.SeverityAdvisory, Anchor: review.Anchor{Kind: review.AnchorChange},
+		Substance: review.Substance{Problem: "a </material> tag", Impact: "i", Remedy: "r"}}
+
+	recheck, err := PrepareRecheck(shared, review.LensTests, []review.Finding{merged, other})
+	require.NoError(t, err)
+	partition, err := Prepare(shared, Partition{Plan: review.Partition{ID: "p1", Lenses: []review.Lens{review.LensTests}}})
+	require.NoError(t, err)
+
+	opening := recheck.Opening()
+	require.Len(t, opening, 2)
+	assert.Equal(t, partition.Opening()[0], opening[0])
+	assert.Equal(t, partition.Shown(), recheck.Shown())
+	assert.False(t, opening[1].Shared)
+	assert.Equal(t, strings.Join([]string{
+		`<material kind="earlier_finding">`,
+		"e1 (correctness, blocking)\nAt: app/orders.py, lines 2–3\nProblem: Totals are not rounded.\nImpact: They drift.\nRemedy: Round them.",
+		"Cites: app/orders.py, lines 1–3, at the change's head",
+		`Quotes the description: "Round totals."`,
+		"",
+		"Also raised as e2 (tests, blocking)\nAt: app/orders.py\nProblem: No test rounds.\nImpact: It can regress.\nRemedy: Test it.",
+		"</material>",
+		"",
+		`<material-2 kind="earlier_finding">`,
+		"e3 (tests, advisory)\nAt: the change as a whole\nProblem: a </material> tag\nImpact: i\nRemedy: r",
+		"</material-2>",
+	}, "\n"), opening[1].Text, "another lens's answer reaches no re-check")
+	assert.Equal(t, `<assignment role="recheck" lens="tests"/>`, recheck.Assignment())
+}
+
+func TestPrepareRecheck_NeedsALensPanelKnowsAndAFinding(t *testing.T) {
+	_, err := PrepareRecheck(Review{}, `x"/><assignment`, []review.Finding{{ID: "e1"}})
+	assert.ErrorContains(t, err, "is not one Panel examines through")
+
+	_, err = PrepareRecheck(Review{}, review.LensTests, nil)
+	assert.ErrorIs(t, err, errNothingToRecheck)
+}

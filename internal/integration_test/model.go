@@ -25,13 +25,14 @@ type Turn struct {
 // reviewed clean, so a scenario scripts only the personas it is about: the
 // Scout places every block in one partition every lens examines, leaving out
 // the blocks its assignment says are unchanged and reviewing any file the
-// change marks as generated, each lens finds nothing, and the Synthesizer
-// merges nothing. Widen, when given, has the default Scout widen a narrowed
+// change marks as generated, each lens finds nothing, each re-check finds that
+// every earlier finding still holds, and the Synthesizer merges nothing. Widen, when given, has the default Scout widen a narrowed
 // plan with it as the reason, placing every block.
 type Script struct {
 	Scout       func(Turn) inference.Response
 	Widen       string
 	Lens        func(lens review.Lens, partition review.PartitionID, turn Turn) inference.Response
+	Recheck     func(lens review.Lens, turn Turn) inference.Response
 	Synthesizer func(Turn) inference.Response
 }
 
@@ -46,9 +47,11 @@ type Model struct {
 }
 
 var (
-	lensAssignment = regexp.MustCompile(`^<assignment lens="([a-z_]+)" partition="(p[0-9]+)"/>$`)
-	blockNumber    = regexp.MustCompile(`(?m)^\[(h[0-9]+)\]$`)
-	markedFile     = regexp.MustCompile(`(?m)^(.+?): (h[0-9]+(?:, h[0-9]+)*) \(`)
+	lensAssignment    = regexp.MustCompile(`^<assignment lens="([a-z_]+)" partition="(p[0-9]+)"/>$`)
+	recheckAssignment = regexp.MustCompile(`^<assignment role="recheck" lens="([a-z_]+)"/>$`)
+	earlierFinding    = regexp.MustCompile(`(?m)^<material kind="earlier_finding">\n(\S+) \(`)
+	blockNumber       = regexp.MustCompile(`(?m)^\[(h[0-9]+)\]$`)
+	markedFile        = regexp.MustCompile(`(?m)^(.+?): (h[0-9]+(?:, h[0-9]+)*) \(`)
 )
 
 const (
@@ -58,6 +61,10 @@ const (
 
 func LensTask(lens review.Lens, partition review.PartitionID) string {
 	return `<assignment lens="` + string(lens) + `" partition="` + string(partition) + `"/>`
+}
+
+func RecheckTask(lens review.Lens) string {
+	return `<assignment role="recheck" lens="` + string(lens) + `"/>`
 }
 
 func NewModel(t *testing.T, script Script) *Model {
@@ -91,6 +98,12 @@ func NewModel(t *testing.T, script Script) *Model {
 			return script.Lens(review.Lens(matched[1]), review.PartitionID(matched[2]), turn), nil
 		case matched != nil:
 			return Call("finish", `{}`), nil
+		}
+		switch matched := recheckAssignment.FindStringSubmatch(task); {
+		case matched != nil && script.Recheck != nil:
+			return script.Recheck(review.Lens(matched[1]), turn), nil
+		case matched != nil:
+			return Rechecked(turn, nil), nil
 		}
 		t.Errorf("the model was sent a request with no assignment it knows: %q", task)
 		return inference.Response{}, nil
@@ -128,6 +141,21 @@ func Calls(calls ...inference.Block) inference.Response {
 
 func ToolCall(id, tool, input string) inference.Block {
 	return inference.Block{Kind: inference.BlockToolCall, ToolCall: inference.ToolCall{ID: id, Name: tool, Input: json.RawMessage(input)}}
+}
+
+// A re-check that answers fixed, citing the lines given, for each finding
+// named, holds for every other it was given, and finishes.
+func Rechecked(turn Turn, fixed map[review.FindingID]review.CodeRef) inference.Response {
+	var calls []inference.Block
+	for _, given := range earlierFinding.FindAllStringSubmatch(turn.Request.Opening[1].Text, -1) {
+		answer := map[string]any{"id": given[1], "result": review.RecheckHolds}
+		if cited, ok := fixed[review.FindingID(given[1])]; ok {
+			answer["result"], answer["reason"], answer["citations"] = review.RecheckFixed, "The code no longer does it.", []review.CodeRef{cited}
+		}
+		input, _ := json.Marshal(answer)
+		calls = append(calls, ToolCall("answer-"+given[1], "recheck_finding", string(input)))
+	}
+	return Calls(append(calls, ToolCall("finish", "finish", `{}`))...)
 }
 
 // The plan the default Scout submits, read from its own opening, so it holds

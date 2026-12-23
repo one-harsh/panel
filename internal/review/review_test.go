@@ -129,3 +129,23 @@ func TestPersonaUsage_AnUnknownCostIsAbsentAndAFreeOneIsZero(t *testing.T) {
 	assert.NotContains(t, string(unknown), "estimated_cost")
 	assert.Contains(t, string(zero), `"estimated_cost":0`)
 }
+
+func TestFinding_WhatItsRechecksAnsweredIsOnTheWireAndAbsentWhenNoneRan(t *testing.T) {
+	finding := Finding{ID: "e1", Rechecks: []Recheck{
+		{Lens: LensTests, Result: RecheckFixed, Reason: "A test pins it.", Citations: []CodeRef{{Path: "a_test.py", StartLine: 1, EndLine: 2}}, At: "h2"},
+		{Lens: LensSecurity, Result: RecheckHolds, At: "h2"},
+	}}
+
+	encoded, err := json.Marshal(finding)
+	require.NoError(t, err)
+	none, err := json.Marshal(Finding{ID: "e1"})
+	require.NoError(t, err)
+
+	var decoded struct {
+		Rechecks json.RawMessage `json:"rechecks"`
+	}
+	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	assert.JSONEq(t, `[{"lens":"tests","result":"fixed","reason":"A test pins it.","citations":[{"path":"a_test.py","start_line":1,"end_line":2}],"at":"h2"},`+
+		`{"lens":"security","result":"holds","at":"h2"}]`, string(decoded.Rechecks))
+	assert.NotContains(t, string(none), "rechecks", "the field is additive")
+}

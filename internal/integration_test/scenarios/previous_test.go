@@ -52,6 +52,12 @@ func unrounded(id string, severity review.Severity) review.Finding {
 	}
 }
 
+// The finding as a re-check left it, standing and answered for at this head.
+func stillHolding(finding review.Finding, at string) review.Finding {
+	finding.Rechecks = []review.Recheck{{Lens: finding.Lens, Result: review.RecheckHolds, At: review.Revision(at)}}
+	return finding
+}
+
 func writtenArtifact(t *testing.T, path string) review.Artifact {
 	t.Helper()
 	written, err := os.ReadFile(path)
@@ -156,7 +162,8 @@ func TestPrevious_AFindingClosedAsFixedIsPublishedApartFromTheOpenOnes(t *testin
 		wired(m.Provider, launcher))
 
 	require.Equal(t, 0, code, stderr.String())
-	assert.Equal(t, []review.Finding{open, fixed}, writtenArtifact(t, artifactPath).Findings, "the artifact holds every finding")
+	assert.Equal(t, []review.Finding{stillHolding(open, fixture.Git("rev-parse", "HEAD")), fixed}, writtenArtifact(t, artifactPath).Findings,
+		"the artifact holds every finding")
 	published := terminal.publication()
 	var findings []string
 	for _, finding := range published.Findings {
@@ -191,7 +198,7 @@ func TestPrevious_AnEarlierOpenFindingStillDecidesTheVerdict(t *testing.T) {
 
 	require.Equal(t, 0, code, stderr.String())
 	artifact := writtenArtifact(t, artifactPath)
-	assert.Equal(t, []review.Finding{open}, artifact.Findings)
+	assert.Equal(t, []review.Finding{stillHolding(open, fixture.Git("rev-parse", "HEAD"))}, artifact.Findings)
 	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
 	assert.Len(t, m.Requests(integration_test.SynthesizerTask), 1, "an earlier open finding alone is still summarized")
 	assert.Len(t, terminal.publication().Findings, 1)
@@ -340,7 +347,7 @@ func TestPrevious_ASecondReviewExaminesOnlyWhatChangedSinceTheFirst(t *testing.T
 	assert.Equal(t, []string{"app/orders.py"}, pathsOf(plan.Partitions[0].Hunks), "only the new commit's hunk is examined anew")
 	assert.Equal(t, []string{"REVIEW.md", "gen/x_pb2.py", "proto/x.proto", "tests/test_orders.py"}, pathsOf(plan.ExaminedEarlier),
 		"every other hunk is accounted for as examined at the earlier head")
-	assert.Equal(t, first.Findings, second.Findings, "the earlier finding is carried")
+	assert.Equal(t, []review.Finding{stillHolding(first.Findings[0], fixture.Git("rev-parse", "HEAD"))}, second.Findings, "the earlier finding is carried")
 	assert.True(t, slices.ContainsFunc(second.Risks, func(r review.RiskFlag) bool { return r.Category == "repository_rules_changed" }),
 		"a risk flag is the whole change's, whatever the scope")
 	assert.Equal(t, review.OutcomeNeedsPerson, second.Verdict.Outcome)
@@ -398,7 +405,7 @@ func TestPrevious_ASecondReviewWidensToTheWholeChange(t *testing.T) {
 			assert.Empty(t, second.Plan.ExaminedEarlier)
 			require.Len(t, second.Plan.Partitions, 1)
 			assert.Equal(t, []string{"REVIEW.md", "app/orders.py", "gen/x_pb2.py", "proto/x.proto", "tests/test_orders.py"}, pathsOf(second.Plan.Partitions[0].Hunks))
-			assert.Equal(t, first.Findings, second.Findings, "the earlier finding is carried")
+			assert.Equal(t, []review.Finding{stillHolding(first.Findings[0], fixture.Git("rev-parse", "HEAD"))}, second.Findings, "the earlier finding is carried")
 			scout := m.ScoutRequests()
 			require.NotEmpty(t, scout)
 			assert.NotContains(t, scout[0].Messages[0].Content[0].Text, opening.UnchangedLine)
@@ -429,7 +436,7 @@ func TestPrevious_TheScoutWidensASecondReviewToTheWholeChange(t *testing.T) {
 	require.Len(t, plan.Partitions, 1)
 	assert.Equal(t, []string{"REVIEW.md", "app/orders.py", "gen/x_pb2.py", "proto/x.proto", "tests/test_orders.py"}, pathsOf(plan.Partitions[0].Hunks),
 		"every block is placed, the unchanged ones included")
-	assert.Equal(t, first.Findings, second.Findings, "the earlier finding is carried")
+	assert.Equal(t, []review.Finding{stillHolding(first.Findings[0], fixture.Git("rev-parse", "HEAD"))}, second.Findings, "the earlier finding is carried")
 	assert.Empty(t, second.Coverage.Shortfalls)
 	scout := m.ScoutRequests()
 	require.NotEmpty(t, scout)

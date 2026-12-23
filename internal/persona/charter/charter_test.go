@@ -46,3 +46,12 @@ func TestSynthesizer_FramesTheRoleThenGivesTheSynthesizers(t *testing.T) {
 func TestMust_AMissingCharterStopsPanel(t *testing.T) {
 	assert.Panics(t, func() { must(instruction.Embedded(embed.FS{}, "missing.md")) })
 }
+
+// A review that re-checks gives every Specialist the re-check's part after
+// what any review gives them, so what examines a partition is the same.
+func TestRechecking_IsTheSpecialistsCharterThenTheRechecks(t *testing.T) {
+	added, ok := strings.CutPrefix(Rechecking().String(), Specialists().String())
+
+	assert.True(t, ok)
+	assert.Contains(t, added, "## Re-checking earlier findings")
+}
