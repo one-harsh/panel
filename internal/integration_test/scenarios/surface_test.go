@@ -2,7 +2,9 @@ package scenarios
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"os"
@@ -153,7 +155,7 @@ func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(
 			require.Equal(t, 0, code, stderr)
 			assert.True(t, strings.HasPrefix(stdout, "\nTranscript: "), "nothing of the review goes to the terminal when it goes to a surface: %q", stdout)
 			assert.Equal(t, []string{"initialize", "read_change", "still_stands", "publish"}, h.asked())
-			assert.Equal(t, map[string]any{"versions": []any{"1.0", "1.1"}, "repository": "acme/shop", "change": "42"}, h.sent("initialize")[0])
+			assert.Equal(t, map[string]any{"versions": []any{"1.0", "1.1", "1.2"}, "repository": "acme/shop", "change": "42"}, h.sent("initialize")[0])
 
 			var artifact review.Artifact
 			require.NoError(t, json.Unmarshal([]byte(read(t, filepath.Dir(artifactPath), "review.json")), &artifact))
@@ -266,7 +268,7 @@ func TestSurface_APublicationThatFailsIsRetriedOnlyAsTheProtocolAllows(t *testin
 	}{
 		"nothing visible, and trying again may help": {couldNotPublish(false, true), 0, 2, ""},
 		"nothing visible, and trying again will not": {couldNotPublish(false, false), 1, 1, "could not publish: the host failed"},
-		"visible, and only an action failed":         {couldNotPublish(true, true), 1, 1, "the review is published, but an action it called for was not taken"},
+		"visible, and only what follows it failed":   {couldNotPublish(true, true), 1, 1, "the review is published, but an action it called for, or keeping its record, failed: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, settingsPath, change := onTheHost(t)
@@ -292,6 +294,46 @@ func TestSurface_APublicationThatFailsIsRetriedOnlyAsTheProtocolAllows(t *testin
 			require.Len(t, publishes, tc.publishes)
 			assert.Len(t, h.sent("still_stands"), tc.publishes, "the change is asked after just before each attempt")
 			assert.Equal(t, publishes[0]["key"], publishes[len(publishes)-1]["key"], "a retry carries the same key")
+		})
+	}
+}
+
+// What a later review may trust of this one is the artifact itself, kept by
+// the surface, so it crosses whole wherever the surface keeps a record.
+func TestSurface_TheArtifactIsSealedAsTheRecordOnlyWhereTheSurfaceKeepsOne(t *testing.T) {
+	for name, tc := range map[string]struct {
+		declared string
+		kept     bool
+	}{
+		"a surface that keeps a record": {`{"version":"1.2","capabilities":{"record":true}}`, true},
+		"one that keeps none":           {`{"version":"1.2","capabilities":{}}`, false},
+		"a session before records":      {`{"version":"1.1","capabilities":{"record":true}}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, settingsPath, change := onTheHost(t)
+			h := hostAnswering(t, map[string]answer{
+				surfacev1.MethodInitialize:  result(tc.declared),
+				surfacev1.MethodReadChange:  readChange(change),
+				surfacev1.MethodStillStands: stands(change),
+				surfacev1.MethodPublish:     result(`{"threads":[]}`),
+			})
+			artifactPath := filepath.Join(t.TempDir(), "review.json")
+
+			code, _, stderr := reviewOnHost(t, settingsPath, answering(t), h, "--artifact", artifactPath)
+
+			require.Equal(t, 0, code, stderr)
+			record, sent := h.sent("publish")[0]["record"]
+			require.Equal(t, tc.kept, sent)
+			if !tc.kept {
+				return
+			}
+			sealed, named := strings.CutPrefix(record.(string), "1.")
+			require.True(t, named, "the sealed form names its own version")
+			opened, err := gzip.NewReader(base64.NewDecoder(base64.StdEncoding, strings.NewReader(sealed)))
+			require.NoError(t, err)
+			artifact, err := io.ReadAll(opened)
+			require.NoError(t, err)
+			assert.Equal(t, read(t, filepath.Dir(artifactPath), "review.json"), string(artifact))
 		})
 	}
 }

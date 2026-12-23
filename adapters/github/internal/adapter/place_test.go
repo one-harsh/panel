@@ -73,6 +73,10 @@ func TestThreadMarker_GivesTheFindingBackWhateverItsIdHolds(t *testing.T) {
 		assert.True(t, ok)
 		assert.Equal(t, id, got)
 	}
-	_, ok := findingOf(threadMarkerOf("quoted") + "\n\nand more")
+	quoting := "```\n" + threadMarkerOf("quoted") + "\n```\n\n" + threadMarkerOf("own")
+	got, ok := findingOf(quoting)
+	assert.True(t, ok)
+	assert.Equal(t, "own", got, "a comment quoting a marker still names its own finding")
+	_, ok = findingOf(threadMarkerOf("quoted") + "\n\nand more")
 	assert.False(t, ok, "a marker a finding quotes is not its own")
 }

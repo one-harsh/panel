@@ -142,6 +142,53 @@ func (_c *MockHost_ClosingIssues_Call) RunAndReturn(run func(context.Context, in
 	return _c
 }
 
+// CreateCheckRun provides a mock function with given fields: ctx, run
+func (_m *MockHost) CreateCheckRun(ctx context.Context, run github.CheckRun) error {
+	ret := _m.Called(ctx, run)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateCheckRun")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, github.CheckRun) error); ok {
+		r0 = rf(ctx, run)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_CreateCheckRun_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateCheckRun'
+type MockHost_CreateCheckRun_Call struct {
+	*mock.Call
+}
+
+// CreateCheckRun is a helper method to define mock.On call
+//   - ctx context.Context
+//   - run github.CheckRun
+func (_e *MockHost_Expecter) CreateCheckRun(ctx interface{}, run interface{}) *MockHost_CreateCheckRun_Call {
+	return &MockHost_CreateCheckRun_Call{Call: _e.mock.On("CreateCheckRun", ctx, run)}
+}
+
+func (_c *MockHost_CreateCheckRun_Call) Run(run func(ctx context.Context, run github.CheckRun)) *MockHost_CreateCheckRun_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(github.CheckRun))
+	})
+	return _c
+}
+
+func (_c *MockHost_CreateCheckRun_Call) Return(_a0 error) *MockHost_CreateCheckRun_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_CreateCheckRun_Call) RunAndReturn(run func(context.Context, github.CheckRun) error) *MockHost_CreateCheckRun_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Diff provides a mock function with given fields: ctx, number
 func (_m *MockHost) Diff(ctx context.Context, number int) (map[string][]github.Lines, error) {
 	ret := _m.Called(ctx, number)
@@ -256,6 +303,64 @@ func (_c *MockHost_Discussion_Call) Return(_a0 []surfacev1.Comment, _a1 error) *
 }
 
 func (_c *MockHost_Discussion_Call) RunAndReturn(run func(context.Context, github.PullRequest) ([]surfacev1.Comment, error)) *MockHost_Discussion_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// HasCheckRun provides a mock function with given fields: ctx, head, reference
+func (_m *MockHost) HasCheckRun(ctx context.Context, head surfacev1.Revision, reference string) (bool, error) {
+	ret := _m.Called(ctx, head, reference)
+
+	if len(ret) == 0 {
+		panic("no return value specified for HasCheckRun")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, surfacev1.Revision, string) (bool, error)); ok {
+		return rf(ctx, head, reference)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, surfacev1.Revision, string) bool); ok {
+		r0 = rf(ctx, head, reference)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, surfacev1.Revision, string) error); ok {
+		r1 = rf(ctx, head, reference)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_HasCheckRun_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'HasCheckRun'
+type MockHost_HasCheckRun_Call struct {
+	*mock.Call
+}
+
+// HasCheckRun is a helper method to define mock.On call
+//   - ctx context.Context
+//   - head surfacev1.Revision
+//   - reference string
+func (_e *MockHost_Expecter) HasCheckRun(ctx interface{}, head interface{}, reference interface{}) *MockHost_HasCheckRun_Call {
+	return &MockHost_HasCheckRun_Call{Call: _e.mock.On("HasCheckRun", ctx, head, reference)}
+}
+
+func (_c *MockHost_HasCheckRun_Call) Run(run func(ctx context.Context, head surfacev1.Revision, reference string)) *MockHost_HasCheckRun_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(surfacev1.Revision), args[2].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_HasCheckRun_Call) Return(_a0 bool, _a1 error) *MockHost_HasCheckRun_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_HasCheckRun_Call) RunAndReturn(run func(context.Context, surfacev1.Revision, string) (bool, error)) *MockHost_HasCheckRun_Call {
 	_c.Call.Return(run)
 	return _c
 }

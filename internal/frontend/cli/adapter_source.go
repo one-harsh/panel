@@ -31,7 +31,7 @@ type adapterSource struct {
 // repository's rules are read.
 func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, error) {
 	initialized, err := s.client.Initialize(ctx, surfacev1.InitializeParams{
-		Versions: []surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1}, Repository: s.repository, Change: s.change,
+		Versions: []surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1, surfacev1.Version1_2}, Repository: s.repository, Change: s.change,
 	})
 	if err != nil {
 		return convener.Request{}, nil, err
@@ -69,7 +69,7 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	for _, issue := range read.Issues {
 		issues = append(issues, review.Issue{Reference: issue.Reference, Title: issue.Title, Body: issue.Body})
 	}
-	relay := herald.NewRelay(s.client, initialized.Version, s.trailer, publishRetry, s.logger)
+	relay := herald.NewRelay(s.client, initialized, s.trailer, publishRetry, s.logger)
 	return convener.Request{
 		Change: review.Change{
 			Repository:  read.Change.Repository,

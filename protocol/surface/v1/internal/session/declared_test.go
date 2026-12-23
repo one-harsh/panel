@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -119,4 +120,42 @@ func TestDeclared_AClosedFindingGoesOutOnlyAtTheVersionThatHasIt(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestDeclared_TheRecordGoesOutOnlyWhereDeclaredAtTheVersionThatHasIt(t *testing.T) {
+	publish := strings.TrimSuffix(publishParams(cited, ""), "}") + `,"record":"1.H4sI+/8="}`
+	for _, tc := range []struct {
+		version      surfacev1.Version
+		capabilities string
+		want         string
+	}{
+		{surfacev1.Version1_2, `{"record":true}`, "1.H4sI+/8="},
+		{surfacev1.Version1_2, `{"record":false}`, ""},
+		{surfacev1.Version1_2, `{}`, ""},
+		{surfacev1.Version1_1, `{"record":true}`, ""},
+	} {
+		for _, side := range []Side{Calling, Answering} {
+			t.Run(string(tc.version)+tc.capabilities, func(t *testing.T) {
+				s := newSession(t, side)
+				_, _, err := exchange(s, surfacev1.MethodInitialize, `{"versions":["1.0","1.1","1.2"],"repository":"acme/shop","change":"42"}`,
+					`{"version":"`+string(tc.version)+`","capabilities":`+tc.capabilities+`}`)
+				require.NoError(t, err)
+
+				sent, _, err := exchange(s, surfacev1.MethodPublish, publish, `{"threads":[]}`)
+
+				require.NoError(t, err)
+				var published struct{ Record string }
+				require.NoError(t, json.Unmarshal(sent, &published))
+				assert.Equal(t, tc.want, published.Record)
+			})
+		}
+	}
+}
+
+func TestDeclared_ARecordThatCouldEndTheMarkupHidingItNeverGoesOut(t *testing.T) {
+	publish := strings.TrimSuffix(publishParams(cited, ""), "}") + `,"record":"1.a-->b"}`
+
+	_, _, err := exchange(initialized(t, Calling, `{"record":true}`), surfacev1.MethodPublish, publish, `{"threads":[]}`)
+
+	assert.Equal(t, jsonrpc.CodeInvalidParams, codeOf(t, err))
 }

@@ -296,26 +296,38 @@ func TestOpen_MintsATokenForThisRepositoryAloneThatWritesOnlyTheReview(t *testin
 	access, err := f.client.Open(context.Background(), "acme", "shop")
 
 	require.NoError(t, err)
-	assert.Equal(t, Access{Issues: true, Checks: true}, access)
+	assert.Equal(t, Access{Issues: true, Checks: true, Record: true}, access)
 	assert.Equal(t, []any{"shop"}, minted["repositories"])
-	assert.Equal(t, map[string]any{"pull_requests": "write", "contents": "read", "issues": "read", "checks": "read", "statuses": "read"}, minted["permissions"])
+	assert.Equal(t, map[string]any{"pull_requests": "write", "contents": "read", "issues": "read", "checks": "write", "statuses": "read"}, minted["permissions"])
 	assert.Equal(t, installationToken{value: token, expires: expires}, f.client.auth.held)
 	assert.NotNil(t, f.client.auth.key.Load(), "kept to make the token again")
 	assert.Equal(t, bot, f.client.bot)
 }
 
-func TestOpen_ReadsOnlyWhatTheInstallationGrants(t *testing.T) {
-	f := newFixture(t)
-	f.on(http.MethodGet, "/repos/acme/shop/installation", 200, `{"id":7,"app_slug":"p","permissions":{"pull_requests":"write","contents":"read","checks":"read"}}`, nil)
-	var minted map[string]any
-	f.rt.EXPECT().RoundTrip(minting(t, &minted)).RunAndReturn(replying(201, `{"token":"`+token+`"}`, nil)).Once()
-	f.rt.EXPECT().RoundTrip(mock.Anything).RunAndReturn(replying(200, `{"id":1}`, nil)).Once()
+func TestOpen_AsksOnlyForWhatTheInstallationGrantsAndItsWorkNeeds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		granted string
+		access  Access
+		asked   map[string]any
+	}{
+		"checks to read, which need statuses too": {`,"checks":"read"`, Access{}, map[string]any{"pull_requests": "write", "contents": "read"}},
+		"checks to write, for the record alone":   {`,"checks":"write"`, Access{Record: true}, map[string]any{"pull_requests": "write", "contents": "read", "checks": "write"}},
+		"checks and statuses to read":             {`,"checks":"read","statuses":"read"`, Access{Checks: true}, map[string]any{"pull_requests": "write", "contents": "read", "checks": "read", "statuses": "read"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.on(http.MethodGet, "/repos/acme/shop/installation", 200, `{"id":7,"app_slug":"p","permissions":{"pull_requests":"write","contents":"read"`+tc.granted+`}}`, nil)
+			var minted map[string]any
+			f.rt.EXPECT().RoundTrip(minting(t, &minted)).RunAndReturn(replying(201, `{"token":"`+token+`"}`, nil)).Once()
+			f.rt.EXPECT().RoundTrip(mock.Anything).RunAndReturn(replying(200, `{"id":1}`, nil)).Once()
 
-	access, err := f.client.Open(context.Background(), "acme", "shop")
+			access, err := f.client.Open(context.Background(), "acme", "shop")
 
-	require.NoError(t, err)
-	assert.Equal(t, Access{}, access, "checks need statuses too, and issues were not granted")
-	assert.Equal(t, map[string]any{"pull_requests": "write", "contents": "read"}, minted["permissions"])
+			require.NoError(t, err)
+			assert.Equal(t, tc.access, access)
+			assert.Equal(t, tc.asked, minted["permissions"])
+		})
+	}
 }
 
 func TestOpen_AnInstallationThatCannotReadTheChangeOrPublishIsNotPermitted(t *testing.T) {

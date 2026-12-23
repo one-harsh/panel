@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,10 +25,11 @@ const (
 var (
 	path       = "orders.py"
 	start, end = 3, 4
+	record     = "1.H4sI+/8="
 	anchor     = surfacev1.Anchor{Kind: surfacev1.AnchorKindFile, Path: &path}
 	change     = surfacev1.Change{Repository: "acme/shop", Head: head, Target: "main", MergeBase: mergeBase}
 	pr         = github.PullRequest{Open: true, Head: head, Target: "main", Description: "Round every amount."}
-	asked      = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1}, Repository: "acme/shop", Change: "42"}
+	asked      = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1, surfacev1.Version1_2}, Repository: "acme/shop", Change: "42"}
 )
 
 func served(t *testing.T, host adapter.Host) *client.Client {
@@ -38,7 +40,7 @@ func served(t *testing.T, host adapter.Host) *client.Client {
 func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	ctx := context.Background()
 	host := adapter.NewMockHost(t)
-	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{Issues: true, Checks: true}, nil).Once()
+	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{Issues: true, Checks: true, Record: true}, nil).Once()
 	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Times(3)
 	host.EXPECT().MergeBase(mock.Anything, "main", head).Return(mergeBase, nil).Twice()
 	host.EXPECT().Discussion(mock.Anything, pr).Return(nil, nil).Once()
@@ -48,7 +50,8 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 
 	initialized, err := calling.Initialize(ctx, asked)
 	require.NoError(t, err)
-	assert.Equal(t, surfacev1.Version1_1, initialized.Version)
+	assert.Equal(t, surfacev1.Version1_2, initialized.Version)
+	assert.True(t, *initialized.Capabilities.Record)
 	assert.True(t, *initialized.Capabilities.Threads.Lines)
 	assert.Nil(t, initialized.Capabilities.Threads.Files, "what is about a whole file is told in the review")
 	assert.Nil(t, initialized.Capabilities.Actions)
@@ -75,7 +78,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 		posted, thread = body, comments[0]
 		return 0, &surfacev1.CouldNotRead{Message: "connection reset", Retryable: true}
 	}).Once()
-	publish := surfacev1.PublishParams{Key: "k", Change: change, Review: review,
+	publish := surfacev1.PublishParams{Key: "k", Change: change, Review: review, Record: &record,
 		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
 	_, err = calling.Publish(ctx, publish)
 	var failed *surfacev1.CouldNotPublish
@@ -88,10 +91,48 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	assert.Contains(t, posted, "<summary>1 earlier finding closed</summary>", "laid out from 1.1")
 
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return([]github.Review{{ID: 7, Body: posted}}, nil).Once()
+	host.EXPECT().HasCheckRun(mock.Anything, head, mock.Anything).Return(false, nil).Once()
+	host.EXPECT().CreateCheckRun(mock.Anything, mock.MatchedBy(func(run github.CheckRun) bool {
+		return run.Head == head && run.Title == "Blocked" && strings.Contains(run.Summary, record)
+	})).Return(nil).Once()
 	host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return([]github.Thread{{ID: "PRRC_1", Body: thread.Body}}, nil).Once()
 	published, err := calling.Publish(ctx, publish)
-	require.NoError(t, err, "the review is found, never posted twice")
+	require.NoError(t, err, "the review is found, never posted twice, and its record written")
 	assert.Equal(t, []surfacev1.Placement{{Finding: "f2", Thread: "PRRC_1"}}, published.Threads)
+}
+
+// A record its installation may not keep never reaches the adapter, and one
+// GitHub refuses is told apart from a review that is not out.
+func TestSession_ARecordIsKeptOnlyWhereDeclaredAndItsFailureSaysTheReviewIsOut(t *testing.T) {
+	for name, access := range map[string]github.Access{"declared": {Record: true}, "not declared": {}} {
+		t.Run(name, func(t *testing.T) {
+			host := adapter.NewMockHost(t)
+			host.EXPECT().Open(mock.Anything, "acme", "shop").Return(access, nil).Once()
+			host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Once()
+			host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
+			host.EXPECT().Diff(mock.Anything, 42).Return(nil, nil).Once()
+			host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).Return(7, nil).Once()
+			if access.Record {
+				host.EXPECT().CreateCheckRun(mock.Anything, mock.Anything).Return(&surfacev1.NotPermitted{Message: "403"}).Once()
+			} else {
+				host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return(nil, nil).Once()
+			}
+			calling := served(t, host)
+			_, err := calling.Initialize(context.Background(), asked)
+			require.NoError(t, err)
+
+			_, err = calling.Publish(context.Background(), surfacev1.PublishParams{Key: "k", Change: change, Review: review, Record: &record,
+				Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
+
+			if !access.Record {
+				require.NoError(t, err)
+				return
+			}
+			var failed *surfacev1.CouldNotPublish
+			require.ErrorAs(t, err, &failed)
+			assert.True(t, failed.Published)
+		})
+	}
 }
 
 func TestSession_AReviewGitHubRefusesIsPostedAgainWithEveryFindingInIt(t *testing.T) {

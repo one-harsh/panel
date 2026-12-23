@@ -18,6 +18,8 @@ func Thread(finding surfacev1.Finding, profile Profile) string {
 	return literal(threadOf(finding, profile))
 }
 
+func Verdict(outcome surfacev1.Outcome) string { return outcomes[outcome] }
+
 func document(report composed, trailer string, collapsed bool, profile Profile) string {
 	var b strings.Builder
 	b.WriteString(report.summary)

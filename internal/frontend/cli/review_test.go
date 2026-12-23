@@ -65,7 +65,7 @@ func TestExitFor_WhatTheRunnerSeesOfEachEnd(t *testing.T) {
 		"a misuse":           {misuse{errors.New("there is no \"trunk\"")}, exitMisuse, "panel: there is no \"trunk\""},
 		"a failure":          {errors.New("herald: could not publish: the host failed"), exitNotDone, "panel: herald: could not publish: the host failed"},
 		"published, but an action failed": {fmt.Errorf("herald: %w", &surfacev1.CouldNotPublish{Message: "check refused", Published: true}), exitNotDone,
-			"panel: the review is published, but an action it called for was not taken: herald: could not publish: check refused"},
+			"panel: the review is published, but an action it called for, or keeping its record, failed: herald: could not publish: check refused"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			code, line := exitFor(tc.err)
