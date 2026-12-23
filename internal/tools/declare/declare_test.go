@@ -46,6 +46,28 @@ func TestToolset_EveryToolDeclaresAndTakesAJSONObject(t *testing.T) {
 	}
 }
 
+func TestRecordFinding_GuidanceRaisesASeverityAndNeverLowersIt(t *testing.T) {
+	for name, tc := range map[string]struct{ lens, guidance, recorded review.Severity }{
+		"guidance silent":        {review.SeverityAdvisory, "", review.SeverityAdvisory},
+		"guidance asks for less": {review.SeverityBlocking, review.SeverityAdvisory, review.SeverityBlocking},
+		"guidance asks for more": {review.SeverityAdvisory, review.SeverityBlocking, review.SeverityBlocking},
+		"both advisory":          {review.SeverityAdvisory, review.SeverityAdvisory, review.SeverityAdvisory},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolset()
+			input := strings.Replace(finding(`[{"path":"a.go","start_line":3,"end_line":4}]`), `"severity":"blocking"`, `"severity":"`+string(tc.lens)+`"`, 1)
+			if tc.guidance != "" {
+				input = strings.Replace(input, `{`, `{"guidance_severity":"`+string(tc.guidance)+`",`, 1)
+			}
+
+			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), input)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.recorded, s.Declared(t.Context()).Findings[0].Severity)
+		})
+	}
+}
+
 // A persona takes back its own finding rather than recording another to
 // correct it, and an id is never given twice.
 func TestRetractFinding_TakesBackOnlyARecordedFinding(t *testing.T) {
@@ -479,6 +501,7 @@ func TestRecordFinding_ACitationIsCheckedOnTheSideItNames(t *testing.T) {
 func TestRecordFinding_RefusesAFindingItCannotUse(t *testing.T) {
 	cases := map[string]string{
 		"an unknown severity":      `{"severity":"urgent","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,
+		"an unknown guidance":      `{"severity":"advisory","guidance_severity":"nit","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,
 		"an unknown anchor":        `{"severity":"advisory","anchor":{"kind":"repo"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,
 		"lines without a range":    `{"severity":"advisory","anchor":{"kind":"lines","path":"a.go"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,
 		"a file without a path":    `{"severity":"advisory","anchor":{"kind":"file"},"problem":"p","impact":"i","remedy":"r","citations":[{"path":"a.go","start_line":1,"end_line":1}]}`,

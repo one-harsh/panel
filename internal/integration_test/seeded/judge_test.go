@@ -142,3 +142,24 @@ func TestJudge_APlantedIssueWithMentionsIsHitOnlyByAFindingThatSaysAWordFromEach
 	assert.True(t, all.Planted[0].Found)
 	assert.Equal(t, []string{"p1-intent_and_scope-1"}, all.Planted[0].By)
 }
+
+func TestJudge_AnOmissionIsKnownByItsWordsWhereverTheFindingPoints(t *testing.T) {
+	omitted := Planted{ID: "no-entry", Mentions: [][]string{{"changelog"}}}
+	says := finding("a", review.SeverityAdvisory, review.Anchor{Kind: review.AnchorChange})
+	says.Substance.Problem = "CHANGELOG.md has no entry for this."
+
+	judged := Judge(review.Artifact{Findings: []review.Finding{says, finding("b", review.SeverityAdvisory, lines("app/queue.py", 1, 2))}}, Expect{Planted: []Planted{omitted}})
+
+	assert.Equal(t, []PlantedResult{{ID: "no-entry", Found: true, By: []string{"a"}, SeverityMatched: true}}, judged.Planted)
+	assert.Len(t, judged.Extras, 1)
+}
+
+func TestJudge_WhatNoFindingMayRaiseIsNamedWithTheFindingsThatDo(t *testing.T) {
+	deferred := Expect{Unwanted: []Unwanted{{ID: "deferred", Mentions: [][]string{{"changelog"}}}}}
+	says := finding("a", review.SeverityAdvisory, review.Anchor{Kind: review.AnchorChange})
+	says.Substance.Remedy = "Add the entry to CHANGELOG.md."
+	other := finding("b", review.SeverityAdvisory, lines("app/queue.py", 1, 2))
+
+	assert.Equal(t, []UnwantedResult{{ID: "deferred", By: []string{"a"}}}, Judge(review.Artifact{Findings: []review.Finding{says, other}}, deferred).Unwanted)
+	assert.Equal(t, []UnwantedResult{{ID: "deferred"}}, Judge(review.Artifact{Findings: []review.Finding{other}}, deferred).Unwanted)
+}

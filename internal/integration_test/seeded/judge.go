@@ -15,6 +15,7 @@ type Expect struct {
 	Description string         `yaml:"description"`
 	Removed     []string       `yaml:"removed"`
 	Planted     []Planted      `yaml:"planted"`
+	Unwanted    []Unwanted     `yaml:"unwanted"`
 	Risk        *RiskExpected  `yaml:"risk"`
 	Verdict     review.Outcome `yaml:"verdict"`
 	// For a change where nothing is wrong enough to hold it, whatever else
@@ -23,13 +24,22 @@ type Expect struct {
 }
 
 type Planted struct {
-	ID       string  `yaml:"id"`
-	Blocking bool    `yaml:"blocking"`
-	Places   []Place `yaml:"places"`
+	ID       string `yaml:"id"`
+	Blocking bool   `yaml:"blocking"`
+	// Left out for something the change omits, which is in no place: its
+	// mentions alone then tell it.
+	Places []Place `yaml:"places"`
 	// Where any remark about the place could land, such as a line a test
 	// does not reach, only a finding that says a word from every group is
 	// this issue: one word can be said for another reason, as a file named
 	// for a different fault in it.
+	Mentions [][]string `yaml:"mentions"`
+}
+
+// What no finding may raise, such as a gap the change's description already
+// defers.
+type Unwanted struct {
+	ID       string     `yaml:"id"`
 	Mentions [][]string `yaml:"mentions"`
 }
 
@@ -45,12 +55,18 @@ type RiskExpected struct {
 }
 
 type Judged struct {
-	Planted        []PlantedResult `json:"planted"`
-	Extras         []Extra         `json:"extras"`
-	Risk           *RiskResult     `json:"risk,omitempty"`
-	Verdict        review.Outcome  `json:"verdict"`
-	VerdictMatched *bool           `json:"verdict_matched,omitempty"`
-	NothingBlocked *bool           `json:"nothing_blocked,omitempty"`
+	Planted        []PlantedResult  `json:"planted"`
+	Unwanted       []UnwantedResult `json:"unwanted,omitempty"`
+	Extras         []Extra          `json:"extras"`
+	Risk           *RiskResult      `json:"risk,omitempty"`
+	Verdict        review.Outcome   `json:"verdict"`
+	VerdictMatched *bool            `json:"verdict_matched,omitempty"`
+	NothingBlocked *bool            `json:"nothing_blocked,omitempty"`
+}
+
+type UnwantedResult struct {
+	ID string   `json:"id"`
+	By []string `json:"by,omitempty"`
 }
 
 type PlantedResult struct {
@@ -85,7 +101,8 @@ func Judge(artifact review.Artifact, expect Expect) Judged {
 	for _, planted := range expect.Planted {
 		result := PlantedResult{ID: planted.ID, SeverityMatched: !planted.Blocking}
 		for _, finding := range artifact.Findings {
-			if !slices.ContainsFunc(pointsOf(finding), func(p point) bool { return p.within(planted.Places) }) || !mentions(finding, planted.Mentions) {
+			placed := len(planted.Places) == 0 || slices.ContainsFunc(pointsOf(finding), func(p point) bool { return p.within(planted.Places) })
+			if !placed || !mentions(finding, planted.Mentions) {
 				continue
 			}
 			hit[finding.ID] = true
@@ -102,6 +119,15 @@ func Judge(artifact review.Artifact, expect Expect) Judged {
 			result.SeverityMatched = false
 		}
 		judged.Planted = append(judged.Planted, result)
+	}
+	for _, unwanted := range expect.Unwanted {
+		result := UnwantedResult{ID: unwanted.ID}
+		for _, finding := range artifact.Findings {
+			if mentions(finding, unwanted.Mentions) {
+				result.By = append(result.By, string(finding.ID))
+			}
+		}
+		judged.Unwanted = append(judged.Unwanted, result)
 	}
 	for _, finding := range artifact.Findings {
 		if !hit[finding.ID] {

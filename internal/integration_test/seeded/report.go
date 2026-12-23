@@ -58,7 +58,8 @@ func summarize(name string, runs []Run) (string, float64, bool) {
 	var parts []string
 	found, rated, extras, blocked, raised, named, matched, verdicts, refusals, failed := map[string]int{}, 0, 0, 0, 0, 0, 0, 0, 0, 0
 	expectedClear, clear := 0, 0
-	var planted []string
+	var planted, unwanted []string
+	raisedAnyway := map[string]int{}
 	cost, priced := 0.0, true
 	judgedRuns, flagged := 0, false
 	for _, run := range runs {
@@ -84,6 +85,14 @@ func summarize(name string, runs []Run) (string, float64, bool) {
 			}
 			if result.SeverityMatched {
 				rated++
+			}
+		}
+		for _, result := range run.Judged.Unwanted {
+			if !slices.Contains(unwanted, result.ID) {
+				unwanted = append(unwanted, result.ID)
+			}
+			if len(result.By) > 0 {
+				raisedAnyway[result.ID]++
 			}
 		}
 		extras += len(run.Judged.Extras)
@@ -117,6 +126,9 @@ func summarize(name string, runs []Run) (string, float64, bool) {
 	}
 	if len(planted) > 0 {
 		parts = append(parts, fmt.Sprintf("rated right %d/%d", rated, len(planted)*judgedRuns))
+	}
+	for _, id := range unwanted {
+		parts = append(parts, fmt.Sprintf("%s raised, though unwanted, %d/%d", id, raisedAnyway[id], judgedRuns))
 	}
 	// An extra that blocks is a review held up by nothing the case planted,
 	// so the runs it held up are counted, apart from the extras that only

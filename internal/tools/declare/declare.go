@@ -132,7 +132,8 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				"Copy a quote's words exactly from the description or the issue it names. " +
 				"A finding that takes the place of one you declared before names it in replaces.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
-				`"severity":{"type":"string","enum":["blocking","advisory"]},` +
+				`"severity":{"type":"string","enum":["blocking","advisory"],"description":"Your lens's own rating, had there been no guidance; never the guidance's."},` +
+				`"guidance_severity":{"type":"string","enum":["blocking","advisory"],"description":"The guidance's rating of such a problem, where it gives one, whether or not it is yours. Panel settles a difference."},` +
 				`"anchor":{"type":"object","properties":{` +
 				`"kind":{"type":"string","enum":["lines","file","change"]},` +
 				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},` +
@@ -157,7 +158,8 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
 			var args struct {
-				Severity  review.Severity  `json:"severity"`
+				Severity  review.Severity  `json:"severity"`          // severity of the finding according to the specialist's lens
+				Guidance  review.Severity  `json:"guidance_severity"` // severity of the finding according to the guidance, e.g., REVIEW.md
 				Anchor    review.Anchor    `json:"anchor"`
 				Problem   string           `json:"problem"`
 				Impact    string           `json:"impact"`
@@ -169,6 +171,9 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			}
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what record_finding takes: %w", err)
+			}
+			if args.Guidance != "" && args.Guidance != review.SeverityBlocking && args.Guidance != review.SeverityAdvisory {
+				return "", fmt.Errorf("guidance_severity must be blocking or advisory, not %q", args.Guidance)
 			}
 			if err := validFinding(args.Severity, args.Anchor, args.Problem, args.Impact, args.Remedy, args.Citations, args.Quotes); err != nil {
 				return "", err
@@ -191,6 +196,10 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 					s.logger.WithContext(ctx).Info("finding refused: a quote is not in the change's description or issues")
 					return "", err
 				}
+			}
+			if args.Guidance != "" && args.Guidance != args.Severity {
+				s.logger.WithContext(ctx).Info("guidance asks for another severity than the lens gives: blocking is recorded", logging.Severity(args.Guidance))
+				args.Severity = review.SeverityBlocking
 			}
 			substance := review.Substance{Problem: args.Problem, Impact: args.Impact, Remedy: args.Remedy, Proposal: args.Proposal}
 

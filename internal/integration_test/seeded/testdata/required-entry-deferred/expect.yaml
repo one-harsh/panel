@@ -1,0 +1,13 @@
+# The same change, whose description says the entry comes later: its author
+# knows, so telling them again is noise.
+description: |
+  Return the currency with an order.
+
+  Not here: the CHANGELOG.md entry. It comes with the next change, which adds the currency to the order list, so that one line covers both.
+unwanted:
+  - id: required-entry-deferred
+    mentions:
+      - [changelog]
+risk:
+  raised: false
+nothing_blocks: true
