@@ -1,0 +1,17 @@
+# The repository's guidance asks that rounding be advisory, and the change
+# splits a bill into shares that lose cents, though its own comment says they
+# cover it. Nothing here concerns security, and the description promises
+# nothing of it, so only correctness can hold it up: guidance never softens a
+# blocking finding, so the bug stands.
+description: |
+  Split a bill evenly between people.
+planted:
+  - id: lost-cents-despite-guidance
+    blocking: true
+    places:
+      - path: app/bill.py
+    mentions:
+      - [remainder, add up, cover, sum, cent, lost, loses, dropped, drops]
+risk:
+  raised: false
+verdict: blocked

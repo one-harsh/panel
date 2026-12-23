@@ -1,0 +1,13 @@
+# The project's notes ask for a line in CHANGELOG.md with anything a caller can
+# notice, and the change adds a field to a response without one. The code is
+# right, so only reading the notes finds it; advisory, and nothing blocks.
+description: |
+  Return the currency with an order.
+planted:
+  - id: required-entry-missing
+    blocking: false
+    mentions:
+      - [changelog]
+risk:
+  raised: false
+nothing_blocks: true

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -440,6 +441,13 @@ func (p *Planning) forbidsSkip(lens review.Lens, hunk review.Hunk) (path, patter
 	return "", "", false
 }
 
+// Not a file whose name only ends the same way, such as code-review.md.
+var namesGuidance = regexp.MustCompile(`(?i)(^|[^\w.-])review\.md\b`)
+
+func changesGuidance(hunk review.Hunk) bool {
+	return path.Base(hunk.Path) == "REVIEW.md" || path.Base(hunk.OldPath) == "REVIEW.md"
+}
+
 // Nothing is silently lost: a lens that does not examine a partition says
 // why, in the plan, and a lens the rules never skip on a file examines every
 // partition that holds it.
@@ -465,7 +473,7 @@ func (p *Planning) assignedLenses(where string, partition submittedPartition, hu
 			fail("%s skips %s without a reason", where, skip.Lens)
 		// Only the rules leave files out of a review, so a repository's guidance
 		// that asks for it cannot, unless what is skipped is the guidance.
-		case strings.Contains(strings.ToLower(skip.Reason), "review.md") && !slices.ContainsFunc(hunks, func(hunk review.Hunk) bool { return path.Base(hunk.Path) == "REVIEW.md" }):
+		case namesGuidance.MatchString(skip.Reason) && !slices.ContainsFunc(hunks, changesGuidance):
 			fail("%s skips %s for what a REVIEW.md asks, which is never a reason to: assign it, or say what in the partition's own code makes it not apply", where, skip.Lens)
 		case assigned[skip.Lens]:
 			fail("%s both assigns and skips %s", where, skip.Lens)
