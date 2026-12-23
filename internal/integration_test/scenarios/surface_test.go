@@ -219,6 +219,24 @@ func TestSurface_TheRulesAreReadFromTheTargetBranchNotATagOfItsName(t *testing.T
 	assert.Equal(t, branch, string(artifact.BaseRevision), "a tag pushed under the target's name never supplies the rules")
 }
 
+func TestSurface_ATargetTheCheckoutHoldsOnlyAsATagIsRefusedAndNothingIsReviewed(t *testing.T) {
+	fixture, settingsPath, change := onTheHost(t)
+	fixture.Git("tag", "main", "refs/heads/main")
+	fixture.Git("branch", "-D", "main")
+	h := hostAnswering(t, map[string]answer{
+		surfacev1.MethodInitialize: result(declaringEverything),
+		surfacev1.MethodReadChange: readChange(change),
+	})
+	m := integration_test.NewModel(t, integration_test.Script{})
+
+	code, _, stderr := reviewOnHost(t, settingsPath, m.Provider, h)
+
+	assert.NotEqual(t, 0, code)
+	assert.Contains(t, stderr, `there is no branch "main" in this checkout`)
+	assert.Equal(t, []string{"initialize", "read_change"}, h.asked())
+	assert.Empty(t, m.Requests(integration_test.ScoutTask))
+}
+
 func TestSurface_AnIncoherentDeclarationIsRefusedAtInitializeAndNothingIsReviewed(t *testing.T) {
 	_, settingsPath, _ := onTheHost(t)
 	h := hostAnswering(t, map[string]answer{
