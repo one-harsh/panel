@@ -53,6 +53,30 @@ func (b Blocks) Named(raw string) Blocks {
 	return b[from : to+1]
 }
 
+// Spans names numbers by range, and each by itself when the change was read
+// whole, as no blocks are given then.
+func (b Blocks) Spans(numbers []string) string {
+	if len(b) == 0 {
+		return strings.Join(numbers, ", ")
+	}
+	named := map[string]bool{}
+	for _, number := range numbers {
+		named[number] = true
+	}
+	var spans []string
+	for start := 0; start < len(b); start++ {
+		end := start
+		for end < len(b) && named[b[end].Number] {
+			end++
+		}
+		if end > start {
+			spans = append(spans, b[start:end].Span())
+			start = end
+		}
+	}
+	return strings.Join(spans, ", ")
+}
+
 func (b Blocks) Span() string {
 	if len(b) == 1 {
 		return b[0].Number

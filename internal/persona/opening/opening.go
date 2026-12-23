@@ -45,6 +45,9 @@ type Review struct {
 	Listing          []string
 	Change           review.Change
 	Plan             review.Plan
+	// Whether the plan was made from a map: its change is then too large to
+	// list by the hunk to every persona.
+	Mapped bool
 }
 
 type Note struct {
@@ -111,7 +114,7 @@ func (p Prepared) Assignment(lens review.Lens) (string, error) {
 
 func reviewMaterial(r Review) (string, []review.CodeRef) {
 	parts, shown, _ := contextMaterial(r.OperatorGuidance, r.Guidance, r.Notes, r.Listing, Note{}, r.Change)
-	parts = append(parts, wrap(kindPlan, describePlan(r.Plan)))
+	parts = append(parts, wrap(kindPlan, describePlan(r.Plan, r.Mapped)))
 	return strings.Join(parts, "\n\n"), shown
 }
 
@@ -238,7 +241,7 @@ func cutNote(text string, most int) (string, bool) {
 	return text[:end], true
 }
 
-func describePlan(p review.Plan) string {
+func describePlan(p review.Plan, mapped bool) string {
 	var b strings.Builder
 	if p.Product != "" {
 		fmt.Fprintf(&b, "Product: %s\n", p.Product)
@@ -250,8 +253,13 @@ func describePlan(p review.Plan) string {
 	b.WriteString("\n\nPartitions:")
 	for _, partition := range p.Partitions {
 		fmt.Fprintf(&b, "\n%s, examined by %s", partition.ID, joinLenses(partition.Lenses))
-		for _, hunk := range partition.Hunks {
-			fmt.Fprintf(&b, "\n  %s", describeHunk(hunk))
+		for i, hunk := range partition.Hunks {
+			switch {
+			case !mapped:
+				fmt.Fprintf(&b, "\n  %s", describeHunk(hunk))
+			case !slices.ContainsFunc(partition.Hunks[:i], func(h review.Hunk) bool { return h.Path == hunk.Path }):
+				fmt.Fprintf(&b, "\n  %s", hunk.Path)
+			}
 		}
 		for _, skip := range partition.Skips {
 			fmt.Fprintf(&b, "\n  %s is not examined here: %s", skip.Lens, skip.Reason)
@@ -259,8 +267,13 @@ func describePlan(p review.Plan) string {
 	}
 	if len(p.Excluded) > 0 {
 		b.WriteString("\n\nExcluded:")
-		for _, excluded := range p.Excluded {
-			fmt.Fprintf(&b, "\n  %s: %s", describeHunk(excluded.Hunk), excluded.Reason)
+		if mapped {
+			b.WriteString("\n  ")
+			b.WriteString(strings.Join(excludedByDirectory(p.Excluded), "\n  "))
+		} else {
+			for _, excluded := range p.Excluded {
+				fmt.Fprintf(&b, "\n  %s: %s", describeHunk(excluded.Hunk), excluded.Reason)
+			}
 		}
 	}
 	return b.String()

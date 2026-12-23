@@ -35,7 +35,7 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		r.shortfalls = append(r.shortfalls, review.Shortfall{Reason: reason})
 	}
 
-	synthesized, err := opening.PrepareSynthesis(opening.Synthesis{Change: r.request.Change, Plan: r.planned.Plan, Findings: findings, Earlier: earlier})
+	synthesized, err := opening.PrepareSynthesis(opening.Synthesis{Change: r.request.Change, Plan: r.planned.Plan, Mapped: len(r.surveyed.Mapped()) > 0, Findings: findings, Earlier: earlier})
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
 	}

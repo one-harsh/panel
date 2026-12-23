@@ -15,6 +15,7 @@ var errNothingToSynthesize = errors.New("opening: there are no findings to synth
 type Synthesis struct {
 	Change   review.Change
 	Plan     review.Plan
+	Mapped   bool
 	Findings []review.Finding
 	// The earlier findings the Convener carries open, so a new finding of
 	// the same issue joins one rather than standing beside it.
@@ -39,7 +40,7 @@ func PrepareSynthesis(s Synthesis) (Synthesized, error) {
 	} else {
 		parts = append(parts, wrap(kindDescription, s.Change.Description))
 	}
-	parts = append(parts, wrap(kindPlan, describePlan(s.Plan)))
+	parts = append(parts, wrap(kindPlan, describePlan(s.Plan, s.Mapped)))
 	for _, finding := range s.Earlier {
 		parts = append(parts, wrap(kindEarlierFinding, describeFinding(finding)))
 	}

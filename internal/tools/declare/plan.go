@@ -114,9 +114,9 @@ type submittedPlan struct {
 }
 
 func (p *Planning) SubmitPlan() tools.Tool {
-	byRange := ""
+	byRange, orRanges := "", ""
 	if len(p.mapped) > 0 {
-		byRange = " or a range of them, such as h12-h19,"
+		byRange, orRanges = " or a range of them, such as h12-h19,", ", or ranges of them, such as h3-h7"
 	}
 	return tools.Tool{
 		Kind: tools.KindDeclare,
@@ -132,7 +132,7 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				`"intent":{"type":"string","description":"What the change sets out to do, as you read it, in a sentence or two."},` +
 				`"product":{"type":"string","description":"What the repository says it is for, and how the parts this change touches are designed to work, as its own documents state them at the merge base, naming those documents, in two or three sentences. Never whether the change fits them. Left out when the repository says nothing about them."},` +
 				`"partitions":{"type":"array","items":{"type":"object","properties":{` +
-				`"hunks":{"type":"array","items":{"type":"string"},"description":"Numbers of the blocks this partition holds, such as h3."},` +
+				`"hunks":{"type":"array","items":{"type":"string"},"description":"Numbers of the blocks this partition holds, such as h3` + orRanges + `."},` +
 				`"orientation":{"type":"array","items":{"type":"object","properties":{` +
 				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},` +
 				`"at":{"type":"string","enum":["head","merge_base","base"],"description":"The side the lines are on; the head when left out."}},` +
@@ -266,7 +266,8 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 		case len(held) == 1:
 			tooLarge = append(tooLarge, id)
 		default:
-			fail("%s holds %d KiB of diff, and a Specialist is given at most %d: split it", where, size>>10, tools.MaxPartitionBytes>>10)
+			// Rounded up, so a size over the most never reads as equal to it.
+			fail("%s holds %d KiB of diff, and a Specialist is given at most %d: split it", where, (size+1023)>>10, tools.MaxPartitionBytes>>10)
 		}
 		lengths := []prose{{where + "'s connections", partition.Connections, connectionsWords}}
 		for q, question := range partition.Questions {
@@ -303,7 +304,7 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 	}
 	if len(unplaced) > 0 {
 		slices.SortFunc(unplaced, byNumber)
-		fail("no partition places %s", strings.Join(unplaced, ", "))
+		fail("no partition places %s", p.mapped.Spans(unplaced))
 	}
 
 	var leftOut []LeftOut

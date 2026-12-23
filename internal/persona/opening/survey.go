@@ -94,15 +94,17 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 		changed = append(changed, wrap(kindDiff, diff))
 	}
 	if len(s.Excluded) > 0 {
-		changed = append(changed, wrap(kindExcluded, describeExcluded(s.Excluded)))
+		changed = append(changed, wrap(kindExcluded, describeExcluded(s.Excluded, len(mapped) > 0)))
 	}
 	if len(s.MarkedByChange) > 0 {
-		changed = append(changed, wrap(kindMarked, describeMarked(s.MarkedByChange, s.Diff.Hunks, numbers)))
+		changed = append(changed, wrap(kindMarked, describeMarked(s.MarkedByChange, s.Diff.Hunks, numbers, mapped)))
 	}
 	material := strings.Join(changed, "\n\n")
 	if len(mapped) > 0 && len(material) > maxMapBytes {
+		// Rounded up, so a size over the most never reads as equal to it.
 		return Surveyed{hunks: hunks, mapped: mapped, unplanned: fmt.Sprintf(
-			"the change is too large to plan: its map is %d KiB, and the most Panel takes is %d KiB", len(material)>>10, maxMapBytes>>10)}, nil
+			"the change is too large to plan: its map and the list of files left out of it come to %d KiB, and the most Panel takes is %d KiB",
+			(len(material)+1023)>>10, maxMapBytes>>10)}, nil
 	}
 
 	parts, _, issuesNotWhole := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
@@ -170,7 +172,7 @@ func scoutAssignment(applied rules.Rules, flagged, unchanged []string, mapped to
 		sections = append(sections, "The rules already flag this change for a person; raise none of these again:\n- "+strings.Join(flagged, "\n- "))
 	}
 	if len(unchanged) > 0 {
-		sections = append(sections, UnchangedLine+strings.Join(unchanged, ", ")+".\n"+
+		sections = append(sections, UnchangedLine+mapped.Spans(unchanged)+".\n"+
 			"Leave these out of the partitions and plan the rest, but work out risks over the whole change. "+
 			"Only if the rest changes what the change sets out to do, or how its parts connect, give widen and place every block.")
 	}
@@ -337,7 +339,10 @@ func cutBlocks(diff repository.Patch, numbers map[int]string) tools.Blocks {
 	return blocks
 }
 
-func describeExcluded(excluded []review.Exclusion) string {
+func describeExcluded(excluded []review.Exclusion, mapped bool) string {
+	if mapped {
+		return strings.Join(excludedByDirectory(excluded), "\n")
+	}
 	var order []string
 	count := map[string]int{}
 	reason := map[string]string{}
@@ -360,7 +365,7 @@ func describeExcluded(excluded []review.Exclusion) string {
 	return strings.Join(lines, "\n")
 }
 
-func describeMarked(marked []review.Exclusion, blocks []review.Hunk, numbers map[int]string) string {
+func describeMarked(marked []review.Exclusion, blocks []review.Hunk, numbers map[int]string, mapped tools.Blocks) string {
 	var order []string
 	added, removed := map[string]int{}, map[string]int{}
 	reason := map[string]string{}
@@ -381,7 +386,7 @@ func describeMarked(marked []review.Exclusion, blocks []review.Hunk, numbers map
 				held = append(held, numbers[at])
 			}
 		}
-		lines[i] = fmt.Sprintf("%s: %s (%d lines added, %d removed): %s", path, strings.Join(held, ", "), added[path], removed[path], reason[path])
+		lines[i] = fmt.Sprintf("%s: %s (%d lines added, %d removed): %s", path, mapped.Spans(held), added[path], removed[path], reason[path])
 	}
 	return strings.Join(lines, "\n")
 }

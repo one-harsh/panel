@@ -621,7 +621,7 @@ func TestSubmitPlan_RefusesARangeForEachReasonItCannotBePlaced(t *testing.T) {
 	planning.scoping = Scoping{Since: earlierHead, Unchanged: []string{"h1", "h2"}}
 	plan := validPlan()
 	plan.Partitions[0].Hunks = []string{"h1-h4"}
-	plan.Partitions[1].Hunks = []string{"h2-h9"}
+	plan.Partitions[1].Hunks = []string{"h2-h9", "h3-h4"}
 
 	_, err := submit(t, planning, plan)
 
@@ -629,12 +629,13 @@ func TestSubmitPlan_RefusesARangeForEachReasonItCannotBePlaced(t *testing.T) {
 	assert.NotContains(t, err.Error(), "partition 1 places h2", "a run refused for one reason is answered once")
 	assert.ErrorContains(t, err, "partition 1 places h3, a block of x_pb2.py, which the plan excludes")
 	assert.ErrorContains(t, err, `partition 2 places "h2-h9", which is not a number in the diff`)
+	assert.ErrorContains(t, err, "partition 2 places h4, which partition 1 already places")
 }
 
 func TestSubmitPlan_RefusesSeveralBlocksTooLargeForOneSpecialist(t *testing.T) {
 	half := tools.MaxPartitionBytes / 2
 	_, err := submit(t, mappedPlanning(t, half, 1, 1, half), validPlan())
-	assert.ErrorContains(t, err, "partition 1 holds 256 KiB of diff, and a Specialist is given at most 256: split it")
+	assert.ErrorContains(t, err, "partition 1 holds 257 KiB of diff, and a Specialist is given at most 256: split it")
 
 	planning := mappedPlanning(t, half, tools.MaxPartitionBytes+1)
 	_, err = submit(t, planning, validPlan())
@@ -642,9 +643,21 @@ func TestSubmitPlan_RefusesSeveralBlocksTooLargeForOneSpecialist(t *testing.T) {
 	assert.Equal(t, []review.PartitionID{"p2"}, planning.Planned().TooLarge)
 }
 
+func TestSubmitPlan_UnplacedBlocksOfAMappedChangeAreNamedByRange(t *testing.T) {
+	plan := validPlan()
+	plan.Partitions, plan.Generated = plan.Partitions[:1], []generatedDecision{{Path: "x_pb2.py", Decision: "review"}}
+
+	_, err := submit(t, mappedPlanning(t, 1, 1, 1, 1), plan)
+
+	assert.ErrorContains(t, err, "no partition places h2-h3")
+}
+
 func TestSubmitPlan_OffersRangesOnlyForAMappedChange(t *testing.T) {
 	whole, _ := newPlanning(t)
 
 	assert.Contains(t, whole.SubmitPlan().Definition.Description, "in exactly one partition, by its number, except any your assignment says are unchanged.")
-	assert.Contains(t, mappedPlanning(t, 1).SubmitPlan().Definition.Description, "by its number, or a range of them, such as h12-h19, except any")
+	assert.Contains(t, string(whole.SubmitPlan().Definition.InputSchema), `"Numbers of the blocks this partition holds, such as h3."`)
+	mapped := mappedPlanning(t, 1).SubmitPlan().Definition
+	assert.Contains(t, mapped.Description, "by its number, or a range of them, such as h12-h19, except any")
+	assert.Contains(t, string(mapped.InputSchema), `"Numbers of the blocks this partition holds, such as h3, or ranges of them, such as h3-h7."`)
 }
