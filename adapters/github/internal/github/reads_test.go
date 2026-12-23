@@ -50,7 +50,7 @@ func TestPullRequest_WithNoBodyIsDescribedByItsTitle(t *testing.T) {
 func TestMergeBase_IsTheHeadsWithTheTargetAsItIsNow(t *testing.T) {
 	f := opened(t)
 	f.rt.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
-		return r.URL.EscapedPath() == "/repos/acme/shop/compare/release/2%3F0..."+string(head)
+		return r.URL.EscapedPath() == "/repos/acme/shop/compare/refs/heads/release/2%3F0..."+string(head)
 	})).RunAndReturn(replying(200, `{"merge_base_commit":{"sha":"41ab000000000000000000000000000000000000"}}`, nil)).Once()
 
 	base, err := f.client.MergeBase(context.Background(), "release/2?0", head)
@@ -61,7 +61,7 @@ func TestMergeBase_IsTheHeadsWithTheTargetAsItIsNow(t *testing.T) {
 
 func TestMergeBase_NoneNamedIsAFailedRead(t *testing.T) {
 	f := opened(t)
-	f.on(http.MethodGet, "/repos/acme/shop/compare/main..."+string(head), 200, `{}`, nil)
+	f.on(http.MethodGet, "/repos/acme/shop/compare/refs/heads/main..."+string(head), 200, `{}`, nil)
 
 	_, err := f.client.MergeBase(context.Background(), "main", head)
 

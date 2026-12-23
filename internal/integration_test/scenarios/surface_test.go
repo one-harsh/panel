@@ -199,6 +199,26 @@ func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(
 	}
 }
 
+func TestSurface_TheRulesAreReadFromTheTargetBranchNotATagOfItsName(t *testing.T) {
+	fixture, settingsPath, change := onTheHost(t)
+	branch := fixture.Git("rev-parse", "refs/heads/main")
+	fixture.Git("tag", "main", "feature")
+	h := hostAnswering(t, map[string]answer{
+		surfacev1.MethodInitialize:  result(declaringEverything),
+		surfacev1.MethodReadChange:  readChange(change),
+		surfacev1.MethodStillStands: stands(change),
+		surfacev1.MethodPublish:     result(`{"threads":[]}`),
+	})
+	artifactPath := filepath.Join(t.TempDir(), "review.json")
+
+	code, _, stderr := reviewOnHost(t, settingsPath, answering(t), h, "--artifact", artifactPath)
+
+	require.Equal(t, 0, code, stderr)
+	var artifact review.Artifact
+	require.NoError(t, json.Unmarshal([]byte(read(t, filepath.Dir(artifactPath), "review.json")), &artifact))
+	assert.Equal(t, branch, string(artifact.BaseRevision), "a tag pushed under the target's name never supplies the rules")
+}
+
 func TestSurface_AnIncoherentDeclarationIsRefusedAtInitializeAndNothingIsReviewed(t *testing.T) {
 	_, settingsPath, _ := onTheHost(t)
 	h := hostAnswering(t, map[string]answer{
