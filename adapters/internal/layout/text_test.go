@@ -74,6 +74,7 @@ func TestInline_OnGitHubTextMentionsNoOneAndLinksNothing(t *testing.T) {
 		"ship :tada: at a::b, x: y":                `ship :|tada: at a::b, x: y`,
 		"set $HOME/$USER$":                         `set |$HOME/|$USER|$`,
 		"see www.github.com/acme/shop":             `see www|\.github\.com/acme/shop`,
+		"see _www.github.com":                      `see \_www|\.github\.com`,
 		"~~gone~~":                                 `\~\~gone\~\~`,
 		"a high-level facade, done: 0/1":           `a high\-level facade, done: 0/1`,
 		"awwwards at 12:30/45, http:/x":            `awwwards at 12:30/45, http:/x`,

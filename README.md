@@ -19,7 +19,7 @@ Whether a change may be approved is decided by rules over the findings, never by
 
 ## Status
 
-Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads a repository's own rules on which lenses examine a change, which files are excluded and which need a person's approval, and its `REVIEW.md` guidance; its GitHub adapter posts a whole review as one post on a pull request, and has yet to be run as a real App. It does not yet review a change again. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
+Early. Panel reviews a branch in a local checkout and prints the review in the terminal, and on its own repository a workflow posts reviews of pull requests as comments, as [CONTRIBUTING](CONTRIBUTING.md) describes. It reads a repository's own rules on which lenses examine a change, which files are excluded and which need a person's approval, and its `REVIEW.md` guidance; its GitHub adapter posts a whole review as one post on a pull request, and has been run as a GitHub App on a sandbox only. It does not yet review a change again. Until a first release, the command, its settings and the format of a review's artifact can change without notice.
 
 | Piece | State |
 |---|---|

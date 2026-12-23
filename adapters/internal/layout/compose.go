@@ -460,14 +460,15 @@ func personaOf(used surfacev1.PersonaUsage, profile Profile) string {
 
 func money(amount float64, decimals int, currency string, profile Profile) string {
 	number := strconv.FormatFloat(amount, 'f', decimals, 64)
-	currency = profile.inline(currency)
+	// Escaping adds characters, so the currency is measured as it was given.
+	shown := profile.inline(currency)
 	switch utf8.RuneCountInString(currency) {
 	case 0:
 		return number
 	case 1:
-		return currency + number
+		return shown + number
 	default:
-		return number + " " + currency
+		return number + " " + shown
 	}
 }
 

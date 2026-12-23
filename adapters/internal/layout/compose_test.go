@@ -392,6 +392,7 @@ func TestCompose_AReviewWithNoUsageHasNoTable(t *testing.T) {
 
 func TestMoney(t *testing.T) {
 	assert.Equal(t, "$2.04", money(2.04, 2, "$", CommonMark))
+	assert.Equal(t, apart+"$2.04", money(2.04, 2, "$", GitHub), "the sign stays ahead of the amount where it is parted from what stands before it")
 	assert.Equal(t, "€2.040", money(2.04, 3, "€", CommonMark))
 	assert.Equal(t, "2.04 EUR", money(2.04, 2, "EUR", CommonMark))
 	assert.Equal(t, "2.04 US$", money(2.04, 2, "US$", CommonMark), "more than one character goes after the amount")

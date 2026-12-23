@@ -59,9 +59,10 @@ var GitHub = Profile{structural: "~", unlinked: true}
 const apart = "\u200b"
 
 var (
-	// What starts a mention, an issue's number after # or GH-, and an address
-	// with no scheme.
-	references = regexp.MustCompile(`(?i)[@#]|\bgh-|\bwww\b`)
+	// What starts a mention, and an issue's number after # or GH-.
+	references = regexp.MustCompile(`(?i)[@#]|\bgh-`)
+	// An address with no scheme.
+	address = regexp.MustCompile(`(?i)(www)\.`)
 	// GitHub links a commit from the first seven digits of its id, so no more
 	// than six are left together.
 	commits = regexp.MustCompile(`(?i)([0-9a-f]{4})([0-9a-f]{3})`)
@@ -73,6 +74,7 @@ var (
 
 func unlink(text string) string {
 	text = references.ReplaceAllString(text, "$0"+apart)
+	text = address.ReplaceAllString(text, "$1"+apart+".")
 	text = issues.ReplaceAllString(text, "$0"+apart)
 	text = emoji.ReplaceAllString(text, ":"+apart+"$1")
 	text = strings.NewReplacer("://", ":/"+apart+"/", "$", apart+"$").Replace(text)
