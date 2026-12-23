@@ -47,8 +47,6 @@ const (
 	KeyCarried          = "carried"
 	KeyScope            = "scope"
 	KeyUnchanged        = "unchanged_hunks"
-	KeyClosed           = "closed"
-	KeyProtocolVersion  = "protocol_version"
 	KeyGuest            = "guest"
 	KeyActing           = "acting"
 	KeyRequestChanges   = "request_changes"
@@ -196,14 +194,6 @@ func Scope(scope review.Scope) Field {
 
 func Unchanged(hunks int) Field {
 	return contextlogging.IntField(KeyUnchanged, hunks)
-}
-
-func Closed(findings int) Field {
-	return contextlogging.IntField(KeyClosed, findings)
-}
-
-func ProtocolVersion(version string) Field {
-	return contextlogging.StringField(KeyProtocolVersion, version)
 }
 
 func EnabledActions(guest bool, enabled review.EnabledActions) []Field {

@@ -42,12 +42,12 @@ func New(host Host, log io.Writer) *Adapter {
 }
 
 // Highest first: the adapter picks the highest version it shares with Panel.
-var speaks = []surfacev1.Version{surfacev1.Version1_2, surfacev1.Version1_1, surfacev1.Version1}
+var speaks = []surfacev1.Version{surfacev1.Version1}
 
 func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializeParams) (surfacev1.InitializeResult, error) {
 	shared := slices.IndexFunc(speaks, func(version surfacev1.Version) bool { return slices.Contains(params.Versions, version) })
 	if shared < 0 {
-		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks versions 1.2, 1.1 and 1.0"}
+		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks version 1.0-draft"}
 	}
 	owner, name, found := strings.Cut(params.Repository, "/")
 	if !found || owner == "" || name == "" || strings.Contains(name, "/") {

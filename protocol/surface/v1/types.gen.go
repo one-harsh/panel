@@ -58,21 +58,20 @@ const AnchorKindLines AnchorKind = "lines"
 // resolving need a place for a thread (lines, files or whole_change); whole_change
 // needs replies and resolving; previous_review needs a place for a thread and
 // replies. Panel refuses a declaration that breaks one of these, at initialize,
-// whatever the version agreed: a capability Panel ignores at that version must
-// still be coherent.
+// even for a capability Panel does not use yet.
 type Capabilities struct {
 	// Actions that would take effect on this repository. Panel sends only these.
 	Actions *CapabilitiesActions `json:"actions,omitempty,omitzero"`
 
 	// Panel can be addressed on this host: read_message and answer. Both are still a
-	// draft in the guide, joining a later minor version once an adapter implements
-	// them; until then Panel ignores this capability.
+	// draft in the guide, joining this contract once an adapter implements them;
+	// until then Panel ignores this capability.
 	Conversation *bool `json:"conversation,omitempty,omitzero"`
 
 	// The host keeps Panel's threads, index and last reviewed head for a later
-	// review: read_previous. read_previous is still a draft in the guide, joining a
-	// later minor version once an adapter implements it; until then Panel ignores
-	// this capability.
+	// review: read_previous. read_previous is still a draft in the guide, joining
+	// this contract once an adapter implements it; until then Panel ignores this
+	// capability.
 	PreviousReview *bool `json:"previous_review,omitempty,omitzero"`
 
 	// What read_change returns beyond the change and its description. A field not
@@ -80,8 +79,7 @@ type Capabilities struct {
 	Reads *CapabilitiesReads `json:"reads,omitempty,omitzero"`
 
 	// The adapter keeps Panel's record of a review where only Panel's own identity
-	// can write: publish's record. It needs no thread and no reply. Takes effect in a
-	// session at protocol 1.2 or later; Panel ignores it earlier.
+	// can write: publish's record. It needs no thread and no reply.
 	Record *bool `json:"record,omitempty,omitzero"`
 
 	// Where a finding's thread can sit and what it supports. With none declared,
@@ -437,9 +435,9 @@ type Placement struct {
 // from the change and is rendered so it starts nothing on the host; so are the
 // change's repository and target wherever the adapter renders them.
 type Publication struct {
-	// Since 1.1, and sent only in a session at 1.1 or later: every finding of the
-	// change that has closed, never also in findings. The adapter lays them out apart
-	// from the open ones, folded under a one-line count where the host can fold.
+	// Every finding of the change that has closed, never also in findings. The
+	// adapter lays them out apart from the open ones, folded under a one-line count
+	// where the host can fold.
 	Closed []ClosedFinding `json:"closed,omitempty,omitzero"`
 
 	// The currency of estimated_cost.

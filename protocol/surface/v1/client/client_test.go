@@ -42,7 +42,7 @@ func waiting(ctx context.Context) (json.RawMessage, error) {
 func TestClient_ASessionAsTheGuideShowsIt(t *testing.T) {
 	change := `{"repository":"acme/shop","head":"` + head + `","target":"main","merge_base":"` + head + `"}`
 	client, err := New(transportAnswering(t, map[string]func(context.Context) (json.RawMessage, error){
-		surfacev1.MethodInitialize:  raw(`{"version":"1.0","capabilities":{"reads":{"issues":true}}}`),
+		surfacev1.MethodInitialize:  raw(`{"version":"1.0-draft","capabilities":{"reads":{"issues":true}}}`),
 		surfacev1.MethodReadChange:  raw(`{"change":` + change + `,"description":"Name the amount","issues":[{"reference":"#12","title":"t","body":"b"}]}`),
 		surfacev1.MethodStillStands: raw(`{"stands":true,"now":` + change + `}`),
 	}), Options{Timeout: time.Second})
@@ -65,7 +65,7 @@ func TestClient_WhatFailsACall(t *testing.T) {
 		answer func(context.Context) (json.RawMessage, error)
 		check  func(t *testing.T, err error)
 	}{
-		"an incoherent declaration, refused by the contract": {raw(`{"version":"1.0","capabilities":{"threads":{"replies":true}}}`), func(t *testing.T, err error) {
+		"an incoherent declaration, refused by the contract": {raw(`{"version":"1.0-draft","capabilities":{"threads":{"replies":true}}}`), func(t *testing.T, err error) {
 			assert.ErrorContains(t, err, "initialize's result breaks the protocol")
 		}},
 		"an adapter's error, as the contract names it": {func(context.Context) (json.RawMessage, error) {
@@ -101,7 +101,7 @@ func TestClient_ObserveSeesEachCallOnceByTheIDItCarries(t *testing.T) {
 	transport := NewMockTransport(t)
 	transport.EXPECT().RoundTrip(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, call *jsonrpc.Call) (json.RawMessage, error) {
 		sent = append(sent, string(call.ID))
-		return json.RawMessage(`{"version":"1.0","capabilities":{}}`), nil
+		return json.RawMessage(`{"version":"1.0-draft","capabilities":{}}`), nil
 	})
 	client, err := New(transport, Options{Timeout: time.Second, Observe: func(_ context.Context, method string, id json.RawMessage, err error) error {
 		observed = append(observed, method+" "+string(id))
@@ -121,7 +121,7 @@ func TestClient_ObserveSeesEachCallOnceByTheIDItCarries(t *testing.T) {
 func TestClient_ARefusedHandshakeUnlocksNothing(t *testing.T) {
 	transport := NewMockTransport(t)
 	transport.EXPECT().RoundTrip(mock.Anything, mock.Anything).
-		Return(json.RawMessage(`{"version":"1.0","capabilities":{"threads":{"replies":true}}}`), nil).Once()
+		Return(json.RawMessage(`{"version":"1.0-draft","capabilities":{"threads":{"replies":true}}}`), nil).Once()
 	client, err := New(transport, Options{Timeout: time.Second})
 	require.NoError(t, err)
 

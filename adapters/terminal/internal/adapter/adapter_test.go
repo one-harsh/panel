@@ -58,9 +58,8 @@ func TestInitialize_PicksTheHighestVersionItSharesWithPanel(t *testing.T) {
 		offered []surfacev1.Version
 		want    surfacev1.Version
 	}{
-		"both":          {[]surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1}, surfacev1.Version1_1},
-		"only 1.0":      {[]surfacev1.Version{surfacev1.Version1}, surfacev1.Version1},
-		"1.1 and later": {[]surfacev1.Version{"1.2", surfacev1.Version1_1}, surfacev1.Version1_1},
+		"only 1.0":    {[]surfacev1.Version{surfacev1.Version1}, surfacev1.Version1},
+		"2.0 and 1.0": {[]surfacev1.Version{"2.0", surfacev1.Version1}, surfacev1.Version1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			result, err := adapter.Initialize(context.Background(), surfacev1.InitializeParams{Versions: tc.offered, Repository: "shop", Change: head})

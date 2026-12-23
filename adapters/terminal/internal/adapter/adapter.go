@@ -36,12 +36,12 @@ func New(given Given, layout Layout) *Adapter {
 }
 
 // Highest first: the adapter picks the highest version it shares with Panel.
-var speaks = []surfacev1.Version{surfacev1.Version1_1, surfacev1.Version1}
+var speaks = []surfacev1.Version{surfacev1.Version1}
 
 func (a *Adapter) Initialize(_ context.Context, params surfacev1.InitializeParams) (surfacev1.InitializeResult, error) {
 	shared := slices.IndexFunc(speaks, func(version surfacev1.Version) bool { return slices.Contains(params.Versions, version) })
 	if shared < 0 {
-		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks versions 1.1 and 1.0"}
+		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks version 1.0-draft"}
 	}
 	// A session started for another change than the one handed over would
 	// publish a review where nobody asked for it.

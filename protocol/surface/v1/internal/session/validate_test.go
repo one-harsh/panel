@@ -19,7 +19,7 @@ func TestValidate_EveryMessageAgainstTheContract(t *testing.T) {
 		sent                   bool
 	}{
 		"the guide's initialize": {surfacev1.MethodInitialize, initializeParams,
-			`{"version":"1.0","capabilities":{"reads":{"issues":true},"threads":{"lines":true,"replies":true,"resolving":true},"actions":{"check":true}}}`, 0, true},
+			`{"version":"1.0-draft","capabilities":{"reads":{"issues":true},"threads":{"lines":true,"replies":true,"resolving":true},"actions":{"check":true}}}`, 0, true},
 		"a finding resting on a citation alone": {surfacev1.MethodPublish, publishParams(`,"citations":[{"path":"a.py","start_line":1,"end_line":1}]`, ""), `{"threads":[]}`, 0, true},
 		"a finding resting on a quote alone":    {surfacev1.MethodPublish, publishParams(`,"quotes":[{"source":"description","text":"x"}]`, ""), `{"threads":[]}`, 0, true},
 		"a finding resting on nothing":          {surfacev1.MethodPublish, publishParams(``, ""), ``, jsonrpc.CodeInvalidParams, false},
@@ -37,9 +37,9 @@ func TestValidate_EveryMessageAgainstTheContract(t *testing.T) {
 		"a review started at no time":         {surfacev1.MethodPublish, publishParams(cited, `,"started_at":"yesterday"`), ``, jsonrpc.CodeInvalidParams, false},
 		"a review with its start and end": {surfacev1.MethodPublish, publishParams(cited, `,"started_at":"2026-12-10T12:00:00Z","finished_at":"2026-12-10T12:00:28Z"`),
 			`{"threads":[]}`, 0, true},
-		"an incoherent declaration": {surfacev1.MethodInitialize, initializeParams, `{"version":"1.0","capabilities":{"threads":{"replies":true}}}`,
+		"an incoherent declaration": {surfacev1.MethodInitialize, initializeParams, `{"version":"1.0-draft","capabilities":{"threads":{"replies":true}}}`,
 			jsonrpc.CodeInternalError, true},
-		"previous_review with no replies": {surfacev1.MethodInitialize, initializeParams, `{"version":"1.0","capabilities":{"previous_review":true,"threads":{"lines":true}}}`,
+		"previous_review with no replies": {surfacev1.MethodInitialize, initializeParams, `{"version":"1.0-draft","capabilities":{"previous_review":true,"threads":{"lines":true}}}`,
 			jsonrpc.CodeInternalError, true},
 		"standing with nothing to show": {surfacev1.MethodStillStands, `{"change":` + aChange + `}`, `{"stands":true}`, jsonrpc.CodeInternalError, true},
 		"a comment at no time": {surfacev1.MethodReadChange, `{}`,

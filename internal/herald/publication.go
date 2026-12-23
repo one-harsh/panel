@@ -53,7 +53,7 @@ func optional[T comparable](value T) *T {
 // The review in Panel's own terms, never rendered text: the adapter lays it
 // out and escapes it for its host. Nothing is silently lost, so every finding,
 // shortfall, exclusion and rule not applied crosses whole.
-func publicationOf(artifact review.Artifact, trailer string, version surfacev1.Version) surfacev1.Publication {
+func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publication {
 	publication := surfacev1.Publication{
 		Verdict:         surfacev1.Verdict{Outcome: surfacev1.Outcome(artifact.Verdict.Outcome), Holds: []surfacev1.Outcome{}},
 		Summary:         artifact.Summary,
@@ -80,14 +80,11 @@ func publicationOf(artifact review.Artifact, trailer string, version surfacev1.V
 			Hunks: hunksOf(shortfall.Hunks), Claim: optional(shortfall.Claim),
 		})
 	}
-	// Surfaces declare what they support: a closed finding laid out among the
-	// open ones would read as open, so at a version with no place for it apart
-	// it is left to the artifact, which holds every finding.
+	// Apart, since a closed finding among the open ones would read as open.
 	for _, finding := range artifact.Findings {
-		switch {
-		case finding.Closure == nil:
+		if finding.Closure == nil {
 			publication.Findings = append(publication.Findings, findingOf(finding))
-		case version.AtLeast(surfacev1.Version1_1):
+		} else {
 			publication.Closed = append(publication.Closed, closedOf(finding))
 		}
 	}
@@ -143,16 +140,6 @@ func closedOf(finding review.Finding) surfacev1.ClosedFinding {
 		ID: string(finding.ID), Anchor: anchorOf(finding.Anchor), Problem: finding.Substance.Problem,
 		Cause: surfacev1.ClosedFindingCause(closure.Cause), At: optional(surfacev1.Revision(closure.At)), By: optional(closure.By),
 	}
-}
-
-func closedIn(artifact review.Artifact) int {
-	closed := 0
-	for _, finding := range artifact.Findings {
-		if finding.Closure != nil {
-			closed++
-		}
-	}
-	return closed
 }
 
 func anchorOf(anchor review.Anchor) surfacev1.Anchor {

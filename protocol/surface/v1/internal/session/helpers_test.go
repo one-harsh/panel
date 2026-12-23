@@ -12,7 +12,7 @@ import (
 
 const (
 	head             = "9f2c0000000000000000000000000000000000aa"
-	initializeParams = `{"versions":["1.0"],"repository":"acme/shop","change":"42"}`
+	initializeParams = `{"versions":["1.0-draft"],"repository":"acme/shop","change":"42"}`
 )
 
 var aChange = `{"repository":"acme/shop","head":"` + head + `","target":"main","merge_base":"` + head + `"}`
@@ -54,7 +54,7 @@ func codeOf(t *testing.T, err error) int {
 func initialized(t *testing.T, side Side, capabilities string) *Session {
 	t.Helper()
 	s := newSession(t, side)
-	_, _, err := exchange(s, surfacev1.MethodInitialize, initializeParams, `{"version":"1.0","capabilities":`+capabilities+`}`)
+	_, _, err := exchange(s, surfacev1.MethodInitialize, initializeParams, `{"version":"1.0-draft","capabilities":`+capabilities+`}`)
 	require.NoError(t, err)
 	return s
 }

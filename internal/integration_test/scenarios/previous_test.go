@@ -135,50 +135,39 @@ func TestPrevious_ASecondReviewCarriesEarlierFindingsAndFoldsARepeatIntoTheOpenO
 	assert.Equal(t, 1, shown, "the merged finding is published once")
 }
 
-// Surfaces declare what they support: a finding an earlier review closed as
-// fixed is published apart from the open ones, with its cause and the head
-// its closure counted at, to a surface at 1.1, and to one at 1.0 not at all;
-// the artifact holds it either way.
+// A finding an earlier review closed as fixed is published apart from the
+// open ones, with its cause and the head its closure counted at.
 func TestPrevious_AFindingClosedAsFixedIsPublishedApartFromTheOpenOnes(t *testing.T) {
-	for _, version := range []surfacev1.Version{surfacev1.Version1_1, surfacev1.Version1} {
-		t.Run(string(version), func(t *testing.T) {
-			var open, fixed review.Finding
-			fixture, earlier, previousPath := reviewedThenMoved(t, func(earlier string) []review.Finding {
-				open = unrounded(earlier[:7]+"-p1-correctness-1", review.SeverityAdvisory)
-				fixed = unrounded(earlier[:7]+"-p1-correctness-2", review.SeverityBlocking)
-				fixed.Closure = &review.Closure{Cause: review.ClosureFixed, At: review.Revision(earlier)}
-				return []review.Finding{open, fixed}
-			})
-			m := integration_test.NewModel(t, integration_test.Script{})
-			settingsPath, _ := operatorSettings(t)
-			artifactPath := filepath.Join(t.TempDir(), "review.json")
-			launcher, terminal := publishedTo(t)
-			terminal.version = version
-			t.Chdir(fixture.Dir)
-			var stderr bytes.Buffer
+	var open, fixed review.Finding
+	fixture, earlier, previousPath := reviewedThenMoved(t, func(earlier string) []review.Finding {
+		open = unrounded(earlier[:7]+"-p1-correctness-1", review.SeverityAdvisory)
+		fixed = unrounded(earlier[:7]+"-p1-correctness-2", review.SeverityBlocking)
+		fixed.Closure = &review.Closure{Cause: review.ClosureFixed, At: review.Revision(earlier)}
+		return []review.Finding{open, fixed}
+	})
+	m := integration_test.NewModel(t, integration_test.Script{})
+	settingsPath, _ := operatorSettings(t)
+	artifactPath := filepath.Join(t.TempDir(), "review.json")
+	launcher, terminal := publishedTo(t)
+	t.Chdir(fixture.Dir)
+	var stderr bytes.Buffer
 
-			code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--previous", previousPath, "--artifact", artifactPath}, &bytes.Buffer{}, &stderr,
-				wired(m.Provider, launcher))
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--previous", previousPath, "--artifact", artifactPath}, &bytes.Buffer{}, &stderr,
+		wired(m.Provider, launcher))
 
-			require.Equal(t, 0, code, stderr.String())
-			assert.Equal(t, []review.Finding{open, fixed}, writtenArtifact(t, artifactPath).Findings, "the artifact holds every finding")
-			published := terminal.publication()
-			var findings []string
-			for _, finding := range published.Findings {
-				findings = append(findings, finding.ID)
-			}
-			assert.Equal(t, []string{string(open.ID)}, findings, "a closed finding is never published as an open one")
-			if version == surfacev1.Version1 {
-				assert.Empty(t, published.Closed)
-				return
-			}
-			at := surfacev1.Revision(earlier)
-			start, end := 2, 3
-			assert.Equal(t, []surfacev1.ClosedFinding{{ID: string(fixed.ID),
-				Anchor:  surfacev1.Anchor{Kind: surfacev1.AnchorKindLines, Path: &fixed.Anchor.Path, StartLine: &start, EndLine: &end},
-				Problem: fixed.Substance.Problem, Cause: surfacev1.ClosedFindingCauseFixed, At: &at}}, published.Closed)
-		})
+	require.Equal(t, 0, code, stderr.String())
+	assert.Equal(t, []review.Finding{open, fixed}, writtenArtifact(t, artifactPath).Findings, "the artifact holds every finding")
+	published := terminal.publication()
+	var findings []string
+	for _, finding := range published.Findings {
+		findings = append(findings, finding.ID)
 	}
+	assert.Equal(t, []string{string(open.ID)}, findings, "a closed finding is never published as an open one")
+	at := surfacev1.Revision(earlier)
+	start, end := 2, 3
+	assert.Equal(t, []surfacev1.ClosedFinding{{ID: string(fixed.ID),
+		Anchor:  surfacev1.Anchor{Kind: surfacev1.AnchorKindLines, Path: &fixed.Anchor.Path, StartLine: &start, EndLine: &end},
+		Problem: fixed.Substance.Problem, Cause: surfacev1.ClosedFindingCauseFixed, At: &at}}, published.Closed)
 }
 
 // Carried open findings stand as findings of this review: with nothing new

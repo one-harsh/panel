@@ -23,7 +23,6 @@ type Session struct {
 
 	mu       sync.Mutex
 	declared *surfacev1.Capabilities
-	version  surfacev1.Version
 }
 
 func New(side Side) (*Session, error) {
@@ -46,13 +45,13 @@ func (s *Session) Result(method string, params, result json.RawMessage) (json.Ra
 	if err != nil {
 		return nil, err
 	}
-	version, declaration, err := versionAgreed(method, params, result)
+	declared, err := declaration(method, params, result)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.validResult(method, result); err != nil {
 		return nil, err
 	}
-	s.record(version, declaration)
+	s.record(declared)
 	return result, nil
 }

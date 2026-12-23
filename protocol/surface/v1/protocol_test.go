@@ -19,19 +19,3 @@ func TestRetryable_OnlyWhenTheAdapterSaysSoAndNothingIsVisible(t *testing.T) {
 	}
 	assert.Equal(t, byte('{'), Document()[0])
 }
-
-func TestAtLeast_ComparesVersionsByNumber(t *testing.T) {
-	for _, tc := range []struct {
-		version, other Version
-		want           bool
-	}{
-		{Version1_1, Version1_1, true},
-		{Version1_1, Version1, true},
-		{Version1, Version1_1, false},
-		{"1.10", "1.9", true},
-		{"2.0", "1.9", true},
-		{"1.9", "2.0", false},
-	} {
-		assert.Equal(t, tc.want, tc.version.AtLeast(tc.other), "%s at least %s", tc.version, tc.other)
-	}
-}

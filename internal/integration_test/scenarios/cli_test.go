@@ -98,9 +98,6 @@ type builtIn struct {
 	published []surfacev1.PublishParams
 	refuse    bool
 	fail      error
-	// The version it agrees at initialize, as an adapter older than the
-	// built-in would; the built-in's own, 1.1, when unset.
-	version surfacev1.Version
 }
 
 func publishedTo(t *testing.T) (cli.Launcher, *builtIn) {
@@ -148,11 +145,7 @@ func (b *builtIn) answer(_ context.Context, call *jsonrpc.Call) (json.RawMessage
 		if b.refuse || params.Repository != change.Repository || params.Change != string(change.Head) {
 			return nil, &jsonrpc.Error{Code: surfacev1.CodeNotThisAdapters, Message: "this adapter was handed another change"}
 		}
-		version := surfacev1.Version1_1
-		if b.version != "" {
-			version = b.version
-		}
-		return json.Marshal(surfacev1.InitializeResult{Version: version, Capabilities: surfacev1.Capabilities{}})
+		return json.Marshal(surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{}})
 	case surfacev1.MethodReadChange:
 		description, err := os.ReadFile(b.handed("--description"))
 		require.NoError(b.t, err)

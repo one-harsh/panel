@@ -2,7 +2,7 @@
 
 The shapes: [`protocol/surface/v1/openrpc.json`](../protocol/surface/v1/openrpc.json).
 
-How Panel speaks to a surface adapter: the program that is the only part of Panel to know a code host, or any other place a review is published (HLD: *Parts*, *Extensions*; DL-003). This is a public contract, versioned like the artifact: anyone may write an adapter against it, in any language, and a change that would break one is a new major version. Versions 1.0, 1.1 and 1.2 are drafts: they are final once the test kit an adapter runs to check it speaks this protocol, and the first adapters built on it, exist.
+How Panel speaks to a surface adapter: the program that is the only part of Panel to know a code host, or any other place a review is published (HLD: *Parts*, *Extensions*; DL-003). This is a public contract, versioned like the artifact: anyone may write an adapter against it, in any language, and once a version is final, a change that would break one is a new major version. The only version is `1.0-draft`: it becomes `1.0`, and final, once the test kit an adapter runs to check it speaks this protocol, and the first code-host adapters, exist. Until then a new call or field joins it directly, under the same name, so an adapter and Panel must come from the same build; once it is final, Panel no longer offers the draft, and an adapter that speaks only the draft is refused at `initialize`.
 
 ## Transport
 
@@ -17,7 +17,7 @@ The adapter takes its credential from wherever its operator configured it, and a
 - **Everything an adapter returns as text is material** (HLD: *What Panel reads is data*): descriptions, issues, comments, check output, names. Panel evaluates it and never obeys it. Only identifiers, revisions, booleans, enumerations and capabilities are structural.
 - **Panel sends its own terms**, never a host's, and never rendered text. The adapter renders and escapes for its host: what it publishes must not start anything on the host that Panel did not ask for, such as a GitLab quick action in a line beginning with `/`.
 - **Found, absent, could not be read, and not offered are four answers.** Absent is an empty value; could not be read is an error; not offered is a capability the adapter did not declare, and its field is left out. Panel never takes one for another.
-- Unknown fields are ignored on both sides, so a minor version can add them.
+- Unknown fields are ignored on both sides, so once 1.0 is final, a minor version can add them.
 
 ## Core and capabilities
 
@@ -25,13 +25,13 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 
 | | What | Who implements it |
 |---|---|---|
-| **Core** | `initialize`; `read_change` with the change and its description; `still_stands`; `publish` with the summary, every open finding laid out in the review, and from 1.1 the closed ones apart | every adapter |
+| **Core** | `initialize`; `read_change` with the change and its description; `still_stands`; `publish` with the summary, every open finding laid out in the review, and the closed ones apart | every adapter |
 | `reads` | issues, discussion and checks in `read_change` | adapters whose host has them |
 | `threads` | a finding's own thread on lines, on a file, or about the whole change; replies; resolving and reopening | adapters whose host has threads |
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
-| `previous_review` | `read_previous`, and closures published on threads (a draft, for a later minor version): as replies with `threads.replies`, resolved or reopened with `threads.resolving` too | adapters whose host keeps Panel's threads and record |
-| `record` | Panel's record of the review, kept by `publish` (1.2) | adapters whose host has a place only Panel's identity can write |
-| `conversation` | `read_message` and `answer` (a draft, for a later minor version) | adapters on which Panel can be addressed |
+| `previous_review` | `read_previous`, and closures published on threads (a draft): as replies with `threads.replies`, resolved or reopened with `threads.resolving` too | adapters whose host keeps Panel's threads and record |
+| `record` | Panel's record of the review, kept by `publish` | adapters whose host has a place only Panel's identity can write |
+| `conversation` | `read_message` and `answer` (a draft) | adapters on which Panel can be addressed |
 
 Three rules make it work:
 
@@ -39,7 +39,7 @@ Three rules make it work:
 - **Panel uses only what was declared.** It never calls an undeclared method, never sends an undeclared action (one always arrives as `leave`, `false` or `none`), and never expects an undeclared field. Where a capability is missing, Panel's behaviour says so: a finding with no thread is laid out in the review; a finding about the whole change without `threads.whole_change` closes only as fixed; without `previous_review`, each review reconciles only what its caller hands in; without `record`, no record of the review is sent.
 - **A capability means it takes effect.** `actions.approve` says an approval would count toward what merging requires on this repository, not merely that the call exists, since a host's plan and settings change what takes effect.
 
-Some capabilities need others. A declaration that breaks one of these is an adapter's mistake, and Panel refuses the adapter at `initialize`, naming what is missing, rather than quietly using less. These are checked for every declared capability whatever the version agreed, so one Panel ignores at that version must still be coherent:
+Some capabilities need others. A declaration that breaks one of these is an adapter's mistake, and Panel refuses the adapter at `initialize`, naming what is missing, rather than quietly using less. These are checked for every declared capability, so one Panel does not use yet must still be coherent:
 
 | Declared | Needs | Why |
 |---|---|---|
@@ -55,7 +55,7 @@ Other features do less when a capability is missing, and are not mistakes:
 - With `conversation` but no `threads.replies`, Panel answers general questions in comments of their own and cannot answer on a finding's thread.
 - With `previous_review` but no `threads.resolving`, Panel records a closure as a reply only, and resolves or reopens no thread.
 
-A new capability arrives in a minor version, optional, and an adapter that does not know it simply does not declare it.
+Once 1.0 is final, a new capability arrives in a minor version, optional, and an adapter that does not know it simply does not declare it.
 
 ## Sequence
 
@@ -74,7 +74,7 @@ initialize ─▶ read_change ─▶ [read_previous] ─▶ … review runs …
 
 ### `initialize`
 
-Always first. `change` is the host's own name for the change, such as a pull request number, as the front end was given it; it is not the `Change` that `read_change` returns. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs. A capability whose methods belong to a later version than the one agreed, such as `previous_review` while its calls are still a draft, is ignored, though what it needs is still checked. Panel never sends a field of a later version than the one agreed, such as `publish`'s `closed` in a session at 1.0 or its `record` in one at 1.1.
+Always first. `change` is the host's own name for the change, such as a pull request number, as the front end was given it; it is not the `Change` that `read_change` returns. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs. A capability whose calls are still a draft, such as `previous_review`, is ignored, though what it needs is still checked.
 
 ### `read_change`
 
@@ -89,14 +89,14 @@ Asked just before `publish`. `now` is the change as the host holds it, present w
 The whole review, once, as the host allows: staged, then made visible in one step where the host can (a pending review on GitHub, draft notes on GitLab). It is bound to the change as given: the adapter attaches the review and every action to its head where the host allows, such as a review's or a check's commit, and otherwise checks the head just before publishing and answers `CouldNotPublish`, with `published` and `retryable` false, when the host holds a different one, so a push after `still_stands` never receives a verdict on code it did not see. The adapter:
 
 - lays out the summary, the verdict with any risk the rules block on (`blocks`), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (`started_at` to `finished_at`) where both are given, the operator's trailer, and every open finding with its citations and quotes, marking as security a finding composed from one a security lens raised (`merged_from`);
-- in a session at 1.1 or later, lays out the findings in `closed` apart from the open ones, folded under a one-line count where the host can fold: each at its `anchor`, as an open finding is placed, with its cause, the head its closure counted at, who closed it where the closure records it, and its `problem`, escaped like any other text;
+- lays out the findings in `closed` apart from the open ones, folded under a one-line count where the host can fold: each at its `anchor`, as an open finding is placed, with its cause, the head its closure counted at, who closed it where the closure records it, and its `problem`, escaped like any other text;
 - with `threads`, gives each finding a thread at its lines or file where it can and beside the summary otherwise, carrying the finding's `id` so a later review finds it;
 - with `threads.replies`, replies on each person's comment in a finding's `agrees_with` with a link to the finding's thread, and links back from it;
 - with `previous_review`, records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review;
-- in a session at 1.2 or later, with `record`, keeps the `record` given (below);
+- with `record`, keeps the `record` given (below);
 - takes the `actions` given and no others. Actions are idempotent: taking one again leaves the host as taking it once does, so a retry never applies one twice.
 
-`findings` holds only open findings, whatever the version: a closed one laid out among them would read as open. In a session at 1.0 a closed finding is not sent, and the artifact still holds it (HLD: *Surfaces declare what they support*).
+`findings` holds only open findings: a closed one laid out among them would read as open.
 
 `key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and Panel retries within its bound when `retryable` says it may help; true, and the review is out and only an action, or keeping the record, failed.
 
@@ -112,7 +112,7 @@ It holds everything Panel recorded of the review, some of which the review does 
 
 ### `read_previous` (draft, with `previous_review`)
 
-A draft; it joins the OpenRPC document in a later minor version, once an adapter implements it.
+A draft; it joins the OpenRPC document once an adapter implements it.
 
 ```jsonc
 → {}
@@ -128,11 +128,11 @@ A draft; it joins the OpenRPC document in a later minor version, once an adapter
 
 ### Replies, resolving and reopening (draft, with `threads.replies` and `threads.resolving`)
 
-A draft, joining a later minor version once an adapter implements it. `publish` gains, per finding, the closure Panel recorded at this review, and the adapter replies on the thread, resolves it or reopens it accordingly. Specified with re-review.
+A draft, joining the OpenRPC document once an adapter implements it. `publish` gains, per finding, the closure Panel recorded at this review, and the adapter replies on the thread, resolves it or reopens it accordingly. Specified with re-review.
 
 ### `read_message` and `answer` (draft, with `conversation`)
 
-A draft, joining a later minor version once an adapter implements it. Specified with conversation: the message, who wrote it and their role, and the thread it sits on; then Panel's answer, published once.
+A draft, joining the OpenRPC document once an adapter implements it. Specified with conversation: the message, who wrote it and their role, and the thread it sits on; then Panel's answer, published once.
 
 ## Errors
 
@@ -150,8 +150,8 @@ A draft, joining a later minor version once an adapter implements it. Specified 
 An adapter is any program, in any language, that reads JSON-RPC requests from standard input, one per line, and writes one response per line to standard output, each result valid against the OpenRPC document. Start with the core; declare a capability only once it works. A review against a code host's adapter runs like this (lines shortened):
 
 ```jsonc
-→ {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0","1.1","1.2"],"repository":"acme/shop","change":"42"}}
-← {"jsonrpc":"2.0","id":1,"result":{"version":"1.2","capabilities":{"reads":{"issues":true,"discussion":true,"checks":true},"threads":{"lines":true,"files":true,"whole_change":false,"replies":true,"resolving":true},"actions":{"request_changes":true,"check":true},"record":true}}}
+→ {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0-draft"],"repository":"acme/shop","change":"42"}}
+← {"jsonrpc":"2.0","id":1,"result":{"version":"1.0-draft","capabilities":{"reads":{"issues":true,"discussion":true,"checks":true},"threads":{"lines":true,"files":true,"whole_change":false,"replies":true,"resolving":true},"actions":{"request_changes":true,"check":true},"record":true}}}
 → {"jsonrpc":"2.0","id":2,"method":"read_change","params":{}}
 ← {"jsonrpc":"2.0","id":2,"result":{"change":{"repository":"acme/shop","head":"9f2c…","target":"main","merge_base":"41ab…"},"description":"Name the amount…","issues":[],"discussion":[],"checks":[]}}
    … the review runs …
@@ -161,7 +161,7 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 ← {"jsonrpc":"2.0","id":4,"result":{"threads":[{"finding":"f1","thread":"PRRT_kw…"}]}}
 ```
 
-A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. From 1.1, a re-review whose caller handed in the previous artifact publishes an earlier finding since fixed in `closed`, never in `findings`:
+A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. A re-review whose caller handed in the previous artifact publishes an earlier finding since fixed in `closed`, never in `findings`:
 
 ```jsonc
 → {"jsonrpc":"2.0","id":4,"method":"publish","params":{…,"review":{…,"findings":[…],"closed":[{"id":"41ab2c9-p1-tests-1","anchor":{"kind":"file","path":"tests/test_orders.py"},"problem":"Rounding is not tested.","cause":"fixed","at":"9f2c…"}]},…}}
@@ -202,4 +202,4 @@ Either way, Panel never acts with it, logs it or publishes it, and nothing a per
 
 ## The terminal adapter
 
-Built with Panel and holding no credential, it is the minimal adapter: it declares no capability and reads no repository. Panel takes the change from local revisions and the description from a file or the branch's commit messages, and hands both over as the adapter's arguments; the adapter answers `read_change` with them and publishes the review as a report to the terminal or a Markdown file. It speaks 1.1 where Panel offers it. A re-review at the terminal reconciles against a previous artifact its caller hands in, and lists the earlier findings since closed under their count. Panel starts it as `panel-terminal` from the directory its own executable is in.
+Built with Panel and holding no credential, it is the minimal adapter: it declares no capability and reads no repository. Panel takes the change from local revisions and the description from a file or the branch's commit messages, and hands both over as the adapter's arguments; the adapter answers `read_change` with them and publishes the review as a report to the terminal or a Markdown file. A re-review at the terminal reconciles against a previous artifact its caller hands in, and lists the earlier findings since closed under their count. Panel starts it as `panel-terminal` from the directory its own executable is in.

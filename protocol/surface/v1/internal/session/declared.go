@@ -15,30 +15,30 @@ func broken(code int, format string, args ...any) error {
 	return &jsonrpc.Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
-func (s *Session) agreed() (surfacev1.Version, *surfacev1.Capabilities) {
+func (s *Session) agreed() *surfacev1.Capabilities {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.version, s.declared
+	return s.declared
 }
 
 // Both sides hold to what the contract's schema cannot say, so an adapter is
 // protected from a caller that is not Panel.
 func (s *Session) declaredParams(method string, params json.RawMessage) (json.RawMessage, error) {
-	version, agreed := s.agreed()
+	agreed := s.agreed()
 	if method != surfacev1.MethodInitialize && agreed == nil {
 		return nil, broken(jsonrpc.CodeInvalidRequest, "%s cannot be called before initialize is answered", method)
 	}
 	if method != surfacev1.MethodPublish {
 		return params, nil
 	}
-	left, err := undeclaredLeft(params, version, *agreed)
+	left, err := undeclaredLeft(params, *agreed)
 	if err != nil {
 		return nil, broken(jsonrpc.CodeInvalidParams, "publish's parameters: %v", err)
 	}
 	return left, nil
 }
 
-func undeclaredLeft(params json.RawMessage, version surfacev1.Version, declared surfacev1.Capabilities) (json.RawMessage, error) {
+func undeclaredLeft(params json.RawMessage, declared surfacev1.Capabilities) (json.RawMessage, error) {
 	var publish surfacev1.PublishParams
 	if err := json.Unmarshal(params, &publish); err != nil {
 		return nil, err
@@ -59,10 +59,7 @@ func undeclaredLeft(params json.RawMessage, version surfacev1.Version, declared 
 			publish.Review.Findings[i].AgreesWith = nil
 		}
 	}
-	if !version.AtLeast(surfacev1.Version1_1) {
-		publish.Review.Closed = nil
-	}
-	if !version.AtLeast(surfacev1.Version1_2) || !on(declared.Record) {
+	if !on(declared.Record) {
 		publish.Record = nil
 	}
 	return json.Marshal(publish)
@@ -81,7 +78,7 @@ func (s *Session) declaredReads(method string, result json.RawMessage) (json.Raw
 		return nil, broken(jsonrpc.CodeInternalError, "read_change's result: %v", err)
 	}
 	reads := surfacev1.CapabilitiesReads{}
-	if _, declared := s.agreed(); declared.Reads != nil {
+	if declared := s.agreed(); declared.Reads != nil {
 		reads = *declared.Reads
 	}
 	for field, offered := range map[string]bool{"issues": on(reads.Issues), "discussion": on(reads.Discussion), "checks": on(reads.Checks)} {
@@ -99,9 +96,9 @@ func (s *Session) declaredReads(method string, result json.RawMessage) (json.Raw
 	return json.Marshal(fields)
 }
 
-func versionAgreed(method string, params, result json.RawMessage) (surfacev1.Version, *surfacev1.Capabilities, error) {
+func declaration(method string, params, result json.RawMessage) (*surfacev1.Capabilities, error) {
 	if method != surfacev1.MethodInitialize {
-		return "", nil, nil
+		return nil, nil
 	}
 	var asked surfacev1.InitializeParams
 	var answered struct {
@@ -109,19 +106,19 @@ func versionAgreed(method string, params, result json.RawMessage) (surfacev1.Ver
 		Capabilities surfacev1.Capabilities
 	}
 	if json.Unmarshal(params, &asked) != nil || json.Unmarshal(result, &answered) != nil {
-		return "", nil, broken(jsonrpc.CodeInternalError, "initialize could not be read")
+		return nil, broken(jsonrpc.CodeInternalError, "initialize could not be read")
 	}
 	if !slices.Contains(asked.Versions, answered.Version) {
-		return "", nil, broken(jsonrpc.CodeInternalError, "initialize answered version %q, which was not offered", answered.Version)
+		return nil, broken(jsonrpc.CodeInternalError, "initialize answered version %q, which was not offered", answered.Version)
 	}
-	return answered.Version, &answered.Capabilities, nil
+	return &answered.Capabilities, nil
 }
 
-func (s *Session) record(version surfacev1.Version, declaration *surfacev1.Capabilities) {
-	if declaration == nil {
+func (s *Session) record(declared *surfacev1.Capabilities) {
+	if declared == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.version, s.declared = version, declaration
+	s.declared = declared
 }

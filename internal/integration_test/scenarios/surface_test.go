@@ -131,13 +131,13 @@ func readChange(change string) answer {
 
 func stands(change string) answer { return result(`{"stands":true,"now":` + change + `}`) }
 
-const declaringEverything = `{"version":"1.0","capabilities":{"reads":{"issues":true},"threads":{"lines":true,"files":true,"replies":true,"resolving":true},` +
+const declaringEverything = `{"version":"1.0-draft","capabilities":{"reads":{"issues":true},"threads":{"lines":true,"files":true,"replies":true,"resolving":true},` +
 	`"actions":{"approve":true,"request_changes":true,"check":true}}}`
 
 func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(t *testing.T) {
 	for name, declared := range map[string]string{
 		"an adapter declaring every action":  declaringEverything,
-		"an adapter declaring no capability": `{"version":"1.0","capabilities":{}}`,
+		"an adapter declaring no capability": `{"version":"1.0-draft","capabilities":{}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture, settingsPath, change := onTheHost(t)
@@ -155,7 +155,7 @@ func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(
 			require.Equal(t, 0, code, stderr)
 			assert.True(t, strings.HasPrefix(stdout, "\nTranscript: "), "nothing of the review goes to the terminal when it goes to a surface: %q", stdout)
 			assert.Equal(t, []string{"initialize", "read_change", "still_stands", "publish"}, h.asked())
-			assert.Equal(t, map[string]any{"versions": []any{"1.0", "1.1", "1.2"}, "repository": "acme/shop", "change": "42"}, h.sent("initialize")[0])
+			assert.Equal(t, map[string]any{"versions": []any{"1.0-draft"}, "repository": "acme/shop", "change": "42"}, h.sent("initialize")[0])
 
 			var artifact review.Artifact
 			require.NoError(t, json.Unmarshal([]byte(read(t, filepath.Dir(artifactPath), "review.json")), &artifact))
@@ -202,7 +202,7 @@ func TestSurface_AChangeTheAdapterReadsIsReviewedAndPublishedThereInPanelsTerms(
 func TestSurface_AnIncoherentDeclarationIsRefusedAtInitializeAndNothingIsReviewed(t *testing.T) {
 	_, settingsPath, _ := onTheHost(t)
 	h := hostAnswering(t, map[string]answer{
-		surfacev1.MethodInitialize: result(`{"version":"1.0","capabilities":{"threads":{"replies":true,"resolving":true}}}`),
+		surfacev1.MethodInitialize: result(`{"version":"1.0-draft","capabilities":{"threads":{"replies":true,"resolving":true}}}`),
 	})
 
 	code, _, stderr := reviewOnHost(t, settingsPath, inference.NewMockProvider(t), h)
@@ -305,9 +305,8 @@ func TestSurface_TheArtifactIsSealedAsTheRecordOnlyWhereTheSurfaceKeepsOne(t *te
 		declared string
 		kept     bool
 	}{
-		"a surface that keeps a record": {`{"version":"1.2","capabilities":{"record":true}}`, true},
-		"one that keeps none":           {`{"version":"1.2","capabilities":{}}`, false},
-		"a session before records":      {`{"version":"1.1","capabilities":{"record":true}}`, false},
+		"a surface that keeps a record": {`{"version":"1.0-draft","capabilities":{"record":true}}`, true},
+		"one that keeps none":           {`{"version":"1.0-draft","capabilities":{}}`, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, settingsPath, change := onTheHost(t)

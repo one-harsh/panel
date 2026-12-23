@@ -18,7 +18,7 @@ func TestDeclared_TheHandshakeComesFirstAtAVersionOffered(t *testing.T) {
 		code                   int
 	}{
 		"anything before initialize": {surfacev1.MethodReadChange, `{}`, ``, jsonrpc.CodeInvalidRequest},
-		"a version not offered":      {surfacev1.MethodInitialize, initializeParams, `{"version":"1.1","capabilities":{}}`, jsonrpc.CodeInternalError},
+		"a version not offered":      {surfacev1.MethodInitialize, initializeParams, `{"version":"2.0","capabilities":{}}`, jsonrpc.CodeInternalError},
 		"an answer it cannot read":   {surfacev1.MethodInitialize, initializeParams, `[]`, jsonrpc.CodeInternalError},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -100,62 +100,27 @@ func TestDeclared_AReadIsPresentExactlyWhenDeclared(t *testing.T) {
 	}
 }
 
-func TestDeclared_AClosedFindingGoesOutOnlyAtTheVersionThatHasIt(t *testing.T) {
-	closed := `,"closed":[{"id":"f0","anchor":{"kind":"change"},"problem":"p","cause":"fixed","at":"` + head + `"}]`
-	for version, want := range map[surfacev1.Version]bool{surfacev1.Version1: false, surfacev1.Version1_1: true} {
-		for _, side := range []Side{Calling, Answering} {
-			t.Run(string(version), func(t *testing.T) {
-				s := newSession(t, side)
-				_, _, err := exchange(s, surfacev1.MethodInitialize, `{"versions":["1.0","1.1"],"repository":"acme/shop","change":"42"}`,
-					`{"version":"`+string(version)+`","capabilities":{}}`)
-				require.NoError(t, err)
-
-				sent, _, err := exchange(s, surfacev1.MethodPublish, publishParams(cited, closed), `{"threads":[]}`)
-
-				require.NoError(t, err)
-				var published struct{ Review map[string]json.RawMessage }
-				require.NoError(t, json.Unmarshal(sent, &published))
-				_, present := published.Review["closed"]
-				assert.Equal(t, want, present)
-			})
-		}
-	}
-}
-
-func TestDeclared_TheRecordGoesOutOnlyWhereDeclaredAtTheVersionThatHasIt(t *testing.T) {
+func TestDeclared_TheRecordGoesOutOnlyWhereDeclared(t *testing.T) {
 	publish := strings.TrimSuffix(publishParams(cited, ""), "}") + `,"record":"1.H4sI+/8="}`
-	for _, tc := range []struct {
-		version      surfacev1.Version
-		capabilities string
-		want         string
-	}{
-		{surfacev1.Version1_2, `{"record":true}`, "1.H4sI+/8="},
-		{surfacev1.Version1_2, `{"record":false}`, ""},
-		{surfacev1.Version1_2, `{}`, ""},
-		{surfacev1.Version1_1, `{"record":true}`, ""},
-	} {
+	for capabilities, want := range map[string]string{`{"record":true}`: "1.H4sI+/8=", `{"record":false}`: "", `{}`: ""} {
 		for _, side := range []Side{Calling, Answering} {
-			t.Run(string(tc.version)+tc.capabilities, func(t *testing.T) {
-				s := newSession(t, side)
-				_, _, err := exchange(s, surfacev1.MethodInitialize, `{"versions":["1.0","1.1","1.2"],"repository":"acme/shop","change":"42"}`,
-					`{"version":"`+string(tc.version)+`","capabilities":`+tc.capabilities+`}`)
-				require.NoError(t, err)
-
-				sent, _, err := exchange(s, surfacev1.MethodPublish, publish, `{"threads":[]}`)
+			t.Run(capabilities, func(t *testing.T) {
+				sent, _, err := exchange(initialized(t, side, capabilities), surfacev1.MethodPublish, publish, `{"threads":[]}`)
 
 				require.NoError(t, err)
 				var published struct{ Record string }
 				require.NoError(t, json.Unmarshal(sent, &published))
-				assert.Equal(t, tc.want, published.Record)
+				assert.Equal(t, want, published.Record)
 			})
 		}
 	}
 }
 
-func TestDeclared_ARecordThatCouldEndTheMarkupHidingItNeverGoesOut(t *testing.T) {
+func TestDeclared_ARecordThatCouldEndTheMarkupHidingItIsRefusedOnBothSides(t *testing.T) {
 	publish := strings.TrimSuffix(publishParams(cited, ""), "}") + `,"record":"1.a-->b"}`
+	for _, side := range []Side{Calling, Answering} {
+		_, _, err := exchange(initialized(t, side, `{"record":true}`), surfacev1.MethodPublish, publish, `{"threads":[]}`)
 
-	_, _, err := exchange(initialized(t, Calling, `{"record":true}`), surfacev1.MethodPublish, publish, `{"threads":[]}`)
-
-	assert.Equal(t, jsonrpc.CodeInvalidParams, codeOf(t, err))
+		assert.Equal(t, jsonrpc.CodeInvalidParams, codeOf(t, err))
+	}
 }

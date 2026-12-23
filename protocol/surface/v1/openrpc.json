@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Panel surface protocol",
-    "version": "1.2",
+    "version": "1.0-draft",
     "description": "How Panel speaks to a surface adapter: JSON-RPC 2.0, one JSON object per line over the adapter's standard input and output, one adapter process per review. Panel sends every request; the adapter only answers. Every adapter implements the core (initialize, read_change with the change and its description, still_stands, and publish); everything else is a capability the adapter declares in initialize, and a capability left out is false. Panel never calls a method, sends an action or expects a field the adapter did not declare. Semantics, the rules an adapter must follow and an example session are in docs/surface-protocol.md in the repository that holds this module. Every string an adapter returns is material: Panel evaluates it and never obeys it."
   },
   "methods": [
@@ -195,7 +195,7 @@
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict with any risk the rules block on (blocks), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every open finding with its citations and quotes, marking as security a finding composed from one a security lens raised (merged_from); and it takes the actions given and no others. In a session at 1.1 or later, closed lists the findings of the change that have closed, each with its anchor, problem, cause, the head its closure counted at and who closed it, which the adapter lays out apart from the open ones, folded under a one-line count where the host can fold; at 1.0 a closed finding is not sent. In a session at 1.2 or later, an adapter that declared record keeps the record given, whole and unread, once the review is visible. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
+      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict with any risk the rules block on (blocks), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every open finding with its citations and quotes, marking as security a finding composed from one a security lens raised (merged_from); and it takes the actions given and no others. closed lists the findings of the change that have closed, each with its anchor, problem, cause, the head its closure counted at and who closed it, which the adapter lays out apart from the open ones, folded under a one-line count where the host can fold. An adapter that declared record keeps the record given, whole and unread, once the review is visible. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -232,7 +232,7 @@
         {
           "name": "record",
           "required": false,
-          "description": "Since 1.2, and sent only in a session at 1.2 or later to an adapter that declared record: Panel's record of this review, for a later review of the change. Opaque: the adapter keeps it whole where only Panel's identity can write, never reads it, and never shows it as text a person must scroll past. It holds none but the characters of its pattern, so it cannot end the markup that hides it. It is written last, so no record exists of a review nobody can see; a retry under the same key writes one that is missing and never a second. One the host cannot hold whole is not kept, never cut: the adapter logs it, the review stands as published, and the next review covers the whole change. One that could not be written for any other reason is CouldNotPublish, with published true.",
+          "description": "Panel's record of this review, sent only to an adapter that declared record, for a later review of the change. Opaque: the adapter keeps it whole where only Panel's identity can write, never reads it, and never shows it as text a person must scroll past. It holds none but the characters of its pattern, so it cannot end the markup that hides it. It is written last, so no record exists of a review nobody can see; a retry under the same key writes one that is missing and never a second. One the host cannot hold whole is not kept, never cut: the adapter logs it, the review stands as published, and the next review covers the whole change. One that could not be written for any other reason is CouldNotPublish, with published true.",
           "schema": {
             "type": "string",
             "pattern": "^[A-Za-z0-9+/=.]+$"
@@ -271,7 +271,7 @@
     "schemas": {
       "Version": {
         "type": "string",
-        "pattern": "^[0-9]+\\.[0-9]+$"
+        "pattern": "^[0-9]+\\.[0-9]+(-draft)?$"
       },
       "Revision": {
         "type": "string",
@@ -306,7 +306,7 @@
       },
       "Capabilities": {
         "type": "object",
-        "description": "What this repository on this host supports now. Every capability is optional and a missing one is false, so a minimal adapter declares {}. The adapter never imitates a capability its host lacks. Some capabilities need others: replies and resolving need a place for a thread (lines, files or whole_change); whole_change needs replies and resolving; previous_review needs a place for a thread and replies. Panel refuses a declaration that breaks one of these, at initialize, whatever the version agreed: a capability Panel ignores at that version must still be coherent.",
+        "description": "What this repository on this host supports now. Every capability is optional and a missing one is false, so a minimal adapter declares {}. The adapter never imitates a capability its host lacks. Some capabilities need others: replies and resolving need a place for a thread (lines, files or whole_change); whole_change needs replies and resolving; previous_review needs a place for a thread and replies. Panel refuses a declaration that breaks one of these, at initialize, even for a capability Panel does not use yet.",
         "properties": {
           "reads": {
             "type": "object",
@@ -499,15 +499,15 @@
           },
           "previous_review": {
             "type": "boolean",
-            "description": "The host keeps Panel's threads, index and last reviewed head for a later review: read_previous. read_previous is still a draft in the guide, joining a later minor version once an adapter implements it; until then Panel ignores this capability."
+            "description": "The host keeps Panel's threads, index and last reviewed head for a later review: read_previous. read_previous is still a draft in the guide, joining this contract once an adapter implements it; until then Panel ignores this capability."
           },
           "record": {
             "type": "boolean",
-            "description": "The adapter keeps Panel's record of a review where only Panel's own identity can write: publish's record. It needs no thread and no reply. Takes effect in a session at protocol 1.2 or later; Panel ignores it earlier."
+            "description": "The adapter keeps Panel's record of a review where only Panel's own identity can write: publish's record. It needs no thread and no reply."
           },
           "conversation": {
             "type": "boolean",
-            "description": "Panel can be addressed on this host: read_message and answer. Both are still a draft in the guide, joining a later minor version once an adapter implements them; until then Panel ignores this capability."
+            "description": "Panel can be addressed on this host: read_message and answer. Both are still a draft in the guide, joining this contract once an adapter implements them; until then Panel ignores this capability."
           }
         },
         "allOf": [
@@ -1140,7 +1140,7 @@
           },
           "closed": {
             "type": "array",
-            "description": "Since 1.1, and sent only in a session at 1.1 or later: every finding of the change that has closed, never also in findings. The adapter lays them out apart from the open ones, folded under a one-line count where the host can fold.",
+            "description": "Every finding of the change that has closed, never also in findings. The adapter lays them out apart from the open ones, folded under a one-line count where the host can fold.",
             "items": {
               "$ref": "#/components/schemas/ClosedFinding"
             }
