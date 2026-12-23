@@ -109,6 +109,8 @@ func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.
 	assert.True(t, strings.HasPrefix(comments[0].Body, "**Blocking**\n\n**Problem.** shown drifts"), comments[0].Body)
 	assert.Equal(t, github.Lines{Start: 9, End: 9}, comments[1].Lines)
 	assert.Contains(t, comments[1].Body, "https://github.com/acme/shop/blob/"+string(head)+"/orders.py#L80-L81\n\n**Blocking**")
+	assert.True(t, strings.HasSuffix(comments[1].Body, "\n\n"+threadMarkerOf("far")), comments[1].Body)
+	assert.Contains(t, body, "(https://github.com/acme/shop/commit/"+string(head)+")")
 	// Nothing is silently lost: each finding is told whole, in one place.
 	for _, id := range []string{"elsewhere", "whole"} {
 		assert.Contains(t, body, "**Problem.** "+id+" drifts")

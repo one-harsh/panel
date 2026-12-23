@@ -1,6 +1,7 @@
 package contract_test
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"testing"
@@ -91,6 +92,35 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	published, err := calling.Publish(ctx, publish)
 	require.NoError(t, err, "the review is found, never posted twice")
 	assert.Equal(t, []surfacev1.Placement{{Finding: "f2", Thread: "PRRC_1"}}, published.Threads)
+}
+
+func TestSession_AReviewGitHubRefusesIsPostedAgainWithEveryFindingInIt(t *testing.T) {
+	ctx := context.Background()
+	host := adapter.NewMockHost(t)
+	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{}, nil).Once()
+	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Once()
+	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
+	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Once()
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 1 })).
+		Return(0, &github.Refused{Failure: &surfacev1.CouldNotRead{Message: "line could not be resolved"}}).Once()
+	var posted string
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, _ []github.LineComment) (int64, error) {
+		posted = body
+		return 7, nil
+	}).Once()
+	host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return(nil, nil).Once()
+	var log bytes.Buffer
+	calling := serving(t, adapter.New(host, &log))
+	_, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+
+	_, err = calling.Publish(ctx, surfacev1.PublishParams{Key: "k", Change: change, Review: review,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
+
+	require.NoError(t, err)
+	assert.Contains(t, posted, "**Problem.** Totals drift")
+	assert.Contains(t, posted, "**Problem.** Nothing covers rounding")
+	assert.Contains(t, log.String(), "line could not be resolved")
 }
 
 func TestSession_AReadNotDeclaredNeverCrosses(t *testing.T) {

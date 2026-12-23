@@ -92,7 +92,10 @@ func (c *Client) Threads(ctx context.Context, number int, review int64) ([]Threa
 	}
 	var threads []Thread
 	for _, first := range comments {
-		threads = append(threads, Thread{ID: first.NodeID, Body: first.Body})
+		// A thread is named by its first comment, never by a reply to it.
+		if first.InReplyTo == 0 {
+			threads = append(threads, Thread{ID: first.NodeID, Body: first.Body})
+		}
 	}
 	return threads, nil
 }

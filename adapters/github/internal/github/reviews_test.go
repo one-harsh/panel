@@ -86,9 +86,9 @@ func TestReview_ARefusalSaysWhichFieldAndWhy(t *testing.T) {
 	}
 }
 
-func TestThreads_AreNamedByTheReviewsOwnComments(t *testing.T) {
+func TestThreads_AreNamedByTheirFirstCommentsNeverByAReply(t *testing.T) {
 	f := opened(t)
-	f.on(http.MethodGet, reviewsPath+"/7/comments", 200, `[{"id":1,"node_id":"PRRC_1","body":"Drifts."}]`, nil)
+	f.on(http.MethodGet, reviewsPath+"/7/comments", 200, `[{"id":1,"node_id":"PRRC_1","body":"Drifts."},{"id":2,"node_id":"PRRC_2","body":"Drifts.","in_reply_to_id":1}]`, nil)
 
 	threads, err := f.client.Threads(context.Background(), 42, 7)
 

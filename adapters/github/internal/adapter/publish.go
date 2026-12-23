@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -42,7 +43,8 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	var refused *github.Refused
 	if errors.As(err, &refused) && len(comments) > 0 {
 		// GitHub refuses a whole review for one line it will not take, and a
-		// review is worth more than where its findings sit.
+		// review is worth more than where its findings sit. One refused for
+		// another reason is refused again.
 		fmt.Fprintf(a.log, "panel-github: GitHub refused the review, so it is posted again with no finding on its lines: %v\n", refused)
 		if body, _, err = a.laidOut(params, nil); err != nil {
 			return surfacev1.PublishResult{}, err
@@ -67,7 +69,7 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, diff map[string][]gith
 	}
 	body, err := bodyOf(params.Review, layout.Host{
 		Threaded: threaded, LinkTo: link,
-		Reviewed: params.Change.Head, ReviewedAt: a.web + "/commit/" + string(params.Change.Head),
+		Reviewed: params.Change.Head, ReviewedAt: a.web + "/commit/" + url.PathEscape(string(params.Change.Head)),
 	}, markerOf(params.Key))
 	return body, comments, err
 }
