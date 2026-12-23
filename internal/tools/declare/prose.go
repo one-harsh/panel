@@ -13,7 +13,6 @@ import (
 const (
 	oneSentenceWords    = 35
 	sentenceOrTwoWords  = 60
-	fewSentencesWords   = 100
 	shortParagraphWords = 150
 	// Only a sanity cap: on prose no person reads, a refusal costs a whole
 	// rewrite to save a few cheap input tokens.
@@ -25,10 +24,8 @@ const (
 // personas read gets the sanity cap. A field a surface starts showing moves
 // to its reader's limit here.
 const (
-	intentWords = forPersonasWords
-	// Every Specialist's opening carries it, so its length is paid in every
-	// one, not only in a reader's attention.
-	productWords     = fewSentencesWords
+	intentWords      = forPersonasWords
+	productWords     = forPersonasWords
 	connectionsWords = forPersonasWords
 	questionWords    = forPersonasWords
 	skipReasonWords  = forPersonasWords
