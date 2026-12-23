@@ -84,7 +84,8 @@ func (c *Client) MergeBase(ctx context.Context, target string, head surfacev1.Re
 	for i, segment := range segments {
 		segments[i] = url.PathEscape(segment)
 	}
-	path := fmt.Sprintf("%s/compare/%s...%s", c.repository(), strings.Join(segments, "/"), url.PathEscape(string(head)))
+	// In full, so that a tag of the same name never stands in for the branch.
+	path := fmt.Sprintf("%s/compare/refs/heads/%s...%s", c.repository(), strings.Join(segments, "/"), url.PathEscape(string(head)))
 	resolved, err := c.resolve(path, url.Values{"per_page": {"1"}})
 	if err != nil {
 		return "", err

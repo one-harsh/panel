@@ -53,7 +53,9 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	// TODO: a checkout made for one change may hold its target only as a
 	// remote's branch; until a front end says where to find the target's
 	// tip, it is read under the name the host gives it.
-	base, err := s.reader.Resolve(ctx, read.Change.Target)
+	// A change cannot rewrite the rules it is reviewed under: git reads a bare
+	// name as a tag before a branch, and pushing a tag takes less than merging.
+	base, err := s.reader.Resolve(ctx, "refs/heads/"+read.Change.Target)
 	if errors.Is(err, repository.ErrUnknownRef) {
 		return convener.Request{}, nil, fmt.Errorf("there is no %q in this checkout to read the repository's rules at; fetch the change's target before reviewing", read.Change.Target)
 	}

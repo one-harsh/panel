@@ -79,7 +79,7 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 	}{
 		{http.MethodGet, "/users/panel[bot]", `{"id":900}`, 1},
 		{http.MethodGet, "/repos/acme/shop/pulls/42", `{"state":"open","head":{"sha":"` + string(head) + `"},"base":{"ref":"main"}}`, 3},
-		{http.MethodGet, "/repos/acme/shop/compare/main..." + string(head), `{"merge_base_commit":{"sha":"` + string(mergeBase) + `"}}`, 1},
+		{http.MethodGet, "/repos/acme/shop/compare/refs/heads/main..." + string(head), `{"merge_base_commit":{"sha":"` + string(mergeBase) + `"}}`, 1},
 		{http.MethodGet, "/repos/acme/shop/issues/42/comments", `[]`, 1},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/comments", `[]`, 1},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews", `[]`, 3},
