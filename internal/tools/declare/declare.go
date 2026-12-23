@@ -117,6 +117,11 @@ func (s *Toolset) Finished() bool {
 	return s.finished
 }
 
+const citationSchema = `{"type":"object","properties":{` +
+	`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},` +
+	`"at":{"type":"string","enum":["head","merge_base","base"],"description":"The side the lines are on; the head when left out."}},` +
+	`"required":["path","start_line","end_line"],"additionalProperties":false}`
+
 // The lens and partition come from the persona's assignment, never from the
 // model, so a finding cannot claim a lens it was not raised under.
 func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) tools.Tool {
@@ -142,10 +147,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 				`"impact":{"type":"string","description":"Why it matters, in a sentence or two."},` +
 				`"remedy":{"type":"string","description":"How to fix it, in a sentence or two."},` +
 				`"proposal":{"type":"string","description":"Optionally, the concrete change that fixes it."},` +
-				`"citations":{"type":"array","items":{"type":"object","properties":{` +
-				`"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1},` +
-				`"at":{"type":"string","enum":["head","merge_base","base"],"description":"The side the lines are on; the head when left out."}},` +
-				`"required":["path","start_line","end_line"],"additionalProperties":false}},` +
+				`"citations":{"type":"array","items":` + citationSchema + `},` +
 				`"quotes":{"type":"array","items":{"type":"object","properties":{` +
 				`"source":{"type":"string","enum":["description","issue"]},` +
 				`"reference":{"type":"string","description":"The issue quoted, as the material names it; only for an issue."},` +
@@ -218,13 +220,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			if args.Anchor.Path != "" {
 				args.Anchor.Path = tools.CleanPath(args.Anchor.Path)
 			}
-			var unread []review.CodeRef
-			for _, citation := range args.Citations {
-				if !s.reads.Covers(citation) {
-					unread = append(unread, citation)
-				}
-			}
-			if len(unread) > 0 {
+			if unread := s.unread(args.Citations); len(unread) > 0 {
 				claim := Unsupported{
 					ID: s.mint(fmt.Sprintf("%s-%s-refused-%d", partition, lens, len(s.claims)+1)), Anchor: args.Anchor, Severity: args.Severity,
 					Substance: substance, Unread: unread,
@@ -243,14 +239,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			}
 
 			id := review.FindingID(s.mint(fmt.Sprintf("%s-%s-%d", partition, lens, len(s.findings)+1)))
-			for i := range args.Citations {
-				args.Citations[i].Path = tools.CleanPath(args.Citations[i].Path)
-				// A citation on the head leaves its side out, so each has one
-				// spelling, and one written before sides existed still matches.
-				if args.Citations[i].At == review.SideHead {
-					args.Citations[i].At = ""
-				}
-			}
+			normalize(args.Citations)
 			// TODO: an issue raised again after its earlier finding closed is
 			// linked to it in recurs_of; until a lens can name that finding, it
 			// is recorded unlinked.
@@ -473,6 +462,10 @@ func validFinding(severity review.Severity, anchor review.Anchor, problem, impac
 			return errors.New("a quote needs its words")
 		}
 	}
+	return validCitations(citations)
+}
+
+func validCitations(citations []review.CodeRef) error {
 	for _, citation := range citations {
 		if citation.Path == "" || citation.StartLine < 1 || citation.EndLine < citation.StartLine {
 			return errors.New("each citation needs a path and a start_line no later than its end_line")
@@ -484,6 +477,27 @@ func validFinding(severity review.Severity, anchor review.Anchor, problem, impac
 		}
 	}
 	return nil
+}
+
+func (s *Toolset) unread(citations []review.CodeRef) []review.CodeRef {
+	var unread []review.CodeRef
+	for _, citation := range citations {
+		if !s.reads.Covers(citation) {
+			unread = append(unread, citation)
+		}
+	}
+	return unread
+}
+
+func normalize(citations []review.CodeRef) {
+	for i := range citations {
+		citations[i].Path = tools.CleanPath(citations[i].Path)
+		// A citation on the head leaves its side out, so each has one
+		// spelling, and one written before sides existed still matches.
+		if citations[i].At == review.SideHead {
+			citations[i].At = ""
+		}
+	}
 }
 
 func (s *Toolset) check(quote review.Quote) error {

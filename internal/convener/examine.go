@@ -1,11 +1,13 @@
 package convener
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"sync"
 
+	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/persona/charter"
@@ -21,7 +23,9 @@ import (
 type lensJob struct {
 	partition review.Partition
 	lens      review.Lens
-	prepared  opening.Prepared
+	opening   []inference.Segment
+	shown     []review.CodeRef
+	task      string
 	unready   string
 }
 
@@ -61,7 +65,14 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 		}
 		var partitionJobs []lensJob
 		for _, lens := range partition.Lenses {
-			partitionJobs = append(partitionJobs, lensJob{partition: partition, lens: lens, prepared: prepared, unready: unready})
+			job := lensJob{partition: partition, lens: lens, unready: unready}
+			if unready == "" {
+				if job.task, err = prepared.Assignment(lens); err != nil {
+					return fmt.Errorf("convener: %w", err)
+				}
+				job.opening, job.shown = prepared.Opening(), prepared.Shown()
+			}
+			partitionJobs = append(partitionJobs, job)
 		}
 		jobs = append(jobs, partitionJobs)
 	}
@@ -143,13 +154,8 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 // short is listed against coverage.
 func shortfallsOf(job lensJob, outcome lensOutcome) []review.Shortfall {
 	var shortfalls []review.Shortfall
-	switch {
-	case job.unready != "":
-		shortfalls = append(shortfalls, review.Shortfall{Partition: job.partition.ID, Lens: job.lens, Hunks: job.partition.Hunks, Reason: job.unready})
-	case outcome.notStarted != "":
-		shortfalls = append(shortfalls, review.Shortfall{Partition: job.partition.ID, Lens: job.lens, Hunks: job.partition.Hunks, Reason: outcome.notStarted})
-	case !outcome.declared.Finished:
-		shortfalls = append(shortfalls, review.Shortfall{Partition: job.partition.ID, Lens: job.lens, Hunks: job.partition.Hunks, Reason: outcome.spent.result.Shortfall})
+	if reason := cmp.Or(job.unready, outcome.notStarted, outcome.spent.result.Shortfall); !outcome.declared.Finished {
+		shortfalls = append(shortfalls, review.Shortfall{Partition: job.partition.ID, Lens: job.lens, Hunks: job.partition.Hunks, Reason: reason})
 	}
 	for _, claim := range outcome.declared.Unsupported {
 		shortfalls = append(shortfalls, review.Shortfall{
@@ -172,13 +178,7 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 	}
 	ctx = logging.Bind(ctx, logging.Persona("specialist"), logging.Model(c.model.Name), logging.Lens(job.lens), logging.Partition(job.partition.ID))
 	specialist := kit.NewSpecialist(c.reader, r.request.Change, r.trees.Base, job.lens, job.partition.ID, r.taken, c.logger)
-	for _, ref := range job.prepared.Shown() {
-		specialist.Reads.Mark(ref)
-	}
-	task, err := job.prepared.Assignment(job.lens)
-	if err != nil {
-		return lensOutcome{err: fmt.Errorf("convener: %w", err)}
-	}
+	specialist.Reads.Mark(job.shown...)
 	started := c.now()
 	result, err := c.runner.Run(ctx, persona.Assignment{
 		Persona:       "specialist",
@@ -186,8 +186,8 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 		Partition:     job.partition.ID,
 		Model:         c.model.Name,
 		Charter:       charter.Specialists(),
-		Opening:       job.prepared.Opening(),
-		Task:          task,
+		Opening:       job.opening,
+		Task:          job.task,
 		OutputCeiling: c.outputCeiling,
 		Effort:        c.model.Effort,
 		Budget:        persona.Budget{Tokens: share, Until: until},
@@ -210,7 +210,7 @@ func (c *Convener) preparePartition(ctx context.Context, r *reviewing, partition
 	if slices.Contains(r.planned.TooLarge, partition.ID) {
 		return opening.Prepared{}, fmt.Errorf("its one block is over the %d KiB of diff a Specialist can be given", tools.MaxPartitionBytes>>10)
 	}
-	trees, gathered := r.trees, r.gathered
+	trees := r.trees
 	// Git sees a rename only when both its paths are asked for; given the new
 	// one alone, it shows a file added whole, which matches no planned hunk.
 	var paths []string
@@ -234,9 +234,14 @@ func (c *Convener) preparePartition(ctx context.Context, r *reviewing, partition
 		excerpts = append(excerpts, c.excerpt(ctx, trees, ref))
 	}
 	return opening.Prepare(
-		opening.Review{OperatorGuidance: c.operator.Guidance, Guidance: gathered.guidance, Notes: gathered.notes, Listing: gathered.listing, Change: r.request.Change, Plan: r.planned.Plan, Mapped: len(r.surveyed.Mapped()) > 0},
+		c.common(r),
 		opening.Partition{Plan: partition, Diff: diff, Orientation: excerpts, Earlier: earlierIn(partition, r.carried)},
 	)
+}
+
+func (c *Convener) common(r *reviewing) opening.Review {
+	return opening.Review{OperatorGuidance: c.operator.Guidance, Guidance: r.gathered.guidance, Notes: r.gathered.notes, Listing: r.gathered.listing,
+		Change: r.request.Change, Plan: r.planned.Plan, Mapped: len(r.surveyed.Mapped()) > 0}
 }
 
 // Orientation that cannot be read is listed with the reason, never dropped.

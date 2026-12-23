@@ -225,15 +225,25 @@ func TestLarge_AVendoredTreeBesideALargeChangeLeavesRoomToPlan(t *testing.T) {
 	}
 	fixture.Commit("Vendor the library")
 	m := integration_test.NewModel(t, integration_test.Script{
-		Scout: func(integration_test.Turn) inference.Response { return placing("h1-h2", "h3-h4", "h5-h67") }})
+		Scout: func(integration_test.Turn) inference.Response { return placing("h1-h2", "h3-h4", "h5-h67") },
+		Lens: func(lens review.Lens, partition review.PartitionID, _ integration_test.Turn) inference.Response {
+			if lens == review.LensCorrectness && partition == "p1" {
+				return found("advisory", "app/orders.py", 1, 3)
+			}
+			return integration_test.Call("finish", `{}`)
+		},
+	})
 
 	artifact, published := reviewLarge(t, fixture, m)
 
 	const listed = "/ (350 files): excluded by the repository's rules"
 	assert.Contains(t, openingOf(m.ScoutRequests()[0]), listed)
 	assert.Contains(t, openingOf(m.Requests(integration_test.LensTask(review.LensTests, "p1"))[0]), listed)
-	assert.Equal(t, review.OutcomeApprovableClean, artifact.Verdict.Outcome)
+	composed := openingOf(m.Requests(integration_test.SynthesizerTask)[0])
+	assert.Contains(t, composed, listed)
+	assert.Equal(t, 1, strings.Count(composed, "\n  data/edited.txt"), "the Synthesizer's plan names each file once, not each hunk")
+	assert.Equal(t, review.OutcomeApprovableWithAdvisories, artifact.Verdict.Outcome)
 	assert.Len(t, artifact.Plan.Excluded, files)
-	assert.Equal(t, surfacev1.OutcomeApprovableClean, published.Verdict.Outcome)
+	assert.Equal(t, surfacev1.OutcomeApprovableWithAdvisories, published.Verdict.Outcome)
 	assert.Len(t, published.Excluded, files)
 }

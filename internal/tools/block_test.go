@@ -20,5 +20,6 @@ func TestBlocks_SpansJoinRunsInTheDiffsOrder(t *testing.T) {
 	blocks := Blocks{{Number: "h1"}, {Number: "h2"}, {Number: "h3"}, {Number: "h4"}, {Number: "h5"}}
 
 	assert.Equal(t, "h1-h3, h5", blocks.Spans([]string{"h5", "h2", "h1", "h3"}))
+	assert.Equal(t, "h1-h2, h9", blocks.Spans([]string{"h9", "h1", "h2"}), "a number no block has is named as it is")
 	assert.Equal(t, "h1, h2", Blocks{}.Spans([]string{"h1", "h2"}), "a change read whole names each")
 }

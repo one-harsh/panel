@@ -33,7 +33,10 @@ func (b Blocks) Show() string {
 		}
 		// No line of a diff starts with "[", so a number on its own line
 		// cannot be read as part of the code.
-		shown.WriteString("[" + block.Number + "]\n" + block.Text)
+		shown.WriteString("[")
+		shown.WriteString(block.Number)
+		shown.WriteString("]\n")
+		shown.WriteString(block.Text)
 	}
 	return shown.String()
 }
@@ -54,7 +57,8 @@ func (b Blocks) Named(raw string) Blocks {
 }
 
 // Spans names numbers by range, and each by itself when the change was read
-// whole, as no blocks are given then.
+// whole, as no blocks are given then. Nothing is silently lost: a number no
+// block has is named as it is.
 func (b Blocks) Spans(numbers []string) string {
 	if len(b) == 0 {
 		return strings.Join(numbers, ", ")
@@ -72,6 +76,11 @@ func (b Blocks) Spans(numbers []string) string {
 		if end > start {
 			spans = append(spans, b[start:end].Span())
 			start = end
+		}
+	}
+	for _, number := range numbers {
+		if !slices.ContainsFunc(b, func(block Block) bool { return block.Number == number }) {
+			spans = append(spans, number)
 		}
 	}
 	return strings.Join(spans, ", ")
