@@ -85,18 +85,89 @@ func TestPrepareSurvey_APathReplacedByAnotherKindIsMappedAsDeletedAndAdded(t *te
 		"[h9] conf (added) +2 -0, blocks: 1\n  [h9] @@ -0,0 +1,2 @@ +2 -0\n")
 }
 
-// What is left out counts toward the map's size, as the Scout is given both.
-func TestPrepareSurvey_AMapPastItsCapIsNotPlanned(t *testing.T) {
+func TestPrepareSurvey_AMapSaysWhereAFileWasRenamedFrom(t *testing.T) {
 	s := grow(survey(), "data/big.txt", 3, 100<<10)
-	for i := range maxMapBytes / 200 {
-		s.Excluded = append(s.Excluded, review.Exclusion{Hunk: review.Hunk{Path: fmt.Sprintf("%s%d/a.py", strings.Repeat("d", 200), i)}, Reason: "vendored"})
+	moved := review.Hunk{Path: "new.py"}
+	s.Diff.Text += "diff --git a/old.py b/new.py\nsimilarity index 100%\nrename from old.py\nrename to new.py\n"
+	s.Diff.Hunks, s.Hunks = append(s.Diff.Hunks, moved), append(s.Hunks, moved)
+
+	_, text := prepareSurvey(t, s)
+
+	assert.Contains(t, text, "\n[h8] new.py (rename from old.py) +0 -0, blocks: 1\n")
+}
+
+// What is left out counts toward the map's size, as the Scout is given both.
+func TestPrepareSurvey_AMapPastItsCapWithWhatItLeavesOutIsNotPlanned(t *testing.T) {
+	for name, leaveOut := range map[string]func(Survey, string) Survey{
+		"excluded": func(s Survey, path string) Survey {
+			s.Excluded = append(s.Excluded, review.Exclusion{Hunk: review.Hunk{Path: path}, Reason: "vendored"})
+			return s
+		},
+		"marked": func(s Survey, path string) Survey {
+			s = grow(s, path, 1, 1)
+			s.MarkedByChange = append(s.MarkedByChange, review.Exclusion{Hunk: s.Hunks[len(s.Hunks)-1], Reason: "generated"})
+			return s
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := leaveOut(grow(survey(), "data/big.txt", 3, 100<<10), "one/a.py")
+			surveyed, _ := prepareSurvey(t, s)
+			assert.Empty(t, surveyed.Unplanned())
+			for i := range maxMapBytes / 200 {
+				s = leaveOut(s, fmt.Sprintf("%s%d/a.py", strings.Repeat("d", 200), i))
+			}
+
+			surveyed, err := PrepareSurvey(s)
+
+			require.NoError(t, err)
+			assert.Contains(t, surveyed.Unplanned(), "its map and the list of files left out of it come to ")
+		})
 	}
+}
+
+func TestPrepareSurvey_AMapJustPastItsCapIsSaidToBeLargerThanIt(t *testing.T) {
+	s := grow(survey(), "data/big.txt", 3, 100<<10)
+	_, text := prepareSurvey(t, s)
+	material := text[strings.Index(text, `<material kind="map">`):]
+	s.Excluded[0].Reason += strings.Repeat("x", maxMapBytes-len(material)+1)
 
 	surveyed, err := PrepareSurvey(s)
 
 	require.NoError(t, err)
-	assert.Equal(t, "the change is too large to plan: its map is 219 KiB, and the most Panel takes is 192 KiB", surveyed.Unplanned())
-	s.Excluded = s.Excluded[:1]
-	surveyed, _ = prepareSurvey(t, s)
-	assert.Empty(t, surveyed.Unplanned())
+	assert.Contains(t, surveyed.Unplanned(), "come to 193 KiB, and the most Panel takes is 192 KiB")
+}
+
+func TestPrepareSurvey_AMapListsFilesLeftOutByDirectoryAndMarkedBlocksByRange(t *testing.T) {
+	s := grow(survey(), "data/big.txt", 3, 100<<10)
+	for _, path := range []string{"vendor/a.py", "vendor/a.py", "vendor/b.py", "one.py"} {
+		s.Excluded = append(s.Excluded, review.Exclusion{Hunk: review.Hunk{Path: path}, Reason: "vendored"})
+	}
+	s = grow(s, "gen/api.py", 3, 1)
+	for _, hunk := range s.Hunks[len(s.Hunks)-3:] {
+		s.MarkedByChange = append(s.MarkedByChange, review.Exclusion{Hunk: hunk, Reason: "marked"})
+	}
+
+	_, text := prepareSurvey(t, s)
+
+	assert.Contains(t, text, "\nvendor/ (2 files): vendored\none.py: vendored\n</material>")
+	assert.Contains(t, text, "\ngen/api.py: h8-h10 (3 lines added, 0 removed): marked")
+}
+
+// Every persona is given the plan, and one made from a map can hold thousands
+// of hunks.
+func TestPrepare_ThePlanOfAMappedChangeIsListedByFile(t *testing.T) {
+	r, p := inputs()
+	r.Mapped = true
+	r.Plan.Partitions[0].Hunks = append(r.Plan.Partitions[0].Hunks, review.Hunk{Path: "main.go", NewStart: 1, NewLines: 1}, review.Hunk{Path: "pricing/pricing.go", NewStart: 40, NewLines: 1})
+	r.Plan.Excluded = append(r.Plan.Excluded, review.Exclusion{Hunk: review.Hunk{Path: "pricing/mock_rate.go"}, Reason: "generated"})
+	const listed = "p1, examined by correctness, security\n  pricing/pricing.go\n  main.go\n  tests is not examined here: no tests exist for this package\n\n" +
+		"Excluded:\n  pricing/ (2 files): generated\n"
+
+	assert.Contains(t, prepare(t, r, p).Opening()[0].Text, listed)
+
+	s := synthesis()
+	s.Plan, s.Mapped = r.Plan, true
+	synthesized, err := PrepareSynthesis(s)
+	require.NoError(t, err)
+	assert.Contains(t, synthesized.Opening()[0].Text, listed)
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -47,9 +48,13 @@ func table(rows int, value string) string {
 
 // The feature branch with more on it than its Scout can read whole: three new
 // tables, and an edit of sixty blocks to one that was there.
-func largeBranch(t *testing.T) *integration_test.Repository {
+func largeBranch(t *testing.T, onMain map[string]string) *integration_test.Repository {
 	t.Helper()
-	fixture := featureBranchOff(t, map[string]string{"data/edited.txt": table(1_200, "before")})
+	files := map[string]string{"data/edited.txt": table(1_200, "before")}
+	for path, content := range onMain {
+		files[path] = content
+	}
+	fixture := featureBranchOff(t, files)
 	fixture.Write("data/edited.txt", table(1_200, "after"))
 	for _, name := range []string{"a", "b", "c"} {
 		fixture.Write("data/"+name+".txt", table(3_000, "new"))
@@ -82,7 +87,7 @@ func placed(plan review.Plan) map[string]int {
 // blocks its plan needs, and every hunk is placed; the Specialists are then
 // given their own partitions whole.
 func TestLarge_AChangeTooLargeToReadWholeIsPlannedFromAMap(t *testing.T) {
-	fixture := largeBranch(t)
+	fixture := largeBranch(t, nil)
 	var read string
 	m := integration_test.NewModel(t, integration_test.Script{Scout: func(turn integration_test.Turn) inference.Response {
 		if turn.Number == 1 {
@@ -110,6 +115,7 @@ func TestLarge_AChangeTooLargeToReadWholeIsPlannedFromAMap(t *testing.T) {
 	lens := openingOf(m.Requests(integration_test.LensTask(review.LensCorrectness, "p4"))[0])
 	assert.Equal(t, 60, strings.Count(lens, ", after\n"), "a partition is given whole")
 	assert.NotContains(t, lens, "amount = price")
+	assert.Equal(t, 1, strings.Count(lens, "\n  data/edited.txt"), "the plan names each file once, not each hunk")
 }
 
 func TestLarge_ABlockTooLargeForASpecialistIsListedAsNotExamined(t *testing.T) {
@@ -120,13 +126,12 @@ func TestLarge_ABlockTooLargeForASpecialistIsListedAsNotExamined(t *testing.T) {
 
 	artifact, published := reviewLarge(t, fixture, m)
 
-	const reason = "its material could not be prepared: its one block is over the 256 KiB of diff a Specialist can be given"
 	require.Len(t, artifact.Coverage.Shortfalls, 4, "each lens that could not examine it")
 	require.Len(t, published.Shortfalls, 4)
 	for i, shortfall := range artifact.Coverage.Shortfalls {
 		assert.Equal(t, []review.Hunk{{Path: "data/big.txt", NewStart: 1, NewLines: 12_000}}, shortfall.Hunks)
-		assert.Equal(t, reason, shortfall.Reason)
-		assert.Equal(t, reason, published.Shortfalls[i].Reason)
+		assert.Contains(t, shortfall.Reason, fmt.Sprintf("over the %d KiB of diff", tools.MaxPartitionBytes>>10))
+		assert.Equal(t, shortfall.Reason, published.Shortfalls[i].Reason)
 	}
 	assert.Equal(t, review.OutcomeIncomplete, artifact.Verdict.Outcome)
 	assert.Equal(t, surfacev1.OutcomeIncomplete, published.Verdict.Outcome)
@@ -154,7 +159,7 @@ func TestLarge_AChangeTooLargeToPlanIsPublishedWithEveryHunkNotExamined(t *testi
 
 	assert.Empty(t, m.ScoutRequests(), "no persona runs")
 	require.Len(t, artifact.Coverage.Shortfalls, 1)
-	assert.Contains(t, artifact.Coverage.Shortfalls[0].Reason, "the change is too large to plan: its map is ")
+	assert.Contains(t, artifact.Coverage.Shortfalls[0].Reason, "the change is too large to plan: ")
 	assert.ElementsMatch(t, changed, artifact.Coverage.Shortfalls[0].Hunks)
 	assert.Equal(t, review.OutcomeIncomplete, artifact.Verdict.Outcome)
 	assert.Equal(t, surfacev1.OutcomeIncomplete, published.Verdict.Outcome)
@@ -185,7 +190,7 @@ func TestLarge_AMarkedFileInAChangeReadWholeIsExaminedWhateverItsSize(t *testing
 }
 
 func TestLarge_ANarrowedReReviewExaminesOnlyWhatChanged(t *testing.T) {
-	fixture := largeBranch(t)
+	fixture := largeBranch(t, nil)
 	first, _ := reviewLarge(t, fixture, integration_test.NewModel(t, integration_test.Script{
 		Scout: func(integration_test.Turn) inference.Response { return placing("h1-h2", "h3-h4", "h5-h67") }}))
 	require.Equal(t, review.OutcomeApprovableClean, first.Verdict.Outcome)
@@ -201,9 +206,34 @@ func TestLarge_ANarrowedReReviewExaminesOnlyWhatChanged(t *testing.T) {
 
 	scout := m.ScoutRequests()[0]
 	assert.Contains(t, openingOf(scout), `kind="map"`)
-	assert.Contains(t, scout.Messages[0].Content[0].Text, opening.UnchangedLine+"h2, h3, ")
+	assert.Contains(t, scout.Messages[0].Content[0].Text, opening.UnchangedLine+"h2-h67.")
 	assert.Equal(t, review.ScopeDelta, second.Plan.Scope)
 	assert.Equal(t, map[string]int{"app/orders.py": 1}, placed(second.Plan))
 	assert.Len(t, second.Plan.ExaminedEarlier, 66)
 	assert.Equal(t, surfacev1.OutcomeApprovableClean, published.Verdict.Outcome)
+}
+
+// Files left out are listed to the Scout by directory, so a vendored tree
+// beside a large change leaves room to plan it, and each is still published
+// as left out.
+func TestLarge_AVendoredTreeBesideALargeChangeLeavesRoomToPlan(t *testing.T) {
+	fixture := largeBranch(t, map[string]string{".panel.yaml": "version: 1\nexclude:\n  - {paths: [\"vendor/**\"], reason: vendored}\n"})
+	const files = 350
+	dir := "vendor/" + strings.Repeat(strings.Repeat("v", 200)+"/", 3)
+	for i := range files {
+		fixture.Write(fmt.Sprintf("%s%04d.txt", dir, i), "one line\n")
+	}
+	fixture.Commit("Vendor the library")
+	m := integration_test.NewModel(t, integration_test.Script{
+		Scout: func(integration_test.Turn) inference.Response { return placing("h1-h2", "h3-h4", "h5-h67") }})
+
+	artifact, published := reviewLarge(t, fixture, m)
+
+	const listed = "/ (350 files): excluded by the repository's rules"
+	assert.Contains(t, openingOf(m.ScoutRequests()[0]), listed)
+	assert.Contains(t, openingOf(m.Requests(integration_test.LensTask(review.LensTests, "p1"))[0]), listed)
+	assert.Equal(t, review.OutcomeApprovableClean, artifact.Verdict.Outcome)
+	assert.Len(t, artifact.Plan.Excluded, files)
+	assert.Equal(t, surfacev1.OutcomeApprovableClean, published.Verdict.Outcome)
+	assert.Len(t, published.Excluded, files)
 }

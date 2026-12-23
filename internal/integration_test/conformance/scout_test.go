@@ -1,6 +1,8 @@
 package conformance
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
@@ -322,5 +325,17 @@ func TestConformance_TheScoutPlansFromAMap(t *testing.T) {
 	assert.ElementsMatch(t, hunks, placed)
 	recorded, err := os.ReadFile(transcriptPath)
 	require.NoError(t, err)
-	assert.True(t, strings.Contains(string(recorded), "+    amount = price * quantity"), "the Scout read the code it planned around")
+	readBlocks, answers := false, ""
+	for line := range bytes.Lines(recorded) {
+		var entry persona.Entry
+		require.NoError(t, json.Unmarshal(line, &entry))
+		for _, block := range entry.Blocks {
+			readBlocks = readBlocks || block.Tool == "read_blocks"
+			if block.Kind == inference.BlockToolResult {
+				answers += block.Text
+			}
+		}
+	}
+	assert.True(t, readBlocks, "the Scout reads what the map leaves out with read_blocks")
+	assert.True(t, strings.Contains(answers, "+    amount = price * quantity"), "the Scout read the code it planned around")
 }
