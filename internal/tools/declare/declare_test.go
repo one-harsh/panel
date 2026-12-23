@@ -3,24 +3,38 @@ package declare
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/tools"
 )
 
-// A toolset whose persona has read a.go lines 1–10.
-func newToolset() *Toolset {
+// A toolset whose persona has read a.go lines 1–10. Every file's lines are too
+// wide for a refusal to show, so it names them.
+func newToolset(t *testing.T) *Toolset {
+	return newToolsetOver(t, func(reader *repository.MockReader) {
+		reader.EXPECT().File(mock.Anything, mock.Anything, mock.Anything).Return([]byte(strings.Repeat(strings.Repeat("x", maxShownBytes)+"\n", 200)), nil).Maybe()
+	})
+}
+
+func newToolsetOver(t *testing.T, expect func(*repository.MockReader)) *Toolset {
+	t.Helper()
+	reader := repository.NewMockReader(t)
+	expect(reader)
 	reads := tools.NewReads()
 	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
-	return New(reads, review.Change{
-		Standing:    review.Standing{Head: "3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a", MergeBase: "41ab", Target: "main"},
+	standing := review.Standing{Head: "3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a", MergeBase: "41ab", Target: "main"}
+	return New(reader, tools.Trees{Standing: standing, Base: "tip"}, reads, review.Change{
+		Standing:    standing,
 		Description: "Orders of ten or more items get\n10 percent off.",
 		Issues:      []review.Issue{{Reference: "#42", Title: "Bulk discount", Body: "Big orders should cost less."}},
 	}, nil, logging.Nop())
@@ -37,7 +51,7 @@ func finding(citations string) string {
 }
 
 func TestToolset_EveryToolDeclaresAndTakesAJSONObject(t *testing.T) {
-	s := newToolset()
+	s := newToolset(t)
 	for _, tool := range []tools.Tool{s.RecordFinding(review.LensCorrectness, "p1"), s.RetractFinding(), s.Finish()} {
 		assert.Equal(t, tools.KindDeclare, tool.Kind, tool.Definition.Name)
 		var schema map[string]any
@@ -54,7 +68,7 @@ func TestRecordFinding_GuidanceRaisesASeverityAndNeverLowersIt(t *testing.T) {
 		"both advisory":          {review.SeverityAdvisory, review.SeverityAdvisory, review.SeverityAdvisory},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := newToolset()
+			s := newToolset(t)
 			input := strings.Replace(finding(`[{"path":"a.go","start_line":3,"end_line":4}]`), `"severity":"blocking"`, `"severity":"`+string(tc.lens)+`"`, 1)
 			if tc.guidance != "" {
 				input = strings.Replace(input, `{`, `{"guidance_severity":"`+string(tc.guidance)+`",`, 1)
@@ -84,7 +98,7 @@ func TestRetractFinding_TakesBackOnlyARecordedFinding(t *testing.T) {
 		"after it has finished": {id: "3f9a2c1-p1-correctness-1", reason: "r", finished: true, refusal: errFinished.Error(), left: []review.FindingID{"3f9a2c1-p1-correctness-1", "3f9a2c1-p1-correctness-2"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := newToolset()
+			s := newToolset(t)
 			record := s.RecordFinding(review.LensCorrectness, "p1")
 			for range 2 {
 				_, err := run(t, record, finding(cited))
@@ -116,7 +130,7 @@ func TestRetractFinding_TakesBackOnlyARecordedFinding(t *testing.T) {
 // A claim resting on code its Specialist did not read is not a finding, and
 // nothing is silently lost: the refused claim is kept.
 func TestRecordFinding_RefusesACitationNotReadAndKeepsTheClaim(t *testing.T) {
-	s := newToolset()
+	s := newToolset(t)
 
 	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"),
 		finding(`[{"path":"a.go","start_line":3,"end_line":4},{"path":"b.go","start_line":1,"end_line":2}]`))
@@ -127,6 +141,86 @@ func TestRecordFinding_RefusesACitationNotReadAndKeepsTheClaim(t *testing.T) {
 	require.Len(t, declared.Unsupported, 1)
 	assert.Equal(t, []review.CodeRef{{Path: "b.go", StartLine: 1, EndLine: 2}}, declared.Unsupported[0].Unread)
 	assert.Equal(t, "p", declared.Unsupported[0].Substance.Problem)
+}
+
+// Shown, code is read as it is from a read tool, and the same tally says so.
+func TestRecordFinding_ShowsTheFewLinesAClaimLeftUnread(t *testing.T) {
+	s := newToolsetOver(t, func(reader *repository.MockReader) {
+		reader.EXPECT().File(mock.Anything, review.Revision("41ab"), "b.go").Return([]byte("one\ntwo\nthree\nfour\n"), nil)
+	})
+	s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 2, EndLine: 2, At: review.SideMergeBase})
+	cited := `[{"path":"a.go","start_line":3,"end_line":4},{"path":"b.go","start_line":1,"end_line":3,"at":"merge_base"},{"path":"b.go","start_line":3,"end_line":4,"at":"merge_base"}]`
+
+	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))
+
+	require.EqualError(t, err, "not recorded, and kept as the refused claim 3f9a2c1-p1-correctness-refused-1: you had not read the lines below, "+
+		"which it cites. If the finding stands now that you have, record it again naming 3f9a2c1-p1-correctness-refused-1 in replaces\n\n"+
+		"b.go at the merge base, lines 1–1 of 4\n     1\tone\n\n"+
+		"b.go at the merge base, lines 3–3 of 4\n     3\tthree\n\n"+
+		"b.go at the merge base, lines 4–4 of 4\n     4\tfour")
+	assert.Empty(t, s.Declared(t.Context()).Unsupported)
+
+	_, err = run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))
+
+	require.NoError(t, err)
+}
+
+func TestRecordFinding_NamesOnlyWhatAClaimLeftUnread(t *testing.T) {
+	s := newToolset(t)
+	s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 56, EndLine: 115})
+
+	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"b.go","start_line":1,"end_line":194}]`))
+
+	assert.ErrorContains(t, err, "you have not read b.go lines 1–55, b.go lines 116–194. Read them, then record the finding again")
+	assert.Len(t, s.Declared(t.Context()).Unsupported, 1)
+}
+
+// Reading can never settle a line that does not exist.
+func TestRecordFinding_ACitationOfNothingIsAnsweredNotKept(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cited, answer string
+	}{
+		"past the end":        {`{"path":"a.go","start_line":3,"end_line":141}`, "a.go has 10 lines at the change's head, so there is no line 141"},
+		"wholly past the end": {`{"path":"b.go","start_line":11,"end_line":12}`, "b.go has 10 lines at the change's head, so there is no line 12"},
+		"no such file":        {`{"path":"gone.go","start_line":1,"end_line":2}`, "gone.go does not exist at the change's head"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolsetOver(t, func(reader *repository.MockReader) {
+				reader.EXPECT().File(mock.Anything, mock.Anything, "gone.go").Return(nil, repository.ErrNotFound).Maybe()
+				reader.EXPECT().File(mock.Anything, mock.Anything, mock.Anything).Return([]byte(strings.Repeat("code\n", 10)), nil).Maybe()
+			})
+
+			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding("["+tc.cited+"]"))
+
+			require.EqualError(t, err, "not recorded: "+tc.answer+". Correct the citation, then record the finding again")
+			assert.Equal(t, Declared{}, s.Declared(t.Context()))
+		})
+	}
+}
+
+func TestRecordFinding_AClaimIsKeptForTheUnreadCodeThatExists(t *testing.T) {
+	s := newToolsetOver(t, func(reader *repository.MockReader) {
+		reader.EXPECT().File(mock.Anything, mock.Anything, "b.go").Return([]byte(strings.Repeat("code\n", 100)), nil)
+	})
+
+	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"b.go","start_line":1,"end_line":120}]`))
+
+	assert.ErrorContains(t, err, "you have not read b.go lines 1–100. Read them")
+	assert.ErrorContains(t, err, "Correct a citation too: b.go has 100 lines at the change's head, so there is no line 120")
+	declared := s.Declared(t.Context())
+	require.Len(t, declared.Unsupported, 1)
+	assert.Equal(t, []review.CodeRef{{Path: "b.go", StartLine: 1, EndLine: 100}}, declared.Unsupported[0].Unread)
+}
+
+func TestRecordFinding_AClaimIsKeptWhenItsCodeCannotBeChecked(t *testing.T) {
+	s := newToolsetOver(t, func(reader *repository.MockReader) {
+		reader.EXPECT().File(mock.Anything, mock.Anything, "b.go").Return(nil, errors.New("git failed"))
+	})
+
+	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"b.go","start_line":1,"end_line":2}]`))
+
+	assert.ErrorContains(t, err, "you have not read b.go lines 1–2. Read them")
+	assert.Len(t, s.Declared(t.Context()).Unsupported, 1)
 }
 
 // A refused claim rests on unread code only while that code stays unread: a
@@ -147,7 +241,7 @@ func TestDeclared_ARefusedClaimCountsOnlyWhileItsCodeStaysUnread(t *testing.T) {
 		"half of what it cited read": {read: []string{"b.go"}, unsupported: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := newToolset()
+			s := newToolset(t)
 			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(cited))
 			require.Error(t, err)
 			for _, path := range tc.read {
@@ -192,7 +286,7 @@ func TestRecordFinding_OnlyWhatAFindingNamesInReplacesLeaves(t *testing.T) {
 			refusal: `none of your findings or refused claims is "3f9a2c1-p1-correctness-9"`, findings: []review.FindingID{"3f9a2c1-p1-correctness-1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := newToolset()
+			s := newToolset(t)
 			record := s.RecordFinding(review.LensCorrectness, "p1")
 			_, _ = run(t, record, tc.first)
 			again := tc.again
@@ -224,7 +318,7 @@ func TestRecordFinding_OnlyWhatAFindingNamesInReplacesLeaves(t *testing.T) {
 
 // A refused claim dropped unread would be a concern nobody checked (DL-005).
 func TestRetractFinding_NeverTakesBackARefusedClaim(t *testing.T) {
-	s := newToolset()
+	s := newToolset(t)
 	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
 	require.ErrorContains(t, err, "record the finding again naming 3f9a2c1-p1-correctness-refused-1 in replaces")
 
@@ -240,7 +334,7 @@ func TestRetractFinding_NeverTakesBackARefusedClaim(t *testing.T) {
 func TestRecordFinding_ACorrectionRecordedAfterItsRefusalReplacesWhatItCorrected(t *testing.T) {
 	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
 	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
-	s := newToolset()
+	s := newToolset(t)
 	record := s.RecordFinding(review.LensCorrectness, "p1")
 	_, err := run(t, record, read)
 	require.NoError(t, err)
@@ -357,7 +451,7 @@ func TestRecordFinding_NamingWhatNoLongerStandsSaysWhatBecameOfIt(t *testing.T) 
 			answer: "3f9a2c1-p1-correctness-refused-1 is carried by your finding 3f9a2c1-p1-correctness-2; name that finding to correct it"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := newToolset()
+			s := newToolset(t)
 			record := s.RecordFinding(review.LensCorrectness, "p1")
 			for _, body := range tc.before {
 				_, _ = run(t, record, body)
@@ -424,7 +518,7 @@ func newLoggedToolset(t *testing.T) (*Toolset, *bytes.Buffer) {
 	var out bytes.Buffer
 	logger, err := logging.New(logging.Config{Output: &out})
 	require.NoError(t, err)
-	s := newToolset()
+	s := newToolset(t)
 	s.logger = logger
 	return s, &out
 }
@@ -437,7 +531,7 @@ func logged(t *testing.T, out *bytes.Buffer) map[string]any {
 }
 
 func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
-	s := newToolset()
+	s := newToolset(t)
 	s.reads.Mark(review.CodeRef{Path: "a.go", StartLine: 11, EndLine: 20})
 
 	recorded, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"./a.go","start_line":8,"end_line":14}]`))
@@ -457,8 +551,8 @@ func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
 // A finding carried into a later review of the change keeps its id, so the
 // same partition and lens at another head never mint one already taken.
 func TestRecordFinding_AnIDIsUniqueAcrossTheReviewsOfAChange(t *testing.T) {
-	first := newToolset()
-	later := newToolset()
+	first := newToolset(t)
+	later := newToolset(t)
 	later.change.Standing.Head = "9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d"
 
 	_, err := run(t, first.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
@@ -473,7 +567,7 @@ func TestRecordFinding_AnIDIsUniqueAcrossTheReviewsOfAChange(t *testing.T) {
 // Code read on one side supports a citation there and nowhere else, and a
 // citation on the head is written without its side.
 func TestRecordFinding_ACitationIsCheckedOnTheSideItNames(t *testing.T) {
-	s := newToolset()
+	s := newToolset(t)
 	s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 5, At: review.SideMergeBase})
 	s.reads.Mark(review.CodeRef{Path: "AGENTS.md", StartLine: 1, EndLine: 4, At: review.SideBase})
 	record := s.RecordFinding(review.LensCorrectness, "p1")
@@ -516,7 +610,7 @@ func TestRecordFinding_RefusesAFindingItCannotUse(t *testing.T) {
 	}
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {
-			s := newToolset()
+			s := newToolset(t)
 
 			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), input)
 
@@ -531,7 +625,7 @@ func quoted(quotes string) string {
 }
 
 func TestRecordFinding_RecordsAFindingThatRestsOnQuotesAlone(t *testing.T) {
-	s := newToolset()
+	s := newToolset(t)
 
 	_, err := run(t, s.RecordFinding(review.LensIntentAndScope, "p1"), quoted(
 		`[{"source":"description","text":"ten or more items get 10 percent off"},{"source":"issue","reference":"#42","text":"should cost less"}]`))
@@ -547,7 +641,7 @@ func TestRecordFinding_RecordsAFindingThatRestsOnQuotesAlone(t *testing.T) {
 }
 
 func TestRecordFinding_AQuoteMatchesDespiteSpacingCaseAndTypography(t *testing.T) {
-	s := newToolset()
+	s := newToolset(t)
 
 	_, err := run(t, s.RecordFinding(review.LensIntentAndScope, "p1"), quoted(
 		`[{"source":"description","text":"TEN or more items   get 10 percent off."},{"source":"issue","reference":"#42","text":"Bulk discount Big orders"}]`))
@@ -557,7 +651,7 @@ func TestRecordFinding_AQuoteMatchesDespiteSpacingCaseAndTypography(t *testing.T
 }
 
 func TestRecordFinding_RefusesProseOverItsLimitNamingEveryFieldAndKeepsNothing(t *testing.T) {
-	s := newToolset()
+	s := newToolset(t)
 	input := func(problem, remedy string) string {
 		encoded, err := json.Marshal(map[string]any{
 			"severity": "advisory", "anchor": map[string]string{"kind": "change"},
@@ -568,12 +662,12 @@ func TestRecordFinding_RefusesProseOverItsLimitNamingEveryFieldAndKeepsNothing(t
 		return string(encoded)
 	}
 
-	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), input(words(61), words(62)))
+	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), input(words(81), words(82)))
 
-	require.ErrorContains(t, err, "not recorded: problem has 61 words, and the most is 60; remedy has 62 words, and the most is 60.")
+	require.ErrorContains(t, err, "not recorded: problem has 81 words, and the most is 80; remedy has 82 words, and the most is 80.")
 	assert.Equal(t, Declared{}, s.Declared(t.Context()))
 
-	_, err = run(t, s.RecordFinding(review.LensCorrectness, "p1"), input(words(60), words(60)))
+	_, err = run(t, s.RecordFinding(review.LensCorrectness, "p1"), input(words(80), words(80)))
 	assert.NoError(t, err)
 }
 
@@ -595,7 +689,7 @@ func TestRecordFinding_AQuoteNotInTheChangesRecordIsAnsweredNotKept(t *testing.T
 }
 
 func TestFinish_EndsWhatThePersonaMayDeclare(t *testing.T) {
-	s := newToolset()
+	s := newToolset(t)
 	assert.False(t, s.Finished())
 
 	done, err := run(t, s.Finish(), `{}`)
@@ -617,7 +711,9 @@ func TestFinish_EndsWhatThePersonaMayDeclare(t *testing.T) {
 func TestRecordFinding_AnIDMeetingACarriedOneTakesMoreOfTheHead(t *testing.T) {
 	reads := tools.NewReads()
 	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
-	s := New(reads, review.Change{Standing: review.Standing{Head: "3f9a2c1bb0", MergeBase: "41ab", Target: "main"}},
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().File(mock.Anything, mock.Anything, "b.go").Return([]byte("one\ntwo\n"), nil)
+	s := New(reader, tools.Trees{}, reads, review.Change{Standing: review.Standing{Head: "3f9a2c1bb0", MergeBase: "41ab", Target: "main"}},
 		[]review.FindingID{"3f9a2c1-p1-correctness-1", "3f9a2c1b-p1-correctness-1", "3f9a2c1-p1-correctness-refused-1"}, logging.Nop())
 	record := s.RecordFinding(review.LensCorrectness, "p1")
 
@@ -635,7 +731,7 @@ func TestRecordFinding_AnIDMeetingACarriedOneTakesMoreOfTheHead(t *testing.T) {
 func TestRecordFinding_AHeadReviewedMoreTimesThanItHasCharactersStillMintsANewID(t *testing.T) {
 	reads := tools.NewReads()
 	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
-	s := New(reads, review.Change{Standing: review.Standing{Head: "3f9", MergeBase: "41ab", Target: "main"}},
+	s := New(repository.NewMockReader(t), tools.Trees{}, reads, review.Change{Standing: review.Standing{Head: "3f9", MergeBase: "41ab", Target: "main"}},
 		[]review.FindingID{"3f9-p1-correctness-1", "3f9-p1-correctness-1-2"}, logging.Nop())
 
 	recorded, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))

@@ -65,12 +65,29 @@ func (r *Reads) Mark(refs ...review.CodeRef) {
 }
 
 func (r *Reads) Covers(ref review.CodeRef) bool {
+	return len(r.Missing(ref)) == 0
+}
+
+func (r *Reads) Missing(ref review.CodeRef) []review.CodeRef {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, read := range r.spans[fileOf(ref)] {
-		if read.start <= ref.StartLine && ref.EndLine <= read.end {
-			return true
+	var missing []review.CodeRef
+	gap := func(start, end int) {
+		if start <= end {
+			missing = append(missing, review.CodeRef{Path: CleanPath(ref.Path), StartLine: start, EndLine: end, At: ref.At})
 		}
 	}
-	return false
+	next := ref.StartLine
+	for _, read := range r.spans[fileOf(ref)] {
+		if read.end < next {
+			continue
+		}
+		if read.start > ref.EndLine {
+			break
+		}
+		gap(next, read.start-1)
+		next = read.end + 1
+	}
+	gap(next, ref.EndLine)
+	return missing
 }

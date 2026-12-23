@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,22 +17,24 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 )
 
-// A lens refused for citing code it had not read, and told to read it and
-// record the finding again, leaves the review complete once it reads it,
-// whether it records the finding again or not; a claim it never backs by
-// reading still makes the review incomplete.
+// A lens refused for citing code it had not read leaves the review complete
+// once it is shown that code or reads it, whether it records the finding again
+// or not; a claim it never backs by reading still makes the review incomplete.
 func TestCommand_ARefusedClaimCountsOnlyIfItsCodeStaysUnread(t *testing.T) {
 	for name, tc := range map[string]struct {
+		lines        int
 		reads, again bool
 		outcome      review.Outcome
 		findings     int
 	}{
-		"read then recorded again": {reads: true, again: true, outcome: review.OutcomeBlocked, findings: 1},
-		"read then dropped":        {reads: true, outcome: review.OutcomeApprovableClean},
-		"never read":               {outcome: review.OutcomeIncomplete},
+		"shown then recorded again": {lines: 2, again: true, outcome: review.OutcomeBlocked, findings: 1},
+		"shown then dropped":        {lines: 2, outcome: review.OutcomeApprovableClean},
+		"read then recorded again":  {lines: 80, reads: true, again: true, outcome: review.OutcomeBlocked, findings: 1},
+		"read then dropped":         {lines: 80, reads: true, outcome: review.OutcomeApprovableClean},
+		"never read":                {lines: 80, outcome: review.OutcomeIncomplete},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fixture := featureBranchOff(t, map[string]string{"app/pricing.py": "RATE = 10\nFLOOR = 1\n"})
+			fixture := featureBranchOff(t, map[string]string{"app/pricing.py": strings.Repeat("RATE = 10\n", tc.lines)})
 			settingsPath, _ := operatorSettings(t)
 			artifactPath := filepath.Join(t.TempDir(), "review.json")
 			s, _ := publishedTo(t)
@@ -42,11 +45,11 @@ func TestCommand_ARefusedClaimCountsOnlyIfItsCodeStaysUnread(t *testing.T) {
 					}
 					switch {
 					case turn.Number == 1:
-						return integration_test.Call("record_finding", finding("blocking", "app/pricing.py", 1, 2))
+						return integration_test.Call("record_finding", finding("blocking", "app/pricing.py", 1, tc.lines))
 					case turn.Number == 2 && tc.reads:
 						return integration_test.Call("read_file", `{"path":"app/pricing.py"}`)
-					case turn.Number == 3 && tc.again:
-						return found("blocking", "app/pricing.py", 1, 2)
+					case tc.again && (turn.Number == 3 || turn.Number == 2 && !tc.reads):
+						return found("blocking", "app/pricing.py", 1, tc.lines)
 					}
 					return integration_test.Call("finish", `{}`)
 				},
@@ -63,7 +66,7 @@ func TestCommand_ARefusedClaimCountsOnlyIfItsCodeStaysUnread(t *testing.T) {
 			require.NoError(t, json.Unmarshal(written, &artifact))
 			assert.Equal(t, tc.outcome, artifact.Verdict.Outcome)
 			assert.Len(t, artifact.Findings, tc.findings)
-			if tc.reads {
+			if tc.outcome != review.OutcomeIncomplete {
 				assert.Empty(t, artifact.Coverage.Shortfalls)
 			} else {
 				require.Len(t, artifact.Coverage.Shortfalls, 1)

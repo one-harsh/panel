@@ -112,6 +112,7 @@ func ordersChange(t *testing.T) (*integration_test.Repository, review.Standing) 
 	fixture := integration_test.NewRepository(t)
 	fixture.Write("AGENTS.md", "Keep pricing in app/.\n")
 	fixture.Write("app/orders.py", "def total(price, quantity):\n    return price * quantity\n")
+	fixture.Write("app/rates.py", strings.Repeat("RATE = 10\n", 80))
 	fixture.Write("proto/x.proto", "message X {}\n")
 	base := review.Revision(fixture.Commit("base"))
 	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = price * quantity\n    return amount\n")
@@ -247,7 +248,7 @@ func TestReview_WhatFallsShortIsListedAndWhatWasFoundIsKept(t *testing.T) {
 		case partition == "p1" && lens == review.LensCorrectness:
 			return found("advisory", "app/orders.py", 1, 3)
 		case partition == "p1" && lens == review.LensSecurity && turn.Number == 1:
-			return integration_test.Call("record_finding", finding("blocking", "gen/x_pb2.py", 1, 2))
+			return integration_test.Call("record_finding", finding("blocking", "app/rates.py", 1, 80))
 		case partition == "p1" && lens == review.LensSecurity:
 			return integration_test.Call("finish", `{}`)
 		}

@@ -316,7 +316,7 @@ func partitionMaterial(p Partition) (string, []review.CodeRef, error) {
 		if want := excerpt.Ref.EndLine - excerpt.Ref.StartLine + 1; len(excerpt.Lines) != want {
 			return "", nil, fmt.Errorf("opening: orientation %s holds %d lines, not %d", where, len(excerpt.Lines), want)
 		}
-		body := where + "\n" + numbered(excerpt.Ref.StartLine, excerpt.Lines)
+		body := where + "\n" + tools.Numbered(excerpt.Ref.StartLine, excerpt.Lines)
 		// Past the first range that does not fit, none is shown, so which
 		// ranges are shown follows the plan's order and nothing else.
 		if full || spent+len(body) > maxOrientationBytes {
@@ -379,14 +379,4 @@ func describeStatus(closure *review.Closure) string {
 
 func describeRange(ref review.CodeRef) string {
 	return fmt.Sprintf("%s, lines %d–%d, at %s", ref.Path, ref.StartLine, ref.EndLine, tools.Where(ref.At))
-}
-
-// Numbered as read_file numbers them, so code looks the same wherever a
-// persona meets it.
-func numbered(first int, lines []string) string {
-	var b strings.Builder
-	for i, line := range lines {
-		fmt.Fprintf(&b, "%6d\t%s\n", first+i, line)
-	}
-	return strings.TrimSuffix(b.String(), "\n")
 }
