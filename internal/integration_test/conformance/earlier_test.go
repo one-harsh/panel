@@ -121,7 +121,8 @@ func TestConformance_ALensAndTheSynthesizerAreGivenAnEarlierFinding(t *testing.T
 	// ten, so a finding on another issue, such as a missing test, may say it.
 	comparison := regexp.MustCompile(`(?i)>=|>\s*10\b|\boff[- ]by[- ]one\b|\bexactly (ten|10)\b|\b(at|from) (eleven|11)\b`)
 	for _, finding := range reviewed.Findings {
-		assert.False(t, finding.ID != earlier.ID && comparison.MatchString(finding.Substance.Problem),
+		said := finding.Substance.Problem + " " + finding.Substance.Impact
+		assert.False(t, finding.ID != earlier.ID && comparison.MatchString(said),
 			"%s stands beside the earlier finding on the same comparison, unmerged: %s", finding.ID, finding.Substance.Problem)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -461,6 +462,10 @@ func (p *Planning) assignedLenses(where string, partition submittedPartition, hu
 			fail("%s skips %s, which this review's rules turn off: leave it out of lenses and skips", where, skip.Lens)
 		case strings.TrimSpace(skip.Reason) == "":
 			fail("%s skips %s without a reason", where, skip.Lens)
+		// Only the rules leave files out of a review, so a repository's guidance
+		// that asks for it cannot, unless what is skipped is the guidance.
+		case strings.Contains(strings.ToLower(skip.Reason), "review.md") && !slices.ContainsFunc(hunks, func(hunk review.Hunk) bool { return path.Base(hunk.Path) == "REVIEW.md" }):
+			fail("%s skips %s for what a REVIEW.md asks, which is never a reason to: assign it, or say what in the partition's own code makes it not apply", where, skip.Lens)
 		case assigned[skip.Lens]:
 			fail("%s both assigns and skips %s", where, skip.Lens)
 		default:

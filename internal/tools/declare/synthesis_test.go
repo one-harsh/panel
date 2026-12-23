@@ -184,12 +184,16 @@ func TestSubmitReview_LogsEachRefusalWithItsProblems(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(lines[0]), &entry))
 	assert.Equal(t, "review refused", entry["msg"])
 	assert.EqualValues(t, problems, entry[logging.KeyProblems])
+	var reasons []string
 	for _, line := range lines[1:] {
 		var each map[string]any
 		require.NoError(t, json.Unmarshal([]byte(line), &each))
 		assert.Equal(t, "review refused for", each["msg"])
-		assert.Contains(t, err.Error(), each[logging.KeyReason], "each reason logged is one the Synthesizer was told")
+		assert.Equal(t, "warn", each["level"], "shown at the level Panel logs by default")
+		reasons = append(reasons, each[logging.KeyReason].(string))
 	}
+	told, _, _ := strings.Cut(strings.SplitN(err.Error(), "\n- ", 2)[1], "\nSubmit it again")
+	assert.Equal(t, strings.Split(told, "\n- "), reasons, "every reason the Synthesizer was told, once each")
 }
 
 func TestSubmitReview_IsTheLastCall(t *testing.T) {

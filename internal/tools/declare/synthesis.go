@@ -96,7 +96,7 @@ func (s *Synthesis) SubmitReview() tools.Tool {
 				// Each problem is Panel's own wording, so what the Synthesizer
 				// keeps getting wrong can be read from the log.
 				for _, problem := range problems {
-					log.Info("review refused for", logging.Reason(problem))
+					log.Warn("review refused for", logging.Reason(problem))
 				}
 				return "", fmt.Errorf("the review is not accepted:\n- %s\nSubmit it again with these put right", strings.Join(problems, "\n- "))
 			}
