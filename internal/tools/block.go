@@ -59,10 +59,14 @@ func (b Blocks) Spans(numbers []string) string {
 	if len(b) == 0 {
 		return strings.Join(numbers, ", ")
 	}
+	named := map[string]bool{}
+	for _, number := range numbers {
+		named[number] = true
+	}
 	var spans []string
 	for start := 0; start < len(b); start++ {
 		end := start
-		for end < len(b) && slices.Contains(numbers, b[end].Number) {
+		for end < len(b) && named[b[end].Number] {
 			end++
 		}
 		if end > start {

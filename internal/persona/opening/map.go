@@ -93,18 +93,25 @@ func mapLines(blocks tools.Blocks) string {
 // A vendored tree would otherwise fill the room the map and the plan need.
 func excludedByDirectory(excluded []review.Exclusion) []string {
 	type group struct{ dir, reason string }
+	type file struct {
+		group
+		path string
+	}
 	var order []group
-	files := map[group][]string{}
+	files, counted := map[group][]string{}, map[file]bool{}
 	for _, exclusion := range excluded {
 		of := group{path.Dir(exclusion.Hunk.Path), exclusion.Reason}
 		if len(files[of]) == 0 {
 			order = append(order, of)
 		}
-		files[of] = append(files[of], exclusion.Hunk.Path)
+		if this := (file{of, exclusion.Hunk.Path}); !counted[this] {
+			counted[this] = true
+			files[of] = append(files[of], exclusion.Hunk.Path)
+		}
 	}
 	lines := make([]string, len(order))
 	for i, of := range order {
-		named := slices.Compact(files[of])
+		named := files[of]
 		lines[i] = named[0] + ": " + of.reason
 		if len(named) > 1 {
 			lines[i] = fmt.Sprintf("%s/ (%d files): %s", of.dir, len(named), of.reason)

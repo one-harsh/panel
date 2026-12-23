@@ -139,7 +139,7 @@ func TestPrepareSurvey_AMapJustPastItsCapIsSaidToBeLargerThanIt(t *testing.T) {
 
 func TestPrepareSurvey_AMapListsFilesLeftOutByDirectoryAndMarkedBlocksByRange(t *testing.T) {
 	s := grow(survey(), "data/big.txt", 3, 100<<10)
-	for _, path := range []string{"vendor/a.py", "vendor/a.py", "vendor/b.py", "one.py"} {
+	for _, path := range []string{"vendor/a.py", "vendor/b.py", "vendor/a.py", "one.py"} {
 		s.Excluded = append(s.Excluded, review.Exclusion{Hunk: review.Hunk{Path: path}, Reason: "vendored"})
 	}
 	s = grow(s, "gen/api.py", 3, 1)
