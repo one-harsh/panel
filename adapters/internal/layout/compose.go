@@ -181,9 +181,9 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 		b.WriteString("\n")
 	}
 	if advisories == 1 {
-		b.WriteString("1 advisory finding, in its own thread.")
+		b.WriteString("1 advisory finding, set out below.")
 	} else {
-		fmt.Fprintf(b, "%d advisory findings, each in its own thread.", advisories)
+		fmt.Fprintf(b, "%d advisory findings, each set out below.", advisories)
 	}
 	var where []string
 	if len(files) > 0 {
@@ -432,7 +432,7 @@ func usagePerPersona(usage []surfacev1.PersonaUsage, currency string, profile Pr
 	}
 
 	var b strings.Builder
-	b.WriteString("| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n")
+	b.WriteString("| Persona | Fresh | Stored | Reused | Output | Cost | Total run time |\n|---|---:|---:|---:|---:|---:|---:|\n")
 	for _, row := range rows {
 		cost := "not known"
 		if row.priced {
@@ -441,7 +441,8 @@ func usagePerPersona(usage []surfacev1.PersonaUsage, currency string, profile Pr
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", row.persona,
 			grouped(row.fresh), grouped(row.stored), grouped(row.reused), grouped(row.output), cost, duration(row.took))
 	}
-	return section{title: "Usage per persona", body: strings.TrimSuffix(b.String(), "\n")}
+	b.WriteString("\nRuns overlap, so their total can be longer than the review took.")
+	return section{title: "Usage per persona", body: b.String()}
 }
 
 func sentAs(used surfacev1.PersonaUsage) [2]string {
@@ -459,14 +460,15 @@ func personaOf(used surfacev1.PersonaUsage, profile Profile) string {
 
 func money(amount float64, decimals int, currency string, profile Profile) string {
 	number := strconv.FormatFloat(amount, 'f', decimals, 64)
-	currency = profile.inline(currency)
+	// Escaping adds characters, so the currency is measured as it was given.
+	shown := profile.inline(currency)
 	switch utf8.RuneCountInString(currency) {
 	case 0:
 		return number
 	case 1:
-		return currency + number
+		return shown + number
 	default:
-		return number + " " + currency
+		return number + " " + shown
 	}
 }
 

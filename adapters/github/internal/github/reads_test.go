@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,9 +18,9 @@ import (
 
 const head = surfacev1.Revision("9f2c0000000000000000000000000000000000aa")
 
-func TestPullRequest_ReadsTheChangeAndItsDescription(t *testing.T) {
+func TestPullRequest_ReadsTheChangeAndItsDescriptionTitleFirst(t *testing.T) {
 	f := opened(t)
-	f.on(http.MethodGet, pullPath, 200, `{"state":"open","body":"Round every amount.","user":{"id":1},
+	f.on(http.MethodGet, pullPath, 200, `{"state":"open","title":"Round amounts","body":"Round every amount.","user":{"id":1},
 		"head":{"sha":"`+string(head)+`"},"base":{"ref":"main"},"requested_reviewers":[{"id":2}]}`, nil)
 
 	pr, err := f.client.PullRequest(context.Background(), 42)
@@ -28,18 +29,21 @@ func TestPullRequest_ReadsTheChangeAndItsDescription(t *testing.T) {
 	assert.True(t, pr.Open)
 	assert.Equal(t, head, pr.Head)
 	assert.Equal(t, "main", pr.Target)
-	assert.Equal(t, "Round every amount.", pr.Description)
+	assert.Equal(t, "Round amounts\n\nRound every amount.", pr.Description)
+	assert.Equal(t, []int64{2}, pr.reviewers, "the requested reviewers, whose comments count as a reviewer's")
 }
 
-func TestPullRequest_NoDescriptionIsAnEmptyOne(t *testing.T) {
-	f := opened(t)
-	f.on(http.MethodGet, pullPath, 200, `{"state":"closed","body":null}`, nil)
+func TestPullRequest_WithNoBodyIsDescribedByItsTitle(t *testing.T) {
+	for _, body := range []string{`null`, `""`} {
+		f := opened(t)
+		f.on(http.MethodGet, pullPath, 200, `{"state":"closed","title":"Round amounts","body":`+body+`}`, nil)
 
-	pr, err := f.client.PullRequest(context.Background(), 42)
+		pr, err := f.client.PullRequest(context.Background(), 42)
 
-	require.NoError(t, err)
-	assert.False(t, pr.Open)
-	assert.Empty(t, pr.Description)
+		require.NoError(t, err)
+		assert.False(t, pr.Open)
+		assert.Equal(t, "Round amounts", pr.Description, body)
+	}
 }
 
 func TestMergeBase_IsTheHeadsWithTheTargetAsItIsNow(t *testing.T) {
@@ -124,6 +128,12 @@ func TestDiscussion_AFailedPageFailsTheRead(t *testing.T) {
 	assert.True(t, surfacev1.Retryable(err))
 }
 
+// GitHub reads the query as written, so a change to it is a change to what
+// Panel asks of GitHub.
+const askedOfGraphQL = "query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { " +
+	"pullRequest(number: $number) { closingIssuesReferences(first: 100, after: $after) { " +
+	"nodes { number title body repository { nameWithOwner } } pageInfo { hasNextPage endCursor } } } } }"
+
 func graphqlAnswer(t *testing.T, f fixture, after any, body string, header http.Header) {
 	f.rt.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
 		if r.Method != http.MethodPost || r.URL.Path != "/graphql" {
@@ -132,9 +142,11 @@ func graphqlAnswer(t *testing.T, f fixture, after any, body string, header http.
 		sent, _ := r.GetBody()
 		raw, _ := io.ReadAll(sent)
 		var asked struct {
+			Query     string         `json:"query"`
 			Variables map[string]any `json:"variables"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &asked))
+		assert.Equal(t, askedOfGraphQL, strings.Join(strings.Fields(asked.Query), " "))
 		return asked.Variables["after"] == after && asked.Variables["number"] == float64(42) && asked.Variables["owner"] == "acme"
 	})).RunAndReturn(replying(200, body, header)).Once()
 }

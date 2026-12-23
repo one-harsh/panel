@@ -142,7 +142,7 @@ func asking(method, path, credential string) any {
 func TestRun_RevokesTheTokenAtExitAfterASessionThatMadeOne(t *testing.T) {
 	const token = "ghs_installationtokenthatmustneverleak"
 	base := NewMockRoundTripper(t)
-	base.EXPECT().RoundTrip(asking(http.MethodGet, "/repos/acme/shop/installation", "ey")).RunAndReturn(answering(200, `{"id":7,"permissions":{"pull_requests":"read","contents":"read"}}`)).Once()
+	base.EXPECT().RoundTrip(asking(http.MethodGet, "/repos/acme/shop/installation", "ey")).RunAndReturn(answering(200, `{"id":7,"permissions":{"pull_requests":"write","contents":"read"}}`)).Once()
 	base.EXPECT().RoundTrip(asking(http.MethodPost, "/app/installations/7/access_tokens", "ey")).RunAndReturn(answering(201, `{"token":"`+token+`"}`)).Once()
 	base.EXPECT().RoundTrip(asking(http.MethodDelete, "/installation/token", token)).RunAndReturn(answering(204, "")).Once()
 	// Whatever else initialize reads once the token is made is not this

@@ -20,6 +20,8 @@ type Host interface {
 	ClosingIssues(ctx context.Context, number int) ([]surfacev1.Issue, error)
 	Discussion(ctx context.Context, pr github.PullRequest) ([]surfacev1.Comment, error)
 	Checks(ctx context.Context, head surfacev1.Revision) ([]surfacev1.Check, error)
+	OwnReviews(ctx context.Context, number int) ([]string, error)
+	Review(ctx context.Context, number int, head surfacev1.Revision, body string) error
 }
 
 type Adapter struct {
@@ -34,9 +36,13 @@ func New(host Host, log io.Writer) *Adapter {
 	return &Adapter{host: host, log: log}
 }
 
+// Highest first: the adapter picks the highest version it shares with Panel.
+var speaks = []surfacev1.Version{surfacev1.Version1_1, surfacev1.Version1}
+
 func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializeParams) (surfacev1.InitializeResult, error) {
-	if !slices.Contains(params.Versions, surfacev1.Version1) {
-		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks version 1.0"}
+	shared := slices.IndexFunc(speaks, func(version surfacev1.Version) bool { return slices.Contains(params.Versions, version) })
+	if shared < 0 {
+		return surfacev1.InitializeResult{}, &surfacev1.NoSharedVersion{Message: "this adapter speaks versions 1.1 and 1.0"}
 	}
 	owner, name, found := strings.Cut(params.Repository, "/")
 	if !found || owner == "" || name == "" || strings.Contains(name, "/") {
@@ -59,8 +65,8 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 
 	// A capability means it takes effect: each read is declared only where the
 	// installation lets the adapter make it.
-	// TODO: publishing declares threads, and actions from the target's
-	// rulesets.
+	// TODO: declare threads once findings are placed on their lines, and
+	// actions from the target's rulesets.
 	yes := true
 	reads := &surfacev1.CapabilitiesReads{Discussion: &yes}
 	if access.Issues {
@@ -73,7 +79,7 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot read both checks and commit statuses, so the review goes without the head's checks")
 	}
-	return surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{Reads: reads}}, nil
+	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: surfacev1.Capabilities{Reads: reads}}, nil
 }
 
 func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, error) {
@@ -130,13 +136,6 @@ func (a *Adapter) StillStands(ctx context.Context, params surfacev1.StillStandsP
 	}
 	now := surfacev1.Change{Repository: a.repository, Head: pr.Head, Target: pr.Target, MergeBase: mergeBase}
 	return surfacev1.StillStandsResult{Stands: now == params.Change, Now: &now}, nil
-}
-
-// TODO: publishing to GitHub (the pending review, its threads, the check
-// run and the actions) is a later change; until then nothing is made
-// visible, and trying again cannot help.
-func (a *Adapter) Publish(context.Context, surfacev1.PublishParams) (surfacev1.PublishResult, error) {
-	return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: "this adapter does not publish to GitHub yet"}
 }
 
 // A pull request found at initialize that a later read cannot find is a read

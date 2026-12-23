@@ -2,6 +2,7 @@ package layout
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -35,14 +36,50 @@ func valueOf[T any](value *T) T {
 }
 
 // What escaping a review's text needs is the renderer's to say, so an adapter
-// lays a review out with the profile of the surface it publishes to.
+// lays a review out with the profile of the surface it publishes to. A profile
+// only adds to what every surface needs, so an empty one is still safe.
 type Profile struct {
 	structural string
+	unlinked   bool
 }
 
 // Only what can start Markdown structure is escaped, so a renderer shows the
 // text as it was written, without backslashes.
-var CommonMark = Profile{structural: "!#()*+-.<>[\\]_`{|}"}
+const structural = "!#()*+-.<>[\\]_`{|}"
+
+var CommonMark = Profile{}
+
+// GitHub strikes text through between tildes, and in the text it has already
+// rendered, where a backslash is gone, it links names, issues, commits and
+// addresses, and turns :tada: and $x$ into an emoji and a formula.
+var GitHub = Profile{structural: "~", unlinked: true}
+
+// A zero-width space, which a reader does not see and GitHub links nothing
+// across.
+const apart = "\u200b"
+
+var (
+	// What starts a mention, and an issue's number after # or GH-.
+	references = regexp.MustCompile(`(?i)[@#]|\bgh-`)
+	// An address with no scheme.
+	address = regexp.MustCompile(`(?i)(www)\.`)
+	// GitHub links a commit from the first seven digits of its id, so no more
+	// than six are left together.
+	commits = regexp.MustCompile(`(?i)([0-9a-f]{4})([0-9a-f]{3})`)
+	// The end of an issue's address is linked by itself, whatever stands
+	// before it.
+	issues = regexp.MustCompile(`(?i)/(issues|pull|discussions)/`)
+	emoji  = regexp.MustCompile(`(?i):([a-z0-9_+-]+:)`)
+)
+
+func unlink(text string) string {
+	text = references.ReplaceAllString(text, "$0"+apart)
+	text = address.ReplaceAllString(text, "$1"+apart+".")
+	text = issues.ReplaceAllString(text, "$0"+apart)
+	text = emoji.ReplaceAllString(text, ":"+apart+"$1")
+	text = strings.NewReplacer("://", ":/"+apart+"/", "$", apart+"$").Replace(text)
+	return commits.ReplaceAllString(text, "$1"+apart+"$2"+apart)
+}
 
 // Text a review quotes, whether a model wrote it or a file holds it, is shown
 // as text: nothing in it can start a heading, a list, a link or markup, break
@@ -50,6 +87,9 @@ var CommonMark = Profile{structural: "!#()*+-.<>[\\]_`{|}"}
 // because a numeric character reference such as &#27; is decoded by every
 // renderer, into a terminal's escape character among others.
 func (p Profile) inline(text string) string {
+	if p.unlinked {
+		text = unlink(text)
+	}
 	var b strings.Builder
 	spaced := false
 	for _, r := range text {
@@ -64,7 +104,7 @@ func (p Profile) inline(text string) string {
 			b.WriteRune(unicode.ReplacementChar)
 		case r == '&':
 			b.WriteString("&amp;")
-		case strings.ContainsRune(p.structural, r):
+		case strings.ContainsRune(structural+p.structural, r):
 			b.WriteByte('\\')
 			b.WriteRune(r)
 		default:

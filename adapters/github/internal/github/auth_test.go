@@ -285,7 +285,7 @@ func authorized(escapedPath, credential string) any {
 	})
 }
 
-func TestOpen_MintsAReadOnlyTokenForThisRepositoryAlone(t *testing.T) {
+func TestOpen_MintsATokenForThisRepositoryAloneThatWritesOnlyTheReview(t *testing.T) {
 	f := newFixture(t)
 	var minted map[string]any
 	expires := time.Now().Add(time.Hour).Truncate(time.Second).UTC()
@@ -298,7 +298,7 @@ func TestOpen_MintsAReadOnlyTokenForThisRepositoryAlone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Access{Issues: true, Checks: true}, access)
 	assert.Equal(t, []any{"shop"}, minted["repositories"])
-	assert.Equal(t, map[string]any{"pull_requests": "read", "contents": "read", "issues": "read", "checks": "read", "statuses": "read"}, minted["permissions"])
+	assert.Equal(t, map[string]any{"pull_requests": "write", "contents": "read", "issues": "read", "checks": "read", "statuses": "read"}, minted["permissions"])
 	assert.Equal(t, installationToken{value: token, expires: expires}, f.client.auth.held)
 	assert.NotNil(t, f.client.auth.key.Load(), "kept to make the token again")
 	assert.Equal(t, bot, f.client.bot)
@@ -306,7 +306,7 @@ func TestOpen_MintsAReadOnlyTokenForThisRepositoryAlone(t *testing.T) {
 
 func TestOpen_ReadsOnlyWhatTheInstallationGrants(t *testing.T) {
 	f := newFixture(t)
-	f.on(http.MethodGet, "/repos/acme/shop/installation", 200, `{"id":7,"app_slug":"p","permissions":{"pull_requests":"read","contents":"read","checks":"read"}}`, nil)
+	f.on(http.MethodGet, "/repos/acme/shop/installation", 200, `{"id":7,"app_slug":"p","permissions":{"pull_requests":"write","contents":"read","checks":"read"}}`, nil)
 	var minted map[string]any
 	f.rt.EXPECT().RoundTrip(minting(t, &minted)).RunAndReturn(replying(201, `{"token":"`+token+`"}`, nil)).Once()
 	f.rt.EXPECT().RoundTrip(mock.Anything).RunAndReturn(replying(200, `{"id":1}`, nil)).Once()
@@ -315,18 +315,24 @@ func TestOpen_ReadsOnlyWhatTheInstallationGrants(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, Access{}, access, "checks need statuses too, and issues were not granted")
-	assert.Equal(t, map[string]any{"pull_requests": "read", "contents": "read"}, minted["permissions"])
+	assert.Equal(t, map[string]any{"pull_requests": "write", "contents": "read"}, minted["permissions"])
 }
 
-func TestOpen_AnInstallationThatCannotReadTheChangeIsNotPermitted(t *testing.T) {
-	f := newFixture(t)
-	f.on(http.MethodGet, "/repos/acme/shop/installation", 200, `{"id":7,"permissions":{"issues":"read"}}`, nil)
+func TestOpen_AnInstallationThatCannotReadTheChangeOrPublishIsNotPermitted(t *testing.T) {
+	for permissions, missing := range map[string]string{
+		`{"issues":"read"}`:                          "cannot write pull_requests or read contents",
+		`{"pull_requests":"read","contents":"read"}`: "cannot write pull_requests",
+		`{"pull_requests":"write"}`:                  "cannot read contents",
+	} {
+		f := newFixture(t)
+		f.on(http.MethodGet, "/repos/acme/shop/installation", 200, `{"id":7,"permissions":`+permissions+`}`, nil)
 
-	_, err := f.client.Open(context.Background(), "acme", "shop")
+		_, err := f.client.Open(context.Background(), "acme", "shop")
 
-	var refused *surfacev1.NotPermitted
-	require.ErrorAs(t, err, &refused)
-	assert.Contains(t, refused.Message, "pull_requests or contents")
+		var refused *surfacev1.NotPermitted
+		require.ErrorAs(t, err, &refused)
+		assert.True(t, strings.HasSuffix(refused.Message, missing), refused.Message)
+	}
 }
 
 func TestOpen_ARepositoryWithoutTheAppIsNotThisAdapters(t *testing.T) {
@@ -351,17 +357,19 @@ func TestOpen_ATokenGitHubDoesNotHandOverIsAFailedRead(t *testing.T) {
 	require.ErrorAs(t, err, &failed)
 }
 
-func TestOpen_ABotUserGitHubDoesNotFindIsAFailedRead(t *testing.T) {
-	f := newFixture(t)
-	f.on(http.MethodGet, "/repos/acme/shop/installation", 200, installed, nil)
-	f.mints(token)
-	f.on(http.MethodGet, "/users/panel-review[bot]", 404, `{"message":"Not Found"}`, nil)
+func TestOpen_ABotUserGitHubDoesNotFindOrGivesNoIdIsAFailedRead(t *testing.T) {
+	for status, body := range map[int]string{404: `{"message":"Not Found"}`, 200: `{"login":"panel-review[bot]"}`} {
+		f := newFixture(t)
+		f.on(http.MethodGet, "/repos/acme/shop/installation", 200, installed, nil)
+		f.mints(token)
+		f.on(http.MethodGet, "/users/panel-review[bot]", status, body, nil)
 
-	_, err := f.client.Open(context.Background(), "acme", "shop")
+		_, err := f.client.Open(context.Background(), "acme", "shop")
 
-	var failed *surfacev1.CouldNotRead
-	require.ErrorAs(t, err, &failed)
-	assert.Contains(t, failed.Message, "bot user")
+		var failed *surfacev1.CouldNotRead
+		require.ErrorAs(t, err, &failed)
+		assert.Contains(t, failed.Message, "bot user")
+	}
 }
 
 func TestOpen_ANameGitHubCouldNotHaveGivenNeverReachesARequest(t *testing.T) {

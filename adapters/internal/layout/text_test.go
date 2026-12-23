@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,4 +47,59 @@ func TestCode_DelimitersOutlastAnyBacktickRunInside(t *testing.T) {
 	assert.Equal(t, "`a.py`", code("a.py"))
 	assert.Equal(t, "``a`b # c.py``", code("a`b\n# c.py"))
 	assert.Equal(t, "`` `edge` ``", code("`edge`"))
+}
+
+func TestInline_AnEmptyProfileStillEscapesMarkdown(t *testing.T) {
+	assert.Equal(t, `\# x \<b\>`, Profile{}.inline("# x <b>"))
+	for _, starts := range "!#()*+-.<>[\\]_`{|}" {
+		assert.Equal(t, `\`+string(starts), Profile{}.inline(string(starts)))
+	}
+}
+
+// GitHub links these once the Markdown is rendered, and a mention or an
+// issue's number acts on it: it notifies someone, or writes into the issue's
+// timeline. "|" stands for the zero-width space that parts each.
+func TestInline_OnGitHubTextMentionsNoOneAndLinksNothing(t *testing.T) {
+	for text, want := range map[string]string{
+		"ask @ada or @acme/core":                   `ask @|ada or @|acme/core`,
+		"mail ada@example.com":                     `mail ada@|example\.com`,
+		"fixes #12, GH-12 and gh-3":                `fixes \#|12, GH\-|12 and gh\-|3`,
+		"acme/shop#12":                             `acme/shop\#|12`,
+		"@gh-1 and #www.x.test":                    `@|gh\-|1 and \#|www|\.x\.test`,
+		"since 9f2c0ab":                            `since 9f2c|0ab|`,
+		"9F2C0000000000000000000000000000000000aa": `9F2C|000|0000|000|0000|000|0000|000|0000|000|000aa`,
+		"acme/shop@9f2c0ab":                        `acme/shop@|9f2c|0ab|`,
+		"see https://github.com/acme/shop/pull/4":  `see https:/|/github\.com/acme/shop/pull/|4`,
+		"github.com/a/b/issues/1, /discussions/2":  `github\.com/a/b/issues/|1, /discussions/|2`,
+		"ship :tada: at a::b, x: y":                `ship :|tada: at a::b, x: y`,
+		"set $HOME/$USER$":                         `set |$HOME/|$USER|$`,
+		"see www.github.com/acme/shop":             `see www|\.github\.com/acme/shop`,
+		"see _www.github.com":                      `see \_www|\.github\.com`,
+		"~~gone~~":                                 `\~\~gone\~\~`,
+		"a high-level facade, done: 0/1":           `a high\-level facade, done: 0/1`,
+		"awwwards at 12:30/45, http:/x":            `awwwards at 12:30/45, http:/x`,
+	} {
+		assert.Equal(t, want, strings.ReplaceAll(GitHub.inline(text), apart, "|"), text)
+	}
+}
+
+// Wherever a review holds text it did not write, GitHub starts nothing from
+// it: what is not shown as code has every reference parted.
+func TestMarkdown_OnGitHubNoTextOfAReviewReachesOutOfIt(t *testing.T) {
+	hostile := "@ada #12 acme/shop#12 9f2c0ab https://github.com/acme/shop/issues/12"
+	p := publication()
+	p.Summary, p.Risks[0].Reason, p.Shortfalls[0].Reason, p.Excluded[0].Reason, p.RulesNotApplied[0].Reason = hostile, hostile, hostile, hostile, hostile
+	p.Shortfalls[2].Claim, p.Usage[0].Lens, p.Currency = ptr(hostile), ptr(hostile), ptr(hostile)
+	p.Usage[1].EstimatedCost = &cost
+	p.Findings[0].Substance = surfacev1.Substance{Problem: hostile, Impact: hostile, Remedy: hostile, Proposal: ptr(hostile)}
+	p.Findings[1].Substance.Problem, p.Findings[1].Anchor = hostile, file(hostile)
+	p.Risks = append(p.Risks, surfacev1.Risk{Source: surfacev1.RiskSourceRules, Reason: hostile, Blocks: ptr(true)})
+	p.Closed = []surfacev1.ClosedFinding{{Anchor: file(hostile), Problem: hostile, Cause: surfacev1.ClosedFindingCauseAccepted, By: ptr(hostile), At: ptr(surfacev1.Revision(closedAt))}}
+
+	shown := regexp.MustCompile("`[^`]*`").ReplaceAllString(outsideCode(Markdown(p, GitHub, true)), "")
+
+	assert.GreaterOrEqual(t, strings.Count(shown, "@"+apart+"ada"), 14, "every field is shown")
+	for _, reference := range []string{"@ada", "#12", "9f2c0ab", "://"} {
+		assert.NotContains(t, shown, reference)
+	}
 }

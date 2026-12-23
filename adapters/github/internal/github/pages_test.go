@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,6 +49,27 @@ func TestPages_NeverAsksAnotherHostForANextPage(t *testing.T) {
 	var failed *surfacev1.CouldNotRead
 	require.ErrorAs(t, err, &failed)
 	assert.Contains(t, failed.Message, "elsewhere.test")
+}
+
+func TestPages_WhatGitHubNamesAsANextPageIsBounded(t *testing.T) {
+	f := opened(t)
+	f.on(http.MethodGet, pullPath, 200, `[]`, http.Header{"Link": {`<https://api.github.test/%zz` + strings.Repeat("x", 5000) + `>; rel="next"`}})
+
+	err := f.client.pages(context.Background(), pullPath, func([]byte) error { return nil })
+
+	require.Error(t, err)
+	assert.Less(t, len(err.Error()), 400)
+}
+
+func TestPages_AListThatNeverEndsIsAFailedReadNotACutOne(t *testing.T) {
+	f := opened(t)
+	f.rt.EXPECT().RoundTrip(to(http.MethodGet, pullPath)).
+		RunAndReturn(replying(200, `[]`, http.Header{"Link": {`<` + api + pullPath + `?page=2>; rel="next"`}})).Times(1000)
+
+	var failed *surfacev1.CouldNotRead
+	require.ErrorAs(t, f.client.pages(context.Background(), pullPath, func([]byte) error { return nil }), &failed)
+	assert.Contains(t, failed.Message, "more than 1000 pages")
+	assert.False(t, failed.Retryable)
 }
 
 func TestPages_APageThatIsNotAListIsAFailedRead(t *testing.T) {

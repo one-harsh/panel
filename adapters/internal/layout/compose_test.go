@@ -78,7 +78,7 @@ func TestCompose_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 		"# Blocked\n\nAlso needs a person, incomplete.",
 		"One unrounded amount matters most\\.",
 		"## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n" +
-			"1 advisory finding, in its own thread.\n\n",
+			"1 advisory finding, set out below.\n\n",
 		"## Risks\n\n- Drops the orders table\\. *— raised by the Scout*\n- gen/x\\_pb2\\.py was left out on the Scout's judgement *— left to a person by the rules*",
 		"## Coverage\n\n- Not fully examined, as its budget ran out: `app/orders.py`, `app/discount.py`, `tests/test_orders.py`\n" +
 			"- A finding was set aside, as it cited code that was not read: “Y is unused\\.”\n- The Synthesizer did not finish",
@@ -127,9 +127,9 @@ func TestCompose_GivesEachPersonasUsageForAReaderWhoWantsIt(t *testing.T) {
 	details := compose(publication(), CommonMark).details
 
 	assert.Equal(t, "Usage per persona", details.title)
-	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
+	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Total run time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
 		"| Scout | 10 | 20 | 30 | 40 | 0.012 | 2 seconds |\n"+
-		"| security | 1 | 0 | 0 | 0 | not known | 0 seconds |", details.body)
+		"| security | 1 | 0 | 0 | 0 | not known | 0 seconds |\n\nRuns overlap, so their total can be longer than the review took.", details.body)
 }
 
 func TestCompose_SumsEachLensAcrossItsPartitions(t *testing.T) {
@@ -142,9 +142,9 @@ func TestCompose_SumsEachLensAcrossItsPartitions(t *testing.T) {
 	}
 	p.Currency = ptr("$")
 
-	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
+	assert.Equal(t, "| Persona | Fresh | Stored | Reused | Output | Cost | Total run time |\n|---|---:|---:|---:|---:|---:|---:|\n"+
 		"| correctness | 1,234 | 0 | 0 | 15 | $1.000 | 90 seconds |\n"+
-		"| tests | 5 | 0 | 0 | 0 | $0.500 | 0 seconds |", compose(p, CommonMark).details.body)
+		"| tests | 5 | 0 | 0 | 0 | $0.500 | 0 seconds |\n\nRuns overlap, so their total can be longer than the review took.", compose(p, CommonMark).details.body)
 }
 
 func TestGrouped(t *testing.T) {
@@ -198,7 +198,7 @@ func TestCompose_AdvisoriesAreCountedAndOnlySecurityOnesNamedByFile(t *testing.T
 
 	summary := compose(p, CommonMark).summary
 
-	assert.Contains(t, summary, "5 advisory findings, each in its own thread. "+
+	assert.Contains(t, summary, "5 advisory findings, each set out below. "+
 		"Security among them: in `app/auth.py`, `app/session.py`, and on the change as a whole.\n")
 	assert.NotContains(t, summary, "app/auth.py:4")
 	assert.NotContains(t, summary, "The token is logged")
@@ -210,7 +210,7 @@ func TestCompose_AReviewWithOnlyOneSeverityStillReadsAsSections(t *testing.T) {
 		section  string
 	}{
 		"only blocking": {[]surfacev1.Finding{merged()}, "## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n## Risks"},
-		"only advisory": {[]surfacev1.Finding{advisory()}, "## Findings\n\n1 advisory finding, in its own thread.\n\n## Risks"},
+		"only advisory": {[]surfacev1.Finding{advisory()}, "## Findings\n\n1 advisory finding, set out below.\n\n## Risks"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := publication()
@@ -392,6 +392,7 @@ func TestCompose_AReviewWithNoUsageHasNoTable(t *testing.T) {
 
 func TestMoney(t *testing.T) {
 	assert.Equal(t, "$2.04", money(2.04, 2, "$", CommonMark))
+	assert.Equal(t, apart+"$2.04", money(2.04, 2, "$", GitHub), "the sign stays ahead of the amount where it is parted from what stands before it")
 	assert.Equal(t, "€2.040", money(2.04, 3, "€", CommonMark))
 	assert.Equal(t, "2.04 EUR", money(2.04, 2, "EUR", CommonMark))
 	assert.Equal(t, "2.04 US$", money(2.04, 2, "US$", CommonMark), "more than one character goes after the amount")

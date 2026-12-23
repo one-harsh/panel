@@ -171,7 +171,6 @@ func (a *appAuth) jwt() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// TODO: the live lane confirms GitHub takes the App id as a string iss.
 	encode := base64.RawURLEncoding.EncodeToString
 	signing := encode([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + encode(claims)
 	digest := sha256.Sum256([]byte(signing))
@@ -208,9 +207,9 @@ type installation struct {
 	Permissions map[string]string `json:"permissions"`
 }
 
-func (i installation) grants(permission string) bool {
-	level := i.Permissions[permission]
-	return level == "read" || level == "write"
+func (i installation) grants(permission, level string) bool {
+	granted := i.Permissions[permission]
+	return granted == level || granted == "write"
 }
 
 // A name GitHub could not have given is refused before it becomes part of a
@@ -236,26 +235,28 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 		return Access{}, err
 	}
 	var missing []string
-	for _, needed := range []string{"pull_requests", "contents"} {
-		if !found.grants(needed) {
-			missing = append(missing, needed)
+	for _, needed := range []struct{ permission, level string }{{"pull_requests", "write"}, {"contents", "read"}} {
+		if !found.grants(needed.permission, needed.level) {
+			missing = append(missing, needed.level+" "+needed.permission)
 		}
 	}
 	if len(missing) > 0 {
 		return Access{}, &surfacev1.NotPermitted{Message: fmt.Sprintf(
-			"the App's installation on %s/%s cannot read %s", owner, name, strings.Join(missing, " or "))}
+			"the App's installation on %s/%s cannot %s", owner, name, strings.Join(missing, " or "))}
 	}
-	access := Access{Issues: found.grants("issues"), Checks: found.grants("checks") && found.grants("statuses")}
-	// An extension is given only the authority its work needs: the token reads
-	// this one repository, whatever more the installation grants.
-	permissions := map[string]string{"pull_requests": "read", "contents": "read"}
+	access := Access{Issues: found.grants("issues", "read"), Checks: found.grants("checks", "read") && found.grants("statuses", "read")}
+	// An extension is given only the authority its work needs: the token acts
+	// on this one repository, whatever more the installation grants. GitHub
+	// splits pull_requests: write no further, so the token could also edit the
+	// pull request.
+	permissions := map[string]string{"pull_requests": "write", "contents": "read"}
 	if access.Issues {
 		permissions["issues"] = "read"
 	}
 	if access.Checks {
 		permissions["checks"], permissions["statuses"] = "read", "read"
 	}
-	// TODO: publishing asks for pull requests and checks to write.
+	// TODO: Panel's check run asks for checks to write.
 	body, err := json.Marshal(map[string]any{"repositories": []string{name}, "permissions": permissions})
 	if err != nil {
 		return Access{}, err
@@ -266,8 +267,8 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 	if _, err := c.auth.token(ctx, ""); err != nil {
 		return Access{}, err
 	}
-	// TODO: the live lane confirms an App's bot user is found as
-	// <slug>[bot], so Panel's own comments are told apart by its id.
+	// An App's bot user is <slug>[bot], and Panel's own comments are told
+	// apart by its id.
 	var bot struct {
 		ID int64 `json:"id"`
 	}
@@ -279,6 +280,11 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 			err = &surfacev1.CouldNotRead{Message: "the App's bot user: " + unknown.Message}
 		}
 		return Access{}, err
+	}
+	// Without the id Panel's own comments would pass for people's, and a
+	// review already published would be published again.
+	if bot.ID == 0 {
+		return Access{}, &surfacev1.CouldNotRead{Message: "the App's bot user: GitHub answered without an id"}
 	}
 	c.owner, c.name, c.bot = owner, name, bot.ID
 	return access, nil
