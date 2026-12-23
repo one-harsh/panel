@@ -168,7 +168,7 @@ func TestSubmitReview_RefusesAFindingHeldByTwoMergesAndAnEmptySummaryAtOnce(t *t
 	assert.Contains(t, err.Error(), "- merge 2 names p1-security-1, which merge 1 already holds\n")
 }
 
-func TestSubmitReview_LogsEachRefusalWithItsNumberOfProblems(t *testing.T) {
+func TestSubmitReview_LogsEachRefusalWithItsProblems(t *testing.T) {
 	var out bytes.Buffer
 	logger, err := logging.New(logging.Config{Output: &out})
 	require.NoError(t, err)
@@ -177,10 +177,23 @@ func TestSubmitReview_LogsEachRefusalWithItsNumberOfProblems(t *testing.T) {
 	_, err = submitReview(t, s, submittedReview{Merges: []submittedMerge{{Findings: []review.FindingID{"x"}, Lead: "y"}}})
 
 	require.Error(t, err)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	problems := strings.Count(err.Error(), "\n- ")
+	require.Len(t, lines, 1+problems)
 	var entry map[string]any
-	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
+	require.NoError(t, json.Unmarshal([]byte(lines[0]), &entry))
 	assert.Equal(t, "review refused", entry["msg"])
-	assert.EqualValues(t, strings.Count(err.Error(), "\n- "), entry[logging.KeyProblems])
+	assert.EqualValues(t, problems, entry[logging.KeyProblems])
+	var reasons []string
+	for _, line := range lines[1:] {
+		var each map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &each))
+		assert.Equal(t, "review refused for", each["msg"])
+		assert.Equal(t, "warn", each["level"], "shown at the level Panel logs by default")
+		reasons = append(reasons, each[logging.KeyReason].(string))
+	}
+	told, _, _ := strings.Cut(strings.SplitN(err.Error(), "\n- ", 2)[1], "\nSubmit it again")
+	assert.Equal(t, strings.Split(told, "\n- "), reasons, "every reason the Synthesizer was told, once each")
 }
 
 func TestSubmitReview_IsTheLastCall(t *testing.T) {

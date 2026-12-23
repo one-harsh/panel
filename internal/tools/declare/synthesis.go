@@ -91,7 +91,13 @@ func (s *Synthesis) SubmitReview() tools.Tool {
 			if len(problems) > 0 {
 				// A Synthesizer that cannot get a review accepted spends its
 				// budget resubmitting, so each refusal is visible to an operator.
-				s.logger.WithContext(ctx).Warn("review refused", logging.Problems(len(problems)))
+				log := s.logger.WithContext(ctx)
+				log.Warn("review refused", logging.Problems(len(problems)))
+				// Each problem is Panel's own wording, so what the Synthesizer
+				// keeps getting wrong can be read from the log.
+				for _, problem := range problems {
+					log.Warn("review refused for", logging.Reason(problem))
+				}
 				return "", fmt.Errorf("the review is not accepted:\n- %s\nSubmit it again with these put right", strings.Join(problems, "\n- "))
 			}
 
