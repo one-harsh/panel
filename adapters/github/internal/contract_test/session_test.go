@@ -29,7 +29,7 @@ var (
 	anchor     = surfacev1.Anchor{Kind: surfacev1.AnchorKindFile, Path: &path}
 	change     = surfacev1.Change{Repository: "acme/shop", Head: head, Target: "main", MergeBase: mergeBase}
 	pr         = github.PullRequest{Open: true, Head: head, Target: "main", Description: "Round every amount."}
-	asked      = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1, surfacev1.Version1_1, surfacev1.Version1_2}, Repository: "acme/shop", Change: "42"}
+	asked      = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: "acme/shop", Change: "42"}
 )
 
 func served(t *testing.T, host adapter.Host) *client.Client {
@@ -50,7 +50,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 
 	initialized, err := calling.Initialize(ctx, asked)
 	require.NoError(t, err)
-	assert.Equal(t, surfacev1.Version1_2, initialized.Version)
+	assert.Equal(t, surfacev1.Version1, initialized.Version)
 	assert.True(t, *initialized.Capabilities.Record)
 	assert.True(t, *initialized.Capabilities.Threads.Lines)
 	assert.Nil(t, initialized.Capabilities.Threads.Files, "what is about a whole file is told in the review")
@@ -88,7 +88,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	assert.Contains(t, posted, "**Problem.** Totals drift since \\#\u200b12\\.")
 	assert.Contains(t, thread.Body, "**Problem.** Nothing covers rounding")
 	assert.Equal(t, github.Lines{Start: 3, End: 4}, thread.Lines)
-	assert.Contains(t, posted, "<summary>1 earlier finding closed</summary>", "laid out from 1.1")
+	assert.Contains(t, posted, "<summary>1 earlier finding closed</summary>")
 
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return([]github.Review{{ID: 7, Body: posted}}, nil).Once()
 	host.EXPECT().HasCheckRun(mock.Anything, head, mock.Anything).Return(false, nil).Once()

@@ -37,17 +37,16 @@ func TestRecordOf_IsTheWholeArtifactUnderTheFormItIsSealedIn(t *testing.T) {
 }
 
 func TestRelay_TheRecordIsSentOnlyToASurfaceThatKeepsItAndIsTheSameOnARetry(t *testing.T) {
-	keeps, does := true, surfacev1.Capabilities{}
-	does.Record = &keeps
+	keeps, never := true, false
 	sealed, err := recordOf(onAHost())
 	require.NoError(t, err)
 	for name, tc := range map[string]struct {
-		surface surfacev1.InitializeResult
-		want    *string
+		declared surfacev1.Capabilities
+		want     *string
 	}{
-		"declared at 1.2":     {surfacev1.InitializeResult{Version: surfacev1.Version1_2, Capabilities: does}, &sealed},
-		"not declared at 1.2": {surfacev1.InitializeResult{Version: surfacev1.Version1_2}, nil},
-		"declared at 1.1":     {surfacev1.InitializeResult{Version: surfacev1.Version1_1, Capabilities: does}, nil},
+		"declared":          {surfacev1.Capabilities{Record: &keeps}, &sealed},
+		"declared as false": {surfacev1.Capabilities{Record: &never}, nil},
+		"not declared":      {surfacev1.Capabilities{}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			adapter, now := NewMockAdapter(t), asReviewed
@@ -61,7 +60,7 @@ func TestRelay_TheRecordIsSentOnlyToASurfaceThatKeepsItAndIsTheSameOnARetry(t *t
 				return surfacev1.PublishResult{}, nil
 			}).Twice()
 
-			require.NoError(t, NewRelay(adapter, tc.surface, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost()))
+			require.NoError(t, NewRelay(adapter, tc.declared, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost()))
 
 			assert.Equal(t, []*string{tc.want, tc.want}, sent)
 		})

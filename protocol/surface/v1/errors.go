@@ -2,11 +2,7 @@ package surfacev1
 
 import "encoding/json"
 
-const (
-	Version1   Version = "1.0"
-	Version1_1 Version = "1.1"
-	Version1_2 Version = "1.2"
-)
+const Version1 Version = "1.0-draft"
 
 const (
 	MethodInitialize  = "initialize"
@@ -51,7 +47,7 @@ type NotThisAdapters struct {
 
 type CouldNotPublish struct {
 	Message string `json:"-"`
-	// The review is visible and only an action failed.
+	// The review is visible, and only an action or keeping the record failed.
 	Published bool `json:"published"`
 	Retryable bool `json:"retryable"`
 }

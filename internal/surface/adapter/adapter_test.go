@@ -166,7 +166,7 @@ func TestPassed_OnlyTheListedVariablesAndNeverPanelsEnvironment(t *testing.T) {
 func TestConnect_EachCallIsLoggedAndEveryErrorMasked(t *testing.T) {
 	conn := NewMockConn(t)
 	conn.EXPECT().RoundTrip(mock.Anything, mock.MatchedBy(func(call *jsonrpc.Call) bool { return call.Method == surfacev1.MethodInitialize })).
-		Return(json.RawMessage(`{"version":"1.0","capabilities":{}}`), nil).Once()
+		Return(json.RawMessage(`{"version":"1.0-draft","capabilities":{}}`), nil).Once()
 	conn.EXPECT().RoundTrip(mock.Anything, mock.MatchedBy(func(call *jsonrpc.Call) bool { return call.Method == surfacev1.MethodReadChange })).
 		Return(nil, &jsonrpc.Error{Code: surfacev1.CodeCouldNotRead, Message: "bad credentials " + secret, Data: json.RawMessage(`{"retryable":true}`)}).Once()
 	logger, out := capturing(t)
@@ -250,7 +250,7 @@ func helperTerminal() {
 			ID json.RawMessage `json:"id"`
 		}
 		_ = json.Unmarshal(scanner.Bytes(), &request)
-		fmt.Fprintf(os.Stdout, `{"jsonrpc":"2.0","id":%s,"result":{"version":"1.0","capabilities":{}}}`+"\n", request.ID)
+		fmt.Fprintf(os.Stdout, `{"jsonrpc":"2.0","id":%s,"result":{"version":"1.0-draft","capabilities":{}}}`+"\n", request.ID)
 	}
 	os.Exit(0)
 }

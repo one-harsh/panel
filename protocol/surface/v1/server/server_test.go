@@ -20,7 +20,7 @@ import (
 
 const (
 	head              = "9f2c0000000000000000000000000000000000aa"
-	initializeRequest = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0"],"repository":"acme/shop","change":"42"}}`
+	initializeRequest = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0-draft"],"repository":"acme/shop","change":"42"}}`
 )
 
 func yes() *bool { v := true; return &v }

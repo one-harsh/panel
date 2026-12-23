@@ -148,7 +148,7 @@ func TestRun_RevokesTheTokenAtExitAfterASessionThatMadeOne(t *testing.T) {
 	// Whatever else initialize reads once the token is made is not this
 	// test's concern: the token is revoked however the session went.
 	base.EXPECT().RoundTrip(mock.Anything).RunAndReturn(answering(404, `{"message":"Not Found"}`)).Maybe()
-	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0"],"repository":"acme/shop","change":"42"}}` + "\n"
+	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0-draft"],"repository":"acme/shop","change":"42"}}` + "\n"
 	var out, errOut strings.Builder
 
 	exit := run(context.Background(), []string{"--app-id", "42", "--key-file", keyFile(t)}, strings.NewReader(initialize), &out, &errOut, base)

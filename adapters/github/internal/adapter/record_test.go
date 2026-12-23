@@ -66,7 +66,9 @@ func TestPublish_ARetryKeepsAMissingRecordAndNeverASecond(t *testing.T) {
 			host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Body: markerOf("k1")}}, nil).Once()
 			host.EXPECT().HasCheckRun(ctx, head, recordReference(42, "k1")).Return(kept, nil).Once()
 			if !kept {
-				host.EXPECT().CreateCheckRun(ctx, mock.Anything).Return(nil).Once()
+				host.EXPECT().CreateCheckRun(ctx, mock.MatchedBy(func(run github.CheckRun) bool {
+					return strings.Contains(run.Summary, "#pullrequestreview-7)") && strings.Contains(run.Summary, "<!-- panel:record:1/1:1.aa -->")
+				})).Return(nil).Once()
 			}
 
 			_, err := a.Publish(ctx, recorded("1.aa"))

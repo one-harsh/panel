@@ -76,10 +76,8 @@ func TestInitialize_PicksTheHighestVersionShared(t *testing.T) {
 		offered []surfacev1.Version
 		want    surfacev1.Version
 	}{
-		{[]surfacev1.Version{"1.0"}, "1.0"},
-		{[]surfacev1.Version{"1.0", "1.1"}, "1.1"},
-		{[]surfacev1.Version{"1.0", "1.1", "1.2"}, "1.2"},
-		{[]surfacev1.Version{"1.3", "1.2"}, "1.2"},
+		{[]surfacev1.Version{"1.0-draft"}, "1.0-draft"},
+		{[]surfacev1.Version{"2.0", "1.0-draft"}, "1.0-draft"},
 	} {
 		host := NewMockHost(t)
 		host.EXPECT().Open(ctx, "acme", "shop").Return(github.Access{}, nil).Once()
