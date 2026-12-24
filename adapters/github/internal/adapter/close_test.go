@@ -85,6 +85,21 @@ func TestPublish_AFixedFindingThatCannotBeToldSaysTheReviewIsOut(t *testing.T) {
 	}
 }
 
+func TestPublish_AThreadThatCannotBeClosedDoesNotStopTheNext(t *testing.T) {
+	a, host := initialized(t, github.Access{})
+	next := threadOf(2, "told")
+	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Body: markerOf("k1")}}, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{fixed, next}, nil).Once()
+	host.EXPECT().Collapse(ctx, fixed).Return(&surfacev1.NotPermitted{Message: "403"}).Once()
+	host.EXPECT().Collapse(ctx, next).Return(nil).Once()
+	host.EXPECT().Reply(ctx, 42, next, mock.Anything).Return(&surfacev1.CouldNotRead{Message: "502", Retryable: true}).Once()
+
+	_, err := a.Publish(ctx, closing())
+
+	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: 403; 502", Published: true, Retryable: true}, err,
+		"trying again can still help the second")
+}
+
 func TestNotClosed_AnyFailureSaysTheReviewIsOut(t *testing.T) {
 	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: odd", Published: true}, notClosed(errors.New("odd")))
 }
