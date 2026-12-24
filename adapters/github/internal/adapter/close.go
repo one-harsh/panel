@@ -1,0 +1,56 @@
+package adapter
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/one-harsh/panel/adapters/github/internal/github"
+	"github.com/one-harsh/panel/adapters/internal/layout"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+const closedMarker = "<!-- panel:closed -->"
+
+func isFixed(finding surfacev1.ClosedFinding) bool {
+	return finding.Cause == surfacev1.ClosedFindingCauseFixed
+}
+
+func (a *Adapter) closeThreads(ctx context.Context, closed []surfacev1.ClosedFinding, threads map[string]github.Thread) []error {
+	var failed []error
+	for _, finding := range closed {
+		thread, found := threads[finding.ID]
+		// Every review lists all the findings its change has closed, so a thread
+		// that already has Panel's reply is skipped, even if a person reopened it.
+		if !found || !isFixed(finding) || slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, closedMarker) }) {
+			continue
+		}
+		if err := a.closeThread(ctx, finding, thread); err != nil {
+			failed = append(failed, err)
+		}
+	}
+	return failed
+}
+
+func (a *Adapter) closeThread(ctx context.Context, finding surfacev1.ClosedFinding, thread github.Thread) error {
+	var err error
+	if a.access.Resolve {
+		err = a.host.Resolve(ctx, a.number, thread)
+	} else {
+		err = a.host.Collapse(ctx, thread)
+	}
+	if err != nil {
+		return err
+	}
+	// The reply is posted last, because a thread that has one is not tried again.
+	return a.host.Reply(ctx, a.number, thread, layout.Closed(finding, layout.GitHub)+"\n\n"+closedMarker)
+}
+
+func notClosed(failed ...error) error {
+	messages := make([]string, len(failed))
+	for i, err := range failed {
+		messages[i] = said(err)
+	}
+	return &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: " + strings.Join(messages, "; "), Published: true,
+		Retryable: slices.ContainsFunc(failed, surfacev1.Retryable)}
+}

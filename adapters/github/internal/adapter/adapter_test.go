@@ -45,12 +45,13 @@ func TestInitialize_DeclaresWhatTheInstallationAllowsAndNothingItCannotPublish(t
 		access  github.Access
 		reads   surfacev1.CapabilitiesReads
 		record  *bool
+		resolve *bool
 		missing []string
 	}{
-		"everything granted": {github.Access{Issues: true, Checks: true, Record: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes(), Checks: yes()}, yes(), nil},
-		"no issues":          {github.Access{Checks: true, Record: true}, surfacev1.CapabilitiesReads{Discussion: yes(), Checks: yes()}, yes(), []string{"cannot read issues"}},
-		"no checks":          {github.Access{Issues: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes()}, nil, []string{"cannot read both checks and commit statuses", "cannot write checks"}},
-		"neither":            {github.Access{}, surfacev1.CapabilitiesReads{Discussion: yes()}, nil, []string{"cannot read issues", "cannot read both checks and commit statuses", "cannot write checks"}},
+		"everything granted": {github.Access{Issues: true, Checks: true, Record: true, Resolve: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes(), Checks: yes()}, yes(), yes(), nil},
+		"no issues":          {github.Access{Checks: true, Record: true}, surfacev1.CapabilitiesReads{Discussion: yes(), Checks: yes()}, yes(), nil, []string{"cannot read issues", "cannot write contents"}},
+		"no checks":          {github.Access{Issues: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes()}, nil, nil, []string{"cannot read both checks and commit statuses", "cannot write checks", "cannot write contents"}},
+		"neither":            {github.Access{}, surfacev1.CapabilitiesReads{Discussion: yes()}, nil, nil, []string{"cannot read issues", "cannot read both checks and commit statuses", "cannot write checks", "cannot write contents"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host := NewMockHost(t)
@@ -62,7 +63,7 @@ func TestInitialize_DeclaresWhatTheInstallationAllowsAndNothingItCannotPublish(t
 
 			require.NoError(t, err)
 			assert.Equal(t, surfacev1.Version1, got.Version)
-			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes()}, Record: tc.record}, got.Capabilities)
+			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes(), Resolving: tc.resolve}, Record: tc.record}, got.Capabilities)
 			assert.Equal(t, len(tc.missing), strings.Count(log.String(), "\n"), "one line for each thing the review goes without")
 			for _, missing := range tc.missing {
 				assert.Contains(t, log.String(), missing)

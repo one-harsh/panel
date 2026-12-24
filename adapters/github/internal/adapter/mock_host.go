@@ -142,6 +142,53 @@ func (_c *MockHost_ClosingIssues_Call) RunAndReturn(run func(context.Context, in
 	return _c
 }
 
+// Collapse provides a mock function with given fields: ctx, thread
+func (_m *MockHost) Collapse(ctx context.Context, thread github.Thread) error {
+	ret := _m.Called(ctx, thread)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Collapse")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, github.Thread) error); ok {
+		r0 = rf(ctx, thread)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Collapse_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Collapse'
+type MockHost_Collapse_Call struct {
+	*mock.Call
+}
+
+// Collapse is a helper method to define mock.On call
+//   - ctx context.Context
+//   - thread github.Thread
+func (_e *MockHost_Expecter) Collapse(ctx interface{}, thread interface{}) *MockHost_Collapse_Call {
+	return &MockHost_Collapse_Call{Call: _e.mock.On("Collapse", ctx, thread)}
+}
+
+func (_c *MockHost_Collapse_Call) Run(run func(ctx context.Context, thread github.Thread)) *MockHost_Collapse_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(github.Thread))
+	})
+	return _c
+}
+
+func (_c *MockHost_Collapse_Call) Return(_a0 error) *MockHost_Collapse_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Collapse_Call) RunAndReturn(run func(context.Context, github.Thread) error) *MockHost_Collapse_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateCheckRun provides a mock function with given fields: ctx, run
 func (_m *MockHost) CreateCheckRun(ctx context.Context, run github.CheckRun) error {
 	ret := _m.Called(ctx, run)
@@ -653,6 +700,103 @@ func (_c *MockHost_PullRequest_Call) Return(_a0 github.PullRequest, _a1 error) *
 }
 
 func (_c *MockHost_PullRequest_Call) RunAndReturn(run func(context.Context, int) (github.PullRequest, error)) *MockHost_PullRequest_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Reply provides a mock function with given fields: ctx, number, thread, body
+func (_m *MockHost) Reply(ctx context.Context, number int, thread github.Thread, body string) error {
+	ret := _m.Called(ctx, number, thread, body)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Reply")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, int, github.Thread, string) error); ok {
+		r0 = rf(ctx, number, thread, body)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Reply_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Reply'
+type MockHost_Reply_Call struct {
+	*mock.Call
+}
+
+// Reply is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+//   - thread github.Thread
+//   - body string
+func (_e *MockHost_Expecter) Reply(ctx interface{}, number interface{}, thread interface{}, body interface{}) *MockHost_Reply_Call {
+	return &MockHost_Reply_Call{Call: _e.mock.On("Reply", ctx, number, thread, body)}
+}
+
+func (_c *MockHost_Reply_Call) Run(run func(ctx context.Context, number int, thread github.Thread, body string)) *MockHost_Reply_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int), args[2].(github.Thread), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_Reply_Call) Return(_a0 error) *MockHost_Reply_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Reply_Call) RunAndReturn(run func(context.Context, int, github.Thread, string) error) *MockHost_Reply_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Resolve provides a mock function with given fields: ctx, number, thread
+func (_m *MockHost) Resolve(ctx context.Context, number int, thread github.Thread) error {
+	ret := _m.Called(ctx, number, thread)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Resolve")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, int, github.Thread) error); ok {
+		r0 = rf(ctx, number, thread)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Resolve_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Resolve'
+type MockHost_Resolve_Call struct {
+	*mock.Call
+}
+
+// Resolve is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+//   - thread github.Thread
+func (_e *MockHost_Expecter) Resolve(ctx interface{}, number interface{}, thread interface{}) *MockHost_Resolve_Call {
+	return &MockHost_Resolve_Call{Call: _e.mock.On("Resolve", ctx, number, thread)}
+}
+
+func (_c *MockHost_Resolve_Call) Run(run func(ctx context.Context, number int, thread github.Thread)) *MockHost_Resolve_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int), args[2].(github.Thread))
+	})
+	return _c
+}
+
+func (_c *MockHost_Resolve_Call) Return(_a0 error) *MockHost_Resolve_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Resolve_Call) RunAndReturn(run func(context.Context, int, github.Thread) error) *MockHost_Resolve_Call {
 	_c.Call.Return(run)
 	return _c
 }

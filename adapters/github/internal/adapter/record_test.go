@@ -176,7 +176,7 @@ func TestReadRecord_IsTheLastReviewsWhicheverHeadItWasOf(t *testing.T) {
 	for name, record := range map[string]string{"in one part": "1.H4sI+/8=", "in two": long} {
 		t.Run(name, func(t *testing.T) {
 			a, host, _ := published(t)
-			host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 6, Head: head}, {ID: 7, Head: lastHead}}, nil).Once()
+			host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 6, Head: head, Body: markerOf("k0")}, {ID: 7, Head: lastHead, Body: markerOf("k1")}, {ID: 8, Head: head}}, nil).Once()
 			host.EXPECT().OwnCheckRuns(ctx, lastHead).Return([]github.CheckRun{checkRunOf(t, 6, "k0", "1.older"), checkRunOf(t, 7, "k1", record)}, nil).Once()
 
 			kept, err := a.ReadRecord(ctx)
@@ -189,7 +189,7 @@ func TestReadRecord_IsTheLastReviewsWhicheverHeadItWasOf(t *testing.T) {
 }
 
 func TestReadRecord_ReturnsNoneRatherThanAnyButTheLastReviewsWholeOne(t *testing.T) {
-	last := []github.Review{{ID: 6, Head: head}, {ID: 7, Head: lastHead}}
+	last := []github.Review{{ID: 6, Head: head, Body: markerOf("k0")}, {ID: 7, Head: lastHead, Body: markerOf("k1")}}
 	whole := checkRunOf(t, 7, "k1", "1.H4sI")
 	split := checkRunOf(t, 7, "k1", strings.Repeat("abcdefg", 10_000))
 	with := func(run github.CheckRun, change func(*github.CheckRun)) []github.CheckRun {
@@ -241,7 +241,7 @@ func TestReadRecord_AFailedReadIsNeverNone(t *testing.T) {
 	_, err := a.ReadRecord(ctx)
 	assert.Equal(t, down, err)
 
-	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Head: lastHead}}, nil).Once()
+	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Head: lastHead, Body: markerOf("k1")}}, nil).Once()
 	host.EXPECT().OwnCheckRuns(ctx, lastHead).Return(nil, &surfacev1.NotThisAdapters{Message: "404"}).Once()
 	_, err = a.ReadRecord(ctx)
 	assert.Equal(t, &surfacev1.CouldNotRead{Message: "404"}, err)

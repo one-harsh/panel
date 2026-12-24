@@ -312,6 +312,7 @@ func TestOpen_AsksOnlyForWhatTheInstallationGrantsAndItsWorkNeeds(t *testing.T) 
 	}{
 		"checks to read, which need statuses too": {`,"checks":"read"`, Access{}, map[string]any{"pull_requests": "write", "contents": "read"}},
 		"checks to write, for the record alone":   {`,"checks":"write"`, Access{Record: true}, map[string]any{"pull_requests": "write", "contents": "read", "checks": "write"}},
+		"contents to write, for resolving":        {`,"contents":"write"`, Access{Resolve: true}, map[string]any{"pull_requests": "write", "contents": "write"}},
 		"checks and statuses to read":             {`,"checks":"read","statuses":"read"`, Access{Checks: true}, map[string]any{"pull_requests": "write", "contents": "read", "checks": "read", "statuses": "read"}},
 	} {
 		t.Run(name, func(t *testing.T) {

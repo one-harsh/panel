@@ -24,6 +24,9 @@ type Host interface {
 	OwnReviews(ctx context.Context, number int) ([]github.Review, error)
 	Review(ctx context.Context, number int, head surfacev1.Revision, body string, comments []github.LineComment) (int64, error)
 	OwnThreads(ctx context.Context, number int) ([]github.Thread, error)
+	Reply(ctx context.Context, number int, thread github.Thread, body string) error
+	Collapse(ctx context.Context, thread github.Thread) error
+	Resolve(ctx context.Context, number int, thread github.Thread) error
 	OwnCheckRuns(ctx context.Context, head surfacev1.Revision) ([]github.CheckRun, error)
 	CreateCheckRun(ctx context.Context, run github.CheckRun) error
 }
@@ -85,7 +88,14 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot read both checks and commit statuses, so the review goes without the head's checks")
 	}
-	capabilities := surfacev1.Capabilities{Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes}}
+	// TODO: reply on the comments a finding agrees with, once Panel names them.
+	threads := &surfacev1.CapabilitiesThreads{Lines: &yes, Replies: &yes}
+	if access.Resolve {
+		threads.Resolving = &yes
+	} else {
+		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write contents, which GitHub asks for to resolve a thread, so Panel replies on a fixed finding's thread and collapses its own comment")
+	}
+	capabilities := surfacev1.Capabilities{Reads: reads, Threads: threads}
 	if access.Record {
 		capabilities.Record = &yes
 	} else {

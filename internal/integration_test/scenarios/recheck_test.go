@@ -93,6 +93,7 @@ func TestRecheck_AFixClosesTheFindingAndTheVerdictFollows(t *testing.T) {
 	assert.Equal(t, string(blocker.ID), published.Closed[0].ID)
 	assert.Equal(t, surfacev1.ClosedFindingCauseFixed, published.Closed[0].Cause)
 	assert.Equal(t, surfacev1.Revision(head), *published.Closed[0].At)
+	assert.Equal(t, "The code no longer does it.", *published.Closed[0].Reason)
 
 	recheck := m.Requests(integration_test.RecheckTask(review.LensCorrectness))
 	require.Len(t, recheck, 2)

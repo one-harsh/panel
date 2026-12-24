@@ -29,7 +29,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 | `reads` | issues, discussion and checks in `read_change` | adapters whose host has them |
 | `threads` | a finding's own thread on lines, on a file, or about the whole change; replies; resolving and reopening | adapters whose host has threads |
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
-| `previous_review` | `read_previous`, and closures published on threads (a draft): as replies with `threads.replies`, resolved or reopened with `threads.resolving` too | adapters whose host keeps Panel's threads |
+| `previous_review` | `read_previous`, and reopening threads with `threads.resolving` (a draft) | adapters whose host keeps Panel's threads |
 | `record` | Panel's record of the review, kept by `publish`, and returned at the next review by `read_record` | adapters whose host has a place only Panel's identity can write |
 | `conversation` | `read_message` and `answer` (a draft) | adapters on which Panel can be addressed |
 
@@ -53,7 +53,7 @@ Other features do less when a capability is missing, and are not mistakes:
 
 - A finding's `agrees_with` is filled only with `reads.discussion`, since Panel matches only comments it has read. With `threads.replies` the adapter replies on each of those comments; without it, only the finding's thread links to them.
 - With `conversation` but no `threads.replies`, Panel answers general questions in comments of their own and cannot answer on a finding's thread.
-- With `previous_review` but no `threads.resolving`, Panel records a closure as a reply only, and resolves or reopens no thread.
+- With `threads.replies` but no `threads.resolving`, a closure is recorded as a reply only, and no thread is resolved or reopened.
 
 Once 1.0 is final, a new capability arrives in a minor version, optional, and an adapter that does not know it simply does not declare it.
 
@@ -101,13 +101,14 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 - lays out the findings in `closed` apart from the open ones, folded under a one-line count where the host can fold: each at its `anchor`, as an open finding is placed, with its cause, the head its closure counted at, who closed it where the closure records it, and its `problem`, escaped like any other text;
 - with `threads`, gives each finding a thread at its lines or file where it can and beside the summary otherwise, carrying the finding's `id` so a later review finds it, and opens no second thread for a finding that has one: the summary names it as still open and links to its thread;
 - with `threads.replies`, replies on each person's comment in a finding's `agrees_with` with a link to the finding's thread, and links back from it;
+- with `threads.replies`, replies once on the thread of each finding in `closed` that was fixed, with its `reason`, and with `threads.resolving` resolves that thread too. `closed` lists every finding the change has closed, so a thread already replied on is left as it is. Without `threads.resolving` the adapter may fold its own comment, which resolves nothing;
 - with `previous_review`, records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review;
 - with `record`, keeps the `record` given (below);
 - takes the `actions` given and no others. Actions are idempotent: taking one again leaves the host as taking it once does, so a retry never applies one twice.
 
 `findings` holds only open findings: a closed one laid out among them would read as open.
 
-`key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and nothing is; true, and the review is out and only an action, or keeping the record, failed. Either way Panel tries again within its bound when `retryable` says it may help, asking `still_stands` first, and the adapter does only what is still missing. When the retries run out, or the change has moved, a review that is out stays out, and Panel reports what failed after it.
+`key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and nothing is; true, and the review is out and only an action, a reply, or keeping the record, failed. Either way Panel tries again within its bound when `retryable` says it may help, asking `still_stands` first, and the adapter does only what is still missing. When the retries run out, or the change has moved, a review that is out stays out, and Panel reports what failed after it.
 
 `record` is Panel's own record of the review, sealed as one line of text, so that a later review of the change can trust what it says of this one (HLD: *Where state lives*; DL-006). To an adapter it is opaque: what is inside, and how it is sealed, can change without a new version of this protocol. The adapter:
 
@@ -135,9 +136,9 @@ A draft; it joins the OpenRPC document once an adapter implements it.
 
 It adds the threads to what `read_record` returns; Panel's record itself is not part of it. `last_reviewed` comes only from a record Panel's own identity wrote; any other record, or none, is `null`, and the review covers the whole change. `threads` is every thread Panel opened, whether or not the index names it (DL-002). `resolved_by: "host"` is a thread the host resolved on its own, such as GitLab resolving an outdated thread after a push, which closes nothing. An error fails the review.
 
-### Replies, resolving and reopening (draft, with `threads.replies` and `threads.resolving`)
+### Reopening (draft, with `threads.resolving`)
 
-A draft, joining the OpenRPC document once an adapter implements it. `publish` gains, per finding, the closure Panel recorded at this review, and the adapter replies on the thread, resolves it or reopens it accordingly. Specified with re-review.
+A draft, joining the OpenRPC document once an adapter implements it: a finding still open whose thread its author resolved is reopened, with a reply saying why.
 
 ### `read_message` and `answer` (draft, with `conversation`)
 
@@ -175,7 +176,7 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. A re-review publishes an earlier finding since fixed in `closed`, never in `findings`:
 
 ```jsonc
-→ {"jsonrpc":"2.0","id":4,"method":"publish","params":{…,"review":{…,"findings":[…],"closed":[{"id":"41ab2c9-p1-tests-1","anchor":{"kind":"file","path":"tests/test_orders.py"},"problem":"Rounding is not tested.","cause":"fixed","at":"9f2c…"}]},…}}
+→ {"jsonrpc":"2.0","id":4,"method":"publish","params":{…,"review":{…,"findings":[…],"closed":[{"id":"41ab2c9-p1-tests-1","anchor":{"kind":"file","path":"tests/test_orders.py"},"problem":"Rounding is not tested.","cause":"fixed","at":"9f2c…","reason":"A test now covers rounding."}]},…}}
 ```
 
 What an adapter must get right:

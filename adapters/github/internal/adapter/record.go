@@ -77,13 +77,13 @@ func spread(visible, record string) (summary, text string, fits bool) {
 // The record is on the commit that was reviewed, not on the current head.
 // GitHub stores that commit id with the review and keeps it after a force-push.
 // TODO: confirm this against GitHub with a review followed by a force-push.
-// TODO: GitHub also lists a reply on a thread as a review. Filter those out here
-// once Panel posts replies.
 func (a *Adapter) ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error) {
 	reviews, err := a.host.OwnReviews(ctx, a.number)
 	if err != nil {
 		return surfacev1.ReadRecordResult{}, asRead(err)
 	}
+	// GitHub also lists each reply on a thread as a review.
+	reviews = slices.DeleteFunc(reviews, func(review github.Review) bool { return !strings.Contains(review.Body, reviewMarker) })
 	if len(reviews) == 0 {
 		fmt.Fprintln(a.log, "panel-github: Panel has not reviewed this pull request before, so there is no record to read")
 		return surfacev1.ReadRecordResult{}, nil
