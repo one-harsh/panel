@@ -213,7 +213,7 @@ func TestCompose_AFindingStillOpenOnAnEarlierThreadIsNamedAndLinkedNotCounted(t 
 
 	summary := compose(p, profile).summary
 
-	assert.Contains(t, summary, "- **Advisory** · Security · still open · ["+code(place(leak.Anchor))+"](https://host/thread): "+CommonMark.inline(leak.Substance.Problem)+"\n\n1 advisory finding, set out below.")
+	assert.Contains(t, summary, "- **Advisory** · Security · still open · ["+code(place(leak.Anchor))+"](https://host/thread): "+CommonMark.inline(leak.Substance.Problem)+"\n\n1 more advisory finding, set out below.")
 }
 
 func TestCompose_AReviewWithOnlyOneSeverityStillReadsAsSections(t *testing.T) {

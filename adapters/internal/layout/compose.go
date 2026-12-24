@@ -157,7 +157,7 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 	}
 	advisories, threaded, named := 0, 0, 0
 	var files []string
-	wholeChange := false
+	wholeChange, more := false, ""
 	for _, finding := range findings {
 		address, stillOpen := profile.host.StillOpen[finding.ID]
 		if stillOpen || finding.Severity == surfacev1.FindingSeverityBlocking {
@@ -165,6 +165,9 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 			since := ""
 			if stillOpen {
 				since = " · still open"
+			}
+			if finding.Severity == surfacev1.FindingSeverityAdvisory {
+				more = "more "
 			}
 			fmt.Fprintf(b, "- **%s**%s%s · %s: %s\n", severityOf(finding), tagged(labelsOf(finding)), since,
 				linked(code(place(finding.Anchor)), address), profile.inline(finding.Substance.Problem))
@@ -199,9 +202,9 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 		told = "in a thread of its own or set out below"
 	}
 	if advisories == 1 {
-		fmt.Fprintf(b, "1 advisory finding, %s.", told)
+		fmt.Fprintf(b, "1 %sadvisory finding, %s.", more, told)
 	} else {
-		fmt.Fprintf(b, "%d advisory findings, each %s.", advisories, told)
+		fmt.Fprintf(b, "%d %sadvisory findings, each %s.", advisories, more, told)
 	}
 	var where []string
 	if len(files) > 0 {
