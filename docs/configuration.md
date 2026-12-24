@@ -190,9 +190,9 @@ Panel also reads files such as `AGENTS.md`, but only as a description of the pro
 
 ## Reviewing on GitHub
 
-Panel publishes to a code host through an adapter, a separate program. `panel-github`, the one for GitHub, is early: it has only run on a test repository.
+Panel publishes to a code host through an adapter, a separate program. `panel-github`, the one for GitHub, is early: only Panel's own repositories use it.
 
-**1. Create a GitHub App** and install it on the repository, with these permissions:
+**1. Create a GitHub App** and install it on the repository. For an organization's repositories, create it in the organization, so that it does not depend on one person's account. Reviews appear under the App's name. Give it these permissions:
 
 | Permission | | Why |
 |---|---|---|
@@ -224,6 +224,27 @@ panel review --settings panel.yaml --surface github \
 Panel posts one review, with each finding on its lines where GitHub allows. A finding keeps one thread across reviews, and Panel replies there once it is fixed.
 
 **Panel's record** of a review is a neutral check named "Panel". Anyone who can read the repository's checks can read it, and GitHub deletes it with other checks, after 90 days by default. Do not make it a required check: it is neutral whatever the verdict, and GitHub accepts neutral as passing.
+
+### In GitHub Actions
+
+[Panel's own workflow](../.github/workflows/panel-review.yml) runs on every push to a pull request by the owner, a member or a collaborator, and on any pull request when one of them comments `/panel`. To use it in another repository:
+
+1. **Get Panel from its repository.** Panel's workflow builds the code it is in. Yours needs a second checkout. Use its path in the Go setup too, and run the build commands in that folder:
+
+   ```yaml
+   - uses: actions/checkout@v7
+     with:
+       repository: one-harsh/panel
+       ref: <a commit you have chosen>
+       path: .panel-source
+       persist-credentials: false
+   ```
+
+2. **Add the settings** as `.github/panel.yaml`, with the adapter and key paths the workflow uses.
+3. **Add two repository secrets:** `PANEL_APP_KEY`, the App's private key, and `REVIEW_API_KEY`, the model provider's key.
+4. **Allow the events,** if the repository is public. GitHub blocks `pull_request_target` there by default. Under **Settings → Actions → Policies**, add a policy for the workflow's file that allows `pull_request_target` and `issue_comment`.
+
+**The job holds both keys, so never build or run the pull request's code in it.** The workflow only fetches its commits, for Panel to read. That fetch uses no login, so it works only for a public repository.
 
 ### Other adapters
 

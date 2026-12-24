@@ -76,7 +76,6 @@ func spread(visible, record string) (summary, text string, fits bool) {
 
 // The record is on the commit that was reviewed, not on the current head.
 // GitHub stores that commit id with the review and keeps it after a force-push.
-// TODO: confirm this against GitHub with a review followed by a force-push.
 func (a *Adapter) ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error) {
 	reviews, err := a.host.OwnReviews(ctx, a.number)
 	if err != nil {
