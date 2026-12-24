@@ -32,11 +32,8 @@ func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding
 		log.Info("the whole change is examined", logging.Scope(review.ScopeWhole), logging.Reason("there is no earlier review"))
 		return nil, scoping{}, nil
 	}
-	if err := wellFormed(*previous); err != nil {
-		return nil, scoping{}, fmt.Errorf("%w: %w", ErrPrevious, err)
-	}
-	if previous.Change.Repository != request.Change.Repository {
-		return nil, scoping{}, fmt.Errorf("%w: it is a review of %s, not of %s", ErrPrevious, previous.Change.Repository, request.Change.Repository)
+	if err := Carriable(*previous, request.Change); err != nil {
+		return nil, scoping{}, err
 	}
 	since, reason, err := c.relate(ctx, *previous, request.Change.Standing)
 	if err != nil {
@@ -49,6 +46,18 @@ func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding
 	log.Info("previous review carried", logging.PreviousHead(previous.Change.Standing.Head), logging.Scope(scope),
 		logging.Reason(reason), logging.Carried(len(previous.Findings)))
 	return slices.Clone(previous.Findings), scoping{since: since, reason: reason, earlier: previous.Plan}, nil
+}
+
+// Exported so a front end can check a record it read from a surface: an unusable
+// record there means a full review, while here it is an error.
+func Carriable(previous review.Artifact, change review.Change) error {
+	if err := wellFormed(previous); err != nil {
+		return fmt.Errorf("%w: %w", ErrPrevious, err)
+	}
+	if previous.Change.Repository != change.Repository {
+		return fmt.Errorf("%w: it is a review of %s, not of %s", ErrPrevious, previous.Change.Repository, change.Repository)
+	}
+	return nil
 }
 
 // A re-review examines anew only what changed since the last complete review,

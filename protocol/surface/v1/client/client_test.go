@@ -42,7 +42,8 @@ func waiting(ctx context.Context) (json.RawMessage, error) {
 func TestClient_ASessionAsTheGuideShowsIt(t *testing.T) {
 	change := `{"repository":"acme/shop","head":"` + head + `","target":"main","merge_base":"` + head + `"}`
 	client, err := New(transportAnswering(t, map[string]func(context.Context) (json.RawMessage, error){
-		surfacev1.MethodInitialize:  raw(`{"version":"1.0-draft","capabilities":{"reads":{"issues":true}}}`),
+		surfacev1.MethodInitialize:  raw(`{"version":"1.0-draft","capabilities":{"reads":{"issues":true},"record":true}}`),
+		surfacev1.MethodReadRecord:  raw(`{"record":"1.H4sI"}`),
 		surfacev1.MethodReadChange:  raw(`{"change":` + change + `,"description":"Name the amount","issues":[{"reference":"#12","title":"t","body":"b"}]}`),
 		surfacev1.MethodStillStands: raw(`{"stands":true,"now":` + change + `}`),
 	}), Options{Timeout: time.Second})
@@ -50,9 +51,12 @@ func TestClient_ASessionAsTheGuideShowsIt(t *testing.T) {
 
 	declared, initErr := client.Initialize(t.Context(), initialize)
 	read, readErr := client.ReadChange(t.Context())
+	kept, keptErr := client.ReadRecord(t.Context())
 	standing, standsErr := client.StillStands(t.Context(), surfacev1.StillStandsParams{Change: read.Change})
 
 	require.NoError(t, initErr)
+	require.NoError(t, keptErr)
+	assert.Equal(t, "1.H4sI", *kept.Record)
 	assert.True(t, *declared.Capabilities.Reads.Issues)
 	require.NoError(t, readErr)
 	assert.Equal(t, []surfacev1.Issue{{Reference: "#12", Title: "t", Body: "b"}}, read.Issues)

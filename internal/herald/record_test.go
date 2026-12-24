@@ -36,6 +36,45 @@ func TestRecordOf_IsTheWholeArtifactUnderTheFormItIsSealedIn(t *testing.T) {
 	assert.Equal(t, reReviewed(), kept)
 }
 
+func sealed(t *testing.T, content string) string {
+	t.Helper()
+	var packed bytes.Buffer
+	writer := gzip.NewWriter(&packed)
+	_, err := writer.Write([]byte(content))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	return "1." + base64.StdEncoding.EncodeToString(packed.Bytes())
+}
+
+func TestOpenRecord_IsTheArtifactThatWasSealed(t *testing.T) {
+	record, err := recordOf(reReviewed())
+	require.NoError(t, err)
+
+	opened, err := OpenRecord(record)
+
+	require.NoError(t, err)
+	assert.Equal(t, reReviewed(), opened)
+}
+
+func TestOpenRecord_RefusesWhatItCannotOpenWhole(t *testing.T) {
+	whole := sealed(t, `{"version":1}`)
+	for name, tc := range map[string]struct{ record, want string }{
+		"a later sealed form":   {"2." + whole[2:], "not in the sealed form this Panel opens"},
+		"no form named":         {whole[2:], "not in the sealed form this Panel opens"},
+		"not base64":            {"1.====", "opening the record"},
+		"not gzipped":           {"1.aGVsbG8gdGhlcmU=", "opening the record"},
+		"cut short":             {whole[:len(whole)-8], "opening the record"},
+		"not an artifact":       {sealed(t, `[]`), "does not hold an artifact"},
+		"more than it may hold": {sealed(t, `"`+strings.Repeat(" ", maxOpened)+`"`), "opens to more than 16777216 bytes"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := OpenRecord(tc.record)
+
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
 func TestRelay_TheRecordIsSentOnlyToASurfaceThatKeepsItAndIsTheSameOnARetry(t *testing.T) {
 	keeps, never := true, false
 	sealed, err := recordOf(onAHost())

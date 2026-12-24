@@ -82,7 +82,7 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 		{http.MethodGet, "/repos/acme/shop/compare/refs/heads/main..." + string(head), `{"merge_base_commit":{"sha":"` + string(mergeBase) + `"}}`, 1},
 		{http.MethodGet, "/repos/acme/shop/issues/42/comments", `[]`, 1},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/comments", `[]`, 1},
-		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews", `[]`, 3},
+		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews", `[]`, 4},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/files", `[{"filename":"orders.py","patch":"@@ -1,9 +1,9 @@"}]`, 2},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews/1/comments", `[]`, 1},
 		{http.MethodPost, "/graphql", `{"data":{"repository":{"pullRequest":{"closingIssuesReferences":{}}}}}`, 1},
@@ -117,10 +117,12 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 	require.ErrorContains(t, unpublished, "502")
 	published, err := calling.Publish(ctx, publish)
 	require.NoError(t, err)
+	kept, err := calling.ReadRecord(ctx)
+	require.NoError(t, err)
 	unrevoked := host.Revoke(ctx)
 	require.ErrorContains(t, unrevoked, "connection reset by peer")
 
-	answered, err := json.Marshal([]any{initialized, read, published, unread.Error(), unpublished.Error(), unrevoked.Error()})
+	answered, err := json.Marshal([]any{initialized, read, published, kept, unread.Error(), unpublished.Error(), unrevoked.Error()})
 	require.NoError(t, err)
 	require.NotEmpty(t, signed)
 	assert.Contains(t, log.String(), "panel-github: POST api.github.test/app/installations/7/access_tokens: 201 Created")

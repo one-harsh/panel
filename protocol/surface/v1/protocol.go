@@ -14,13 +14,12 @@ func Document() []byte {
 	return append([]byte(nil), document...)
 }
 
-// Only when the adapter says so, and for a publication only while nothing is
-// visible yet.
+// An error is retryable only if the adapter marked it so.
 func Retryable(err error) bool {
 	var read *CouldNotRead
 	if errors.As(err, &read) {
 		return read.Retryable
 	}
 	var publish *CouldNotPublish
-	return errors.As(err, &publish) && publish.Retryable && !publish.Published
+	return errors.As(err, &publish) && publish.Retryable
 }

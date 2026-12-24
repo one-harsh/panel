@@ -59,6 +59,7 @@ func (r *Relay) Publish(ctx context.Context, artifact review.Artifact) error {
 		params.Record = &record
 		log.Info("artifact sealed for the surface to keep", logging.Bytes(len(record)))
 	}
+	var visible *surfacev1.CouldNotPublish
 	err := r.retry(ctx, log, func(attempt int) error {
 		if err := r.stands(ctx, log, change); err != nil {
 			return err
@@ -67,8 +68,18 @@ func (r *Relay) Publish(ctx context.Context, artifact review.Artifact) error {
 		if err == nil {
 			log.Info("review published", logging.Outcome(artifact.Verdict.Outcome), logging.Attempt(attempt))
 		}
+		var failed *surfacev1.CouldNotPublish
+		if errors.As(err, &failed) && failed.Published {
+			visible = failed
+		}
 		return err
 	})
+	// The review is already visible, so report the error from after publishing,
+	// even if the retries stopped for another reason.
+	if err != nil && visible != nil {
+		log.Warn("review published, but what follows it was not finished", logging.Error(err))
+		return fmt.Errorf("herald: %w", visible)
+	}
 	if err == nil || errors.Is(err, ErrOutdated) {
 		return err
 	}
@@ -85,7 +96,7 @@ func (r *Relay) stands(ctx context.Context, log *logging.BoundLogger, change sur
 	if standing.Stands && standing.Now != nil && *standing.Now == change {
 		return nil
 	}
-	log.Warn("review outdated: the change moved while it was reviewed, so it was not published")
+	log.Warn("review outdated: the change moved, so nothing is published for it now")
 	return ErrOutdated
 }
 
@@ -95,7 +106,7 @@ func (r *Relay) retry(ctx context.Context, log *logging.BoundLogger, try func(at
 		if err == nil || !surfacev1.Retryable(err) || attempt >= r.retries.Attempts {
 			return err
 		}
-		log.Warn("review not published; trying again", logging.Attempt(attempt), logging.Error(err))
+		log.Warn("publication not finished; trying again", logging.Attempt(attempt), logging.Error(err))
 		timer := time.NewTimer(r.retries.Backoff << (attempt - 1))
 		select {
 		case <-timer.C:

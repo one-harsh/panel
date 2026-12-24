@@ -91,14 +91,25 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	assert.Contains(t, posted, "<summary>1 earlier finding closed</summary>")
 
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return([]github.Review{{ID: 7, Body: posted}}, nil).Once()
-	host.EXPECT().HasCheckRun(mock.Anything, head, mock.Anything).Return(false, nil).Once()
+	host.EXPECT().OwnCheckRuns(mock.Anything, head).Return(nil, nil).Once()
+	var kept github.CheckRun
 	host.EXPECT().CreateCheckRun(mock.Anything, mock.MatchedBy(func(run github.CheckRun) bool {
 		return run.Head == head && run.Title == "Blocked" && strings.Contains(run.Summary, record)
-	})).Return(nil).Once()
+	})).RunAndReturn(func(_ context.Context, run github.CheckRun) error {
+		kept = run
+		return nil
+	}).Once()
 	host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return([]github.Thread{{ID: "PRRC_1", Body: thread.Body}}, nil).Once()
 	published, err := calling.Publish(ctx, publish)
 	require.NoError(t, err, "the review is found, never posted twice, and its record written")
 	assert.Equal(t, []surfacev1.Placement{{Finding: "f2", Thread: "PRRC_1"}}, published.Threads)
+
+	host.EXPECT().OwnReviews(mock.Anything, 42).Return([]github.Review{{ID: 7, Head: head, Body: posted}}, nil).Once()
+	host.EXPECT().OwnCheckRuns(mock.Anything, head).Return([]github.CheckRun{kept}, nil).Once()
+	readBack, err := calling.ReadRecord(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, readBack.Record)
+	assert.Equal(t, record, *readBack.Record, "the next review reads back what this one kept")
 }
 
 // A record its installation may not keep never reaches the adapter, and one

@@ -3,7 +3,11 @@ package adapter
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
 	"github.com/one-harsh/panel/adapters/internal/layout"
@@ -25,17 +29,17 @@ func (a *Adapter) keepRecord(ctx context.Context, params surfacev1.PublishParams
 	}
 	reference := recordReference(a.number, params.Key)
 	if retry {
-		kept, err := a.host.HasCheckRun(ctx, params.Change.Head, reference)
+		runs, err := a.host.OwnCheckRuns(ctx, params.Change.Head)
 		if err != nil {
 			return recordNotKept(err)
 		}
-		if kept {
+		if slices.ContainsFunc(runs, func(run github.CheckRun) bool { return run.Reference == reference }) {
 			fmt.Fprintln(a.log, "panel-github: an earlier attempt wrote this review's check run, so it is not written again")
 			return nil
 		}
 	}
-	visible := fmt.Sprintf("Panel's review is [on the pull request](%s/pull/%d#pullrequestreview-%d). This check keeps Panel's own record of it, and is no judgement on merging.",
-		a.web, a.number, review)
+	visible := fmt.Sprintf("Panel's review is [on the pull request](%s%s. This check keeps Panel's own record of it, and is no judgement on merging.",
+		a.web, a.linkEnd(review))
 	summary, text, fits := spread(visible, *params.Record)
 	if !fits {
 		fmt.Fprintf(a.log, "panel-github: Panel's record of this review, %d characters long, is more than a check run holds, so it is not kept, and the next review covers the whole change\n", len(*params.Record))
@@ -70,11 +74,73 @@ func spread(visible, record string) (summary, text string, fits bool) {
 	return "", "", false
 }
 
+// The record is on the commit that was reviewed, not on the current head.
+// GitHub stores that commit id with the review and keeps it after a force-push.
+// TODO: confirm this against GitHub with a review followed by a force-push.
+// TODO: GitHub also lists a reply on a thread as a review. Filter those out here
+// once Panel posts replies.
+func (a *Adapter) ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error) {
+	reviews, err := a.host.OwnReviews(ctx, a.number)
+	if err != nil {
+		return surfacev1.ReadRecordResult{}, asRead(err)
+	}
+	if len(reviews) == 0 {
+		fmt.Fprintln(a.log, "panel-github: Panel has not reviewed this pull request before, so there is no record to read")
+		return surfacev1.ReadRecordResult{}, nil
+	}
+	last := reviews[len(reviews)-1]
+	runs, err := a.host.OwnCheckRuns(ctx, last.Head)
+	var refused *github.Refused
+	if errors.As(err, &refused) {
+		// TODO: confirm that GitHub returns this error for a deleted commit.
+		fmt.Fprintf(a.log, "panel-github: GitHub no longer holds the commit of Panel's last review, so it has no record: %v\n", refused)
+		return surfacev1.ReadRecordResult{}, nil
+	}
+	if err != nil {
+		return surfacev1.ReadRecordResult{}, asRead(err)
+	}
+	for _, run := range runs {
+		if !strings.HasPrefix(run.Reference, pullReference(a.number)) || !strings.Contains(run.Summary, a.linkEnd(last.ID)) {
+			continue
+		}
+		record, whole := gather(run.Summary, run.Text)
+		if !whole {
+			fmt.Fprintf(a.log, "panel-github: the check run of Panel's last review, at %s, holds no whole record\n", last.Head)
+			return surfacev1.ReadRecordResult{}, nil
+		}
+		return surfacev1.ReadRecordResult{Record: &record}, nil
+	}
+	fmt.Fprintf(a.log, "panel-github: no check run keeps a record of Panel's last review, at %s\n", last.Head)
+	return surfacev1.ReadRecordResult{}, nil
+}
+
+var recordPart = regexp.MustCompile(`<!-- panel:record:(\d/\d):([A-Za-z0-9+/=.]+) -->$`)
+
+// The inverse of spread. Any other content is rejected.
+func gather(summary, text string) (record string, whole bool) {
+	first, second := recordPart.FindStringSubmatch(summary), recordPart.FindStringSubmatch(text)
+	switch {
+	case first != nil && first[1] == "1/1" && text == "":
+		return first[2], true
+	case first != nil && first[1] == "1/2" && second != nil && second[1] == "2/2":
+		return first[2] + second[2], true
+	}
+	return "", false
+}
+
+// Identifies which review a check run belongs to. Only the end of the link is
+// compared, because the start changes if the repository is renamed.
+func (a *Adapter) linkEnd(review int64) string {
+	return fmt.Sprintf("/pull/%d#pullrequestreview-%d)", a.number, review)
+}
+
 // The pull request too, since two can share a head; the key hashed, as in the
 // review's marker, since it is any text.
 func recordReference(number int, key string) string {
-	return fmt.Sprintf("pull/%d/%x", number, sha256.Sum256([]byte(key)))
+	return fmt.Sprintf("%s%x", pullReference(number), sha256.Sum256([]byte(key)))
 }
+
+func pullReference(number int) string { return fmt.Sprintf("pull/%d/", number) }
 
 // The review is out, and only CouldNotPublish can say so, whatever failed.
 func recordNotKept(err error) error {

@@ -19,6 +19,11 @@ type Adapter interface {
 	Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error)
 }
 
+// Required of an adapter that declares the record capability.
+type RecordKeeper interface {
+	ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error)
+}
+
 func Serve(ctx context.Context, r io.Reader, w io.Writer, adapter Adapter) error {
 	s, err := session.New(session.Answering)
 	if err != nil {
@@ -47,6 +52,10 @@ func dispatch(ctx context.Context, adapter Adapter, method string, raw json.RawM
 		return encode(adapter.Initialize(ctx, params))
 	case surfacev1.MethodReadChange:
 		return encode(adapter.ReadChange(ctx))
+	case surfacev1.MethodReadRecord:
+		if keeper, ok := adapter.(RecordKeeper); ok {
+			return encode(keeper.ReadRecord(ctx))
+		}
 	case surfacev1.MethodStillStands:
 		var params surfacev1.StillStandsParams
 		if err := decode(raw, &params); err != nil {

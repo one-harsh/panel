@@ -131,12 +131,13 @@ type reviewComment struct {
 }
 
 type review struct {
-	ID          int64      `json:"id"`
-	NodeID      string     `json:"node_id"`
-	User        user       `json:"user"`
-	Association string     `json:"author_association"`
-	Body        string     `json:"body"`
-	SubmittedAt *time.Time `json:"submitted_at"`
+	ID          int64              `json:"id"`
+	NodeID      string             `json:"node_id"`
+	User        user               `json:"user"`
+	Association string             `json:"author_association"`
+	Body        string             `json:"body"`
+	Commit      surfacev1.Revision `json:"commit_id"`
+	SubmittedAt *time.Time         `json:"submitted_at"`
 }
 
 // People's comments, never Panel's own: the conversation on the pull

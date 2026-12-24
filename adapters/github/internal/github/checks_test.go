@@ -13,15 +13,16 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-func TestHasCheckRun_FindsOnlyItsOwnAppsAmongEveryRunOnTheHead(t *testing.T) {
+func TestOwnCheckRuns_AreTheAppsByItsIdAloneAmongEveryRunOnTheHead(t *testing.T) {
+	const panels = `"name":"Panel","external_id":"r1","output":{"title":"Blocked","summary":"s","text":"t"}`
 	for name, tc := range map[string]struct {
 		runs string
-		want bool
+		want []CheckRun
 	}{
-		"the App's own":         {`{"app":{"id":7},"external_id":"r1"},{"app":{"id":42},"external_id":"r1"}`, true},
-		"another App's":         {`{"app":{"id":7},"external_id":"r1"}`, false},
-		"of another review":     {`{"app":{"id":42},"external_id":"r2"}`, false},
-		"none, on a quiet head": {``, false},
+		"the App's own": {`{"app":{"id":7},` + panels + `},{"app":{"id":42},` + panels + `},{"app":{"id":42},"external_id":"r2","output":{"summary":"s2","text":null}}`,
+			[]CheckRun{{Head: head, Reference: "r1", Summary: "s", Text: "t"}, {Head: head, Reference: "r2", Summary: "s2"}}},
+		"another App's, saying it is Panel's": {`{"app":{"id":7},` + panels + `}`, nil},
+		"none, on a quiet head":               {``, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := opened(t)
@@ -31,19 +32,19 @@ func TestHasCheckRun_FindsOnlyItsOwnAppsAmongEveryRunOnTheHead(t *testing.T) {
 				return answer(200, `{"check_runs":[`+tc.runs+`]}`, nil), nil
 			}).Once()
 
-			found, err := f.client.HasCheckRun(context.Background(), head, "r1")
+			own, err := f.client.OwnCheckRuns(context.Background(), head)
 
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, found)
+			assert.Equal(t, tc.want, own)
 		})
 	}
 }
 
-func TestHasCheckRun_AFailedReadIsNeverNone(t *testing.T) {
+func TestOwnCheckRuns_AFailedReadIsNeverNone(t *testing.T) {
 	f := opened(t)
 	f.on(http.MethodGet, "/repos/acme/shop/commits/"+string(head)+"/check-runs", 502, ``, nil)
 
-	_, err := f.client.HasCheckRun(context.Background(), head, "r1")
+	_, err := f.client.OwnCheckRuns(context.Background(), head)
 
 	assert.True(t, surfacev1.Retryable(err))
 }

@@ -103,10 +103,11 @@ type CheckRun struct {
 	Title, Summary, Text string
 }
 
-// Every run, not only the latest of each name, which is all GitHub lists
-// unless asked: a head can carry a run for each review of it.
-func (c *Client) HasCheckRun(ctx context.Context, head surfacev1.Revision, reference string) (bool, error) {
-	found := false
+// Filters by App id, because any App can create a check run with Panel's name.
+// Uses filter=all, because GitHub otherwise returns only the latest run of each
+// name, and a commit can have one run per review.
+func (c *Client) OwnCheckRuns(ctx context.Context, head surfacev1.Revision) ([]CheckRun, error) {
+	var own []CheckRun
 	err := c.pages(ctx, c.repository()+"/commits/"+url.PathEscape(string(head))+"/check-runs?filter=all", func(page []byte) error {
 		var runs struct {
 			CheckRuns []struct {
@@ -114,17 +115,23 @@ func (c *Client) HasCheckRun(ctx context.Context, head surfacev1.Revision, refer
 				App        struct {
 					ID int64 `json:"id"`
 				} `json:"app"`
+				Output struct {
+					Summary string `json:"summary"`
+					Text    string `json:"text"`
+				} `json:"output"`
 			} `json:"check_runs"`
 		}
 		if err := json.Unmarshal(page, &runs); err != nil {
 			return err
 		}
 		for _, run := range runs.CheckRuns {
-			found = found || run.App.ID == c.auth.appID && run.ExternalID == reference
+			if run.App.ID == c.auth.appID {
+				own = append(own, CheckRun{Head: head, Reference: run.ExternalID, Summary: run.Output.Summary, Text: run.Output.Text})
+			}
 		}
 		return nil
 	})
-	return found, err
+	return own, err
 }
 
 // Neutral whatever the verdict: acting on one is off until it is enabled for a

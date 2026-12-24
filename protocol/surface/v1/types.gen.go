@@ -79,7 +79,8 @@ type Capabilities struct {
 	Reads *CapabilitiesReads `json:"reads,omitempty,omitzero"`
 
 	// The adapter keeps Panel's record of a review where only Panel's own identity
-	// can write: publish's record. It needs no thread and no reply.
+	// can write, and returns the last one: publish's record, and read_record. It
+	// needs no thread and no reply.
 	Record *bool `json:"record,omitempty,omitzero"`
 
 	// Where a finding's thread can sit and what it supports. With none declared,
@@ -541,6 +542,11 @@ type ReadChangeResult struct {
 	// Issues the host links to the change, in its own sense of linked. Present only
 	// when reads.issues is declared.
 	Issues []Issue `json:"issues,omitempty,omitzero"`
+}
+
+type ReadRecordResult struct {
+	// As publish gave it. Left out when there is none.
+	Record *string `json:"record,omitempty,omitzero"`
 }
 
 // A full commit identifier.

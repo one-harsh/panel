@@ -15,7 +15,7 @@
         {
           "name": "versions",
           "required": true,
-          "description": "Protocol versions Panel speaks, as major.minor.",
+          "description": "Protocol versions Panel speaks, such as 1.0-draft.",
           "schema": {
             "type": "array",
             "items": {
@@ -132,6 +132,34 @@
       ]
     },
     {
+      "name": "read_record",
+      "summary": "Return Panel's record of its last review of the change.",
+      "description": "Called only when record is declared, after read_change and before the review runs. The last review is the latest Panel published on the change, whichever head it was of. The adapter returns the record publish gave it, whole and as it was given, and only one it can tell that Panel's own identity wrote for this change. It leaves record out when it knows there is none to use: no earlier review, one whose record was not kept, or one no longer whole, which it logs and never returns in part. It never returns an older review's record in place of the last one's. A host that could not be read is CouldNotRead, never a record left out, and fails the review before any persona runs.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "kept",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "record": {
+              "type": "string",
+              "description": "As publish gave it. Left out when there is none.",
+              "pattern": "^[A-Za-z0-9+/=.]+$"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/CouldNotRead"
+        },
+        {
+          "$ref": "#/components/errors/NotPermitted"
+        }
+      ]
+    },
+    {
       "name": "still_stands",
       "summary": "Say whether the change still stands as reviewed.",
       "description": "Asked just before publish. Panel publishes only when stands is true and now equals the change as reviewed; any difference means the review is outdated and publishes nothing. The target's tip moving alone does not move the change. now is present whenever the host still holds the change; a change the host no longer holds, closed or with its branch gone, does not stand and has no now. An error publishes nothing and is a failed read, never an answer: Panel retries a retryable one within its bound, and otherwise the review fails, reported as failed rather than outdated.",
@@ -195,7 +223,7 @@
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict with any risk the rules block on (blocks), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every open finding with its citations and quotes, marking as security a finding composed from one a security lens raised (merged_from); and it takes the actions given and no others. closed lists the findings of the change that have closed, each with its anchor, problem, cause, the head its closure counted at and who closed it, which the adapter lays out apart from the open ones, folded under a one-line count where the host can fold. An adapter that declared record keeps the record given, whole and unread, once the review is visible. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. Actions are idempotent: taking one again leaves the host as taking it once does.",
+      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict with any risk the rules block on (blocks), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every open finding with its citations and quotes, marking as security a finding composed from one a security lens raised (merged_from); and it takes the actions given and no others. closed lists the findings of the change that have closed, each with its anchor, problem, cause, the head its closure counted at and who closed it, which the adapter lays out apart from the open ones, folded under a one-line count where the host can fold. An adapter that declared record keeps the record given, whole and unread, once the review is visible. With threads, each finding gets a thread at its lines or file where it can, and beside the summary otherwise (including a finding about the whole change on a host without threads.whole_change), carrying the finding's id. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it. With previous_review, it records which head the review covered where only Panel's own identity can write, and keeps the index of which thread holds which finding with the review. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. After CouldNotPublish with published and retryable both true, Panel tries again within its bound, and the adapter does only what is still missing. Actions are idempotent: taking one again leaves the host as taking it once does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -232,7 +260,7 @@
         {
           "name": "record",
           "required": false,
-          "description": "Panel's record of this review, sent only to an adapter that declared record, for a later review of the change. Opaque: the adapter keeps it whole where only Panel's identity can write, never reads it, and never shows it as text a person must scroll past. It holds none but the characters of its pattern, so it cannot end the markup that hides it. It is written last, so no record exists of a review nobody can see; a retry under the same key writes one that is missing and never a second. One the host cannot hold whole is not kept, never cut: the adapter logs it, the review stands as published, and the next review covers the whole change. One that could not be written for any other reason is CouldNotPublish, with published true.",
+          "description": "Panel's record of this review, sent only to an adapter that declared record, for read_record to return at a later review of the change. Opaque: the adapter keeps it whole where only Panel's identity can write, never reads it, and never shows it as text a person must scroll past. It holds none but the characters of its pattern, so it cannot end the markup that hides it. It is written last, so no record exists of a review nobody can see; a retry under the same key writes one that is missing and never a second. One the host cannot hold whole is not kept, never cut: the adapter logs it, the review stands as published, and the next review covers the whole change. One that could not be written for any other reason is CouldNotPublish, with published true.",
           "schema": {
             "type": "string",
             "pattern": "^[A-Za-z0-9+/=.]+$"
@@ -503,7 +531,7 @@
           },
           "record": {
             "type": "boolean",
-            "description": "The adapter keeps Panel's record of a review where only Panel's own identity can write: publish's record. It needs no thread and no reply."
+            "description": "The adapter keeps Panel's record of a review where only Panel's own identity can write, and returns the last one: publish's record, and read_record. It needs no thread and no reply."
           },
           "conversation": {
             "type": "boolean",

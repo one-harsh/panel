@@ -297,7 +297,7 @@ func TestRelay_AChangeThatMovedAfterAFailedPublicationEndsItAtOnce(t *testing.T)
 	assert.Equal(t, ErrOutdated, err)
 }
 
-func TestRelay_APublicationIsRetriedOnlyWhileNothingIsVisibleAndTheAdapterSaysItMayHelp(t *testing.T) {
+func TestRelay_APublicationIsRetriedOnlyWhenTheAdapterSaysItMayHelp(t *testing.T) {
 	now := asReviewed
 	for name, tc := range map[string]struct {
 		failures  []error
@@ -307,9 +307,10 @@ func TestRelay_APublicationIsRetriedOnlyWhileNothingIsVisibleAndTheAdapterSaysIt
 		"retryable, then published": {[]error{&surfacev1.CouldNotPublish{Retryable: true}}, 2, ""},
 		"retryable until the bound": {[]error{&surfacev1.CouldNotPublish{Retryable: true}, &surfacev1.CouldNotPublish{Retryable: true},
 			&surfacev1.CouldNotPublish{Retryable: true}}, 3, "herald: could not publish"},
-		"not retryable":                      {[]error{&surfacev1.CouldNotPublish{}}, 1, "herald: could not publish"},
-		"visible, and only an action failed": {[]error{&surfacev1.CouldNotPublish{Published: true, Retryable: true}}, 1, "herald: could not publish"},
-		"not permitted":                      {[]error{&surfacev1.NotPermitted{Message: "read-only"}}, 1, "not permitted: read-only"},
+		"visible, its record refused, then kept":  {[]error{&surfacev1.CouldNotPublish{Published: true, Retryable: true}}, 2, ""},
+		"visible, and trying again will not help": {[]error{&surfacev1.CouldNotPublish{Published: true}}, 1, "herald: could not publish"},
+		"not retryable": {[]error{&surfacev1.CouldNotPublish{}}, 1, "herald: could not publish"},
+		"not permitted": {[]error{&surfacev1.NotPermitted{Message: "read-only"}}, 1, "not permitted: read-only"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			adapter := NewMockAdapter(t)
@@ -335,6 +336,37 @@ func TestRelay_APublicationIsRetriedOnlyWhileNothingIsVisibleAndTheAdapterSaysIt
 			for _, key := range keys {
 				assert.Equal(t, keyOf(onAHost()), key, "every attempt carries the same key")
 			}
+		})
+	}
+}
+
+func TestRelay_AReviewOnceVisibleIsReportedSoHoweverItsRetriesEnd(t *testing.T) {
+	now, moved := asReviewed, asReviewed
+	moved.Head = "aaaa0000000000000000000000000000000000aa"
+	refused := &surfacev1.CouldNotPublish{Message: "the record", Published: true, Retryable: true}
+	for name, again := range map[string]func(*MockAdapter){
+		"refused until the bound": func(adapter *MockAdapter) {
+			adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Twice()
+			adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, refused).Twice()
+		},
+		"the change moved": func(adapter *MockAdapter) {
+			adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &moved), nil).Once()
+		},
+		"the next attempt failed before it found the review": func(adapter *MockAdapter) {
+			adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Once()
+			adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: "502"}).Once()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			adapter := NewMockAdapter(t)
+			adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Once()
+			adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, refused).Once()
+			again(adapter)
+
+			err := NewRelay(adapter, surfacev1.Capabilities{}, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost())
+
+			assert.NotErrorIs(t, err, ErrOutdated)
+			assert.ErrorIs(t, err, refused)
 		})
 	}
 }

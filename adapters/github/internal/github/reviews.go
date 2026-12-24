@@ -11,6 +11,7 @@ import (
 
 type Review struct {
 	ID   int64
+	Head surfacev1.Revision
 	Body string
 }
 
@@ -42,7 +43,7 @@ func (c *Client) OwnReviews(ctx context.Context, number int) ([]Review, error) {
 	var own []Review
 	for _, r := range reviews {
 		if r.User.ID == c.bot && r.SubmittedAt != nil {
-			own = append(own, Review{ID: r.ID, Body: r.Body})
+			own = append(own, Review{ID: r.ID, Head: r.Commit, Body: r.Body})
 		}
 	}
 	return own, nil
