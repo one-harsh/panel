@@ -19,6 +19,7 @@ var errRaisesNothing = errors.New("not recorded: a re-check raises no findings; 
 
 type Earlier struct {
 	Finding   review.Finding
+	FoundAt   []review.Revision
 	Untouched []Untouched
 }
 
@@ -43,12 +44,14 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 			Name: "recheck_finding",
 			Description: "In a re-check, answer for one earlier finding you were given: holds when its issue is still there, or " +
 				"fixed when the change as it now stands removes it, with what makes it so and at least one citation, at the " +
-				"change's head, of lines you have read that show it. Answering again for a finding replaces your answer.",
+				"change's head, of lines you have read that show it. When it is fixed because a file it rests on was removed, " +
+				"name that file in gone instead. Answering again for a finding replaces your answer.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"id":{"type":"string","description":"The earlier finding's id, as the material gives it."},` +
 				`"result":{"type":"string","enum":["holds","fixed"]},` +
 				`"reason":{"type":"string","description":"What makes it so, in a sentence or two; needed when fixed."},` +
-				`"citations":{"type":"array","items":` + citationSchema + `}},` +
+				`"citations":{"type":"array","items":` + citationSchema + `},` +
+				`"gone":{"type":"string","description":"The path of a file the finding rests on that the change no longer has."}},` +
 				`"required":["id","result"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -57,6 +60,7 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 				Result    review.RecheckResult `json:"result"`
 				Reason    string               `json:"reason"`
 				Citations []review.CodeRef     `json:"citations"`
+				Gone      string               `json:"gone"`
 			}
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what recheck_finding takes: %w", err)
@@ -68,6 +72,9 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 			}
 			normalize(args.Citations)
 			answer := review.Recheck{Lens: lens, Result: args.Result, Reason: strings.TrimSpace(args.Reason), Citations: args.Citations, At: s.change.Standing.Head}
+			if args.Gone != "" {
+				answer.Gone = tools.CleanPath(args.Gone)
+			}
 			if err := s.acceptable(ctx, args.ID, answer); err != nil {
 				s.logger.WithContext(ctx).Info("re-check answer refused", logging.Reason(err.Error()))
 				return "", fmt.Errorf("not recorded: %w", err)
@@ -97,11 +104,16 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 	if over := overLimits(prose{"reason", answer.Reason, findingWords}); len(over) > 0 {
 		return fmt.Errorf("%s. Say it more briefly, then answer again", over[0])
 	}
-	if answer.Result == review.RecheckFixed {
-		switch {
-		case answer.Reason == "":
-			return errors.New("say in reason what fixes it")
-		case !slices.ContainsFunc(answer.Citations, func(c review.CodeRef) bool { return c.At == "" }):
+	if answer.Gone != "" {
+		if err := s.checkRemoved(ctx, s.earlier[given], answer.Gone); err != nil {
+			return err
+		}
+	}
+	if answer.Result == review.RecheckFixed && answer.Reason == "" {
+		return errors.New("say in reason what fixes it")
+	}
+	if answer.Result == review.RecheckFixed && answer.Gone == "" {
+		if !slices.ContainsFunc(answer.Citations, func(c review.CodeRef) bool { return c.At == "" }) {
 			return errors.New("an issue is fixed only as the code now stands: cite lines at the change's head that show it")
 		}
 		for _, head := range s.earlier[given].Untouched {
@@ -118,6 +130,41 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 		return fmt.Errorf("you have not read %s. Read them, then answer again", describe(unread))
 	}
 	return nil
+}
+
+// The file must have existed at every head the finding was confirmed at. A
+// finding about a deletion rests on a file that was already gone.
+func (s *Toolset) checkRemoved(ctx context.Context, earlier Earlier, path string) error {
+	if !restsOn(earlier.Finding, path) {
+		return fmt.Errorf("%s does not rest on %s", earlier.Finding.ID, path)
+	}
+	head := s.change.Standing.Head
+	if _, err := s.reader.File(ctx, head, path); err == nil {
+		return fmt.Errorf("%s is still there at the change's head", path)
+	} else if !errors.Is(err, repository.ErrNotFound) {
+		return fmt.Errorf("whether %s is gone could not be checked: %w", path, err)
+	}
+	for _, at := range earlier.FoundAt {
+		if _, err := s.reader.File(ctx, at, path); errors.Is(err, repository.ErrNotFound) {
+			return fmt.Errorf("%s was already gone at %s, where %s was found, so its absence fixes nothing", path, at, earlier.Finding.ID)
+		} else if err != nil {
+			return fmt.Errorf("whether %s was there at %s could not be checked, so cite lines at the change's head instead: %w", path, at, err)
+		}
+		hunks, err := s.reader.Hunks(ctx, at, head)
+		if err != nil {
+			return fmt.Errorf("whether %s was renamed could not be checked: %w", path, err)
+		}
+		if renamed := slices.IndexFunc(hunks, func(h review.Hunk) bool { return h.OldPath == path }); renamed >= 0 {
+			return fmt.Errorf("%s is now %s, not gone: read it there", path, hunks[renamed].Path)
+		}
+	}
+	return nil
+}
+
+func restsOn(finding review.Finding, path string) bool {
+	return finding.Anchor.Path == path ||
+		slices.ContainsFunc(finding.MergedFrom, func(o review.Origin) bool { return o.Anchor.Path == path }) ||
+		slices.ContainsFunc(finding.Citations, func(c review.CodeRef) bool { return c.Path == path })
 }
 
 func (s *Toolset) unanswered() []review.Finding {

@@ -78,6 +78,7 @@ type Recheck struct {
 	Result    RecheckResult `json:"result"`
 	Reason    string        `json:"reason,omitempty"`
 	Citations []CodeRef     `json:"citations,omitempty"`
+	Gone      string        `json:"gone,omitempty"`
 	At        Revision      `json:"at"`
 }
 

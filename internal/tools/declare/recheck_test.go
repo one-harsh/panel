@@ -1,6 +1,8 @@
 package declare
 
 import (
+	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -71,6 +73,56 @@ func TestRecheckFinding_AFixMustHaveChangedSinceEveryHeadTheFindingWasConfirmedA
 
 	assert.ErrorContains(t, err, "has changed since 4d5e6f7, where it was found")
 	assert.Empty(t, s.Declared(t.Context()).Rechecked)
+}
+
+// A finding is found at "raised" and held again at "held". Files: old.go is
+// removed after "held", moved.go is renamed, early.go is removed before
+// "held", and a.go stays.
+func newRecheckOfRemoved(t *testing.T) *Toolset {
+	change := review.Change{Standing: review.Standing{Head: recheckedAt}}
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().File(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, at review.Revision, path string) ([]byte, error) {
+		there := map[review.Revision][]string{"raised": {"a.go", "old.go", "moved.go", "early.go"}, "held": {"a.go", "old.go", "moved.go"}, recheckedAt: {"a.go", "new.go"}}
+		if slices.Contains(there[at], path) {
+			return []byte("one\n"), nil
+		}
+		return nil, repository.ErrNotFound
+	}).Maybe()
+	reader.EXPECT().Hunks(mock.Anything, mock.Anything, recheckedAt).Return([]review.Hunk{{Path: "old.go", OldStart: 1, OldLines: 1}, {Path: "new.go", OldPath: "moved.go"}}, nil).Maybe()
+	return NewRecheck(reader, tools.Trees{Standing: change.Standing}, tools.NewReads(), change, []Earlier{{
+		Finding: review.Finding{ID: "e1", Anchor: review.Anchor{Kind: review.AnchorFile, Path: "old.go"},
+			Citations: []review.CodeRef{{Path: "moved.go"}, {Path: "early.go"}, {Path: "a.go"}}},
+		FoundAt: []review.Revision{"raised", "held"},
+	}}, logging.Nop())
+}
+
+func TestRecheckFinding_ARemovedFileShowsAFixWithNoCitation(t *testing.T) {
+	s := newRecheckOfRemoved(t)
+
+	_, err := run(t, s.RecheckFinding(review.LensTests), `{"id":"e1","result":"fixed","reason":"The parser is gone.","gone":"./old.go"}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, review.Recheck{Lens: review.LensTests, Result: review.RecheckFixed, Reason: "The parser is gone.", Gone: "old.go", At: recheckedAt},
+		s.Declared(t.Context()).Rechecked["e1"])
+}
+
+func TestRecheckFinding_AFileThatWasNotRemovedSinceTheFindingShowsNoFix(t *testing.T) {
+	for name, tc := range map[string]struct{ input, want string }{
+		"still there":                      {`"reason":"Gone.","gone":"a.go"`, "a.go is still there at the change's head"},
+		"renamed":                          {`"reason":"Gone.","gone":"moved.go"`, "moved.go is now new.go, not gone: read it there"},
+		"gone when the finding was held":   {`"reason":"Gone.","gone":"early.go"`, "early.go was already gone at held, where e1 was found"},
+		"a file the finding does not cite": {`"reason":"Gone.","gone":"other.go"`, "e1 does not rest on other.go"},
+		"no reason":                        {`"gone":"old.go"`, "say in reason what fixes it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newRecheckOfRemoved(t)
+
+			_, err := run(t, s.RecheckFinding(review.LensTests), `{"id":"e1","result":"fixed",`+tc.input+`}`)
+
+			assert.ErrorContains(t, err, tc.want)
+			assert.Empty(t, s.Declared(t.Context()).Rechecked)
+		})
+	}
 }
 
 func TestRecheckFinding_AFixMayBeInAnotherFileThatChanged(t *testing.T) {

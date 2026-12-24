@@ -33,12 +33,13 @@ func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error
 			if !slices.Contains(raisedBy(finding), lens) {
 				continue
 			}
-			untouched, err := c.untouched(ctx, r, lens, finding, changed)
+			foundAt := foundAt(finding, lens, r.request.Previous.Change)
+			untouched, err := c.untouched(ctx, r, finding, foundAt, changed)
 			if err != nil {
 				return nil, err
 			}
 			findings = append(findings, finding)
-			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, Untouched: untouched})
+			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched})
 		}
 		if len(findings) == 0 {
 			continue
@@ -64,26 +65,30 @@ func raisedBy(finding review.Finding) []review.Lens {
 	return lenses
 }
 
-// A finding can only be fixed if code changed after it was last confirmed.
-// This returns the revisions where the finding was confirmed and none of its
-// files have changed since. For those, the fix must cite another changed file.
-// Revisions missing from the checkout are skipped: they cannot be diffed.
-func (c *Convener) untouched(ctx context.Context, r *reviewing, lens review.Lens, finding review.Finding, changed map[review.Revision]map[string]bool) ([]declare.Untouched, error) {
-	earlier := r.request.Previous.Change
-	if requoted(finding.Quotes, earlier, r.request.Change) {
-		return nil, nil
-	}
-	var foundAt []review.Revision
+// The revisions where the lens raised the finding or confirmed that it holds.
+func foundAt(finding review.Finding, lens review.Lens, earlier review.Change) []review.Revision {
+	var at []review.Revision
 	for _, origin := range originsOf(finding) {
 		if origin.Lens == lens {
 			// Older artifacts have no RaisedAt, so use the previous review's head.
-			foundAt = append(foundAt, cmp.Or(origin.RaisedAt, earlier.Standing.Head))
+			at = append(at, cmp.Or(origin.RaisedAt, earlier.Standing.Head))
 		}
 	}
 	for _, recheck := range finding.Rechecks {
 		if recheck.Lens == lens && recheck.Result == review.RecheckHolds {
-			foundAt = append(foundAt, recheck.At)
+			at = append(at, recheck.At)
 		}
+	}
+	return at
+}
+
+// A finding can only be fixed if code changed after it was last confirmed.
+// This returns the revisions where the finding was confirmed and none of its
+// files have changed since. For those, the fix must cite another changed file.
+// Revisions missing from the checkout are skipped: they cannot be diffed.
+func (c *Convener) untouched(ctx context.Context, r *reviewing, finding review.Finding, foundAt []review.Revision, changed map[review.Revision]map[string]bool) ([]declare.Untouched, error) {
+	if requoted(finding.Quotes, r.request.Previous.Change, r.request.Change) {
+		return nil, nil
 	}
 	var untouched []declare.Untouched
 	for _, at := range foundAt {
