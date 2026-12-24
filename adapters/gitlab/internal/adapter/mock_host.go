@@ -84,6 +84,116 @@ func (_c *MockHost_ClosingIssues_Call) RunAndReturn(run func(context.Context, st
 	return _c
 }
 
+// Comment provides a mock function with given fields: ctx, project, iid, body
+func (_m *MockHost) Comment(ctx context.Context, project string, iid int, body string) error {
+	ret := _m.Called(ctx, project, iid, body)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Comment")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, string) error); ok {
+		r0 = rf(ctx, project, iid, body)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Comment_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Comment'
+type MockHost_Comment_Call struct {
+	*mock.Call
+}
+
+// Comment is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - body string
+func (_e *MockHost_Expecter) Comment(ctx interface{}, project interface{}, iid interface{}, body interface{}) *MockHost_Comment_Call {
+	return &MockHost_Comment_Call{Call: _e.mock.On("Comment", ctx, project, iid, body)}
+}
+
+func (_c *MockHost_Comment_Call) Run(run func(ctx context.Context, project string, iid int, body string)) *MockHost_Comment_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_Comment_Call) Return(_a0 error) *MockHost_Comment_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Comment_Call) RunAndReturn(run func(context.Context, string, int, string) error) *MockHost_Comment_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CommentsBy provides a mock function with given fields: ctx, project, iid, author
+func (_m *MockHost) CommentsBy(ctx context.Context, project string, iid int, author int64) ([]string, error) {
+	ret := _m.Called(ctx, project, iid, author)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CommentsBy")
+	}
+
+	var r0 []string
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) ([]string, error)); ok {
+		return rf(ctx, project, iid, author)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) []string); ok {
+		r0 = rf(ctx, project, iid, author)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int, int64) error); ok {
+		r1 = rf(ctx, project, iid, author)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_CommentsBy_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CommentsBy'
+type MockHost_CommentsBy_Call struct {
+	*mock.Call
+}
+
+// CommentsBy is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - author int64
+func (_e *MockHost_Expecter) CommentsBy(ctx interface{}, project interface{}, iid interface{}, author interface{}) *MockHost_CommentsBy_Call {
+	return &MockHost_CommentsBy_Call{Call: _e.mock.On("CommentsBy", ctx, project, iid, author)}
+}
+
+func (_c *MockHost_CommentsBy_Call) Run(run func(ctx context.Context, project string, iid int, author int64)) *MockHost_CommentsBy_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(int64))
+	})
+	return _c
+}
+
+func (_c *MockHost_CommentsBy_Call) Return(_a0 []string, _a1 error) *MockHost_CommentsBy_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_CommentsBy_Call) RunAndReturn(run func(context.Context, string, int, int64) ([]string, error)) *MockHost_CommentsBy_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // IssuesRestricted provides a mock function with given fields: ctx, project
 func (_m *MockHost) IssuesRestricted(ctx context.Context, project string) (bool, error) {
 	ret := _m.Called(ctx, project)
@@ -258,9 +368,9 @@ func (_c *MockHost_MergeRequest_Call) RunAndReturn(run func(context.Context, str
 	return _c
 }
 
-// Role provides a mock function with given fields: ctx, project
-func (_m *MockHost) Role(ctx context.Context, project string) (int, error) {
-	ret := _m.Called(ctx, project)
+// Role provides a mock function with given fields: ctx, project, user
+func (_m *MockHost) Role(ctx context.Context, project string, user int64) (int, error) {
+	ret := _m.Called(ctx, project, user)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Role")
@@ -268,17 +378,17 @@ func (_m *MockHost) Role(ctx context.Context, project string) (int, error) {
 
 	var r0 int
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string) (int, error)); ok {
-		return rf(ctx, project)
+	if rf, ok := ret.Get(0).(func(context.Context, string, int64) (int, error)); ok {
+		return rf(ctx, project, user)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string) int); ok {
-		r0 = rf(ctx, project)
+	if rf, ok := ret.Get(0).(func(context.Context, string, int64) int); ok {
+		r0 = rf(ctx, project, user)
 	} else {
 		r0 = ret.Get(0).(int)
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = rf(ctx, project)
+	if rf, ok := ret.Get(1).(func(context.Context, string, int64) error); ok {
+		r1 = rf(ctx, project, user)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -294,13 +404,14 @@ type MockHost_Role_Call struct {
 // Role is a helper method to define mock.On call
 //   - ctx context.Context
 //   - project string
-func (_e *MockHost_Expecter) Role(ctx interface{}, project interface{}) *MockHost_Role_Call {
-	return &MockHost_Role_Call{Call: _e.mock.On("Role", ctx, project)}
+//   - user int64
+func (_e *MockHost_Expecter) Role(ctx interface{}, project interface{}, user interface{}) *MockHost_Role_Call {
+	return &MockHost_Role_Call{Call: _e.mock.On("Role", ctx, project, user)}
 }
 
-func (_c *MockHost_Role_Call) Run(run func(ctx context.Context, project string)) *MockHost_Role_Call {
+func (_c *MockHost_Role_Call) Run(run func(ctx context.Context, project string, user int64)) *MockHost_Role_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(string))
+		run(args[0].(context.Context), args[1].(string), args[2].(int64))
 	})
 	return _c
 }
@@ -310,7 +421,121 @@ func (_c *MockHost_Role_Call) Return(_a0 int, _a1 error) *MockHost_Role_Call {
 	return _c
 }
 
-func (_c *MockHost_Role_Call) RunAndReturn(run func(context.Context, string) (int, error)) *MockHost_Role_Call {
+func (_c *MockHost_Role_Call) RunAndReturn(run func(context.Context, string, int64) (int, error)) *MockHost_Role_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Scopes provides a mock function with given fields: ctx
+func (_m *MockHost) Scopes(ctx context.Context) ([]string, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Scopes")
+	}
+
+	var r0 []string
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) ([]string, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) []string); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Scopes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Scopes'
+type MockHost_Scopes_Call struct {
+	*mock.Call
+}
+
+// Scopes is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockHost_Expecter) Scopes(ctx interface{}) *MockHost_Scopes_Call {
+	return &MockHost_Scopes_Call{Call: _e.mock.On("Scopes", ctx)}
+}
+
+func (_c *MockHost_Scopes_Call) Run(run func(ctx context.Context)) *MockHost_Scopes_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context))
+	})
+	return _c
+}
+
+func (_c *MockHost_Scopes_Call) Return(_a0 []string, _a1 error) *MockHost_Scopes_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Scopes_Call) RunAndReturn(run func(context.Context) ([]string, error)) *MockHost_Scopes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// User provides a mock function with given fields: ctx
+func (_m *MockHost) User(ctx context.Context) (int64, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for User")
+	}
+
+	var r0 int64
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) (int64, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) int64); ok {
+		r0 = rf(ctx)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_User_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'User'
+type MockHost_User_Call struct {
+	*mock.Call
+}
+
+// User is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockHost_Expecter) User(ctx interface{}) *MockHost_User_Call {
+	return &MockHost_User_Call{Call: _e.mock.On("User", ctx)}
+}
+
+func (_c *MockHost_User_Call) Run(run func(ctx context.Context)) *MockHost_User_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context))
+	})
+	return _c
+}
+
+func (_c *MockHost_User_Call) Return(_a0 int64, _a1 error) *MockHost_User_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_User_Call) RunAndReturn(run func(context.Context) (int64, error)) *MockHost_User_Call {
 	_c.Call.Return(run)
 	return _c
 }

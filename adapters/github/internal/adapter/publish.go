@@ -12,6 +12,7 @@ import (
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
 	"github.com/one-harsh/panel/adapters/internal/layout"
+	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -23,7 +24,7 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	marker := markerOf(params.Key)
 	reviews, err := a.host.OwnReviews(ctx, a.number)
 	if err != nil {
-		return surfacev1.PublishResult{}, notPublished(err)
+		return surfacev1.PublishResult{}, transport.NotPublished(err)
 	}
 	// An attempt whose answer was lost may still have published the review.
 	earlier := slices.IndexFunc(reviews, func(review github.Review) bool { return strings.Contains(review.Body, marker) })
@@ -33,11 +34,11 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	}
 	own, err := a.host.OwnThreads(ctx, a.number)
 	if err != nil {
-		return surfacev1.PublishResult{}, notPublished(err)
+		return surfacev1.PublishResult{}, transport.NotPublished(err)
 	}
 	diff, err := a.host.Diff(ctx, a.number)
 	if err != nil {
-		return surfacev1.PublishResult{}, notPublished(err)
+		return surfacev1.PublishResult{}, transport.NotPublished(err)
 	}
 	threads := byFinding(own)
 	body, comments, err := a.laidOut(params, threads, diff)
@@ -57,7 +58,7 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 		review, err = a.host.Review(ctx, a.number, params.Change.Head, body, nil)
 	}
 	if err != nil {
-		return surfacev1.PublishResult{}, notPublished(err)
+		return surfacev1.PublishResult{}, transport.NotPublished(err)
 	}
 	return a.published(ctx, params, review, false)
 }
@@ -150,23 +151,4 @@ func bodyOf(review surfacev1.Publication, host layout.Host, marker string) (stri
 			Message: fmt.Sprintf("the review is %d characters long, and GitHub takes at most %d in one post", length, maxBody)}
 	}
 	return body, nil
-}
-
-// Publishing is one request, so whatever failed, no review is known to be
-// visible. When only the answer was lost, trying again finds the review by
-// its key.
-func notPublished(err error) error {
-	var refused *surfacev1.NotPermitted
-	if errors.As(err, &refused) {
-		return refused
-	}
-	return &surfacev1.CouldNotPublish{Message: said(err), Retryable: surfacev1.Retryable(err)}
-}
-
-func said(err error) string {
-	var failed surfacev1.WireError
-	if errors.As(err, &failed) {
-		return failed.WireMessage()
-	}
-	return err.Error()
 }

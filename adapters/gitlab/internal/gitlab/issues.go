@@ -3,42 +3,13 @@ package gitlab
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
-	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
-
-// The lowest role that sees all of a project's issues. For a lower role, GitLab
-// leaves out confidential issues without saying so.
-// https://docs.gitlab.com/user/project/issues/confidential_issues/#who-can-see-confidential-issues
-const Planner = 15
-
-// The role of the token's user on a project, including an inherited one. It is 0
-// if the user is not a member.
-// https://docs.gitlab.com/api/project_members/#retrieve-a-member-of-a-project
-func (c *Client) Role(ctx context.Context, project string) (int, error) {
-	var user struct {
-		ID int64 `json:"id"`
-	}
-	if err := c.get(ctx, "/user", nil, &user); err != nil {
-		return 0, err
-	}
-	var member struct {
-		Level int `json:"access_level"`
-	}
-	err := c.get(ctx, fmt.Sprintf("/projects/%s/members/all/%d", url.PathEscape(project), user.ID), nil, &member)
-	var none *surfacev1.NotThisAdapters
-	if err != nil && !errors.As(err, &none) {
-		return 0, err
-	}
-	return member.Level, nil
-}
 
 // Whether people who can read the project's merge requests cannot read its
 // issues. If GitLab does not give the issues' access level, the answer is yes.
@@ -71,22 +42,13 @@ type Issue struct {
 // anyone who can comment can mention one.
 // https://docs.gitlab.com/api/merge_requests/#list-issues-that-close-on-merge
 func (c *Client) ClosingIssues(ctx context.Context, project string, iid int) ([]Issue, error) {
-	path := fmt.Sprintf("/projects/%s/merge_requests/%d/closes_issues", url.PathEscape(project), iid)
-	first, err := transport.Resolve(c.api, path, url.Values{"per_page": {"100"}})
+	closing, err := list[closingIssue](ctx, c, fmt.Sprintf("/projects/%s/merge_requests/%d/closes_issues", url.PathEscape(project), iid))
 	if err != nil {
 		return nil, err
 	}
 	var issues []Issue
-	err = transport.Pages(first, func(page *url.URL) (http.Header, error) {
-		var closing []closingIssue
-		header, err := c.ask(ctx, page, &closing)
-		for _, issue := range closing {
-			issues = append(issues, c.issue(project, issue))
-		}
-		return header, err
-	})
-	if err != nil {
-		return nil, err
+	for _, issue := range closing {
+		issues = append(issues, c.issue(project, issue))
 	}
 	return issues, nil
 }

@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -66,11 +67,31 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, into an
 	return err
 }
 
+func (c *Client) post(ctx context.Context, path string, sent, into any) error {
+	target, err := transport.Resolve(c.api, path, nil)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(sent)
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, http.MethodPost, target, bytes.NewReader(body), into)
+	return err
+}
+
 func (c *Client) ask(ctx context.Context, target *url.URL, into any) (http.Header, error) {
-	asked := http.MethodGet + " " + target.Path
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	return c.send(ctx, http.MethodGet, target, http.NoBody, into)
+}
+
+func (c *Client) send(ctx context.Context, method string, target *url.URL, body io.Reader, into any) (http.Header, error) {
+	asked := method + " " + target.Path
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {
 		return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: %v", asked, err)}
+	}
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "panel-gitlab")
@@ -85,6 +106,25 @@ func (c *Client) ask(ctx context.Context, target *url.URL, into any) (http.Heade
 		return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: GitLab's answer could not be read: %v", asked, err)}
 	}
 	return answer.Header, nil
+}
+
+// Every item of a list, whatever number of pages GitLab gives it in.
+func list[T any](ctx context.Context, c *Client, path string) ([]T, error) {
+	first, err := transport.Resolve(c.api, path, url.Values{"per_page": {"100"}})
+	if err != nil {
+		return nil, err
+	}
+	var items []T
+	err = transport.Pages(first, func(page *url.URL) (http.Header, error) {
+		var some []T
+		header, err := c.ask(ctx, page, &some)
+		items = append(items, some...)
+		return header, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 // https://docs.gitlab.com/api/rest/troubleshooting/#status-codes

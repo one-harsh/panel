@@ -14,36 +14,6 @@ import (
 
 const closes = projects + "7/merge_requests/42/closes_issues"
 
-func TestRole_IsTheTokensUsersOnTheProjectAndNoneWhereNoMember(t *testing.T) {
-	for want, answer := range map[int]responder{
-		20: replying(200, `{"id":900,"username":"panel","access_level":20}`, nil),
-		0:  replying(404, `{"message":"404 Not found"}`, nil),
-	} {
-		client, rt := reaching(t)
-		rt.EXPECT().RoundTrip(asking(instance + "/api/v4/user")).RunAndReturn(replying(200, `{"id":900,"username":"panel"}`, nil)).Once()
-		rt.EXPECT().RoundTrip(asking(projects + "7/members/all/900")).RunAndReturn(answer).Once()
-
-		role, err := client.Role(context.Background(), "7")
-
-		require.NoError(t, err)
-		assert.Equal(t, want, role)
-	}
-}
-
-func TestRole_OneThatCouldNotBeReadIsNeverNone(t *testing.T) {
-	client, rt := reaching(t)
-	rt.EXPECT().RoundTrip(asking(instance + "/api/v4/user")).RunAndReturn(replying(403, `{"error":"insufficient_scope"}`, nil)).Once()
-	_, err := client.Role(context.Background(), "7")
-	var refused *surfacev1.NotPermitted
-	assert.ErrorAs(t, err, &refused)
-
-	client, rt = reaching(t)
-	rt.EXPECT().RoundTrip(asking(instance + "/api/v4/user")).RunAndReturn(replying(200, `{"id":900}`, nil)).Once()
-	rt.EXPECT().RoundTrip(asking(projects + "7/members/all/900")).RunAndReturn(replying(502, ``, nil)).Once()
-	_, err = client.Role(context.Background(), "7")
-	assert.True(t, surfacev1.Retryable(err))
-}
-
 func TestIssuesRestricted_OnlyWhereMoreReadTheMergeRequestsThanTheIssues(t *testing.T) {
 	for given, want := range map[string]bool{
 		`{"visibility":"public","issues_access_level":"enabled","merge_requests_access_level":"enabled"}`:   false,

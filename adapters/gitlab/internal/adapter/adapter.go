@@ -16,9 +16,13 @@ import (
 type Host interface {
 	MergeRequest(ctx context.Context, project string, iid int) (gitlab.MergeRequest, error)
 	MergeBase(ctx context.Context, project, target string, head surfacev1.Revision) (surfacev1.Revision, error)
-	Role(ctx context.Context, project string) (int, error)
+	Scopes(ctx context.Context) ([]string, error)
+	User(ctx context.Context) (int64, error)
+	Role(ctx context.Context, project string, user int64) (int, error)
 	ClosingIssues(ctx context.Context, project string, iid int) ([]gitlab.Issue, error)
 	IssuesRestricted(ctx context.Context, project string) (bool, error)
+	CommentsBy(ctx context.Context, project string, iid int, author int64) ([]string, error)
+	Comment(ctx context.Context, project string, iid int, body string) error
 }
 
 type Options struct {
@@ -33,6 +37,7 @@ type Adapter struct {
 	repository string
 	project    string
 	iid        int
+	user       int64
 	readIssues bool
 }
 
@@ -68,11 +73,18 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	readIssues, err := a.mayReadIssues(ctx, mr.Project)
+	if err := a.checkToken(ctx); err != nil {
+		return surfacev1.InitializeResult{}, err
+	}
+	user, err := a.host.User(ctx)
+	if err != nil {
+		return surfacev1.InitializeResult{}, asRead(err)
+	}
+	readIssues, err := a.mayReadIssues(ctx, mr.Project, user)
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	a.repository, a.project, a.iid, a.readIssues = params.Repository, mr.Project, iid, readIssues
+	a.repository, a.project, a.iid, a.user, a.readIssues = params.Repository, mr.Project, iid, user, readIssues
 	// TODO: declare the discussion and checks once they are read, each only where
 	// the token's user may read it.
 	capabilities := surfacev1.Capabilities{}
@@ -121,11 +133,6 @@ func (a *Adapter) change(ctx context.Context, mr gitlab.MergeRequest) (surfacev1
 		return surfacev1.Change{}, asRead(err)
 	}
 	return surfacev1.Change{Repository: a.repository, Head: mr.Head, Target: mr.Target, MergeBase: mergeBase}, nil
-}
-
-// TODO: publish to GitLab. Until then a retry cannot help.
-func (a *Adapter) Publish(context.Context, surfacev1.PublishParams) (surfacev1.PublishResult, error) {
-	return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{Message: "this adapter does not publish to GitLab yet"}
 }
 
 // GitLab answers 404 both when a merge request is gone and when the token's user

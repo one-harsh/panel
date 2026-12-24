@@ -40,7 +40,7 @@ func valueOf[T any](value *T) T {
 // only adds to what every surface needs, so an empty one is still safe.
 type Profile struct {
 	structural string
-	unlinked   bool
+	unlink     func(string) string
 	host       Host
 }
 
@@ -81,10 +81,15 @@ var CommonMark = Profile{}
 // GitHub strikes text through between tildes, and in the text it has already
 // rendered, where a backslash is gone, it links names, issues, commits and
 // addresses, and turns :tada: and $x$ into an emoji and a formula.
-var GitHub = Profile{structural: "~", unlinked: true}
+var GitHub = Profile{structural: "~", unlink: unlinkGitHub}
 
-// A zero-width space, which a reader does not see and GitHub links nothing
-// across.
+// GitLab runs a line that starts with a slash as a command. It strikes text
+// through between tildes and reads math between dollar signs, and links more
+// than GitHub does in the text it has already rendered.
+var GitLab = Profile{structural: "~$/", unlink: unlinkGitLab}
+
+// A zero-width space, which a reader does not see and neither GitHub nor GitLab
+// links anything across.
 const apart = "\u200b"
 
 var (
@@ -92,21 +97,37 @@ var (
 	references = regexp.MustCompile(`(?i)[@#]|\bgh-`)
 	// An address with no scheme.
 	address = regexp.MustCompile(`(?i)(www)\.`)
-	// GitHub links a commit from the first seven digits of its id, so no more
+	// Both link a commit from the first seven digits of its id, so no more
 	// than six are left together.
 	commits = regexp.MustCompile(`(?i)([0-9a-f]{4})([0-9a-f]{3})`)
 	// The end of an issue's address is linked by itself, whatever stands
 	// before it.
 	issues = regexp.MustCompile(`(?i)/(issues|pull|discussions)/`)
 	emoji  = regexp.MustCompile(`(?i):([a-z0-9_+-]+:)`)
+	// What starts a reference on GitLab, including a colored difference and a
+	// table of contents in brackets.
+	// https://docs.gitlab.com/user/markdown/#gitlab-specific-references
+	gitlabReferences = regexp.MustCompile(`[@#!%~&$*\[{]`)
+	// An issue in a tracker such as Jira, which GitLab also writes to.
+	trackerIssues = regexp.MustCompile(`\b([A-Z][A-Z0-9_]*-)([0-9])`)
 )
 
-func unlink(text string) string {
+func unlinkGitHub(text string) string {
 	text = references.ReplaceAllString(text, "$0"+apart)
-	text = address.ReplaceAllString(text, "$1"+apart+".")
 	text = issues.ReplaceAllString(text, "$0"+apart)
+	return unlinkCommon(strings.ReplaceAll(text, "$", apart+"$"))
+}
+
+func unlinkGitLab(text string) string {
+	text = gitlabReferences.ReplaceAllString(text, "$0"+apart)
+	text = trackerIssues.ReplaceAllString(text, "$1"+apart+"$2")
+	return unlinkCommon(strings.ReplaceAll(text, ">", apart+">"))
+}
+
+func unlinkCommon(text string) string {
+	text = address.ReplaceAllString(text, "$1"+apart+".")
 	text = emoji.ReplaceAllString(text, ":"+apart+"$1")
-	text = strings.NewReplacer("://", ":/"+apart+"/", "$", apart+"$").Replace(text)
+	text = strings.ReplaceAll(text, "://", ":/"+apart+"/")
 	return commits.ReplaceAllString(text, "$1"+apart+"$2"+apart)
 }
 
@@ -116,8 +137,8 @@ func unlink(text string) string {
 // because a numeric character reference such as &#27; is decoded by every
 // renderer, into a terminal's escape character among others.
 func (p Profile) inline(text string) string {
-	if p.unlinked {
-		text = unlink(text)
+	if p.unlink != nil {
+		text = p.unlink(text)
 	}
 	var b strings.Builder
 	spaced := false

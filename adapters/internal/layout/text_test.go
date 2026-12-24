@@ -83,10 +83,39 @@ func TestInline_OnGitHubTextMentionsNoOneAndLinksNothing(t *testing.T) {
 	}
 }
 
-// Wherever a review holds text it did not write, GitHub starts nothing from
+// GitLab does the same for more kinds of reference, and runs a line that starts
+// with a slash as a command.
+func TestInline_OnGitLabTextMentionsNoOneLinksNothingAndRunsNothing(t *testing.T) {
+	for text, want := range map[string]string{
+		"/close":                                 `\/close`,
+		"ask @ada or @all":                       `ask @|ada or @|all`,
+		"#12, !13, &14 and acme/shop#12":         `\#|12, \!|13, &amp;|14 and acme\/shop\#|12`,
+		"GL-123, SHOP-12 and A_1-2, not re-3":    `GL\-|123, SHOP\-|12 and A\_1\-|2, not re\-3`,
+		`~bug ~"to do" %v1.2 $15`:                `\~|bug \~|"to do" %|v1\.2 \$|15`,
+		"[issue:12] [[Home]] [TOC]":              `\[|issue:12\] \[|\[|Home\]\] \[|TOC\]`,
+		"{+ added +} [- gone -] %{project_name}": `\{|\+ added \+\} \[|\- gone \-\] %|\{|project\_name\}`,
+		`*iteration:"May"`:                       `\*|iteration:"May"`,
+		"acme/shop>":                             `acme\/shop|\>`,
+		"$x$ ~~gone~~":                           `\$|x\$| \~|\~|gone\~|\~|`,
+		"acme/shop@9f2c0ab":                      `acme\/shop@|9f2c|0ab|`,
+		"https://gitlab.com/acme/-/issues/4":     `https:\/|\/gitlab\.com\/acme\/\-\/issues\/4`,
+		"ship :tada: www.x.test":                 `ship :|tada: www|\.x\.test`,
+	} {
+		assert.Equal(t, want, strings.ReplaceAll(GitLab.inline(text), apart, "|"), text)
+	}
+}
+
+// Wherever a review holds text it did not write, the host starts nothing from
 // it: what is not shown as code has every reference parted.
-func TestMarkdown_OnGitHubNoTextOfAReviewReachesOutOfIt(t *testing.T) {
-	hostile := "@ada #12 acme/shop#12 9f2c0ab https://github.com/acme/shop/issues/12"
+func TestMarkdown_OnAHostNoTextOfAReviewReachesOutOfIt(t *testing.T) {
+	for name, profile := range map[string]Profile{"GitHub": GitHub, "GitLab": GitLab} {
+		t.Run(name, func(t *testing.T) { reachesOutOfNothing(t, profile) })
+	}
+}
+
+func reachesOutOfNothing(t *testing.T, profile Profile) {
+	t.Helper()
+	hostile := "/close @ada #12 acme/shop#12 9f2c0ab https://github.com/acme/shop/issues/12"
 	p := publication()
 	p.Summary, p.Risks[0].Reason, p.Shortfalls[0].Reason, p.Excluded[0].Reason, p.RulesNotApplied[0].Reason = hostile, hostile, hostile, hostile, hostile
 	p.Shortfalls[2].Claim, p.Usage[0].Lens, p.Currency = ptr(hostile), ptr(hostile), ptr(hostile)
@@ -96,10 +125,18 @@ func TestMarkdown_OnGitHubNoTextOfAReviewReachesOutOfIt(t *testing.T) {
 	p.Risks = append(p.Risks, surfacev1.Risk{Source: surfacev1.RiskSourceRules, Reason: hostile, Blocks: ptr(true)})
 	p.Closed = []surfacev1.ClosedFinding{{Anchor: file(hostile), Problem: hostile, Cause: surfacev1.ClosedFindingCauseAccepted, By: ptr(hostile), At: ptr(surfacev1.Revision(closedAt))}}
 
-	shown := regexp.MustCompile("`[^`]*`").ReplaceAllString(outsideCode(Markdown(p, GitHub, true)), "")
+	shown := regexp.MustCompile("`[^`]*`").ReplaceAllString(outsideCode(Markdown(p, profile, true)), "")
 
 	assert.GreaterOrEqual(t, strings.Count(shown, "@"+apart+"ada"), 14, "every field is shown")
 	for _, reference := range []string{"@ada", "#12", "9f2c0ab", "://"} {
 		assert.NotContains(t, shown, reference)
 	}
+}
+
+func TestMarkdown_OnGitLabNoLineOfAReviewIsACommand(t *testing.T) {
+	p := publication()
+	p.Summary, p.Findings[0].Substance.Problem = "/close", "Drifts.\n/merge"
+
+	assert.NotRegexp(t, `(?m)^\s*/`, outsideCode(Markdown(p, GitLab, true)))
+	assert.NotRegexp(t, `(?m)^\s*/`, outsideCode(Thread(p.Findings[0], GitLab)))
 }
