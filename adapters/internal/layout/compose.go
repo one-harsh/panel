@@ -170,7 +170,7 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 				more = "more "
 			}
 			fmt.Fprintf(b, "- **%s**%s%s · %s: %s\n", severityOf(finding), tagged(labelsOf(finding)), since,
-				linked(code(place(finding.Anchor)), address), profile.inline(finding.Substance.Problem))
+				linked(Place(finding.Anchor), address), profile.inline(finding.Substance.Problem))
 			continue
 		}
 		advisories++
@@ -415,7 +415,7 @@ func closedFindings(closed []surfacev1.ClosedFinding, profile Profile) section {
 		if by != "" {
 			said += ", by " + by
 		}
-		fmt.Fprintf(&b, "- %s · %s: %s\n", code(place(finding.Anchor)), said, profile.inline(finding.Problem))
+		fmt.Fprintf(&b, "- %s · %s: %s\n", Place(finding.Anchor), said, profile.inline(finding.Problem))
 	}
 	return section{title: title, body: strings.TrimSuffix(b.String(), "\n")}
 }

@@ -3,6 +3,7 @@ package contract_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -70,13 +71,12 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	assert.Equal(t, surfacev1.StillStandsResult{Stands: true, Now: &change}, stands)
 
 	var posted string
-	var thread github.LineComment
+	var threads []github.LineComment
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Once()
 	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, comments []github.LineComment) (int64, error) {
-		require.Len(t, comments, 1)
-		posted, thread = body, comments[0]
+		posted, threads = body, comments
 		return 0, &surfacev1.CouldNotRead{Message: "connection reset", Retryable: true}
 	}).Once()
 	publish := surfacev1.PublishParams{Key: "k", Change: change, Review: review, Record: &record,
@@ -86,9 +86,11 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	require.ErrorAs(t, err, &failed)
 	assert.False(t, failed.Published)
 	assert.True(t, surfacev1.Retryable(err), "the answer was lost, so Panel asks again")
-	assert.Contains(t, posted, "**Problem.** Totals drift since \\#\u200b12\\.")
-	assert.Contains(t, thread.Body, "**Problem.** Nothing covers rounding")
-	assert.Equal(t, github.Lines{Start: 3, End: 4}, thread.Lines)
+	require.Len(t, threads, 2)
+	assert.Contains(t, threads[0].Body, "**About the whole file.**\n\n**Blocking**\n\n**Problem.** Totals drift since \\#\u200b12\\.")
+	assert.Equal(t, github.Lines{Start: 1, End: 1}, threads[0].Lines)
+	assert.Contains(t, threads[1].Body, "**Problem.** Nothing covers rounding")
+	assert.Equal(t, github.Lines{Start: 3, End: 4}, threads[1].Lines)
 	assert.Contains(t, posted, "<summary>1 earlier finding closed</summary>")
 
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return([]github.Review{{ID: 7, Body: posted}}, nil).Once()
@@ -100,10 +102,10 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 		kept = run
 		return nil
 	}).Once()
-	host.EXPECT().OwnThreads(mock.Anything, 42).Return([]github.Thread{{ID: "PRRC_1", Body: thread.Body}}, nil).Once()
+	host.EXPECT().OwnThreads(mock.Anything, 42).Return([]github.Thread{{ID: "PRRC_1", Body: threads[0].Body}, {ID: "PRRC_2", Body: threads[1].Body}}, nil).Once()
 	published, err := calling.Publish(ctx, publish)
 	require.NoError(t, err, "the review is found, never posted twice, and its record written")
-	assert.Equal(t, []surfacev1.Placement{{Finding: "f2", Thread: "PRRC_1"}}, published.Threads)
+	assert.Equal(t, []surfacev1.Placement{{Finding: "f1", Thread: "PRRC_1"}, {Finding: "f2", Thread: "PRRC_2"}}, published.Threads)
 
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return([]github.Review{{ID: 7, Head: head, Body: posted}}, nil).Once()
 	host.EXPECT().OwnCheckRuns(mock.Anything, head).Return([]github.CheckRun{kept}, nil).Once()
@@ -155,7 +157,7 @@ func TestSession_AReviewGitHubRefusesIsPostedAgainWithEveryFindingInIt(t *testin
 	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Once()
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Once()
-	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 1 })).
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 2 })).
 		Return(0, &github.Refused{Failure: &surfacev1.CouldNotRead{Message: "line could not be resolved"}}).Once()
 	var posted string
 	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, _ []github.LineComment) (int64, error) {
@@ -190,15 +192,16 @@ func TestSession_AFindingWithAThreadGetsNoSecondOne(t *testing.T) {
 	publish := surfacev1.PublishParams{Key: "first", Change: change, Review: review,
 		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
 
-	var opened github.Thread
+	var opened []github.Thread
 	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ string, comments []github.LineComment) (int64, error) {
-		require.Len(t, comments, 1)
-		opened = github.Thread{ID: "PRRC_1", URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: comments[0].Body}
+		for i, comment := range comments {
+			opened = append(opened, github.Thread{ID: fmt.Sprintf("PRRC_%d", i+1), URL: fmt.Sprintf("https://github.com/acme/shop/pull/42#discussion_r%d", i+1), Body: comment.Body})
+		}
 		return 7, nil
 	}).Once()
 	host.EXPECT().OwnThreads(mock.Anything, 42).RunAndReturn(func(context.Context, int) ([]github.Thread, error) {
-		return []github.Thread{opened}, nil
+		return opened, nil
 	}).Times(3)
 	first, err := calling.Publish(ctx, publish)
 	require.NoError(t, err)
@@ -212,8 +215,8 @@ func TestSession_AFindingWithAThreadGetsNoSecondOne(t *testing.T) {
 	second, err := calling.Publish(ctx, publish)
 
 	require.NoError(t, err)
-	assert.Contains(t, posted, " · still open · [`orders.py:3–4`](https://github.com/acme/shop/pull/42#discussion_r1): Nothing covers rounding")
-	assert.Equal(t, []surfacev1.Placement{{Finding: "f2", Thread: "PRRC_1"}}, first.Threads)
+	assert.Contains(t, posted, " · still open · [`orders.py:3–4`](https://github.com/acme/shop/pull/42#discussion_r2): Nothing covers rounding")
+	assert.Equal(t, []surfacev1.Placement{{Finding: "f1", Thread: "PRRC_1"}, {Finding: "f2", Thread: "PRRC_2"}}, first.Threads)
 	assert.Equal(t, first.Threads, second.Threads)
 }
 
