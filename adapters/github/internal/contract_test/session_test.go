@@ -72,6 +72,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	var posted string
 	var thread github.LineComment
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
+	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Once()
 	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, comments []github.LineComment) (int64, error) {
 		require.Len(t, comments, 1)
@@ -99,7 +100,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 		kept = run
 		return nil
 	}).Once()
-	host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return([]github.Thread{{ID: "PRRC_1", Body: thread.Body}}, nil).Once()
+	host.EXPECT().OwnThreads(mock.Anything, 42).Return([]github.Thread{{ID: "PRRC_1", Body: thread.Body}}, nil).Once()
 	published, err := calling.Publish(ctx, publish)
 	require.NoError(t, err, "the review is found, never posted twice, and its record written")
 	assert.Equal(t, []surfacev1.Placement{{Finding: "f2", Thread: "PRRC_1"}}, published.Threads)
@@ -123,11 +124,12 @@ func TestSession_ARecordIsKeptOnlyWhereDeclaredAndItsFailureSaysTheReviewIsOut(t
 			host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
 			host.EXPECT().Diff(mock.Anything, 42).Return(nil, nil).Once()
 			host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).Return(7, nil).Once()
+			reads := 2
 			if access.Record {
 				host.EXPECT().CreateCheckRun(mock.Anything, mock.Anything).Return(&surfacev1.NotPermitted{Message: "403"}).Once()
-			} else {
-				host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return(nil, nil).Once()
+				reads = 1
 			}
+			host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Times(reads)
 			calling := served(t, host)
 			_, err := calling.Initialize(context.Background(), asked)
 			require.NoError(t, err)
@@ -160,7 +162,7 @@ func TestSession_AReviewGitHubRefusesIsPostedAgainWithEveryFindingInIt(t *testin
 		posted = body
 		return 7, nil
 	}).Once()
-	host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return(nil, nil).Once()
+	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Twice()
 	var log bytes.Buffer
 	calling := serving(t, adapter.New(host, &log))
 	_, err := calling.Initialize(ctx, asked)
@@ -173,6 +175,46 @@ func TestSession_AReviewGitHubRefusesIsPostedAgainWithEveryFindingInIt(t *testin
 	assert.Contains(t, posted, "**Problem.** Totals drift")
 	assert.Contains(t, posted, "**Problem.** Nothing covers rounding")
 	assert.Contains(t, log.String(), "line could not be resolved")
+}
+
+func TestSession_AFindingWithAThreadGetsNoSecondOne(t *testing.T) {
+	ctx := context.Background()
+	host := adapter.NewMockHost(t)
+	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{}, nil).Once()
+	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Once()
+	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Twice()
+	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Twice()
+	calling := served(t, host)
+	_, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+	publish := surfacev1.PublishParams{Key: "first", Change: change, Review: review,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
+
+	var opened github.Thread
+	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Once()
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ string, comments []github.LineComment) (int64, error) {
+		require.Len(t, comments, 1)
+		opened = github.Thread{ID: "PRRC_1", URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: comments[0].Body}
+		return 7, nil
+	}).Once()
+	host.EXPECT().OwnThreads(mock.Anything, 42).RunAndReturn(func(context.Context, int) ([]github.Thread, error) {
+		return []github.Thread{opened}, nil
+	}).Times(3)
+	first, err := calling.Publish(ctx, publish)
+	require.NoError(t, err)
+
+	var posted string
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, _ []github.LineComment) (int64, error) {
+		posted = body
+		return 8, nil
+	}).Once()
+	publish.Key = "second"
+	second, err := calling.Publish(ctx, publish)
+
+	require.NoError(t, err)
+	assert.Contains(t, posted, " · still open · [`orders.py:3–4`](https://github.com/acme/shop/pull/42#discussion_r1): Nothing covers rounding")
+	assert.Equal(t, []surfacev1.Placement{{Finding: "f2", Thread: "PRRC_1"}}, first.Threads)
+	assert.Equal(t, first.Threads, second.Threads)
 }
 
 func TestSession_AReadNotDeclaredNeverCrosses(t *testing.T) {

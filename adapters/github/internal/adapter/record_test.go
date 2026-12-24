@@ -25,7 +25,7 @@ func published(t *testing.T) (*Adapter, *MockHost, *strings.Builder) {
 	a, host := initialized(t, github.Access{Record: true})
 	log := &strings.Builder{}
 	a.log = log
-	host.EXPECT().Threads(ctx, 42, int64(7)).Return(nil, nil).Maybe()
+	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Maybe()
 	return a, host, log
 }
 
@@ -158,7 +158,7 @@ func checkRunOf(t *testing.T, review int64, key, record string) github.CheckRun 
 	a, host, _ := published(t)
 	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: review, Body: markerOf(key)}}, nil).Once()
 	host.EXPECT().OwnCheckRuns(ctx, head).Return(nil, nil).Once()
-	host.EXPECT().Threads(ctx, 42, review).Return(nil, nil).Maybe()
+	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Maybe()
 	var written github.CheckRun
 	host.EXPECT().CreateCheckRun(ctx, mock.Anything).RunAndReturn(func(_ context.Context, run github.CheckRun) error {
 		written = run

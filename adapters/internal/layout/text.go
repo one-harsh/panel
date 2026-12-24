@@ -51,6 +51,9 @@ type Host struct {
 	// The findings, by id, that sit on threads of their own: the review counts
 	// them, and leaves what they say to their threads.
 	Threaded map[string]bool
+	// The address of the thread an earlier review opened, by finding id. This
+	// review adds no comment for these, so its summary names and links each.
+	StillOpen map[string]string
 	// The address of what a finding points at, or none.
 	LinkTo     func(surfacev1.Anchor) string
 	Reviewed   surfacev1.Revision

@@ -31,11 +31,16 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 		fmt.Fprintln(a.log, "panel-github: an earlier attempt published this review, so it is not published again")
 		return a.published(ctx, params, reviews[earlier].ID, true)
 	}
+	own, err := a.host.OwnThreads(ctx, a.number)
+	if err != nil {
+		return surfacev1.PublishResult{}, notPublished(err)
+	}
 	diff, err := a.host.Diff(ctx, a.number)
 	if err != nil {
 		return surfacev1.PublishResult{}, notPublished(err)
 	}
-	body, comments, err := a.laidOut(params, diff)
+	threads := byFinding(own)
+	body, comments, err := a.laidOut(params, threads, diff)
 	if err != nil {
 		return surfacev1.PublishResult{}, err
 	}
@@ -45,8 +50,8 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 		// GitHub refuses a whole review for one line it will not take, and a
 		// review is worth more than where its findings sit. One refused for
 		// another reason is refused again.
-		fmt.Fprintf(a.log, "panel-github: GitHub refused the review, so it is posted again with no finding on its lines: %v\n", refused)
-		if body, _, err = a.laidOut(params, nil); err != nil {
+		fmt.Fprintf(a.log, "panel-github: GitHub refused the review, so it is posted again with no new finding on its lines: %v\n", refused)
+		if body, _, err = a.laidOut(params, threads, nil); err != nil {
 			return surfacev1.PublishResult{}, err
 		}
 		review, err = a.host.Review(ctx, a.number, params.Change.Head, body, nil)
@@ -61,23 +66,25 @@ func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams,
 	if err := a.keepRecord(ctx, params, review, retry); err != nil {
 		return surfacev1.PublishResult{}, err
 	}
-	return surfacev1.PublishResult{Threads: a.placements(ctx, review)}, nil
+	return surfacev1.PublishResult{Threads: a.placements(ctx, params.Review.Findings)}, nil
 }
 
-func (a *Adapter) laidOut(params surfacev1.PublishParams, diff map[string][]github.Lines) (string, []github.LineComment, error) {
+func (a *Adapter) laidOut(params surfacev1.PublishParams, earlier map[string]github.Thread, diff map[string][]github.Lines) (string, []github.LineComment, error) {
 	link := func(anchor surfacev1.Anchor) string { return linkTo(a.web, params.Change.Head, anchor) }
-	threaded := map[string]bool{}
+	threaded, stillOpen := map[string]bool{}, map[string]string{}
 	var comments []github.LineComment
-	// HLD-Deviation (a finding keeps one thread across the reviews of its
-	// change): each publish opens new threads until earlier ones are read back.
 	for _, finding := range params.Review.Findings {
+		if thread, ok := earlier[finding.ID]; ok {
+			threaded[finding.ID], stillOpen[finding.ID] = true, thread.URL
+			continue
+		}
 		if on, ok := spot(finding.Anchor, diff[pathOf(finding.Anchor)]); ok {
 			threaded[finding.ID] = true
 			comments = append(comments, commentOn(finding, on, link(finding.Anchor)))
 		}
 	}
 	body, err := bodyOf(params.Review, layout.Host{
-		Threaded: threaded, LinkTo: link,
+		Threaded: threaded, StillOpen: stillOpen, LinkTo: link,
 		Reviewed: params.Change.Head, ReviewedAt: a.web + "/commit/" + url.PathEscape(string(params.Change.Head)),
 	}, markerOf(params.Key))
 	return body, comments, err
@@ -92,18 +99,31 @@ func pathOf(anchor surfacev1.Anchor) string {
 
 // The review is out by now, and each thread carries its finding's id, so a
 // thread that cannot be named here can still be found there.
-func (a *Adapter) placements(ctx context.Context, review int64) []surfacev1.Placement {
+func (a *Adapter) placements(ctx context.Context, findings []surfacev1.Finding) []surfacev1.Placement {
 	placed := []surfacev1.Placement{}
-	threads, err := a.host.Threads(ctx, a.number, review)
+	own, err := a.host.OwnThreads(ctx, a.number)
 	if err != nil {
 		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)
 	}
-	for _, thread := range threads {
-		if finding, ok := findingOf(thread.Body); ok {
-			placed = append(placed, surfacev1.Placement{Finding: finding, Thread: thread.ID})
+	threads := byFinding(own)
+	for _, finding := range findings {
+		if thread, ok := threads[finding.ID]; ok {
+			placed = append(placed, surfacev1.Placement{Finding: finding.ID, Thread: thread.ID})
 		}
 	}
 	return placed
+}
+
+// A finding keeps its first thread, where any conversation about it started.
+func byFinding(own []github.Thread) map[string]github.Thread {
+	threads := map[string]github.Thread{}
+	for _, thread := range own {
+		id, ok := findingOf(thread.Body)
+		if _, known := threads[id]; ok && !known {
+			threads[id] = thread
+		}
+	}
+	return threads
 }
 
 // The key is any text, so it is hashed: nothing in it can end the comment

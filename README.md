@@ -32,7 +32,7 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | `panel review`, for a branch in a local checkout | Built |
 | Panel reviewing its own pull requests, through a workflow | Built |
 | Repository rules: lenses turned off, paths a lens is never skipped on, exclusions, risk categories, and `REVIEW.md` guidance | Built |
-| The GitHub adapter | Reads a pull request and posts the review, with findings on their lines, and keeps Panel's record of it for the next review to start from; no threads on files, passing or failing checks, or approvals yet |
+| The GitHub adapter | Reads a pull request and posts the review, with each finding on its lines, on one thread across reviews, and keeps Panel's record of it for the next review to start from; no threads on files, passing or failing checks, or approvals yet |
 | Re-reviews, from Panel's record on a pull request or a handed-in artifact: narrowed to what changed, each open finding re-checked and closed once fixed | Built |
 | Other code-host adapters | Not started |
 

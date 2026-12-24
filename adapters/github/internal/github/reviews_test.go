@@ -87,12 +87,16 @@ func TestReview_ARefusalSaysWhichFieldAndWhy(t *testing.T) {
 	}
 }
 
-func TestThreads_AreNamedByTheirFirstCommentsNeverByAReply(t *testing.T) {
+func TestOwnThreads_AreTheAppsAloneNamedByTheirFirstComments(t *testing.T) {
 	f := opened(t)
-	f.on(http.MethodGet, reviewsPath+"/7/comments", 200, `[{"id":1,"node_id":"PRRC_1","body":"Drifts."},{"id":2,"node_id":"PRRC_2","body":"Drifts.","in_reply_to_id":1}]`, nil)
+	f.on(http.MethodGet, pullPath+"/comments", 200, `[
+		{"id":1,"node_id":"PRRC_1","html_url":"https://github.com/acme/shop/pull/42#discussion_r1","user":{"id":900},"body":"Drifts."},
+		{"id":2,"node_id":"PRRC_2","user":{"id":900},"body":"Drifts.","in_reply_to_id":1},
+		{"id":3,"node_id":"PRRC_3","user":{"id":5},"body":"Drifts."}
+	]`, nil)
 
-	threads, err := f.client.Threads(context.Background(), 42, 7)
+	threads, err := f.client.OwnThreads(context.Background(), 42)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Thread{{ID: "PRRC_1", Body: "Drifts."}}, threads)
+	assert.Equal(t, []Thread{{ID: "PRRC_1", URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: "Drifts."}}, threads)
 }
