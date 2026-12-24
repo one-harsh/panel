@@ -56,7 +56,7 @@ func TestReview_AScoutThatDoesNotPlanLeavesEveryChangedHunkNotExamined(t *testin
 			assert.Equal(t, "scout", given.Persona)
 			assert.Equal(t, "some-model", given.Model)
 			assert.Equal(t, "medium", given.Effort)
-			assert.Equal(t, `<assignment role="scout"/>`, given.Task)
+			assert.Equal(t, "<assignment role=\"scout\">\nThis change is examined as one partition. Submit one, without its blocks: Panel places them.\n</assignment>", given.Task)
 			assert.Equal(t, persona.Budget{Tokens: tc.scoutTokens}, given.Budget)
 		})
 	}
@@ -307,10 +307,8 @@ func TestReview_AChangeWhollyExcludedByRuleRunsNoPersona(t *testing.T) {
 
 func TestReview_TheSynthesizerGrowsOnlyIntoWhatTheOtherPersonasLeftOfTheCap(t *testing.T) {
 	plan := `{"intent":"Name the amount, and add message Y.","partitions":[` +
-		`{"hunks":["h1","h4"],"questions":["Does total still return the product?"],"lenses":["correctness","security"],` +
-		`"skips":[{"lens":"intent_and_scope","reason":"Examined with the schema."},{"lens":"tests","reason":"The test is in this partition."}]},` +
-		`{"hunks":["h2"],"questions":["Is Y used?"],"lenses":["intent_and_scope"],` +
-		`"skips":[{"lens":"correctness","reason":"A schema only."},{"lens":"security","reason":"A schema only."},{"lens":"tests","reason":"A schema only."}]}],` +
+		`{"questions":["Does total still return the product?"],"lenses":["correctness","security","intent_and_scope"],` +
+		`"skips":[{"lens":"tests","reason":"The test is in this partition."}]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`
 	finding := `{"severity":"advisory","anchor":{"kind":"lines","path":"app/orders.py","start_line":2,"end_line":3},` +
 		`"problem":"The amount is not rounded.","impact":"Totals drift.","remedy":"Round it.",` +

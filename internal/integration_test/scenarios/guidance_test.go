@@ -44,6 +44,8 @@ func TestCommand_EveryPersonaFollowsTheTargetsGuidanceNeverTheChanges(t *testing
 	require.Equal(t, 0, code, stderr.String())
 	// The change edits REVIEW.md, which the rules flag, so the Scout is told.
 	scout := m.Requests(`<assignment role="scout">
+This change is examined as one partition. Submit one, without its blocks: Panel places them.
+
 The rules already flag this change for a person; raise none of these again:
 - It edits this repository's rules.
 </assignment>`)

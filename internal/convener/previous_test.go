@@ -503,10 +503,10 @@ func TestNarrow_WhatChangedSinceThatCannotBeReadFailsTheReview(t *testing.T) {
 // and records every other hunk as examined there; the Scout may widen it to
 // the whole change, saying why.
 func TestReview_ANarrowedReviewRecordsTheHunksOutsideItsScopeAsExaminedEarlier(t *testing.T) {
-	const narrowed = `{"intent":"Name the amount.","partitions":[{"hunks":["h1"],"questions":["Does total still return the product?"],` +
+	const narrowed = `{"intent":"Name the amount.","partitions":[{"questions":["Does total still return the product?"],` +
 		`"lenses":["correctness","security","intent_and_scope","tests"]}]}`
 	const widened = `{"intent":"Name the amount.","widen":"The new commit makes the amount the schema's own.","partitions":[` +
-		`{"hunks":["h1","h2","h3","h4"],"questions":["Does total still return the product?"],"lenses":["correctness","security","intent_and_scope","tests"]}],` +
+		`{"questions":["Does total still return the product?"],"lenses":["correctness","security","intent_and_scope","tests"]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"review"}]}`
 	for name, tc := range map[string]struct {
 		plan       string
@@ -553,9 +553,11 @@ func TestReview_ANarrowedReviewRecordsTheHunksOutsideItsScopeAsExaminedEarlier(t
 
 			require.NoError(t, err)
 			assert.Equal(t, `<assignment role="scout">
+This change is examined as one partition. Submit one, without its blocks: Panel places them.
+
 Unchanged since the last complete review, which examined them: h2, h3, h4.
-Leave these out of the partitions and plan the rest, but work out risks over the whole change. `+
-				`Only if the rest changes what the change sets out to do, or how its parts connect, give widen and place every block.
+Panel leaves these out of the partition: plan the rest, but work out risks over the whole change. `+
+				`Only if the rest changes what the change sets out to do, or how its parts connect, give widen, and Panel places every block.
 </assignment>`, scoutTask)
 			plan := artifact.Plan
 			assert.Equal(t, tc.scope, plan.Scope)

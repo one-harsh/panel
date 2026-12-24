@@ -18,6 +18,11 @@ import (
 // The most a Scout reads whole; it plans a larger change from a map.
 const maxSurveyBytes = 256 << 10
 
+// Up to this size, every lens examines the whole change at once. The first
+// lens to run pays for the diff out of its own budget, so the limit leaves it
+// room to read the code around the diff.
+const maxWholeBytes = 128 << 10
+
 // Guidance and Notes come from the base revision, and Listing and Readme from
 // the merge base, so a change cannot choose the context it is planned in.
 type Survey struct {
@@ -42,6 +47,7 @@ type Surveyed struct {
 	hunks          map[string][]review.Hunk
 	unchanged      []string
 	mapped         tools.Blocks
+	whole          bool
 	diffBytes      int
 	unplanned      string
 	issuesNotWhole int
@@ -82,6 +88,8 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 	shown := slices.DeleteFunc(slices.Clone(numbered), func(b tools.Block) bool { return marked[b.Path] })
 	diff := strings.TrimSuffix(shown.Show(), "\n")
 
+	// Files marked as generated count too, since the Scout may review them.
+	whole := len(numbered.Show()) <= maxWholeBytes
 	var mapped tools.Blocks
 	var changed []string
 	switch {
@@ -110,10 +118,11 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 	parts, _, issuesNotWhole := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
 	return Surveyed{
 		opening:        []inference.Segment{{Text: strings.Join(append(parts, material), "\n\n")}},
-		assignment:     scoutAssignment(s.Rules, s.Flagged, unchanged, mapped),
+		assignment:     scoutAssignment(s.Rules, s.Flagged, unchanged, mapped, whole),
 		hunks:          hunks,
 		unchanged:      unchanged,
 		mapped:         mapped,
+		whole:          whole,
 		diffBytes:      len(diff),
 		issuesNotWhole: issuesNotWhole,
 	}, nil
@@ -137,6 +146,11 @@ func (s Surveyed) Mapped() tools.Blocks {
 	return slices.Clone(s.mapped)
 }
 
+// Whole says the change is examined as one partition.
+func (s Surveyed) Whole() bool {
+	return s.whole
+}
+
 func (s Surveyed) DiffBytes() int {
 	return s.diffBytes
 }
@@ -150,6 +164,8 @@ func (s Surveyed) IssuesNotWhole() int {
 	return s.issuesNotWhole
 }
 
+const OnePartitionLine = "This change is examined as one partition. Submit one, without its blocks: Panel places them."
+
 const UnchangedLine = "Unchanged since the last complete review, which examined them: "
 
 // The rules stand in the assignment rather than among what the Scout
@@ -157,13 +173,16 @@ const UnchangedLine = "Unchanged since the last complete review, which examined 
 // flag nothing is given exactly the assignment it always was. Which blocks
 // are unchanged, and how to plan from a map, are Panel's own word, never the
 // material's, so they stand there too.
-func scoutAssignment(applied rules.Rules, flagged, unchanged []string, mapped tools.Blocks) string {
-	if applied.Default() && len(flagged) == 0 && len(unchanged) == 0 && len(mapped) == 0 {
+func scoutAssignment(applied rules.Rules, flagged, unchanged []string, mapped tools.Blocks, whole bool) string {
+	if applied.Default() && len(flagged) == 0 && len(unchanged) == 0 && len(mapped) == 0 && !whole {
 		return `<assignment role="scout"/>`
 	}
 	var sections []string
 	if len(mapped) > 0 {
 		sections = append(sections, mapLines(mapped))
+	}
+	if whole {
+		sections = append(sections, OnePartitionLine)
 	}
 	if !applied.Default() {
 		sections = append(sections, ruleLines(applied))
@@ -172,9 +191,13 @@ func scoutAssignment(applied rules.Rules, flagged, unchanged []string, mapped to
 		sections = append(sections, "The rules already flag this change for a person; raise none of these again:\n- "+strings.Join(flagged, "\n- "))
 	}
 	if len(unchanged) > 0 {
+		leaveOut, widened := "Leave these out of the partitions and plan the rest", "give widen and place every block"
+		if whole {
+			leaveOut, widened = "Panel leaves these out of the partition: plan the rest", "give widen, and Panel places every block"
+		}
 		sections = append(sections, UnchangedLine+mapped.Spans(unchanged)+".\n"+
-			"Leave these out of the partitions and plan the rest, but work out risks over the whole change. "+
-			"Only if the rest changes what the change sets out to do, or how its parts connect, give widen and place every block.")
+			leaveOut+", but work out risks over the whole change. "+
+			"Only if the rest changes what the change sets out to do, or how its parts connect, "+widened+".")
 	}
 	return `<assignment role="scout">` + "\n" + strings.Join(sections, "\n\n") + "\n</assignment>"
 }

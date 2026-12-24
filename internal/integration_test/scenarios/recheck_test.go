@@ -257,7 +257,7 @@ func TestRecheck_AFindingWhoseLensIsTurnedOffStaysOpen(t *testing.T) {
 	fixture, blocker, firstPath := blockedThenFixed(t, review.LensCorrectness)
 	settingsPath, _ := operatorSettingsWith(t, "rules: {lenses: {off: [correctness]}}\n")
 	m := integration_test.NewModel(t, integration_test.Script{Scout: func(integration_test.Turn) inference.Response {
-		return integration_test.Call("submit_plan", `{"intent":"Round the amount.","partitions":[{"hunks":["h1"],"questions":["Is it right?"],"lenses":["security","intent_and_scope","tests"]}]}`)
+		return integration_test.Call("submit_plan", `{"intent":"Round the amount.","partitions":[{"questions":["Is it right?"],"lenses":["security","intent_and_scope","tests"]}]}`)
 	}})
 
 	second, _ := reviewLarge(t, fixture, m, "--previous", firstPath, "--settings", settingsPath)

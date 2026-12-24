@@ -53,6 +53,8 @@ func TestCommand_AChangeToTheRulesOrSettingsNeedsAPerson(t *testing.T) {
 	assert.Equal(t, []string{"repository_rules_changed", "operator_settings_changed", "named_by_rules"}, categories)
 	assert.Equal(t, review.OutcomeNeedsPerson, artifact.Verdict.Outcome)
 	assert.NotEmpty(t, m.Requests(`<assignment role="scout">
+This change is examined as one partition. Submit one, without its blocks: Panel places them.
+
 The rules already flag this change for a person; raise none of these again:
 - It edits this repository's rules.
 - It edits the operator's settings for this review.

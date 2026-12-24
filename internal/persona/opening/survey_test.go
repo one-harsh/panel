@@ -126,7 +126,7 @@ func TestPrepareSurvey_RunsFromTheProjectToTheChangeToWhatIsLeftOut(t *testing.T
 		`kind="project_notes"`, `kind="root_listing"`, `kind="readme"`, `kind="description"`, `kind="issue"`,
 		`kind="diff"`, `kind="excluded"`, `kind="marked_as_generated"`)
 	assert.False(t, surveyed.Opening()[0].Shared)
-	assert.Equal(t, `<assignment role="scout"/>`, surveyed.Assignment())
+	assert.Equal(t, "<assignment role=\"scout\">\nThis change is examined as one partition. Submit one, without its blocks: Panel places them.\n</assignment>", surveyed.Assignment())
 }
 
 // The Scout learns the review's rules before planning, not from a refusal
@@ -144,6 +144,8 @@ func TestPrepareSurvey_TheAssignmentStatesTheReviewsRules(t *testing.T) {
 	surveyed, text := prepareSurvey(t, s)
 
 	assert.Equal(t, `<assignment role="scout">
+This change is examined as one partition. Submit one, without its blocks: Panel places them.
+
 This review's rules:
 - It examines with correctness and security; intent_and_scope and tests are turned off, so neither assign nor skip them.
 - Never skip security on a partition holding a file matching "auth/**": assign it there.
@@ -163,6 +165,8 @@ func TestPrepareSurvey_TheAssignmentListsWhatTheRulesFlag(t *testing.T) {
 		"under the default rules": {
 			rules: survey().Rules,
 			want: `<assignment role="scout">
+This change is examined as one partition. Submit one, without its blocks: Panel places them.
+
 The rules already flag this change for a person; raise none of these again:
 - It edits this repository's rules.
 - It edits the operator's settings for this review.
@@ -171,6 +175,8 @@ The rules already flag this change for a person; raise none of these again:
 		"under rules of its own": {
 			rules: rules.Rules{Lenses: []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope}},
 			want: `<assignment role="scout">
+This change is examined as one partition. Submit one, without its blocks: Panel places them.
+
 This review's rules:
 - It examines with correctness, security and intent_and_scope; tests is turned off, so neither assign nor skip it.
 
@@ -346,9 +352,27 @@ func TestPrepareSurvey_ANarrowedReviewNamesTheBlocksUnchangedSinceTheLastComplet
 	assert.Equal(t, whole.Hunks(), surveyed.Hunks(), "every block keeps its number")
 	assert.Equal(t, wholeText, text, "the Scout is shown the whole change")
 	assert.Equal(t, `<assignment role="scout">
+This change is examined as one partition. Submit one, without its blocks: Panel places them.
+
 Unchanged since the last complete review, which examined them: h2, h3.
-Leave these out of the partitions and plan the rest, but work out risks over the whole change. `+
-		`Only if the rest changes what the change sets out to do, or how its parts connect, give widen and place every block.
+Panel leaves these out of the partition: plan the rest, but work out risks over the whole change. `+
+		`Only if the rest changes what the change sets out to do, or how its parts connect, give widen, and Panel places every block.
 </assignment>`, surveyed.Assignment())
 	assert.Empty(t, whole.Unchanged())
+}
+
+// Every file counts towards the limit, one marked as generated included, since
+// the Scout may have it reviewed.
+func TestPrepareSurvey_AChangeTheScoutPartitionsItselfIsOneOverTheLimit(t *testing.T) {
+	whole, _ := prepareSurvey(t, grow(survey(), "data/big.txt", 1, 100<<10))
+	assert.True(t, whole.Whole())
+
+	split := grow(survey(), "data/big.txt", 1, 130<<10)
+	split.Unchanged = []review.Hunk{addedB}
+	surveyed, text := prepareSurvey(t, split)
+	assert.False(t, surveyed.Whole())
+	assert.Contains(t, text, `kind="diff"`, "it is still read whole, not from a map")
+	assert.NotContains(t, surveyed.Assignment(), OnePartitionLine)
+	assert.Contains(t, surveyed.Assignment(), "Leave these out of the partitions and plan the rest")
+	assert.Contains(t, surveyed.Assignment(), "give widen and place every block.")
 }

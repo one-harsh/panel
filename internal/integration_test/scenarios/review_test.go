@@ -23,19 +23,13 @@ import (
 )
 
 const (
-	// Git lists a change's files by path, so the Scout is shown app/orders.py
-	// as h1, the marked gen/x_pb2.py as h2, proto/x.proto as h3 and the test
-	// as h4.
 	plan = `{"intent":"Name the amount, and add message Y.","partitions":[` +
-		`{"hunks":["h1","h4"],"questions":["Does total still return the product?"],"lenses":["correctness","security"],` +
-		`"skips":[{"lens":"intent_and_scope","reason":"Examined with the schema."},{"lens":"tests","reason":"The test is in this partition."}]},` +
-		`{"hunks":["h3"],"questions":["Is Y used?"],"lenses":["intent_and_scope"],` +
-		`"skips":[{"lens":"correctness","reason":"A schema only."},{"lens":"security","reason":"A schema only."},{"lens":"tests","reason":"A schema only."}]}],` +
+		`{"questions":["Does total still return the product?"],"lenses":["correctness","security","intent_and_scope"],` +
+		`"skips":[{"lens":"tests","reason":"The test is in this partition."}]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`
 )
 
-// The orders change, planned in two partitions, with correctness and security
-// each reporting the same unrounded amount.
+// The orders change, with correctness and security each reporting the same unrounded amount.
 func ordersScript() integration_test.Script {
 	return integration_test.Script{
 		Scout: func(integration_test.Turn) inference.Response { return integration_test.Call("submit_plan", plan) },
@@ -170,7 +164,7 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 	for _, used := range artifact.Usage {
 		roles = append(roles, used.Persona+"/"+string(used.Partition)+"/"+string(used.Lens))
 	}
-	assert.Equal(t, []string{"scout//", "specialist/p1/correctness", "specialist/p1/security", "specialist/p2/intent_and_scope", "synthesizer//"}, roles)
+	assert.Equal(t, []string{"scout//", "specialist/p1/correctness", "specialist/p1/security", "specialist/p1/intent_and_scope", "synthesizer//"}, roles)
 	for _, used := range artifact.Usage {
 		assert.Nil(t, used.EstimatedCost, "with no prices set, cost is unknown, not zero")
 	}
@@ -178,7 +172,8 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 	partition := m.Requests(integration_test.LensTask(review.LensSecurity, "p1"))[0].Opening[1].Text
 	assert.Contains(t, partition, "+    amount = price * quantity")
 	assert.Contains(t, partition, "+def test_total():")
-	assert.NotContains(t, partition, "message Y", "a lens sees only its partition's blocks")
+	assert.Contains(t, partition, "+message Y {}")
+	assert.NotContains(t, partition, "gen/x_pb2.py", "a lens is not given what the plan leaves out")
 	assert.Equal(t, 44_000, m.Requests(integration_test.SynthesizerTask)[0].MaxOutputTokens, "a reply may hold the whole of the Synthesizer's allowance, below the ceiling")
 }
 
@@ -264,7 +259,7 @@ func TestReview_WhatFallsShortIsListedAndWhatWasFoundIsKept(t *testing.T) {
 	shortfalls := artifact.Coverage.Shortfalls
 	require.Len(t, shortfalls, 3)
 	assert.Equal(t, review.Shortfall{Partition: "p1", Lens: review.LensSecurity, Reason: "a claim cited code its lens had not read", Claim: "The amount is not rounded."}, shortfalls[0])
-	assert.Equal(t, review.PartitionID("p2"), shortfalls[1].Partition)
+	assert.Equal(t, review.PartitionID("p1"), shortfalls[1].Partition)
 	assert.Equal(t, review.LensIntentAndScope, shortfalls[1].Lens)
 	assert.True(t, strings.HasPrefix(shortfalls[2].Reason, "the Synthesizer did not finish, so the findings are not merged"))
 	assert.Equal(t, review.OutcomeNeedsPerson, artifact.Verdict.Outcome)
