@@ -1,0 +1,238 @@
+# Configuration
+
+Two files configure Panel:
+
+| File | Whose it is | What it decides |
+|---|---|---|
+| The settings, such as `panel.yaml` | The operator: whoever runs Panel | The model, the budget, where reviews are published, and rules for every repository |
+| `.panel.yaml`, at a repository's root | The repository | Its own rules, which add to the operator's and never loosen them |
+
+A repository can also guide its reviewers in prose, in [`REVIEW.md`](#guidance-in-reviewmd).
+
+- [The command](#the-command)
+- [Settings](#settings)
+- [A repository's rules](#a-repositorys-rules)
+- [Guidance in `REVIEW.md`](#guidance-in-reviewmd)
+- [Reviewing on GitHub](#reviewing-on-github)
+
+## The command
+
+```sh
+panel review --settings panel.yaml
+```
+
+This reviews the commits on the checked-out branch that `main` does not have, and prints the review. `panel-terminal` does the printing and must stay beside `panel`, where `task build` puts it.
+
+| Flag | What it does |
+|---|---|
+| `[head]` | The commit to review, given after any flags. The checked-out one by default |
+| `--target <branch>` | The branch the change is reviewed against. `main` by default |
+| `--staged` | Also review what is staged. The branch, the index and the working tree are not touched |
+| `--description <file>` | What the change sets out to do. The commit messages by default |
+| `--report <file>` | Also write the review as Markdown |
+| `--artifact <file>` | Also write the review as JSON |
+| `--previous <file>` | Start from an earlier review of the same change, as `--artifact` wrote it. Its open findings are checked again, not raised twice |
+| `--settings <file>` | The settings. The `PANEL_SETTINGS` environment variable by default |
+| `--log-level <level>` | The least severe log line to show. `warn` by default |
+| `--surface <name>` | Review a change on a code host, [as set up below](#reviewing-on-github) |
+| `--repository <name>`, `--change <name>` | With `--surface`, which change, such as `acme/shop` and `42` |
+
+Only their owner can read the files `--report` and `--artifact` write.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | A review was recorded, whatever its verdict. This includes a review not published because the change moved while it ran |
+| 1 | Nothing was reviewed, or publishing failed |
+| 2 | The command was misused |
+
+## Settings
+
+A working example:
+
+```yaml
+providers:
+  graphn:
+    api: messages
+    base_url: https://model.graphn.ai
+    credential_env: MODEL_API_KEY
+model:
+  name: glm-5.3
+  provider: graphn
+  effort: medium
+  prices: {fresh: 1.40, stored: 1.40, reused: 0.14, output: 4.40}
+budget:
+  token_cap: 800000
+  time_limit: 25m
+```
+
+Panel stops with an error if a required setting is missing, or if it finds one it does not know.
+
+### The model
+
+| Setting | | What it is |
+|---|---|---|
+| `providers.<name>.api` | Required | The protocol the endpoint speaks. `messages` is the only one so far |
+| `providers.<name>.credential_env` | Required | The environment variable that holds the API key. The key itself never goes in the file |
+| `providers.<name>.base_url` | | The endpoint's address |
+| `providers.<name>.cache_lifetime` | `5m` | How long the endpoint keeps what Panel stored for reuse. It must be longer than a minute |
+| `providers.<name>.max_output_tokens` | `128000` | The most the endpoint writes in one reply, reasoning included |
+| `model.name` | Required | The model every reviewer uses |
+| `model.provider` | Required | One of the names under `providers` |
+| `model.effort` | The provider's own | How long the model reasons: `low`, `medium` or `high` |
+| `model.prices` | | Prices per million tokens: `fresh`, `stored`, `reused` and `output`, in dollars unless `currency` says otherwise. Without them a review's cost is recorded as unknown |
+
+### The budget
+
+| Setting | | What it is |
+|---|---|---|
+| `budget.token_cap` | Required | The most tokens one review may use |
+| `budget.time_limit` | None | The longest one review may take, such as `25m`. Set it below any limit around it, such as a CI job's |
+
+A review that runs out of tokens or time is still published. It is marked incomplete, says what was not examined, and is never approvable. Reviewers stop a little early to leave room to report what they found, which can take a review slightly past the token cap.
+
+### Rules for every repository
+
+```yaml
+rules:
+  lenses:
+    off: [tests]
+    released: [intent_and_scope]
+  never_skip:
+    - {paths: ["auth/**"], lenses: [security]}
+  exclude:
+    - {paths: ["vendor/**"], reason: third-party code}
+  risk:
+    - {paths: ["**/*.sql"], reason: changes the database}
+  guidance: Treat a change to a public API as breaking unless its description says otherwise.
+```
+
+| Setting | What it does |
+|---|---|
+| `rules.lenses.off` | Lenses no review uses. The lenses are `correctness`, `security`, `intent_and_scope` and `tests` |
+| `rules.lenses.released` | Lenses a repository may turn off for itself. It cannot turn off any other |
+| `rules.never_skip` | Lenses that must always examine matching files |
+| `rules.exclude` | Files no review reads. The review lists each one it left out |
+| `rules.risk` | Files a change to which always needs a person's approval |
+| `rules.guidance` | Prose every reviewer follows |
+
+**Paths** start at the repository's root. `*` and `?` match within a directory, and `**` matches across directories: `app/**` is everything under `app/`, and `**/*.sql` is every SQL file. `!` and `\` have no special meaning, so patterns that use them are refused.
+
+### Acting on the verdict
+
+Every review states its verdict. Panel can also act on it, by approving a change, failing a check or requesting changes.
+
+```yaml
+repositories:
+  acme/shop:
+    acting: on
+guests:
+  acting: off
+```
+
+| Setting | | What it does |
+|---|---|---|
+| `repositories.<name>.acting` | `off` | Whether Panel approves an approvable change and fails its check on a blocked one. `repository` leaves the choice to the repository's own rules |
+| `guests.acting` | `off` | The same, for every repository not named above |
+| `rules.request_changes.enabled` | `true` | Whether Panel requests changes on a blocked change. For a repository not named above, this also needs `acting` |
+| `rules.request_changes.tunable` | `true` | Whether a repository may change that for itself |
+
+A change that needs a person, or whose review is incomplete, is neither approved nor failed. The GitHub adapter cannot approve, request changes or fail a check yet, so these settings have no effect there.
+
+### Everything else
+
+| Setting | What it does |
+|---|---|
+| `transcripts.directory` | Keep a transcript of each review here. It holds the code under review, and only its owner can read it |
+| `trailer` | One line of Markdown, at most 200 characters, that ends every review |
+| `surfaces` | The code hosts Panel can publish to, [described below](#reviewing-on-github) |
+
+## A repository's rules
+
+A repository keeps its own rules in `.panel.yaml` at its root:
+
+```yaml
+version: 1
+lenses:
+  off: [intent_and_scope]
+never_skip:
+  - {paths: ["billing/**"], lenses: [correctness, tests]}
+exclude:
+  - {paths: ["docs/archive/**"], reason: kept for reference}
+risk:
+  - {paths: ["deploy/**"], reason: changes production}
+```
+
+`never_skip`, `exclude` and `risk` work as they do in the settings. `acting: on` or `off`, and `request_changes: true` or `false`, apply only where the operator leaves them to the repository.
+
+- **A change cannot loosen the rules it is reviewed under.** Panel reads them from the target branch, never from the change.
+- **A rule the operator does not allow is not applied,** and the review says so.
+- **A file Panel cannot read, or that holds a field it does not know, stops the review.**
+
+**Exclusions have limits.** A file that a `never_skip` rule covers is never excluded. A renamed file is excluded only if both its old and new paths are. Panel also leaves out files that were already marked as generated before the change, with a "DO NOT EDIT" header or `linguist-generated` in `.gitattributes`.
+
+**Some changes always need a person,** whatever the review finds:
+
+- a change to `.panel.yaml` or any `REVIEW.md`;
+- a change to the operator's settings, if that file is in the repository;
+- a change to a file that a `risk` rule names, even if the file is excluded.
+
+A change that would leave `.panel.yaml` unreadable is also blocked, because every later review would fail.
+
+## Guidance in `REVIEW.md`
+
+`REVIEW.md` tells reviewers in prose what matters in this project: what to look at, and which conventions to hold a change to. One at the root covers every file. One in a directory covers the files under it, and wins there where the two differ.
+
+- **It can make a review stricter, never more lenient.** It can raise a finding to blocking, but cannot lower one or leave part of a change unexamined. To leave files out, use `exclude`.
+- **It is read from the target branch,** like `.panel.yaml`.
+- **A review follows at most 20 KiB of it.** Past that, the deepest directories' guidance is left out first. The review names the files it left out, and needs a person.
+
+Panel also reads files such as `AGENTS.md`, but only as a description of the project, not as instructions.
+
+## Reviewing on GitHub
+
+Panel publishes to a code host through an adapter, a separate program. `panel-github`, the one for GitHub, is early: it has only run on a test repository.
+
+**1. Create a GitHub App** and install it on the repository, with these permissions:
+
+| Permission | | Why |
+|---|---|---|
+| Pull requests: write | Required | Read the pull request and post the review |
+| Contents: read | Required | Work out where the change starts |
+| Issues: read | Optional | Read the issues the change says it resolves |
+| Checks and commit statuses: read | Optional | Read the results of other checks |
+| Checks: write | Optional | Keep Panel's record of each review, so the next one starts from it |
+| Contents: write | Optional | Resolve the thread of a fixed finding. Without it, Panel replies and collapses its comment. It also lets anyone who steals the App's key push to unprotected branches, so leave it off unless you need it |
+
+**2. Add the adapter to the settings:**
+
+```yaml
+surfaces:
+  github:
+    command: [/opt/panel/bin/panel-github, --app-id, "12345", --key-file, /run/panel/app.pem]
+    timeout: 2m
+```
+
+**The adapter deletes the key file once it has read it,** so give each run a fresh copy.
+
+**3. Review a pull request,** from a checkout that has its head, its merge base and its target branch:
+
+```sh
+panel review --settings panel.yaml --surface github \
+  --repository acme/shop --change 42
+```
+
+Panel posts one review, with each finding on its lines where GitHub allows. A finding keeps one thread across reviews, and Panel replies there once it is fixed.
+
+**Panel's record** of a review is a neutral check named "Panel". Anyone who can read the repository's checks can read it, and GitHub deletes it with other checks, after 90 days by default. Do not make it a required check: it is neutral whatever the verdict, and GitHub accepts neutral as passing.
+
+### Other adapters
+
+| Setting | | What it is |
+|---|---|---|
+| `surfaces.<name>.command` | Required | The adapter's program, by absolute path, and its arguments |
+| `surfaces.<name>.timeout` | Required | How long each call to it may take, at most `10m` |
+| `surfaces.<name>.environment` | | The environment variables it is given, by name |
+
+An adapter gets only the variables listed here, and never the model's API key. Panel masks their values in what the adapter logs. The settings choose which program runs, so keep them where only the operator can write.
+
+To connect another code host, see the [surface protocol](surface-protocol.md).
