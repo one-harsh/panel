@@ -32,8 +32,8 @@ A review is the work of a panel of personas. A Scout plans it; Specialists exami
 - **Verdict** — a review's overall outcome, decided by rules over its findings, coverage and risk.
 - **Artifact** — the structured record of a review; everything a review publishes derives from it.
 - **Surface** — where reviews are published and discussed, such as a pull request on a code host.
-- **Thread** — a finding's place on its surface: where it is published, discussed and closed.
-- **Index** — the list of a review's findings that the surface keeps with the published review, so the next review can locate them.
+- **Thread** — the place on its surface of a finding, or of a risk the Scout raised (4.5): where it is published, discussed and closed.
+- **Index** — the list of a review's findings and the Scout's risks that the surface keeps with the published review, so the next review can locate them.
 - **Operator** — whoever runs Panel and owns its configuration: a developer at a terminal, a CI configuration, a hosted deployment.
 - **Rules** — what governs a review, in three layers (7.2): built in, the operator's, and **repository rules**, the review guidance a repository keeps for itself.
 
@@ -51,7 +51,7 @@ Panel reviews repositories its operator has configured and repositories it is a 
 
 ## 1.6 After the review
 
-Panel answers replies on its findings and questions addressed to it, and a reply can change its mind (4.4). A later review of the same change reconciles the previous one instead of starting over (8.1).
+Panel answers replies on its findings and risks, and questions addressed to it, and a reply can change its mind (4.4, 4.5). A later review of the same change reconciles the previous one instead of starting over (8.1).
 
 ---
 
@@ -115,7 +115,7 @@ Four parts, kept apart because they change for different reasons:
   - **Gate** — applies the rules to findings, coverage and risk, and produces the verdict (2.1).
   - **Herald** — publishes an artifact, or a composed reply, to its surface.
 - **Persona execution** runs one persona: inference through the model provider, and tools that read the repository at the change's revisions and the surface's record of the change, and run code in the sandbox when one is provided.
-- **Surface adapters** are the only part that knows a particular code host. They read a change's description, discussion, linked issues, checks and the previous review's index, and they publish. Everything else speaks Panel's terms, never a host's. Each is an extension (3.5); one that knows no code host, such as the terminal's, may be built in.
+- **Surface adapters** are the only part that knows a particular code host. They read a change's description, discussion, linked issues, checks and the previous review's index and record (3.4), and they publish. Everything else speaks Panel's terms, never a host's. Each is an extension (3.5); one that knows no code host, such as the terminal's, may be built in.
 
 ```
 Front ends ─▶ Convener ─▶ Scout · Specialists · Synthesizer ─▶ Model provider
@@ -140,7 +140,7 @@ Personas and the Convener read surfaces; only the Herald writes to them. A revie
 
 Panel keeps nothing durable of its own.
 
-- **The surface** holds published reviews and, with them, the index the next review reconciles against. The surface's own record of each thread — its resolution and the conversation on it — is authoritative for whether a finding is still open. Everything else a re-review takes from an earlier review, such as what each finding was, counts only from a record Panel's own identity alone could have written; an index others can edit only locates (DL-002, DL-006).
+- **The surface** holds published reviews and, with them, the index the next review reconciles against. The surface's own record of each thread — its resolution and the conversation on it — is authoritative for whether a finding is still open or a risk still stands. Everything else a re-review takes from an earlier review, such as what each finding was, counts only from a record Panel's own identity alone could have written; an index others can edit only locates (DL-002, DL-006).
 - **The repository** holds the change and its repository rules (7.3).
 - **The operator** holds configuration, and optionally a transcript sink and a store for review history and analytics. Correctness never depends on either.
 - **Memory** holds a running review. A review lost to cancellation or failure is not resumed; the next trigger reviews afresh, and what a lost run shows is set out in 3.2.
@@ -155,7 +155,7 @@ Panel meets what lies outside it — a code host, a sandbox — through extensio
 
 ## 4.1 Change and review
 
-A change is identified by its repository, its head revision, its target and their merge base; what is examined is the head against the merge base. A review binds to the head, the merge base and the target together. When any of them moves — a push, a rebase, a retarget — the running review is cancelled and the change is reviewed as it now stands; the target's tip moving alone moves none of them. Whether an earlier review still stands once the target's tip has moved — its rules included — is the repository's merge policy, not Panel's. Each review reads repository rules at its own base revision (2.3), which the artifact records. A change that has not moved is reviewed again only on request (8.1).
+A change as it stands is identified by its repository, its head revision, its target and their merge base; what is examined is the head against the merge base. A review binds to the head, the merge base and the target together. When any of them moves — a push, a rebase, a retarget — the running review is cancelled and the change is reviewed as it now stands; the target's tip moving alone moves none of them. Whether an earlier review still stands once the target's tip has moved — its rules included — is the repository's merge policy, not Panel's. Each review reads repository rules at its own base revision (2.3), which the artifact records. A change that has not moved is reviewed again only on request (8.1).
 
 ## 4.2 Plan and partitions
 
@@ -193,11 +193,18 @@ Panel concurs with an acceptance only when the author's reason checks out agains
 
 A finding merged from several lenses (5.5) has one thread and one closure, and is re-checked and answered by every lens that raised it. A closure that rests on Panel's judgement — fixed, withdrawn, or concurring with an acceptance — needs all of them to agree; an acceptance or a person's resolution applies to the whole finding.
 
-When the author resolves their own thread, the finding stays open; the next review re-checks it and, if it still holds, Panel reopens the thread and says why. An issue found again after closing is raised as a new finding, linked to the earlier one: always after closing as fixed, and after any other closure only where the code it cites has changed since that closure was recorded. Nothing still open is raised twice (8.1).
+When the author resolves a finding's thread, the finding stays open; the next review re-checks it and, if it still holds, Panel reopens the thread and says why. An issue found again after closing is raised as a new finding, linked to the earlier one: always after closing as fixed, and after any other closure only where the code it cites has changed since that closure was recorded. Nothing still open is raised twice (8.1).
 
 ## 4.5 Risk
 
-A risk flag marks a change as needing a person's approval whatever its findings. It carries its reason and its source: a category in the rules — built in, any change to repository rules (2.3) or to Panel's operator configuration where it lives in the repository, an accepted blocking finding Panel does not concur with (4.4), and a file the Scout left out as generated (4.2); operator and repository may add more — or the Scout. Every review works out its flags afresh over the whole change, whatever its scope (8.1): the rules mechanically, the Scout as it plans. None is carried between reviews: a rule's flag goes when its cause does, and the Scout's stands only while the Scout raises it. No other persona raises one, and none removes one.
+A risk flag marks a change as needing a person's approval whatever its findings. It carries its reason and its source: a category in the rules — built in, any change to repository rules (2.3) or to Panel's operator configuration where it lives in the repository, an accepted blocking finding Panel does not concur with (4.4), and a file the Scout left out as generated (4.2); operator and repository may add more — or the Scout. Every review works out its flags afresh over the whole change, whatever its scope (8.1): the rules mechanically, the Scout as it plans. A rule's flag goes only when its cause does.
+
+A risk the Scout raised stands while the Scout raises it, unless it is settled on its thread:
+
+- **withdrawn** — the Scout is persuaded by a reason that checks out against the code, or against the repository's documents at the base revision;
+- **resolved by a person** — someone other than the author resolves the thread.
+
+The author's word, or the author resolving the thread, settles nothing. A settled risk raises no flag from the next review on, for as long as what it concerns is unchanged. A risk is settled only in the ways its thread supports on that surface (9.2). No other persona raises or withdraws a risk.
 
 ## 4.6 Coverage
 
@@ -217,7 +224,7 @@ The verdict is computed whether or not approval is enabled. Which actions follow
 
 ## 4.8 The artifact
 
-The record of one review: the change and revisions reviewed, the plan, findings and their status, risk flags, coverage, the verdict and its reasons, the Synthesizer's summary, and usage — tokens, estimated cost and time per persona. It is a versioned public contract: publication, merge policies and other harnesses build against its version, and a change that would break one of them is a new version. The Convener returns it to the caller that started the review; what the caller does with it — print it, keep it, hand it to a merge policy — is the caller's. A conversational reply has no artifact: it is published as itself, and the thread it lands on is its record.
+The record of one review: the change and revisions reviewed, the plan, findings and risks with their status, coverage, the verdict and its reasons, the Synthesizer's summary, and usage — tokens, estimated cost and time per persona. It is a versioned public contract: publication, merge policies and other harnesses build against its version, and a change that would break one of them is a new version. The Convener returns it to the caller that started the review; what the caller does with it — print it, keep it, hand it to a merge policy — is the caller's. A conversational reply has no artifact: it is published as itself, and the thread it lands on is its record.
 
 ---
 
@@ -225,7 +232,7 @@ The record of one review: the change and revisions reviewed, the plan, findings 
 
 ## 5.1 The pipeline
 
-1. The Convener gathers the change, its repository rules (7.3) and the previous review's index.
+1. The Convener gathers the change, its repository rules (7.3) and the previous review's index and record (3.4).
 2. The Scout plans (5.2).
 3. Specialists examine their partitions in parallel (5.3); on a re-review, every open finding is also re-checked by its lens (8.1).
 4. Partitions with findings get a cross-check round (5.4).
@@ -307,15 +314,15 @@ A repository its operator has not configured is a **guest**. There, by default, 
 
 ## 8.1 Re-review
 
-When a change moves, or someone who may converse with Panel (8.2) asks for another review, its next review reconciles the previous one, from what 3.4 says it may trust. The Convener locates earlier findings through both the index on the surface and Panel's own threads there: a thread Panel opened is a finding whether or not the index names it, and a finding's status is read only from its own thread (4.4). A finding the index names whose thread is gone is lost to reconciliation, and the artifact lists it as lost. Where a surface keeps no threads or index, the caller may hand Panel the previous artifact, which stands in for the surface's record and is trusted as far as its caller is. With no record Panel can trust, there is nothing to reconcile, and the review examines the whole change afresh.
+When a change moves, or someone who may converse with Panel (8.2) asks for another review, its next review reconciles the previous one, from what 3.4 says it may trust. The Convener locates earlier findings through both the index on the surface and Panel's own threads there: a thread Panel opened is a finding, or a risk the Scout raised (4.5), whether or not the index names it, and a finding's status is read only from its own thread (4.4). A finding the index names whose thread is gone is lost to reconciliation, and the artifact lists it as lost. Where a surface keeps no threads or index, the caller may hand Panel the previous artifact, which stands in for the surface's record and is trusted as far as its caller is. With no record Panel can trust, there is nothing to reconcile, and the review examines the whole change afresh.
 
 Every open finding is re-checked against the change as it now stands by a Specialist of its lens — whether or not that lens has new work in this review — which receives the finding, its thread and the code, never the reasoning that raised it. A finding whose lens has since been turned off stays open for a person to resolve. The plan's scope (4.2) — what is examined anew — is the change since the last reviewed revision: the head the surface itself records Panel's last complete review against, never one read from the index. It is the whole change when the surface records none, when the index is missing or names a finding not found on its thread, when the merge base or the target moved, when the change's history was rewritten, or when the Scout judges that the new commits changed its shape. An issue lost to reconciliation that still holds is thereby raised again.
 
-Specialists examining anew receive the earlier findings anchored in their partition, and those about the change as a whole, from every lens — with their status, never their reasoning — and raise none of them again except as 4.4 allows. The Synthesizer merges a new finding that is the same issue as an earlier open one into it, on its thread.
+Specialists examining anew receive the earlier findings anchored in their partition, and those about the change as a whole, from every lens — with their status, never their reasoning — and raise none of them again except as 4.4 allows. The Scout receives the risks it raised earlier in the same way, and raises none that is settled except as 4.5 allows. The Synthesizer merges a new finding that is the same issue as an earlier open one into it, on its thread.
 
 ## 8.2 Conversation
 
-Who may converse with Panel is an operator setting per repository: anyone, repository members, or the change's author and reviewers. The Scout reads each message. It answers a general question itself and hands a reply on a finding to a Specialist of that finding's lens, which receives the finding, its thread and the code. An answer may close a finding (4.4). Each answer runs under its own budget and is published once (3.2).
+Who may converse with Panel is an operator setting per repository: anyone, repository members, or the change's author and reviewers. The Scout reads each message. It answers a general question itself and hands a reply on a finding to a Specialist of that finding's lens, which receives the finding, its thread and the code. The Scout itself answers a reply on a risk it raised, from the risk, its thread and the code. An answer may close a finding (4.4) or withdraw a risk (4.5). Each answer runs under its own budget and is published once (3.2).
 
 ---
 
@@ -323,15 +330,15 @@ Who may converse with Panel is an operator setting per repository: anyone, repos
 
 ## 9.1 What a review shows
 
-The Herald publishes a review's summary, each finding on a thread of its own, and the actions the verdict calls for that are enabled for the repository (7.4). A finding anchored to lines or a file has its thread there; a finding about the change as a whole, or one the surface cannot anchor, has its thread beside the summary, which never holds the only copy of one. Everything a review shows is rendered by code from its artifact.
+The Herald publishes a review's summary, each finding and each risk the Scout raised on a thread of its own, and the actions the verdict calls for that are enabled for the repository (7.4). A finding anchored to lines or a file has its thread there; a finding about the change as a whole, or one the surface cannot anchor, has its thread beside the summary, which never holds the only copy of one. Everything a review shows is rendered by code from its artifact.
 
 ## 9.2 Surfaces declare what they support
 
-A surface adapter declares its capabilities — inline comments, threads, resolving, approving, requesting changes, checks, failure notices. The Herald publishes what the surface supports, and the artifact holds everything. A terminal shows a review as a report.
+A surface adapter declares its capabilities — inline comments, threads, resolving, approving, requesting changes, checks, failure notices, keeping Panel's record (3.4). The Herald publishes what the surface supports, and the artifact holds everything. A terminal shows a review as a report.
 
 ## 9.3 Threads
 
-A finding keeps one thread across the reviews of its change. When it closes as fixed or withdrawn, Panel resolves its own thread at the review where that closure counts (4.4). An accepted finding stays unresolved, so the accepted risk stays in view. Panel resolves no thread it did not open.
+A finding keeps one thread across the reviews of its change. When it closes as fixed or withdrawn, Panel resolves its own thread at the review where that closure counts (4.4). An accepted finding stays unresolved, so the accepted risk stays in view. Panel resolves a risk's thread when the risk no longer stands; while it stands, Panel reopens the thread if only the author resolved it. Panel resolves no thread it did not open.
 
 ---
 
