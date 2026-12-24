@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/one-harsh/panel/adapters/internal/transport"
 )
@@ -29,8 +28,6 @@ type Client struct {
 	bot         int64
 }
 
-const requestTimeout = 30 * time.Second
-
 func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error) {
 	api, err := url.Parse(strings.TrimSuffix(options.API, "/"))
 	if err != nil {
@@ -49,19 +46,6 @@ func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error
 	return newClient(api, transport.RequestLog(auth, log, "panel-github"), auth), nil
 }
 
-const maxRedirects = 10
-
 func newClient(api *url.URL, layered http.RoundTripper, auth *appAuth) *Client {
-	client := &http.Client{Transport: layered, Timeout: requestTimeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		// A redirect elsewhere is answered as it came, never followed with
-		// GitHub's credential.
-		if next.URL.Scheme != api.Scheme || next.URL.Host != api.Host {
-			return http.ErrUseLastResponse
-		}
-		if len(via) >= maxRedirects {
-			return fmt.Errorf("stopped after %d redirects", maxRedirects)
-		}
-		return nil
-	}}
-	return &Client{api: api, http: client, auth: auth}
+	return &Client{api: api, http: transport.NewClient(api, layered), auth: auth}
 }

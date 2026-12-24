@@ -4,21 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-const (
-	maxBody     = 64 << 20
-	apiVersion  = "2022-11-28"
-	hostTextCap = 200
-)
+const apiVersion = "2022-11-28"
 
 type request struct {
 	method string
@@ -26,19 +22,6 @@ type request struct {
 }
 
 func (r request) String() string { return r.method + " " + r.target.Path }
-
-func (c *Client) resolve(path string, query url.Values) (*url.URL, error) {
-	target, err := url.Parse(c.api.String() + path)
-	if err != nil {
-		return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("the request %s: %v", path, err)}
-	}
-	asked := target.Query()
-	for name, values := range query {
-		asked[name] = values
-	}
-	target.RawQuery = asked.Encode()
-	return target, nil
-}
 
 func (c *Client) send(ctx context.Context, r request, body []byte) (http.Header, []byte, error) {
 	var sent io.Reader
@@ -55,43 +38,14 @@ func (c *Client) send(ctx context.Context, r request, body []byte) (http.Header,
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	answer, err := transport.Do(c.http, req)
 	if err != nil {
-		return nil, nil, unsent(r, err)
+		return nil, nil, err
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
-	if err != nil {
-		return nil, nil, &surfacev1.CouldNotRead{Retryable: true, Message: fmt.Sprintf("%s: reading the answer: %v", r, err)}
+	if !answer.Succeeded() {
+		return nil, nil, failure(r, answer.Status, answer.Header, answer.Body)
 	}
-	if len(data) > maxBody {
-		return nil, nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: the answer is over %d bytes", r, maxBody)}
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, failure(r, resp.StatusCode, resp.Header, data)
-	}
-	return resp.Header, data, nil
-}
-
-func unsent(r request, err error) error {
-	var (
-		refused *surfacev1.NotPermitted
-		unread  *surfacev1.CouldNotRead
-		unknown *surfacev1.NotThisAdapters
-		failed  *url.Error
-	)
-	switch {
-	case errors.As(err, &refused):
-		return refused
-	case errors.As(err, &unread):
-		return unread
-	case errors.As(err, &unknown):
-		return unknown
-	}
-	if errors.As(err, &failed) {
-		err = failed.Err
-	}
-	return &surfacev1.CouldNotRead{Retryable: true, Message: fmt.Sprintf("%s: %v", r, err)}
+	return answer.Header, answer.Body, nil
 }
 
 func failure(r request, status int, header http.Header, body []byte) error {
@@ -156,21 +110,11 @@ func hostText(body []byte) string {
 			said += "; " + plain
 		}
 	}
-	return bounded(said)
-}
-
-// What GitHub says about a failure is its text, not Panel's: bounded, and
-// passed on only for the operator to read.
-func bounded(said string) string {
-	text := []rune(strings.TrimSpace(said))
-	if len(text) > hostTextCap {
-		return string(text[:hostTextCap]) + "…"
-	}
-	return string(text)
+	return transport.Bounded(said)
 }
 
 func (c *Client) call(ctx context.Context, method, path string, body []byte, into any) error {
-	target, err := c.resolve(path, nil)
+	target, err := transport.Resolve(c.api, path, nil)
 	if err != nil {
 		return err
 	}

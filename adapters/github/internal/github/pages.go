@@ -8,13 +8,14 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 const maxPages = 1000
 
 func (c *Client) pages(ctx context.Context, path string, each func(page []byte) error) error {
-	next, err := c.resolve(path, url.Values{"per_page": {"100"}})
+	next, err := transport.Resolve(c.api, path, url.Values{"per_page": {"100"}})
 	if err != nil {
 		return err
 	}
@@ -31,7 +32,7 @@ func (c *Client) pages(ctx context.Context, path string, each func(page []byte) 
 			return decodeFailure(r, err)
 		}
 		if next, err = nextPage(next, header); err != nil {
-			return &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: GitHub named %s", r, bounded(err.Error()))}
+			return &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: GitHub named %s", r, transport.Bounded(err.Error()))}
 		}
 	}
 	return nil
@@ -61,7 +62,7 @@ func nextPage(page *url.URL, header http.Header) (*url.URL, error) {
 			}
 			// The token goes with every page, so a page elsewhere is never
 			// asked for.
-			if next.Scheme != page.Scheme || next.Host != page.Host {
+			if !transport.SameOrigin(next, page) {
 				return nil, fmt.Errorf("a next page on %s, not on %s", next.Host, page.Host)
 			}
 			return next, nil
