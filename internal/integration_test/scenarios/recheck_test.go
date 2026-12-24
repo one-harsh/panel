@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,29 +13,47 @@ import (
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/review"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-// The feature branch, reviewed with the correctness lens raising the unrounded
-// amount as a blocker, and moved on since by a commit that rounds it. The
-// first review's artifact is at the path returned.
-func blockedThenFixed(t *testing.T) (*integration_test.Repository, review.Finding, string) {
+// Reviews a branch with a blocking finding, then commits the fix. Returns the
+// finding and the path of the first review's artifact.
+func blockedThenFixed(t *testing.T, lenses ...review.Lens) (*integration_test.Repository, review.Finding, string) {
 	t.Helper()
 	fixture := featureBranch(t)
-	first, _ := reviewLarge(t, fixture, integration_test.NewModel(t, integration_test.Script{Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
-		if lens == review.LensCorrectness {
+	blocker, path := blockedAt(t, fixture, lenses...)
+	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = round(price * quantity, 2)\n    return amount\n")
+	fixture.Commit("Round the amount")
+	return fixture, blocker, path
+}
+
+// Runs a review in which each given lens raises the same blocking finding.
+func blockedAt(t *testing.T, fixture *integration_test.Repository, lenses ...review.Lens) (review.Finding, string) {
+	t.Helper()
+	raises := map[review.Lens]bool{}
+	for _, lens := range lenses {
+		raises[lens] = true
+	}
+	script := integration_test.Script{Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
+		if raises[lens] {
 			return found("blocking", "app/orders.py", 1, 3)
 		}
 		return integration_test.Call("finish", `{}`)
-	}}))
+	}}
+	if len(lenses) > 1 {
+		script.Synthesizer = func(turn integration_test.Turn) inference.Response {
+			lead, other := minted(turn, "p1-"+string(lenses[0])+"-1"), minted(turn, "p1-"+string(lenses[1])+"-1")
+			return integration_test.Call("submit_review", `{"merges":[{"findings":["`+lead+`","`+other+`"],"lead":"`+lead+`"}],"summary":"One unrounded amount."}`)
+		}
+	}
+	first, _ := reviewLarge(t, fixture, integration_test.NewModel(t, script))
 	require.Equal(t, review.OutcomeBlocked, first.Verdict.Outcome)
 	require.Len(t, first.Findings, 1)
 	encoded, err := json.Marshal(first)
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "first.json")
 	require.NoError(t, os.WriteFile(path, encoded, 0o600))
-	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = round(price * quantity, 2)\n    return amount\n")
-	fixture.Commit("Round the amount")
-	return fixture, first.Findings[0], path
+	return first.Findings[0], path
 }
 
 // A re-check that reads the fix, then calls the finding fixed.
@@ -52,22 +71,28 @@ func isFixed(lens review.Lens, at review.Revision) review.Recheck {
 		Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 1, EndLine: 3}}, At: at}
 }
 
-// What a finding's lens answers is recorded on it, and an answer of fixed
-// leaves it open and the change blocked. The re-check starts with the bytes the
-// partition's lenses start with.
-func TestRecheck_WhatALensAnswersIsRecordedAndTheFindingStaysOpen(t *testing.T) {
-	fixture, blocker, firstPath := blockedThenFixed(t)
+// Also checks that the re-check shares the start of its opening with the other
+// lenses, so the provider can reuse it.
+func TestRecheck_AFixClosesTheFindingAndTheVerdictFollows(t *testing.T) {
+	fixture, blocker, firstPath := blockedThenFixed(t, review.LensCorrectness)
 	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response { return findsFixed(blocker)(turn) }})
 
 	second, published := reviewLarge(t, fixture, m, "--previous", firstPath)
 
-	answered := blocker
-	answered.Rechecks = []review.Recheck{isFixed(review.LensCorrectness, second.Change.Standing.Head)}
-	assert.Equal(t, []review.Finding{answered}, second.Findings)
-	assert.Equal(t, review.OutcomeBlocked, second.Verdict.Outcome)
+	head := second.Change.Standing.Head
+	closed := blocker
+	closed.Closure = &review.Closure{Cause: review.ClosureFixed, By: "Panel", At: head}
+	closed.Rechecks = []review.Recheck{isFixed(review.LensCorrectness, head)}
+	assert.Equal(t, []review.Finding{closed}, second.Findings)
+	assert.Equal(t, review.OutcomeApprovableClean, second.Verdict.Outcome)
 	assert.Empty(t, second.Coverage.Shortfalls)
-	assert.Len(t, published.Findings, 1)
-	assert.Empty(t, published.Closed)
+	assert.Empty(t, m.Requests(integration_test.SynthesizerTask), "nothing open is left to compose")
+	assert.Equal(t, surfacev1.OutcomeApprovableClean, published.Verdict.Outcome)
+	assert.Empty(t, published.Findings)
+	require.Len(t, published.Closed, 1)
+	assert.Equal(t, string(blocker.ID), published.Closed[0].ID)
+	assert.Equal(t, surfacev1.ClosedFindingCauseFixed, published.Closed[0].Cause)
+	assert.Equal(t, surfacev1.Revision(head), *published.Closed[0].At)
 
 	recheck := m.Requests(integration_test.RecheckTask(review.LensCorrectness))
 	require.Len(t, recheck, 2)
@@ -79,26 +104,63 @@ func TestRecheck_WhatALensAnswersIsRecordedAndTheFindingStaysOpen(t *testing.T) 
 	assert.Empty(t, m.Requests(integration_test.RecheckTask(review.LensTests)), "a lens that holds no open finding re-checks nothing")
 }
 
-// A lens reminded once that it left a finding unanswered may finish without a
-// word on it: the finding stays open, with no answer in its name.
-func TestRecheck_AFindingItsLensStaysSilentOnStaysOpen(t *testing.T) {
-	fixture, blocker, firstPath := blockedThenFixed(t)
-	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(review.Lens, integration_test.Turn) inference.Response {
+func TestRecheck_AMergedFindingOneLensStillHoldsStaysOpen(t *testing.T) {
+	fixture, blocker, firstPath := blockedThenFixed(t, review.LensCorrectness, review.LensTests)
+	require.Len(t, blocker.MergedFrom, 2)
+	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(lens review.Lens, turn integration_test.Turn) inference.Response {
+		if lens == review.LensTests {
+			return integration_test.Rechecked(turn, nil)
+		}
+		return findsFixed(blocker)(turn)
+	}})
+
+	second, published := reviewLarge(t, fixture, m, "--previous", firstPath)
+
+	head := second.Change.Standing.Head
+	open := blocker
+	open.Rechecks = []review.Recheck{isFixed(review.LensCorrectness, head), {Lens: review.LensTests, Result: review.RecheckHolds, At: head}}
+	assert.Equal(t, []review.Finding{open}, second.Findings)
+	assert.Equal(t, review.OutcomeBlocked, second.Verdict.Outcome)
+	require.Len(t, published.Findings, 1)
+	assert.Len(t, published.Findings[0].MergedFrom, 2)
+	assert.Empty(t, published.Closed)
+	assert.Len(t, m.Requests(integration_test.SynthesizerTask), 1, "what is still open is composed")
+}
+
+// The second review gives no answer for the finding. If that were recorded as
+// "holds", the third review could not close it, because only NOTES.md changes
+// between the second and the third.
+func TestRecheck_AFixItsLensStaysSilentOnClosesTheFindingAtALaterReview(t *testing.T) {
+	fixture, blocker, firstPath := blockedThenFixed(t, review.LensCorrectness)
+	silent := integration_test.NewModel(t, integration_test.Script{Recheck: func(review.Lens, integration_test.Turn) inference.Response {
 		return integration_test.Call("finish", `{}`)
 	}})
 
-	second, _ := reviewLarge(t, fixture, m, "--previous", firstPath)
+	second, _ := reviewLarge(t, fixture, silent, "--previous", firstPath)
 
 	assert.Equal(t, []review.Finding{blocker}, second.Findings)
 	assert.Equal(t, review.OutcomeBlocked, second.Verdict.Outcome)
 	assert.Empty(t, second.Coverage.Shortfalls)
-	assert.Len(t, m.Requests(integration_test.RecheckTask(review.LensCorrectness)), 2)
+	assert.Len(t, silent.Requests(integration_test.RecheckTask(review.LensCorrectness)), 2)
+
+	encoded, err := json.Marshal(second)
+	require.NoError(t, err)
+	secondPath := filepath.Join(t.TempDir(), "second.json")
+	require.NoError(t, os.WriteFile(secondPath, encoded, 0o600))
+	fixture.Write("NOTES.md", "Amounts are rounded once.\n")
+	fixture.Commit("Say how amounts are rounded")
+	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response { return findsFixed(blocker)(turn) }})
+
+	third, _ := reviewLarge(t, fixture, m, "--previous", secondPath)
+
+	require.NotNil(t, third.Findings[0].Closure)
+	assert.Equal(t, review.ClosureFixed, third.Findings[0].Closure.Cause)
 }
 
 // Nothing is silently lost: a re-check that falls short leaves its finding
 // open and the review incomplete, whatever it had answered.
 func TestRecheck_ARecheckThatFallsShortLeavesTheReviewIncomplete(t *testing.T) {
-	fixture, blocker, firstPath := blockedThenFixed(t)
+	fixture, blocker, firstPath := blockedThenFixed(t, review.LensCorrectness)
 	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
 		response := findsFixed(blocker)(turn)
 		switch turn.Number {
@@ -122,10 +184,57 @@ func TestRecheck_ARecheckThatFallsShortLeavesTheReviewIncomplete(t *testing.T) {
 	assert.Equal(t, second.Coverage.Shortfalls[0].Reason, published.Shortfalls[0].Reason)
 }
 
+// Example: a finding about a missing test is fixed by adding a test file, not
+// by editing the code that the finding cites.
+func TestRecheck_AFixInAnotherFileClosesTheFindingWhenItIsCited(t *testing.T) {
+	fixture := featureBranch(t)
+	untested, firstPath := blockedAt(t, fixture, review.LensTests)
+	fixture.Write("tests/test_orders.py", "from app.orders import total\n\n\ndef test_total():\n    assert total(2, 3) == 6\n")
+	fixture.Commit("Pin the total")
+	pin := review.CodeRef{Path: "tests/test_orders.py", StartLine: 4, EndLine: 5}
+	var refusal string
+	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
+		switch turn.Number {
+		case 1:
+			return integration_test.Call("read_file", `{"path":"app/orders.py"}`)
+		case 2:
+			return integration_test.Calls(integration_test.Rechecked(turn, map[review.FindingID]review.CodeRef{untested.ID: {Path: "app/orders.py", StartLine: 1, EndLine: 3}}).Content[0])
+		case 3:
+			refusal = lastToolResult(turn.Request)
+			return integration_test.Call("read_file", `{"path":"tests/test_orders.py"}`)
+		}
+		return integration_test.Rechecked(turn, map[review.FindingID]review.CodeRef{untested.ID: pin})
+	}})
+
+	second, _ := reviewLarge(t, fixture, m, "--previous", firstPath)
+
+	assert.Contains(t, refusal, "nothing you cite at the change's head, has changed since")
+	require.NotNil(t, second.Findings[0].Closure)
+	assert.Equal(t, review.ClosureFixed, second.Findings[0].Closure.Cause)
+	assert.Equal(t, []review.CodeRef{pin}, second.Findings[0].Rechecks[0].Citations)
+}
+
+// After a force-push, the revision where the finding was raised may no longer
+// exist, so there is nothing to diff against.
+func TestRecheck_AFixClosesTheFindingAfterItsHeadIsGone(t *testing.T) {
+	fixture, blocker, firstPath := blockedThenFixed(t, review.LensCorrectness)
+	encoded, err := os.ReadFile(firstPath)
+	require.NoError(t, err)
+	gone := strings.Repeat("d", len(blocker.RaisedAt))
+	require.NoError(t, os.WriteFile(firstPath, []byte(strings.ReplaceAll(string(encoded), string(blocker.RaisedAt), gone)), 0o600))
+	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response { return findsFixed(blocker)(turn) }})
+
+	second, _ := reviewLarge(t, fixture, m, "--previous", firstPath)
+
+	require.NotNil(t, second.Findings[0].Closure)
+	assert.Equal(t, review.ClosureFixed, second.Findings[0].Closure.Cause)
+	assert.Equal(t, review.OutcomeApprovableClean, second.Verdict.Outcome)
+}
+
 // A finding whose lens has since been turned off stays open for a person to
 // resolve, even over a fix, and is no shortfall.
 func TestRecheck_AFindingWhoseLensIsTurnedOffStaysOpen(t *testing.T) {
-	fixture, blocker, firstPath := blockedThenFixed(t)
+	fixture, blocker, firstPath := blockedThenFixed(t, review.LensCorrectness)
 	settingsPath, _ := operatorSettingsWith(t, "rules: {lenses: {off: [correctness]}}\n")
 	m := integration_test.NewModel(t, integration_test.Script{Scout: func(integration_test.Turn) inference.Response {
 		return integration_test.Call("submit_plan", `{"intent":"Round the amount.","partitions":[{"hunks":["h1"],"questions":["Is it right?"],"lenses":["security","intent_and_scope","tests"]}]}`)

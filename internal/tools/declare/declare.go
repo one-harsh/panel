@@ -80,7 +80,7 @@ type Toolset struct {
 	finished bool
 
 	// Set for a re-check alone, which answers for these and raises nothing.
-	earlier []review.Finding
+	earlier []Earlier
 	answers map[review.FindingID]review.Recheck
 	// Finish has named the findings left unanswered, which it does once.
 	reminded bool
@@ -282,7 +282,7 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 			// is recorded unlinked.
 			s.findings = append(s.findings, recorded{finding: review.Finding{
 				ID: id, Lens: lens, Severity: args.Severity, Anchor: args.Anchor, Substance: substance,
-				Citations: args.Citations, Quotes: args.Quotes,
+				Citations: args.Citations, Quotes: args.Quotes, RaisedAt: s.change.Standing.Head,
 			}})
 			// Only what the persona names stops standing, never a declaration
 			// that merely sits where the new one points.

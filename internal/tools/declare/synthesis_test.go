@@ -221,10 +221,12 @@ func TestSubmitReview_ANewFindingJoinsTheEarlierOneItRepeats(t *testing.T) {
 	earlier.ID = "0a1b2c3-p1-security-1"
 	earlier.Severity = review.SeverityAdvisory
 	earlier.MergedFrom = []review.Origin{
-		{ID: earlier.ID, Lens: review.LensSecurity, Severity: review.SeverityAdvisory, Anchor: credit.Anchor, Substance: credit.Substance},
-		{ID: "0a1b2c3-p1-tests-1", Lens: review.LensTests, Severity: review.SeverityAdvisory, Anchor: credit.Anchor, Substance: untested.Substance},
+		{ID: earlier.ID, Lens: review.LensSecurity, Severity: review.SeverityAdvisory, Anchor: credit.Anchor, Substance: credit.Substance, RaisedAt: "0a1b2c3"},
+		{ID: "0a1b2c3-p1-tests-1", Lens: review.LensTests, Severity: review.SeverityAdvisory, Anchor: credit.Anchor, Substance: untested.Substance, RaisedAt: "0a1b2c3"},
 	}
-	s := NewSynthesis([]review.Finding{earlier}, []review.Finding{negativeQuantity, truncates}, logging.Nop())
+	joining := negativeQuantity
+	joining.RaisedAt = "4d5e6f7"
+	s := NewSynthesis([]review.Finding{earlier}, []review.Finding{joining, truncates}, logging.Nop())
 
 	_, err := submitReview(t, s, submittedReview{
 		Merges:  []submittedMerge{{Findings: []review.FindingID{"p1-correctness-1", earlier.ID}, Lead: earlier.ID}},
@@ -237,7 +239,7 @@ func TestSubmitReview_ANewFindingJoinsTheEarlierOneItRepeats(t *testing.T) {
 	assert.Equal(t, earlier.ID, reviewed[0].ID, "the earlier finding keeps its id and its place")
 	assert.Equal(t, earlier.Substance, reviewed[0].Substance)
 	assert.Equal(t, append(slices.Clone(earlier.MergedFrom), review.Origin{
-		ID: "p1-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Anchor: negativeQuantity.Anchor, Substance: negativeQuantity.Substance,
+		ID: "p1-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Anchor: negativeQuantity.Anchor, Substance: negativeQuantity.Substance, RaisedAt: "4d5e6f7",
 	}), reviewed[0].MergedFrom, "the members it held before stay, each as it was raised")
 	assert.Equal(t, truncates, reviewed[1])
 }

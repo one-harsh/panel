@@ -189,6 +189,9 @@ func wellFormed(previous review.Artifact) error {
 	if previous.Change.Repository == "" || standing.Head == "" || standing.MergeBase == "" || standing.Target == "" {
 		return errors.New("it does not name the repository, head, merge base and target it reviewed")
 	}
+	if !fullCommitID.MatchString(string(standing.Head)) {
+		return fmt.Errorf("its head is %q, which is not a full commit id", standing.Head)
+	}
 	seen := map[review.FindingID]bool{}
 	claim := func(id review.FindingID) error {
 		if id == "" {
@@ -241,12 +244,15 @@ func wellFormedFinding(finding review.Finding) error {
 	default:
 		return fmt.Errorf("has an anchor Panel does not know, %q", finding.Anchor.Kind)
 	}
+	// These revisions are passed to git, so only full commit ids are accepted.
+	for _, at := range recordedAt(finding) {
+		if !fullCommitID.MatchString(string(at)) {
+			return fmt.Errorf("was raised or re-checked at %q, which is not a full commit id", at)
+		}
+	}
 	for _, recheck := range finding.Rechecks {
 		if recheck.Lens == "" || recheck.Result != review.RecheckHolds && recheck.Result != review.RecheckFixed {
 			return fmt.Errorf("has a re-check Panel does not know, %q by %q", recheck.Result, recheck.Lens)
-		}
-		if !fullCommitID.MatchString(string(recheck.At)) {
-			return fmt.Errorf("was re-checked at %q, which is not a full commit id", recheck.At)
 		}
 	}
 	if finding.Closure == nil {
@@ -263,6 +269,19 @@ func wellFormedFinding(finding review.Finding) error {
 		return fmt.Errorf("is closed at %q, which is not a full commit id", at)
 	}
 	return nil
+}
+
+func recordedAt(finding review.Finding) []review.Revision {
+	var heads []review.Revision
+	for _, origin := range append(slices.Clone(finding.MergedFrom), review.Origin{RaisedAt: finding.RaisedAt}) {
+		if origin.RaisedAt != "" {
+			heads = append(heads, origin.RaisedAt)
+		}
+	}
+	for _, recheck := range finding.Rechecks {
+		heads = append(heads, recheck.At)
+	}
+	return heads
 }
 
 var fullCommitID = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)

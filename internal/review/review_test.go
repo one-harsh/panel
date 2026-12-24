@@ -131,21 +131,24 @@ func TestPersonaUsage_AnUnknownCostIsAbsentAndAFreeOneIsZero(t *testing.T) {
 }
 
 func TestFinding_WhatItsRechecksAnsweredIsOnTheWireAndAbsentWhenNoneRan(t *testing.T) {
-	finding := Finding{ID: "e1", Rechecks: []Recheck{
+	finding := Finding{ID: "e1", RaisedAt: "h1", MergedFrom: []Origin{{ID: "e1", RaisedAt: "h1"}}, Rechecks: []Recheck{
 		{Lens: LensTests, Result: RecheckFixed, Reason: "A test pins it.", Citations: []CodeRef{{Path: "a_test.py", StartLine: 1, EndLine: 2}}, At: "h2"},
 		{Lens: LensSecurity, Result: RecheckHolds, At: "h2"},
 	}}
 
 	encoded, err := json.Marshal(finding)
 	require.NoError(t, err)
-	none, err := json.Marshal(Finding{ID: "e1"})
+	none, err := json.Marshal(Finding{ID: "e1", MergedFrom: []Origin{{ID: "e1"}}})
 	require.NoError(t, err)
 
 	var decoded struct {
+		RaisedAt string          `json:"raised_at"`
 		Rechecks json.RawMessage `json:"rechecks"`
 	}
 	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	assert.Equal(t, "h1", decoded.RaisedAt)
 	assert.JSONEq(t, `[{"lens":"tests","result":"fixed","reason":"A test pins it.","citations":[{"path":"a_test.py","start_line":1,"end_line":2}],"at":"h2"},`+
 		`{"lens":"security","result":"holds","at":"h2"}]`, string(decoded.Rechecks))
-	assert.NotContains(t, string(none), "rechecks", "the field is additive")
+	assert.NotContains(t, string(none), "rechecks", "the fields are additive")
+	assert.NotContains(t, string(none), "raised_at")
 }

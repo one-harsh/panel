@@ -175,6 +175,29 @@ func TestRecordFinding_NamesOnlyWhatAClaimLeftUnread(t *testing.T) {
 	assert.Len(t, s.Declared(t.Context()).Unsupported, 1)
 }
 
+func TestRecordFinding_ShowsNoMoreLinesThanARefusalHasRoomFor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		unread int
+		shown  bool
+	}{
+		"as many as fit": {maxShownLines, true},
+		"one more":       {maxShownLines + 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newToolsetOver(t, func(reader *repository.MockReader) {
+				reader.EXPECT().File(mock.Anything, mock.Anything, "b.go").Return([]byte(strings.Repeat("code\n", 100)), nil)
+			})
+			cited := review.CodeRef{Path: "b.go", StartLine: 1, EndLine: tc.unread}
+
+			_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(fmt.Sprintf(`[{"path":"b.go","start_line":1,"end_line":%d}]`, tc.unread)))
+
+			require.Error(t, err)
+			assert.Equal(t, tc.shown, strings.Contains(err.Error(), "\tcode"))
+			assert.Equal(t, tc.shown, s.reads.Covers(cited))
+		})
+	}
+}
+
 // Reading can never settle a line that does not exist.
 func TestRecordFinding_ACitationOfNothingIsAnsweredNotKept(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -545,6 +568,7 @@ func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
 		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "a.go", StartLine: 3, EndLine: 4},
 		Substance: review.Substance{Problem: "p", Impact: "i", Remedy: "r"},
 		Citations: []review.CodeRef{{Path: "a.go", StartLine: 8, EndLine: 14}},
+		RaisedAt:  "3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a",
 	}}, s.Declared(t.Context()).Findings)
 }
 

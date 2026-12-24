@@ -33,7 +33,8 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | Panel reviewing its own pull requests, through a workflow | Built |
 | Repository rules: lenses turned off, paths a lens is never skipped on, exclusions, risk categories, and `REVIEW.md` guidance | Built |
 | The GitHub adapter | Reads a pull request and posts the review, with findings on their lines, and keeps Panel's record of it; no threads on files, passing or failing checks, or approvals yet |
-| Re-reviews, other code-host adapters | Not started |
+| Re-reviews from a handed-in artifact: narrowed to what changed, each open finding re-checked and closed once fixed | Built |
+| Re-reviews on a pull request, other code-host adapters | Not started |
 
 ## Reviewing a branch
 
@@ -53,7 +54,7 @@ It reviews the commits on the checked-out branch that `main` does not have, prin
 | `--description <file>` | What the change sets out to do; the branch's commit messages otherwise |
 | `--artifact <file>` | Also write the review's artifact as JSON, readable by its owner alone |
 | `--report <file>` | Also write the review as Markdown, readable by its owner alone |
-| `--previous <file>` | On the local path only: the artifact `--artifact` wrote for the change's previous review: its findings are carried into this one, earlier open findings stay open, and a lens does not raise them again |
+| `--previous <file>` | On the local path only: the artifact `--artifact` wrote for the change's previous review: its findings are carried into this one and not raised again, and each lens re-checks those it raised that are still open: one closes when every lens that raised it finds it fixed |
 | `--settings <file>` | The operator's settings; `PANEL_SETTINGS` otherwise |
 | `--log-level <level>` | The least severe log line written to stderr; `warn` when left out |
 | `--surface <name>` | Read the change from, and publish the review to, a surface adapter the operator's settings name, instead of the terminal |

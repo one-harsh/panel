@@ -17,21 +17,19 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 )
 
-// A lens refused for citing code it had not read leaves the review complete
-// once it is shown that code or reads it, whether it records the finding again
-// or not; a claim it never backs by reading still makes the review incomplete.
 func TestCommand_ARefusedClaimCountsOnlyIfItsCodeStaysUnread(t *testing.T) {
 	for name, tc := range map[string]struct {
-		lines        int
+		lines, past  int
 		reads, again bool
 		outcome      review.Outcome
 		findings     int
 	}{
-		"shown then recorded again": {lines: 2, again: true, outcome: review.OutcomeBlocked, findings: 1},
-		"shown then dropped":        {lines: 2, outcome: review.OutcomeApprovableClean},
-		"read then recorded again":  {lines: 80, reads: true, again: true, outcome: review.OutcomeBlocked, findings: 1},
-		"read then dropped":         {lines: 80, reads: true, outcome: review.OutcomeApprovableClean},
-		"never read":                {lines: 80, outcome: review.OutcomeIncomplete},
+		"shown then recorded again":  {lines: 2, again: true, outcome: review.OutcomeBlocked, findings: 1},
+		"shown then dropped":         {lines: 2, outcome: review.OutcomeApprovableClean},
+		"read then recorded again":   {lines: 80, reads: true, again: true, outcome: review.OutcomeBlocked, findings: 1},
+		"read then dropped":          {lines: 80, reads: true, outcome: review.OutcomeApprovableClean},
+		"never read":                 {lines: 80, outcome: review.OutcomeIncomplete},
+		"citing past the file's end": {lines: 80, past: 5, outcome: review.OutcomeApprovableClean},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture := featureBranchOff(t, map[string]string{"app/pricing.py": strings.Repeat("RATE = 10\n", tc.lines)})
@@ -44,6 +42,8 @@ func TestCommand_ARefusedClaimCountsOnlyIfItsCodeStaysUnread(t *testing.T) {
 						return integration_test.Call("finish", `{}`)
 					}
 					switch {
+					case turn.Number == 1 && tc.past > 0:
+						return integration_test.Call("record_finding", finding("blocking", "app/pricing.py", tc.lines+1, tc.lines+tc.past))
 					case turn.Number == 1:
 						return integration_test.Call("record_finding", finding("blocking", "app/pricing.py", 1, tc.lines))
 					case turn.Number == 2 && tc.reads:
