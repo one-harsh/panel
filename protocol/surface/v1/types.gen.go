@@ -130,8 +130,9 @@ type CapabilitiesThreads struct {
 	Resolving *bool `json:"resolving,omitempty,omitzero"`
 
 	// A thread about the change as a whole can be resolved and replied to. Without
-	// it, such a finding's thread sits beside the summary and the finding closes only
-	// as fixed.
+	// it, a blocking finding about the whole change gets a thread on a line of the
+	// diff, and an advisory one is laid out in the summary alone and closes only as
+	// fixed.
 	WholeChange *bool `json:"whole_change,omitempty,omitzero"`
 }
 

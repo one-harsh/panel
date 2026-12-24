@@ -2,9 +2,11 @@ package adapter
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
@@ -12,42 +14,80 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
+type spot struct {
+	path  string
+	lines github.Lines
+}
+
+// On GitHub, only a comment on a line of the diff can be answered and resolved.
+// A blocking finding with no line of its own goes on the diff's first line, so
+// that a person can still answer it. An advisory one stays in the summary.
+func spotOf(finding surfacev1.Finding, diff map[string][]github.Lines) (spot, bool) {
+	own := pathOf(finding.Anchor)
+	if blocks := diff[own]; len(blocks) > 0 {
+		switch finding.Anchor.Kind {
+		case surfacev1.AnchorKindLines:
+			return spot{path: own, lines: nearest(finding.Anchor, blocks)}, true
+		case surfacev1.AnchorKindFile:
+			return spot{path: own, lines: firstOf(blocks)}, true
+		}
+	}
+	if finding.Severity != surfacev1.FindingSeverityBlocking || len(diff) == 0 {
+		return spot{}, false
+	}
+	first := slices.Min(slices.Collect(maps.Keys(diff)))
+	return spot{path: first, lines: firstOf(diff[first])}, true
+}
+
+func firstOf(blocks []github.Lines) github.Lines {
+	return github.Lines{Start: blocks[0].Start, End: blocks[0].Start}
+}
+
 // GitHub takes a comment only within one block of the diff, so a finding sits
 // on what the first block it touches holds of it, or else on the shown line
 // nearest to it.
-func spot(anchor surfacev1.Anchor, blocks []github.Lines) (github.Lines, bool) {
-	if anchor.Kind != surfacev1.AnchorKindLines || len(blocks) == 0 {
-		return github.Lines{}, false
-	}
+func nearest(anchor surfacev1.Anchor, blocks []github.Lines) github.Lines {
 	start, end := *anchor.StartLine, *anchor.EndLine
-	var nearest, distance = 0, -1
+	var closest, distance = 0, -1
 	for _, block := range blocks {
 		if start <= block.End && block.Start <= end {
-			return github.Lines{Start: max(start, block.Start), End: min(end, block.End)}, true
+			return github.Lines{Start: max(start, block.Start), End: min(end, block.End)}
 		}
 		line, away := block.Start, block.Start-end
 		if block.End < start {
 			line, away = block.End, start-block.End
 		}
 		if distance < 0 || away < distance {
-			nearest, distance = line, away
+			closest, distance = line, away
 		}
 	}
-	return github.Lines{Start: nearest, End: nearest}, true
+	return github.Lines{Start: closest, End: closest}
 }
 
-func commentOn(finding surfacev1.Finding, on github.Lines, link string) github.LineComment {
+func commentOn(finding surfacev1.Finding, on spot, link string) github.LineComment {
 	return github.LineComment{
-		Path: *finding.Anchor.Path, Lines: on,
+		Path: on.path, Lines: on.lines,
 		Body: whereabouts(finding.Anchor, on, link) + layout.Thread(finding, layout.GitHub) + "\n\n" + threadMarkerOf(finding.ID),
 	}
 }
 
 // A comment that is not on all of what its finding is about says so first.
 // The address stands alone on its line, where GitHub shows the code it names.
-func whereabouts(anchor surfacev1.Anchor, on github.Lines, link string) string {
+func whereabouts(anchor surfacev1.Anchor, on spot, link string) string {
+	switch {
+	case anchor.Kind == surfacev1.AnchorKindChange:
+		return "**About the change as a whole.**\n\n"
+	case pathOf(anchor) != on.path:
+		said := "**About** " + layout.Place(anchor) + ", which has no line in this diff to comment on."
+		if link != "" {
+			said += "\n\n" + link
+		}
+		return said + "\n\n"
+	case anchor.Kind == surfacev1.AnchorKindFile:
+		return "**About the whole file.**\n\n"
+	}
 	start, end := *anchor.StartLine, *anchor.EndLine
-	if on.Start == start && on.End == end {
+	if on.lines.Start == start && on.lines.End == end {
 		return ""
 	}
 	about := fmt.Sprintf("lines %d–%d", start, end)
@@ -55,7 +95,7 @@ func whereabouts(anchor surfacev1.Anchor, on github.Lines, link string) string {
 		about = fmt.Sprintf("line %d", start)
 	}
 	why := "only partly in this block of the diff"
-	if on.End < start || end < on.Start {
+	if on.lines.End < start || end < on.lines.Start {
 		why = "which this diff does not show"
 	}
 	return fmt.Sprintf("**About %s**, %s:\n\n%s\n\n", about, why, link)

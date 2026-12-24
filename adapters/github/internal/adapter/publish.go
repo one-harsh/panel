@@ -95,7 +95,7 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, earlier map[string]git
 			threaded[finding.ID], stillOpen[finding.ID] = true, thread.URL
 			continue
 		}
-		if on, ok := spot(finding.Anchor, diff[pathOf(finding.Anchor)]); ok {
+		if on, ok := spotOf(finding, diff); ok {
 			threaded[finding.ID] = true
 			comments = append(comments, commentOn(finding, on, link(finding.Anchor)))
 		}

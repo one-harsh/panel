@@ -77,9 +77,11 @@ var (
 	diff     = map[string][]github.Lines{orders: {{Start: 1, End: 9}}}
 	drifting = func() surfacev1.PublishParams {
 		params := publishing("Fine.")
+		whole := finding("whole", surfacev1.Anchor{Kind: surfacev1.AnchorKindChange})
+		whole.Severity = surfacev1.FindingSeverityAdvisory
 		params.Review.Findings = []surfacev1.Finding{
 			finding("shown", onLines(orders, 4, 6)), finding("far", onLines(orders, 80, 81)),
-			finding("elsewhere", onLines("ledger.py", 2, 3)), finding("whole", surfacev1.Anchor{Kind: surfacev1.AnchorKindFile, Path: &orders}),
+			finding("elsewhere", onLines("ledger.py", 2, 3)), whole,
 		}
 		return params
 	}
@@ -98,25 +100,26 @@ func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.
 			return 7, nil
 		}).Once()
 	host.EXPECT().OwnThreads(ctx, 42).RunAndReturn(func(context.Context, int) ([]github.Thread, error) {
-		return []github.Thread{{ID: "T1", Body: comments[0].Body}, {ID: "T2", Body: comments[1].Body}}, nil
+		return []github.Thread{{ID: "T1", Body: comments[0].Body}, {ID: "T2", Body: comments[1].Body}, {ID: "T3", Body: comments[2].Body}}, nil
 	}).Once()
 
 	got, err := a.Publish(ctx, drifting())
 
 	require.NoError(t, err)
-	assert.Equal(t, []surfacev1.Placement{{Finding: "shown", Thread: "T1"}, {Finding: "far", Thread: "T2"}}, got.Threads)
-	require.Len(t, comments, 2)
+	assert.Equal(t, []surfacev1.Placement{{Finding: "shown", Thread: "T1"}, {Finding: "far", Thread: "T2"}, {Finding: "elsewhere", Thread: "T3"}}, got.Threads)
+	require.Len(t, comments, 3)
 	assert.Equal(t, github.Lines{Start: 4, End: 6}, comments[0].Lines)
 	assert.True(t, strings.HasPrefix(comments[0].Body, "**Blocking**\n\n**Problem.** shown drifts"), comments[0].Body)
 	assert.Equal(t, github.Lines{Start: 9, End: 9}, comments[1].Lines)
 	assert.Contains(t, comments[1].Body, "https://github.com/acme/shop/blob/"+string(head)+"/orders.py#L80-L81\n\n**Blocking**")
 	assert.True(t, strings.HasSuffix(comments[1].Body, "\n\n"+threadMarkerOf("far")), comments[1].Body)
+	assert.Equal(t, orders, comments[2].Path, "a blocking finding outside the diff still gets a thread")
+	assert.Equal(t, github.Lines{Start: 1, End: 1}, comments[2].Lines)
+	assert.Contains(t, comments[2].Body, "**About** `ledger.py:2–3`")
 	assert.Contains(t, body, "(https://github.com/acme/shop/commit/"+string(head)+")")
 	// Nothing is silently lost: each finding is told whole, in one place.
-	for _, id := range []string{"elsewhere", "whole"} {
-		assert.Contains(t, body, "**Problem.** "+id+" drifts")
-	}
-	for _, id := range []string{"shown", "far"} {
+	assert.Contains(t, body, "**Problem.** whole drifts")
+	for _, id := range []string{"shown", "far", "elsewhere"} {
 		assert.NotContains(t, body, "**Problem.** "+id+" drifts")
 		assert.Contains(t, body, id+" drifts", "the review still names what blocks")
 	}
@@ -136,7 +139,7 @@ func TestPublish_AFindingWithAThreadGetsNoSecondOneAndTheReviewLinksToIt(t *test
 	var body string
 	// The still-open finding keeps its link when GitHub refuses the new line.
 	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool {
-		return len(on) == 1 && strings.HasSuffix(on[0].Body, threadMarkerOf("far"))
+		return len(on) == 2 && strings.HasSuffix(on[0].Body, threadMarkerOf("far"))
 	})).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
 	host.EXPECT().Review(ctx, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(
 		func(_ context.Context, _ int, _ surfacev1.Revision, posted string, _ []github.LineComment) (int64, error) {
@@ -159,7 +162,7 @@ func TestPublish_ALineGitHubRefusesCostsItsPlaceAndNoFinding(t *testing.T) {
 	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
-	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 2 })).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 3 })).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
 	host.EXPECT().Review(ctx, 42, head, mock.MatchedBy(func(body string) bool { return strings.Count(body, "**Problem.**") == 4 }), []github.LineComment(nil)).Return(7, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 

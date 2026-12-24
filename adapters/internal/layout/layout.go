@@ -31,6 +31,9 @@ func Closed(finding surfacev1.ClosedFinding, profile Profile) string {
 	return literal(said)
 }
 
+// Where a finding points, shown as code.
+func Place(anchor surfacev1.Anchor) string { return code(place(anchor)) }
+
 func Verdict(outcome surfacev1.Outcome) string { return outcomes[outcome] }
 
 func document(report composed, trailer string, collapsed bool, profile Profile) string {
@@ -74,7 +77,7 @@ func document(report composed, trailer string, collapsed bool, profile Profile) 
 			if profile.host.LinkTo != nil {
 				at = profile.host.LinkTo(thread.anchor)
 			}
-			fmt.Fprintf(&b, "\n### %s\n\n%s\n", linked(code(place(thread.anchor)), at), thread.body)
+			fmt.Fprintf(&b, "\n### %s\n\n%s\n", linked(Place(thread.anchor), at), thread.body)
 		}
 	}
 	document := b.String()
