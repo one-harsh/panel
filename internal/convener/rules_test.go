@@ -57,6 +57,8 @@ func TestReview_TheScoutPlansUnderTheRulesAtTheBaseRevision(t *testing.T) {
 
 	require.ErrorIs(t, err, ErrNotPlanned)
 	assert.Equal(t, `<assignment role="scout">
+This change is examined as one partition. Submit one, without its blocks: Panel places them.
+
 This review's rules:
 - It examines with correctness, security and intent_and_scope; tests is turned off, so neither assign nor skip it.
 - Never skip security on a partition holding a file matching "app/**": assign it there.

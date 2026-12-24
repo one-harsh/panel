@@ -108,6 +108,9 @@ func TestLarge_AChangeTooLargeToReadWholeIsPlannedFromAMap(t *testing.T) {
 
 	assert.Equal(t, map[string]int{"app/orders.py": 1, "data/a.txt": 1, "data/b.txt": 1, "data/c.txt": 1, "data/edited.txt": 60,
 		"gen/x_pb2.py": 1, "proto/x.proto": 1, "tests/test_orders.py": 1}, placed(artifact.Plan))
+	first := openingOf(m.Requests(integration_test.LensTask(review.LensCorrectness, "p1"))[0])
+	assert.Contains(t, first, "+    amount = price * quantity")
+	assert.NotContains(t, first, "row 00000 of the table", "a lens is given only its partition's diff")
 	assert.Equal(t, review.OutcomeApprovableClean, artifact.Verdict.Outcome)
 	assert.Equal(t, surfacev1.OutcomeApprovableClean, published.Verdict.Outcome)
 	assert.Empty(t, published.Shortfalls)

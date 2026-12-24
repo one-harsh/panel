@@ -27,23 +27,19 @@ const (
 	operatorRules = "rules: {lenses: {released: [intent_and_scope]}}\n"
 
 	ruledScoutTask = `<assignment role="scout">
+This change is examined as one partition. Submit one, without its blocks: Panel places them.
+
 This review's rules:
 - It examines with correctness, security and tests; intent_and_scope is turned off, so neither assign nor skip it.
 - Never skip security on a partition holding a file matching "app/**": assign it there.
 </assignment>`
 
-	// Git lists the branch's files by path: app/orders.py is h1, the marked
-	// gen/x_pb2.py h2, proto/x.proto h3 and the test h4.
 	skipsSecurityOnApp = `{"intent":"Name the amount, and add message Y.","partitions":[` +
-		`{"hunks":["h1","h4"],"questions":["Does total still return the product?"],"lenses":["correctness","tests"],` +
-		`"skips":[{"lens":"security","reason":"Arithmetic only."}]},` +
-		`{"hunks":["h3"],"questions":["Is Y used?"],"lenses":["correctness"],` +
-		`"skips":[{"lens":"security","reason":"A schema only."},{"lens":"tests","reason":"A schema only."}]}],` +
+		`{"questions":["Does total still return the product?"],"lenses":["correctness","tests"],` +
+		`"skips":[{"lens":"security","reason":"Arithmetic only."}]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`
 	assignsSecurityOnApp = `{"intent":"Name the amount, and add message Y.","partitions":[` +
-		`{"hunks":["h1","h4"],"questions":["Does total still return the product?"],"lenses":["correctness","security","tests"],"skips":[]},` +
-		`{"hunks":["h3"],"questions":["Is Y used?"],"lenses":["correctness"],` +
-		`"skips":[{"lens":"security","reason":"A schema only."},{"lens":"tests","reason":"A schema only."}]}],` +
+		`{"questions":["Does total still return the product?"],"lenses":["correctness","security","tests"],"skips":[]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`
 )
 
@@ -88,7 +84,7 @@ func TestCommand_TheRepositorysRulesShapeTheReviewWithinWhatTheOperatorAdmits(t 
 	require.NoError(t, err)
 	var artifact review.Artifact
 	require.NoError(t, json.Unmarshal(written, &artifact))
-	require.Len(t, artifact.Plan.Partitions, 2)
+	require.Len(t, artifact.Plan.Partitions, 1)
 	assert.Equal(t, []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensTests}, artifact.Plan.Partitions[0].Lenses)
 	assert.Empty(t, m.Requests(integration_test.LensTask(review.LensIntentAndScope, "p1")), "a lens the rules turn off examines nothing")
 	assert.NotEmpty(t, m.Requests(integration_test.LensTask(review.LensTests, "p1")), "a lens the operator did not release examines as ever")

@@ -55,7 +55,7 @@ var (
 )
 
 const (
-	ScoutTask       = `<assignment role="scout"/>`
+	ScoutTask       = "<assignment role=\"scout\">\n" + opening.OnePartitionLine + "\n</assignment>"
 	SynthesizerTask = `<assignment role="synthesizer"/>`
 )
 
