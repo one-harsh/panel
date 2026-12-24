@@ -45,7 +45,11 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 		"fixed citing no lines": {`{"id":"e1","result":"fixed","reason":"It rounds.","citations":[{"path":"a.go","start_line":0,"end_line":2}]}`,
 			"each citation needs a path and a start_line no later than its end_line"},
 		"fixed over what did not change": {`{"id":"e2","result":"fixed","reason":"It rounds.",` + cited + `}`,
-			"not recorded: nothing e2 rests on, and nothing you cite, has changed since 0a1b2c3, where it was found"},
+			"not recorded: nothing e2 rests on, and nothing you cite at the change's head, has changed since 0a1b2c3, where it was found"},
+		"fixed citing what changed only at the merge base": {`{"id":"e2","result":"fixed","reason":"It rounds.","citations":[{"path":"a.go","start_line":3,"end_line":4},` +
+			`{"path":"b.go","start_line":1,"end_line":2,"at":"merge_base"}]}`, "has changed since 0a1b2c3, where it was found"},
+		"holds citing lines that do not exist": {`{"id":"e1","result":"holds","citations":[{"path":"b.go","start_line":4,"end_line":9}]}`,
+			"so there is no line 9. Correct the citation, then answer again"},
 		"a reason too long": {`{"id":"e1","result":"holds","reason":"` + words(findingWords+1) + `"}`, "reason has 81 words, and the most is 80"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -57,6 +61,16 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 			assert.Empty(t, s.Declared(t.Context()).Rechecked)
 		})
 	}
+}
+
+func TestRecheckFinding_AFixMustHaveChangedSinceEveryHeadTheFindingWasConfirmedAt(t *testing.T) {
+	s := newRecheck(t)
+	s.earlier[1].Untouched = []Untouched{{Since: "0a1b2c3", Changed: map[string]bool{"a.go": true}}, {Since: "4d5e6f7", Changed: map[string]bool{"b.go": true}}}
+
+	_, err := run(t, s.RecheckFinding(review.LensTests), `{"id":"e2","result":"fixed","reason":"It rounds.","citations":[{"path":"a.go","start_line":3,"end_line":4}]}`)
+
+	assert.ErrorContains(t, err, "has changed since 4d5e6f7, where it was found")
+	assert.Empty(t, s.Declared(t.Context()).Rechecked)
 }
 
 func TestRecheckFinding_AFixMayBeInAnotherFileThatChanged(t *testing.T) {

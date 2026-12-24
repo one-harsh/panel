@@ -22,8 +22,6 @@ type Earlier struct {
 	Untouched []Untouched
 }
 
-// The finding was confirmed at Since, and none of its files changed after that.
-// Changed lists the files that did.
 type Untouched struct {
 	Since   review.Revision
 	Changed map[string]bool
@@ -107,8 +105,8 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 			return errors.New("an issue is fixed only as the code now stands: cite lines at the change's head that show it")
 		}
 		for _, head := range s.earlier[given].Untouched {
-			if !slices.ContainsFunc(answer.Citations, func(c review.CodeRef) bool { return head.Changed[c.Path] }) {
-				return fmt.Errorf("nothing %s rests on, and nothing you cite, has changed since %s, where it was found. If something else that has changed fixes it, cite that; otherwise answer that it holds", id, head.Since)
+			if !slices.ContainsFunc(answer.Citations, func(c review.CodeRef) bool { return c.At == "" && head.Changed[c.Path] }) {
+				return fmt.Errorf("nothing %s rests on, and nothing you cite at the change's head, has changed since %s, where it was found. If something else that has changed fixes it, cite that; otherwise answer that it holds", id, head.Since)
 			}
 		}
 	}

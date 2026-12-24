@@ -208,7 +208,7 @@ func TestRecheck_AFixInAnotherFileClosesTheFindingWhenItIsCited(t *testing.T) {
 
 	second, _ := reviewLarge(t, fixture, m, "--previous", firstPath)
 
-	assert.Contains(t, refusal, "nothing you cite, has changed since")
+	assert.Contains(t, refusal, "nothing you cite at the change's head, has changed since")
 	require.NotNil(t, second.Findings[0].Closure)
 	assert.Equal(t, review.ClosureFixed, second.Findings[0].Closure.Cause)
 	assert.Equal(t, []review.CodeRef{pin}, second.Findings[0].Rechecks[0].Citations)

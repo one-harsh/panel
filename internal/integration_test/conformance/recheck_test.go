@@ -117,6 +117,8 @@ func TestConformance_AReReviewClosesOnlyTheFindingThatWasFixed(t *testing.T) {
 	require.NotNil(t, artifact.Findings[0].Closure, "the discount now starts at ten items")
 	assert.Equal(t, review.ClosureFixed, artifact.Findings[0].Closure.Cause)
 	assert.Equal(t, head, artifact.Findings[0].Closure.At)
-	assert.Nil(t, artifact.Findings[1].Closure, "average still divides by zero")
+	require.Len(t, artifact.Findings[1].Rechecks, 1, "the re-check answered for both")
+	assert.Equal(t, review.RecheckHolds, artifact.Findings[1].Rechecks[0].Result, "average still divides by zero")
+	assert.Nil(t, artifact.Findings[1].Closure)
 	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
 }

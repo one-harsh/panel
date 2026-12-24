@@ -189,6 +189,9 @@ func wellFormed(previous review.Artifact) error {
 	if previous.Change.Repository == "" || standing.Head == "" || standing.MergeBase == "" || standing.Target == "" {
 		return errors.New("it does not name the repository, head, merge base and target it reviewed")
 	}
+	if !fullCommitID.MatchString(string(standing.Head)) {
+		return fmt.Errorf("its head is %q, which is not a full commit id", standing.Head)
+	}
 	seen := map[review.FindingID]bool{}
 	claim := func(id review.FindingID) error {
 		if id == "" {

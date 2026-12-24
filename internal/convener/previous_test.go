@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	earlierHead review.Revision = "0a1b2c3d4e5f"
+	earlierHead review.Revision = "0a1b2c3d4e5f1111111111111111111111111111"
 	closedAt    review.Revision = "0a1b2c3d4e5f0000000000000000000000000000"
 )
 
@@ -95,20 +95,21 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 			merged.MergedFrom = []review.Origin{origin(earlierFixed), origin(earlierOpen)}
 			a.Findings = []review.Finding{earlierOpen, merged}
 		}), "0a1b2c3-p1-correctness-1 names more than one finding in it"},
-		"no lens":          {with(finding(func(f *review.Finding) { f.Lens = "" })), "0a1b2c3-p1-correctness-1 has no lens"},
-		"no evidence":      {with(finding(func(f *review.Finding) { f.Quotes = nil })), "0a1b2c3-p1-correctness-1 rests on no evidence"},
-		"another severity": {with(finding(func(f *review.Finding) { f.Severity = "minor" })), `has a severity Panel does not know, "minor"`},
+		"no lens":                             {with(finding(func(f *review.Finding) { f.Lens = "" })), "0a1b2c3-p1-correctness-1 has no lens"},
+		"no evidence":                         {with(finding(func(f *review.Finding) { f.Quotes = nil })), "0a1b2c3-p1-correctness-1 rests on no evidence"},
+		"a head that is not a full commit id": {with(func(a *review.Artifact) { a.Change.Standing.Head = "main" }), `its head is "main", which is not a full commit id`},
+		"another severity":                    {with(finding(func(f *review.Finding) { f.Severity = "minor" })), `has a severity Panel does not know, "minor"`},
 		"lines with no path": {with(finding(func(f *review.Finding) { f.Anchor = review.Anchor{Kind: review.AnchorLines, StartLine: 1, EndLine: 2} })),
 			"is anchored to lines without a path, or with a start after its end"},
 		"a file with no path": {with(finding(func(f *review.Finding) { f.Anchor = review.Anchor{Kind: review.AnchorFile} })), "is anchored to no path"},
 		"another anchor":      {with(finding(func(f *review.Finding) { f.Anchor.Kind = "commit" })), `has an anchor Panel does not know, "commit"`},
 		"another closure": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: "ignored"} })),
 			`is closed with a cause Panel does not know, "ignored"`},
-		"a closure at no full commit id": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: review.ClosureFixed, At: earlierHead} })),
+		"a closure at no full commit id": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: review.ClosureFixed, At: "0a1b2c3d4e5f"} })),
 			`is closed at "0a1b2c3d4e5f", which is not a full commit id`},
 		"raised at no full commit id": {with(finding(func(f *review.Finding) { f.RaisedAt = "--output=x" })), `was raised or re-checked at "--output=x", which is not a full commit id`},
 		"a member raised at no full commit id": {with(finding(func(f *review.Finding) {
-			f.MergedFrom = []review.Origin{{ID: f.ID, RaisedAt: earlierHead}}
+			f.MergedFrom = []review.Origin{{ID: f.ID, RaisedAt: "0a1b2c3d4e5f"}}
 		})), "which is not a full commit id"},
 		"re-checked at no full commit id": {with(finding(func(f *review.Finding) {
 			f.Rechecks = []review.Recheck{{Lens: review.LensTests, Result: review.RecheckHolds}}
@@ -142,6 +143,7 @@ func TestCarry_DecidesThePlansScope(t *testing.T) {
 		inRepo   bool
 		ancestor bool
 		since    review.Revision
+		unmoved  bool
 		reason   string
 	}{
 		"an incomplete earlier review": {previous: unfinished(func(a *review.Artifact) {
@@ -155,7 +157,7 @@ func TestCarry_DecidesThePlansScope(t *testing.T) {
 		}), reason: "the earlier review was not complete"},
 		"an earlier review with no verdict": {previous: unfinished(func(a *review.Artifact) { a.Verdict = review.Verdict{} }),
 			reason: "the earlier review was not complete"},
-		"the change has not moved": {previous: previousOf(standing, earlierOpen, earlierFixed), reason: "the change has not moved since the earlier review"},
+		"the change has not moved": {previous: previousOf(movedOn(), earlierOpen, earlierFixed), unmoved: true, reason: "the change has not moved since the earlier review"},
 		"another target": {previous: previousOf(review.Standing{Head: earlierHead, MergeBase: base, Target: "release"}, earlierOpen, earlierFixed),
 			reason: "the earlier review was of another target"},
 		"a moved merge base": {previous: previousOf(review.Standing{Head: earlierHead, MergeBase: "older", Target: "main"}, earlierOpen, earlierFixed),
@@ -168,7 +170,11 @@ func TestCarry_DecidesThePlansScope(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			reader := repository.NewMockReader(t)
-			if complete(*tc.previous) && tc.previous.Change.Standing == movedOn() {
+			now := change
+			if tc.unmoved {
+				now.Standing = movedOn()
+			}
+			if complete(*tc.previous) && !tc.unmoved && tc.previous.Change.Standing == movedOn() {
 				if tc.inRepo {
 					reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return(earlierHead, nil).Once()
 					reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(tc.ancestor, nil).Once()
@@ -178,7 +184,7 @@ func TestCarry_DecidesThePlansScope(t *testing.T) {
 			}
 			c, out := loggedConvener(t, reader)
 
-			carried, scoped, err := c.carry(t.Context(), Request{Change: change, Previous: tc.previous})
+			carried, scoped, err := c.carry(t.Context(), Request{Change: now, Previous: tc.previous})
 
 			require.NoError(t, err)
 			assert.Equal(t, []review.Finding{earlierOpen, earlierFixed}, carried, "every earlier finding, each closure intact")
