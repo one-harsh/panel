@@ -386,6 +386,19 @@ func TestReadBlocks_SaysWhatPastItsAllowanceIsNotShown(t *testing.T) {
 	assert.Contains(t, shown, "\n+x\nOnly the start of h4 is shown; read the rest of a.txt with read_file.\nNothing from h5 on is shown")
 }
 
+// Both blocks fit in the limit only if the "[h2]" label is not counted.
+func TestReadBlocks_WhatFitsOnlyWithoutItsNumbersIsNotCut(t *testing.T) {
+	s, _, _ := newToolset(t)
+	first := tools.Block{Number: "h1", Path: "a.txt", Text: strings.Repeat("+a\n", 8<<10)}
+	left := maxDiffBytes - len(tools.Blocks{first}.Show())
+	blocks := tools.Blocks{first, {Number: "h2", Path: "b.txt", Text: strings.Repeat("x", left-1) + "\n"}}
+
+	shown, err := run(t, s.ReadBlocks(blocks), `{"blocks":["h1-h2"]}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, blocks[:1].Show()+"Nothing from h2 on is shown, past what one call returns; read it with another.\n", shown)
+}
+
 func TestReadBlocks_RefusesWhatPanelNeverIssued(t *testing.T) {
 	s, _, _ := newToolset(t)
 	for input, reason := range map[string]string{
