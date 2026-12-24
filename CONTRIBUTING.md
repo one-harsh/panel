@@ -7,6 +7,25 @@ Panel is early. Its design is written in [`docs/HLD.md`](docs/HLD.md), and much 
 - **Open an issue first** for anything that changes behaviour, the design or a contract: the artifact, the settings, the command. A fix for a clear bug, with a test that fails without it, can go straight to a pull request.
 - **Read [`CLAUDE.md`](CLAUDE.md).** It holds the rules every change to this repository follows: the invariants, what belongs in the design and what does not, comments, logging, and tests.
 
+## Setting up
+
+You need Go 1.25.8, [Task](https://taskfile.dev) 3, and git 2.40 or later. Every routine action is a task, so that a local run and CI do the same thing:
+
+| Command | What it does |
+|---|---|
+| `task` | Format, then run everything CI runs |
+| `task ci` | The full pipeline: tests, lint, build |
+| `task test` | Unit tests, then integration scenarios |
+| `task test:cover` | Unit tests with coverage |
+| `task lint` | `gofmt`, `go vet` and `golangci-lint` |
+| `task generate:mocks` | Regenerate the mocks after changing an interface |
+| `task protocol:generate` | Regenerate the protocol's Go code after changing `protocol/surface/v1/openrpc.json` |
+| `task build` | Compile-check every module and build the programs into `bin/` |
+| `task test:conformance` | Check that Panel works against a real model. Every run costs money |
+| `task test:seeded` | Measure how good reviews are, on small changes with planted issues. `CASE=<name>` runs one case and `RUNS=<n>` repeats each. Every run costs money |
+
+`task ci` fails when the mocks or the protocol's generated code are stale.
+
 ## Panel reviews pull requests to itself
 
 A workflow reviews pull requests with the Panel on `main` and posts the review as a comment. It runs on its own when a pull request by the repository's owner, a member or a collaborator opens, is pushed to, is reopened or is marked ready, unless it is a draft. Any other pull request is reviewed when one of them comments `/panel` alone on a comment's first line, which also asks again after a push. Each review is a new comment, and the one before it is collapsed as outdated. Its findings are advice to weigh; a person decides what to change.
