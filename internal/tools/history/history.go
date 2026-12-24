@@ -192,7 +192,7 @@ func (s *Toolset) ReadBlocks(blocks tools.Blocks) tools.Tool {
 func showBlocks(wanted tools.Blocks) string {
 	fit := 1
 	for size := len(wanted[:1].Show()); fit < len(wanted); fit++ {
-		if size += len(wanted[fit].Header) + len(wanted[fit].Text); size > maxDiffBytes {
+		if size += len(wanted[fit : fit+1].Show()); size > maxDiffBytes {
 			break
 		}
 	}
