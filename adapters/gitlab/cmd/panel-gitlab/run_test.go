@@ -1,0 +1,110 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/iotest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+const token = "glpat-atokenthatmustneverleak"
+
+func tokenFile(t *testing.T, held string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(path, []byte(held), 0o600))
+	return path
+}
+
+func TestRun_MisuseIsSaidOnceAndNeverQuotesACredential(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		says string
+	}{
+		"a flag it does not know":        {[]string{"--token=" + token}, "-token"},
+		"the token as an argument":       {[]string{token}, "flags alone"},
+		"no token file":                  {nil, "--token-file is required"},
+		"a token file that is not there": {[]string{"--token-file", filepath.Join(t.TempDir(), "absent")}, "absent"},
+		"an empty token file":            {[]string{"--token-file", tokenFile(t, "\n")}, "--token-file: the file does not hold"},
+		"more than a token in it":        {[]string{"--token-file", tokenFile(t, "TOKEN="+token+"\nother")}, "--token-file: the file does not hold"},
+		"an instance in the clear":       {[]string{"--token-file", tokenFile(t, token), "--base-url", "http://gitlab.example.com"}, "--base-url: "},
+		"a credential in the instance":   {[]string{"--token-file", tokenFile(t, token), "--base-url", "https://panel:" + token + "@gitlab.example.com"}, "--base-url: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var errOut strings.Builder
+
+			exit := run(context.Background(), tc.args, strings.NewReader(""), io.Discard, &errOut, NewMockRoundTripper(t))
+
+			assert.Equal(t, exitMisuse, exit)
+			assert.Contains(t, errOut.String(), tc.says)
+			assert.Equal(t, 1, strings.Count(errOut.String(), "\n"), errOut.String())
+			assert.NotContains(t, errOut.String(), token)
+		})
+	}
+}
+
+func TestRun_TheTokenFileIsDeletedOnceReadWhateverItHolds(t *testing.T) {
+	for _, held := range []string{token + "\n", "not one token"} {
+		path := tokenFile(t, held)
+
+		run(context.Background(), []string{"--token-file", path}, strings.NewReader(""), io.Discard, io.Discard, NewMockRoundTripper(t))
+
+		assert.NoFileExists(t, path)
+	}
+}
+
+func TestRun_HelpIsNoMisuse(t *testing.T) {
+	var errOut strings.Builder
+
+	exit := run(context.Background(), []string{"--help"}, strings.NewReader(""), io.Discard, &errOut, NewMockRoundTripper(t))
+
+	assert.Equal(t, 0, exit)
+	assert.Contains(t, errOut.String(), "-base-url")
+	assert.Contains(t, errOut.String(), "-token-file")
+}
+
+func TestRun_ASessionThatEndsAtOnceExitsCleanlyAndAsksGitLabNothing(t *testing.T) {
+	var errOut strings.Builder
+
+	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token)}, strings.NewReader(""), io.Discard, &errOut, NewMockRoundTripper(t))
+
+	assert.Equal(t, 0, exit)
+	assert.Empty(t, errOut.String())
+}
+
+func TestRun_AnInputThatBreaksFailsWithItsReason(t *testing.T) {
+	var errOut strings.Builder
+
+	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token)}, iotest.ErrReader(errors.New("pipe broke")), io.Discard, &errOut, NewMockRoundTripper(t))
+
+	assert.Equal(t, exitFailed, exit)
+	assert.Contains(t, errOut.String(), "pipe broke")
+}
+
+func TestRun_ReachesTheInstanceNamedAndGitLabsOwnOtherwise(t *testing.T) {
+	for instance, args := range map[string][]string{
+		"gitlab.com":              nil,
+		"gitlab.example.com:8443": {"--base-url", "https://gitlab.example.com:8443/git"},
+	} {
+		base := NewMockRoundTripper(t)
+		base.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
+			return r.URL.Host == instance && r.Header.Get("PRIVATE-TOKEN") == token
+		})).Return(nil, errors.New("unreachable")).Once()
+		initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0-draft"],"repository":"acme/shop","change":"42"}}` + "\n"
+		var out strings.Builder
+
+		exit := run(context.Background(), append(args, "--token-file", tokenFile(t, token)), strings.NewReader(initialize), &out, io.Discard, base)
+
+		assert.Equal(t, 0, exit, "a call that fails is answered, and the session ends as any other")
+		assert.Contains(t, out.String(), "unreachable")
+	}
+}

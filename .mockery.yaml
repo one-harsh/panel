@@ -14,6 +14,9 @@ packages:
   github.com/one-harsh/panel/adapters/github/internal/adapter:
     interfaces:
       Host:
+  github.com/one-harsh/panel/adapters/gitlab/internal/adapter:
+    interfaces:
+      Host:
   # The adapters' HTTP layers and calls are tested against the standard
   # library's seam. Only each package's own tests use these mocks, so
   # testify stays out of the adapters' programs.
@@ -34,6 +37,10 @@ packages:
             outpkg: main
           - dir: adapters/gitlab/internal/gitlab
             outpkg: gitlab
+          - dir: adapters/gitlab/internal/contract_test
+            outpkg: contract_test
+          - dir: adapters/gitlab/cmd/panel-gitlab
+            outpkg: main
   github.com/one-harsh/panel/internal/inference:
     interfaces:
       Provider:

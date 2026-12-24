@@ -1,0 +1,83 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/one-harsh/panel/adapters/gitlab/internal/adapter"
+	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
+	"github.com/one-harsh/panel/adapters/internal/credential"
+	"github.com/one-harsh/panel/protocol/surface/v1/server"
+)
+
+const (
+	exitFailed = 1
+	exitMisuse = 2
+)
+
+func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer, base http.RoundTripper) int {
+	host, err := reach(args, errOut, base)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintln(errOut, "panel-gitlab:", err)
+		return exitMisuse
+	}
+	if err := server.Serve(ctx, in, out, adapter.New(host)); err != nil {
+		fmt.Fprintln(errOut, "panel-gitlab:", err)
+		return exitFailed
+	}
+	return 0
+}
+
+func reach(args []string, errOut io.Writer, base http.RoundTripper) (*gitlab.Client, error) {
+	flags := flag.NewFlagSet("panel-gitlab", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	tokenFile := flags.String("token-file", "", "a file holding the access token of the user Panel acts as; deleted once read")
+	baseURL := flags.String("base-url", "https://gitlab.com", "the GitLab instance, such as https://gitlab.example.com")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			flags.SetOutput(errOut)
+			flags.Usage()
+		}
+		return nil, err
+	}
+	// The argument is not quoted, because it could be the token.
+	if flags.NArg() > 0 {
+		return nil, errors.New("it takes flags alone, and was given another argument")
+	}
+	if *tokenFile == "" {
+		return nil, errors.New("--token-file is required")
+	}
+	token, err := readToken(*tokenFile)
+	if err != nil {
+		return nil, fmt.Errorf("--token-file: %w", err)
+	}
+	host, err := gitlab.New(base, errOut, gitlab.Options{BaseURL: *baseURL, Token: token})
+	if err != nil {
+		return nil, fmt.Errorf("--base-url: %w", err)
+	}
+	return host, nil
+}
+
+// TODO: also accept the token in an environment variable, as the guide allows,
+// and then restart without that variable.
+func readToken(path string) (string, error) {
+	held, err := credential.Take(path)
+	if err != nil {
+		return "", err
+	}
+	defer clear(held)
+	token := string(bytes.TrimSpace(held))
+	if token == "" || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return "", errors.New("the file does not hold one access token and nothing else")
+	}
+	return token, nil
+}

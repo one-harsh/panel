@@ -61,7 +61,6 @@ func (c *Client) MergeRequest(ctx context.Context, project string, iid int) (Mer
 // read from the fork.
 // https://docs.gitlab.com/api/merge_requests/#empty-api-fields-for-new-merge-requests
 // https://docs.gitlab.com/user/project/merge_requests/merge_request_troubleshooting/#check-out-merge-requests-locally-through-the-head-ref
-// TODO: check on a real GitLab that merge_base takes a fork's head by its SHA.
 func (c *Client) MergeBase(ctx context.Context, project, target string, head surfacev1.Revision) (surfacev1.Revision, error) {
 	repository := "/projects/" + url.PathEscape(project) + "/repository"
 	// merge_base also accepts tags, so a tag with the target's name could hide

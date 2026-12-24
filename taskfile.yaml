@@ -199,7 +199,7 @@ tasks:
       - go -C adapters/internal test {{.GO_TEST_FLAGS}} ./...
       - go -C adapters/terminal test {{.GO_TEST_FLAGS}} $(go -C adapters/terminal list ./... | grep -v /internal/contract_test)
       - go -C adapters/github test {{.GO_TEST_FLAGS}} $(go -C adapters/github list ./... | grep -v /internal/contract_test)
-      - go -C adapters/gitlab test {{.GO_TEST_FLAGS}} ./...
+      - go -C adapters/gitlab test {{.GO_TEST_FLAGS}} $(go -C adapters/gitlab list ./... | grep -v /internal/contract_test)
 
   test:cover:
     desc: Unit-test coverage of hand-written code, gated at MIN_COVERAGE
@@ -225,7 +225,7 @@ tasks:
         tail -n +2 coverage.terminal.out >> coverage.out
         go -C adapters/github test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.github.out -covermode=atomic $(go -C adapters/github list ./... | grep -v /internal/contract_test)
         tail -n +2 coverage.github.out >> coverage.out
-        go -C adapters/gitlab test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.gitlab.out -covermode=atomic ./...
+        go -C adapters/gitlab test {{.GO_TEST_FLAGS}} -coverprofile=../../coverage.gitlab.out -covermode=atomic $(go -C adapters/gitlab list ./... | grep -v /internal/contract_test)
         tail -n +2 coverage.gitlab.out >> coverage.out
         grep -Ev '{{.EXCLUDE_RE}}' coverage.out > coverage.filtered.out
         export GOWORK={{.WORKSPACE}}
@@ -243,6 +243,7 @@ tasks:
       - go test {{.GO_TEST_FLAGS}} -timeout 15m ./internal/integration_test/...
       - go -C adapters/terminal test {{.GO_TEST_FLAGS}} ./internal/contract_test/...
       - go -C adapters/github test {{.GO_TEST_FLAGS}} ./internal/contract_test/...
+      - go -C adapters/gitlab test {{.GO_TEST_FLAGS}} ./internal/contract_test/...
 
   test:conformance:
     desc: Run the conformance lane against a real model (needs PANEL_SETTINGS; every run costs money). RUN='^TestConformanceReuse_', with PANEL_SETTINGS naming settings for Claude, runs the checks of Panel's cache marks, which only a provider that honours the marks can run
@@ -278,12 +279,13 @@ tasks:
         go test -count=1 -v -timeout 60m -run '^TestSeeded$' ./internal/integration_test/seeded/...
 
   build:
-    desc: Compile-check every module, then build panel, panel-terminal and panel-github into bin/
+    desc: Compile-check every module, then build panel, panel-terminal, panel-github and panel-gitlab into bin/
     cmds:
       - task: build:check
       - task: build:panel
       - task: build:terminal
       - task: build:github
+      - task: build:gitlab
 
   build:check:
     desc: Compile-check Panel, the protocol module, the adapters' shared module, and the terminal, GitHub and GitLab adapters' modules (no artifacts)
@@ -312,6 +314,12 @@ tasks:
     cmds:
       - mkdir -p bin
       - CGO_ENABLED=0 go -C adapters/github build -o ../../bin/panel-github ./cmd/panel-github
+
+  build:gitlab:
+    desc: Build the GitLab adapter, panel-gitlab, into bin/
+    cmds:
+      - mkdir -p bin
+      - CGO_ENABLED=0 go -C adapters/gitlab build -o ../../bin/panel-gitlab ./cmd/panel-gitlab
 
   run:
     desc: Build panel and its adapters, and run panel (pass arguments after --)
