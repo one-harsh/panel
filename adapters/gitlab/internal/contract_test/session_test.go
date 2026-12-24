@@ -1,0 +1,149 @@
+package contract_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/adapters/gitlab/internal/adapter"
+	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
+	"github.com/one-harsh/panel/protocol/jsonrpc"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+	"github.com/one-harsh/panel/protocol/surface/v1/client"
+	"github.com/one-harsh/panel/protocol/surface/v1/server"
+)
+
+const (
+	token     = "glpat-atokenthatmustneverleak"
+	head      = surfacev1.Revision("9f2c0000000000000000000000000000000000aa")
+	mergeBase = surfacev1.Revision("41ab000000000000000000000000000000000000")
+	tip       = "77de000000000000000000000000000000000000"
+	project   = "/git/api/v4/projects/7"
+)
+
+var (
+	asked  = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: "acme/tools/shop", Change: "42"}
+	change = surfacev1.Change{Repository: "acme/tools/shop", Head: head, Target: "main", MergeBase: mergeBase}
+	review = surfacev1.Publication{
+		Verdict:         surfacev1.Verdict{Outcome: surfacev1.OutcomeApprovableClean, Holds: []surfacev1.Outcome{surfacev1.OutcomeApprovableClean}},
+		Risks:           []surfacev1.Risk{},
+		Shortfalls:      []surfacev1.Shortfall{},
+		Findings:        []surfacev1.Finding{},
+		Excluded:        []surfacev1.Exclusion{},
+		RulesNotApplied: []surfacev1.RuleNotApplied{},
+		Usage:           []surfacev1.PersonaUsage{},
+	}
+)
+
+func serving(t *testing.T, base http.RoundTripper, log io.Writer) *client.Client {
+	t.Helper()
+	host, err := gitlab.New(base, log, gitlab.Options{BaseURL: "https://example.test/git", Token: token})
+	require.NoError(t, err)
+	toAdapter, fromPanel := io.Pipe()
+	toPanel, fromAdapter := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- server.Serve(context.Background(), toAdapter, fromAdapter, adapter.New(host))
+		_ = fromAdapter.Close()
+	}()
+	calling, err := client.New(jsonrpc.NewStream(toPanel, fromPanel), client.Options{Timeout: 10 * time.Second})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, calling.Close(context.Background()))
+		select {
+		case err := <-done:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			assert.Fail(t, "the adapter did not end once its input closed")
+		}
+	})
+	return calling
+}
+
+type responder func(*http.Request) (*http.Response, error)
+
+func answering(status int, body string) responder {
+	return func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+}
+
+func asking(path string) any {
+	return mock.MatchedBy(func(r *http.Request) bool {
+		return r.Method == http.MethodGet && r.URL.EscapedPath() == path && r.Header.Get("PRIVATE-TOKEN") == token
+	})
+}
+
+func mergeRequest(state string) string {
+	return `{"project_id":7,"state":"` + state + `","title":"Round amounts","description":"Round every amount.","sha":"` + string(head) + `","target_branch":"main"}`
+}
+
+// The calls succeed and fail in different ways, to check that the token never
+// reaches the log or an answer.
+func TestSession_AReviewReadsTheMergeRequestAndPublishesNothingYet(t *testing.T) {
+	ctx := context.Background()
+	base := NewMockRoundTripper(t)
+	base.EXPECT().RoundTrip(asking("/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Twice()
+	base.EXPECT().RoundTrip(asking(project + "/repository/branches/main")).RunAndReturn(answering(200, `{"commit":{"id":"`+tip+`"}}`)).Twice()
+	base.EXPECT().RoundTrip(asking(project + "/repository/merge_base")).RunAndReturn(answering(200, `{"id":"`+string(mergeBase)+`"}`)).Twice()
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(401, `{"message":"401 Unauthorized"}`)).Once()
+	base.EXPECT().RoundTrip(asking(project+"/merge_requests/42")).Return(nil, errors.New("connection reset by peer")).Once()
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("merged"))).Once()
+	var log strings.Builder
+	calling := serving(t, base, &log)
+
+	initialized, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+	assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1}, initialized)
+
+	read, err := calling.ReadChange(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, surfacev1.ReadChangeResult{Change: change, Description: "Round amounts\n\nRound every amount."}, read,
+		"what is not offered is left out, never empty")
+
+	stands, err := calling.StillStands(ctx, surfacev1.StillStandsParams{Change: change})
+	require.NoError(t, err)
+	assert.Equal(t, surfacev1.StillStandsResult{Stands: true, Now: &change}, stands)
+
+	_, refused := calling.StillStands(ctx, surfacev1.StillStandsParams{Change: change})
+	require.ErrorAs(t, refused, new(*surfacev1.NotPermitted))
+	_, unread := calling.StillStands(ctx, surfacev1.StillStandsParams{Change: change})
+	require.True(t, surfacev1.Retryable(unread))
+
+	merged, err := calling.StillStands(ctx, surfacev1.StillStandsParams{Change: change})
+	require.NoError(t, err)
+	assert.Equal(t, surfacev1.StillStandsResult{Stands: false}, merged)
+
+	_, unpublished := calling.Publish(ctx, surfacev1.PublishParams{Key: "k", Change: change, Review: review,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
+	var failed *surfacev1.CouldNotPublish
+	require.ErrorAs(t, unpublished, &failed)
+	assert.False(t, failed.Published)
+	assert.False(t, surfacev1.Retryable(unpublished))
+
+	answered, err := json.Marshal([]any{initialized, read, stands, merged, refused.Error(), unread.Error(), unpublished.Error()})
+	require.NoError(t, err)
+	assert.Contains(t, log.String(), "panel-gitlab: GET example.test/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42: 200 OK")
+	assert.NotContains(t, string(answered)+log.String(), token)
+}
+
+func TestSession_AMergeRequestGitLabDoesNotShowDoesNotStart(t *testing.T) {
+	base := NewMockRoundTripper(t)
+	base.EXPECT().RoundTrip(mock.Anything).RunAndReturn(answering(404, `{"message":"404 Project Not Found"}`)).Once()
+
+	_, err := serving(t, base, io.Discard).Initialize(context.Background(), asked)
+
+	var unknown *surfacev1.NotThisAdapters
+	require.ErrorAs(t, err, &unknown)
+	assert.Contains(t, unknown.Message, "404 Project Not Found")
+}
