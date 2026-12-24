@@ -18,6 +18,19 @@ func Thread(finding surfacev1.Finding, profile Profile) string {
 	return literal(threadOf(finding, profile))
 }
 
+// What a closed finding's thread is told.
+func Closed(finding surfacev1.ClosedFinding, profile Profile) string {
+	said := "**" + closedAs[finding.Cause] + "**"
+	if at := string(valueOf(finding.At)); at != "" {
+		said += " at " + code(at[:min(len(at), 7)])
+	}
+	said += "."
+	if reason := valueOf(finding.Reason); reason != "" {
+		said += " " + profile.inline(reason)
+	}
+	return literal(said)
+}
+
 func Verdict(outcome surfacev1.Outcome) string { return outcomes[outcome] }
 
 func document(report composed, trailer string, collapsed bool, profile Profile) string {

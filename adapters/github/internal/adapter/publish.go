@@ -66,7 +66,24 @@ func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams,
 	if err := a.keepRecord(ctx, params, review, retry); err != nil {
 		return surfacev1.PublishResult{}, err
 	}
-	return surfacev1.PublishResult{Threads: a.placements(ctx, params.Review.Findings)}, nil
+	own, err := a.host.OwnThreads(ctx, a.number)
+	if err != nil {
+		if slices.ContainsFunc(params.Review.Closed, isFixed) {
+			return surfacev1.PublishResult{}, notClosed(err)
+		}
+		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)
+	}
+	threads := byFinding(own)
+	if err := a.closeThreads(ctx, params.Review.Closed, threads); err != nil {
+		return surfacev1.PublishResult{}, notClosed(err)
+	}
+	placed := []surfacev1.Placement{}
+	for _, finding := range params.Review.Findings {
+		if thread, ok := threads[finding.ID]; ok {
+			placed = append(placed, surfacev1.Placement{Finding: finding.ID, Thread: thread.ID})
+		}
+	}
+	return surfacev1.PublishResult{Threads: placed}, nil
 }
 
 func (a *Adapter) laidOut(params surfacev1.PublishParams, earlier map[string]github.Thread, diff map[string][]github.Lines) (string, []github.LineComment, error) {
@@ -97,29 +114,15 @@ func pathOf(anchor surfacev1.Anchor) string {
 	return *anchor.Path
 }
 
-// The review is out by now, and each thread carries its finding's id, so a
-// thread that cannot be named here can still be found there.
-func (a *Adapter) placements(ctx context.Context, findings []surfacev1.Finding) []surfacev1.Placement {
-	placed := []surfacev1.Placement{}
-	own, err := a.host.OwnThreads(ctx, a.number)
-	if err != nil {
-		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)
-	}
-	threads := byFinding(own)
-	for _, finding := range findings {
-		if thread, ok := threads[finding.ID]; ok {
-			placed = append(placed, surfacev1.Placement{Finding: finding.ID, Thread: thread.ID})
-		}
-	}
-	return placed
-}
-
 // A finding keeps its first thread, where any conversation about it started.
 func byFinding(own []github.Thread) map[string]github.Thread {
 	threads := map[string]github.Thread{}
 	for _, thread := range own {
-		id, ok := findingOf(thread.Body)
-		if _, known := threads[id]; ok && !known {
+		id, marked := findingOf(thread.Body)
+		if !marked {
+			continue
+		}
+		if _, kept := threads[id]; !kept {
 			threads[id] = thread
 		}
 	}
@@ -129,8 +132,10 @@ func byFinding(own []github.Thread) map[string]github.Thread {
 // The key is any text, so it is hashed: nothing in it can end the comment
 // that hides it.
 func markerOf(key string) string {
-	return fmt.Sprintf("<!-- panel:review:%x -->", sha256.Sum256([]byte(key)))
+	return fmt.Sprintf("%s%x -->", reviewMarker, sha256.Sum256([]byte(key)))
 }
+
+const reviewMarker = "<!-- panel:review:"
 
 // TODO: a real App confirms GitHub counts characters, not bytes.
 const maxBody = 65_536

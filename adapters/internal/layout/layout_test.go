@@ -140,3 +140,13 @@ func TestThread_SaysAllOfAFindingAsItsReviewWould(t *testing.T) {
 
 	assert.Equal(t, "**Blocking**\n\n**Problem.** Ask @\u200bada"+replaced+"\n\n**Impact.** x\n\n**Remedy.** y\n\n```\ntotal = 1\n```", Thread(found, GitHub))
 }
+
+func TestClosed_SaysWhatFixedTheFindingAsTextAndTheHeadItCountedAt(t *testing.T) {
+	at, reason := surfacev1.Revision("9f2c0000"), "It rounds <!-- once."
+	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseFixed}
+
+	assert.Equal(t, "**Fixed**.", Closed(finding, CommonMark))
+
+	finding.At, finding.Reason = &at, &reason
+	assert.Equal(t, "**Fixed** at `9f2c000`. "+CommonMark.inline(reason), Closed(finding, CommonMark))
+}

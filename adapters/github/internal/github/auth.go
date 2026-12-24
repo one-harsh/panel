@@ -198,9 +198,10 @@ func (a *appAuth) drop() {
 }
 
 type Access struct {
-	Issues bool
-	Checks bool
-	Record bool
+	Issues  bool
+	Checks  bool
+	Record  bool
+	Resolve bool
 }
 
 type installation struct {
@@ -246,7 +247,8 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 		return Access{}, &surfacev1.NotPermitted{Message: fmt.Sprintf(
 			"the App's installation on %s/%s cannot %s", owner, name, strings.Join(missing, " or "))}
 	}
-	access := Access{Issues: found.grants("issues", "read"), Checks: found.grants("checks", "read") && found.grants("statuses", "read"), Record: found.grants("checks", "write")}
+	access := Access{Issues: found.grants("issues", "read"), Checks: found.grants("checks", "read") && found.grants("statuses", "read"),
+		Record: found.grants("checks", "write"), Resolve: found.grants("contents", "write")}
 	// An extension is given only the authority its work needs: the token acts
 	// on this one repository, whatever more the installation grants. GitHub
 	// splits pull_requests: write no further, so the token could also edit the
@@ -260,6 +262,10 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 	}
 	if access.Record {
 		permissions["checks"] = "write"
+	}
+	// GitHub refuses to resolve a thread, even the App's own, without this.
+	if access.Resolve {
+		permissions["contents"] = "write"
 	}
 	body, err := json.Marshal(map[string]any{"repositories": []string{name}, "permissions": permissions})
 	if err != nil {

@@ -2,6 +2,7 @@ package declare
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -118,6 +119,41 @@ func TestRecheckFinding_AFileThatWasNotRemovedSinceTheFindingShowsNoFix(t *testi
 			s := newRecheckOfRemoved(t)
 
 			_, err := run(t, s.RecheckFinding(review.LensTests), `{"id":"e1","result":"fixed",`+tc.input+`}`)
+
+			assert.ErrorContains(t, err, tc.want)
+			assert.Empty(t, s.Declared(t.Context()).Rechecked)
+		})
+	}
+}
+
+func TestRecheckFinding_ARemovedFileNeverComesWithAFindingThatHolds(t *testing.T) {
+	s := newRecheckOfRemoved(t)
+
+	_, err := run(t, s.RecheckFinding(review.LensTests), `{"id":"e1","result":"holds","gone":"old.go"}`)
+
+	assert.ErrorContains(t, err, "answer fixed, or leave gone out")
+	assert.Empty(t, s.Declared(t.Context()).Rechecked)
+}
+
+// What Panel cannot read is never taken as absent.
+func TestRecheckFinding_ARemovalThatCannotBeCheckedShowsNoFix(t *testing.T) {
+	for name, tc := range map[string]struct {
+		unread review.Revision
+		want   string
+	}{
+		"at the head":              {recheckedAt, "whether old.go is gone could not be checked"},
+		"where the finding was at": {"raised", "whether old.go was there at raised could not be checked, so cite lines"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			change := review.Change{Standing: review.Standing{Head: recheckedAt}}
+			reader := repository.NewMockReader(t)
+			reader.EXPECT().File(mock.Anything, tc.unread, "old.go").Return(nil, errors.New("bad object")).Once()
+			reader.EXPECT().File(mock.Anything, recheckedAt, "old.go").Return(nil, repository.ErrNotFound).Maybe()
+			s := NewRecheck(reader, tools.Trees{Standing: change.Standing}, tools.NewReads(), change, []Earlier{{
+				Finding: review.Finding{ID: "e1", Anchor: review.Anchor{Kind: review.AnchorFile, Path: "old.go"}}, FoundAt: []review.Revision{"raised"},
+			}}, logging.Nop())
+
+			_, err := run(t, s.RecheckFinding(review.LensTests), `{"id":"e1","result":"fixed","reason":"Gone.","gone":"old.go"}`)
 
 			assert.ErrorContains(t, err, tc.want)
 			assert.Empty(t, s.Declared(t.Context()).Rechecked)

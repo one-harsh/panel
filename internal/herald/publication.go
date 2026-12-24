@@ -1,6 +1,8 @@
 package herald
 
 import (
+	"strings"
+
 	"github.com/one-harsh/panel/internal/gate"
 	"github.com/one-harsh/panel/internal/review"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
@@ -136,9 +138,16 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 
 func closedOf(finding review.Finding) surfacev1.ClosedFinding {
 	closure := finding.Closure
+	var reasons []string
+	for _, recheck := range finding.Rechecks {
+		if closure.Cause == review.ClosureFixed && recheck.At == closure.At && recheck.Reason != "" {
+			reasons = append(reasons, recheck.Reason)
+		}
+	}
 	return surfacev1.ClosedFinding{
 		ID: string(finding.ID), Anchor: anchorOf(finding.Anchor), Problem: finding.Substance.Problem,
 		Cause: surfacev1.ClosedFindingCause(closure.Cause), At: optional(surfacev1.Revision(closure.At)), By: optional(closure.By),
+		Reason: optional(strings.Join(reasons, " ")),
 	}
 }
 

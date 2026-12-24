@@ -193,6 +193,10 @@ type ClosedFinding struct {
 	// The finding's problem, as its substance states it: text to escape like any
 	// other finding text.
 	Problem string `json:"problem"`
+
+	// For a finding closed as fixed, what makes it so, as every lens that raised it
+	// says: text to escape like any other.
+	Reason *string `json:"reason,omitempty,omitzero"`
 }
 
 type ClosedFindingCause string

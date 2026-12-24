@@ -104,6 +104,9 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 	if over := overLimits(prose{"reason", answer.Reason, findingWords}); len(over) > 0 {
 		return fmt.Errorf("%s. Say it more briefly, then answer again", over[0])
 	}
+	if answer.Gone != "" && answer.Result != review.RecheckFixed {
+		return errors.New("gone says a removed file fixes the issue: answer fixed, or leave gone out")
+	}
 	if answer.Gone != "" {
 		if err := s.checkRemoved(ctx, s.earlier[given], answer.Gone); err != nil {
 			return err

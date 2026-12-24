@@ -217,6 +217,56 @@ func TestSession_AFindingWithAThreadGetsNoSecondOne(t *testing.T) {
 	assert.Equal(t, first.Threads, second.Threads)
 }
 
+func TestSession_AFixedFindingsThreadIsClosedAndToldOnce(t *testing.T) {
+	ctx := context.Background()
+	host := adapter.NewMockHost(t)
+	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{}, nil).Once()
+	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Once()
+	calling := served(t, host)
+	initialized, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+	assert.True(t, *initialized.Capabilities.Threads.Replies)
+	assert.Nil(t, initialized.Capabilities.Threads.Resolving, "the App may not write contents here")
+
+	// The thread f0 got when it was raised.
+	raised := review
+	raised.Findings = []surfacev1.Finding{review.Findings[1]}
+	raised.Findings[0].ID, raised.Closed = "f0", []surfacev1.ClosedFinding{}
+	fixed, reason := review, "A test now covers rounding."
+	fixed.Findings = []surfacev1.Finding{}
+	fixed.Closed = []surfacev1.ClosedFinding{review.Closed[0]}
+	fixed.Closed[0].Reason = &reason
+
+	var thread github.Thread
+	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Times(3)
+	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Times(3)
+	host.EXPECT().OwnThreads(mock.Anything, 42).RunAndReturn(func(context.Context, int) ([]github.Thread, error) {
+		if thread.ID == "" {
+			return nil, nil
+		}
+		return []github.Thread{thread}, nil
+	}).Times(6)
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ string, comments []github.LineComment) (int64, error) {
+		if len(comments) > 0 {
+			thread = github.Thread{ID: "PRRC_1", Comment: 1, Body: comments[0].Body}
+		}
+		return 7, nil
+	}).Times(3)
+	host.EXPECT().Collapse(mock.Anything, mock.Anything).Return(nil).Once()
+	host.EXPECT().Reply(mock.Anything, 42, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, on github.Thread, body string) error {
+		assert.Equal(t, "PRRC_1", on.ID)
+		assert.Contains(t, body, "**Fixed**. A test now covers rounding\\.")
+		thread.Replies = append(thread.Replies, body)
+		return nil
+	}).Once()
+
+	for key, publication := range []surfacev1.Publication{raised, fixed, fixed} {
+		_, err := calling.Publish(ctx, surfacev1.PublishParams{Key: string(rune('a' + key)), Change: change, Review: publication,
+			Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
+		require.NoError(t, err)
+	}
+}
+
 func TestSession_AReadNotDeclaredNeverCrosses(t *testing.T) {
 	ctx := context.Background()
 	host := adapter.NewMockHost(t)

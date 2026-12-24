@@ -1,0 +1,90 @@
+package adapter
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/adapters/github/internal/github"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+func threadOf(comment int64, finding string, replies ...string) github.Thread {
+	return github.Thread{ID: "PRRC", Comment: comment, Body: "Drifts.\n\n" + threadMarkerOf(finding), Replies: replies}
+}
+
+func closing() surfacev1.PublishParams {
+	at, reason := head, "It rounds once, see #12."
+	closed := func(id string, cause surfacev1.ClosedFindingCause) surfacev1.ClosedFinding {
+		return surfacev1.ClosedFinding{ID: id, Cause: cause, Anchor: surfacev1.Anchor{Kind: surfacev1.AnchorKindChange}, Problem: "Drifts.", At: &at, Reason: &reason}
+	}
+	params := publishing("Fine.")
+	params.Review.Closed = []surfacev1.ClosedFinding{
+		closed("fixed", surfacev1.ClosedFindingCauseFixed), closed("told", surfacev1.ClosedFindingCauseFixed),
+		closed("unthreaded", surfacev1.ClosedFindingCauseFixed), closed("accepted", surfacev1.ClosedFindingCauseAccepted),
+	}
+	return params
+}
+
+var (
+	fixed = threadOf(1, "fixed", "An answer to a question.")
+	own   = []github.Thread{fixed, threadOf(2, "told", "**Fixed**.\r\n\r\n"+closedMarker), threadOf(3, "accepted")}
+)
+
+// An accepted finding's thread stays open, so the accepted risk stays in view.
+func TestPublish_AFixedFindingsThreadIsClosedAndThenToldOnce(t *testing.T) {
+	for name, access := range map[string]github.Access{"resolved where the App may": {Resolve: true}, "collapsed where it may not": {}} {
+		t.Run(name, func(t *testing.T) {
+			a, host := initialized(t, access)
+			posting(host)
+			host.EXPECT().OwnThreads(ctx, 42).Return(own, nil).Twice()
+			var closed *mock.Call
+			if access.Resolve {
+				closed = host.EXPECT().Resolve(ctx, 42, fixed).Return(nil).Once()
+			} else {
+				closed = host.EXPECT().Collapse(ctx, fixed).Return(nil).Once()
+			}
+			host.EXPECT().Reply(ctx, 42, fixed, "**Fixed** at `9f2c000`. It rounds once, see \\#\u200b12\\.\n\n"+closedMarker).Return(nil).Once().NotBefore(closed)
+
+			_, err := a.Publish(ctx, closing())
+
+			require.NoError(t, err)
+		})
+	}
+}
+
+// The review is out by then, so Panel tries again for the reply alone.
+func TestPublish_AFixedFindingThatCannotBeToldSaysTheReviewIsOut(t *testing.T) {
+	down := &surfacev1.CouldNotRead{Message: "502", Retryable: true}
+	want := &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: 502", Published: true, Retryable: true}
+	published := []github.Review{{ID: 7, Body: markerOf("k1")}}
+	for name, failing := range map[string]func(*MockHost){
+		"its threads not read": func(host *MockHost) { host.EXPECT().OwnThreads(ctx, 42).Return(nil, down).Once() },
+		"not collapsed": func(host *MockHost) {
+			host.EXPECT().OwnThreads(ctx, 42).Return(own, nil).Once()
+			host.EXPECT().Collapse(ctx, fixed).Return(down).Once()
+		},
+		"not replied to": func(host *MockHost) {
+			host.EXPECT().OwnThreads(ctx, 42).Return(own, nil).Once()
+			host.EXPECT().Collapse(ctx, fixed).Return(nil).Once()
+			host.EXPECT().Reply(ctx, 42, fixed, mock.Anything).Return(down).Once()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, host := initialized(t, github.Access{})
+			host.EXPECT().OwnReviews(ctx, 42).Return(published, nil).Once()
+			failing(host)
+
+			_, err := a.Publish(ctx, closing())
+
+			assert.Equal(t, want, err)
+		})
+	}
+}
+
+func TestNotClosed_AnyFailureSaysTheReviewIsOut(t *testing.T) {
+	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: odd", Published: true}, notClosed(errors.New("odd")))
+}

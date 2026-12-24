@@ -23,9 +23,12 @@ type LineComment struct {
 
 // Named by its first comment, as the discussion names a thread.
 type Thread struct {
-	ID   string
-	URL  string
-	Body string
+	ID      string
+	Comment int64
+	URL     string
+	Body    string
+	// Panel's own replies.
+	Replies []string
 }
 
 func (c *Client) reviews(ctx context.Context, number int) ([]review, error) {
@@ -95,11 +98,18 @@ func (c *Client) OwnThreads(ctx context.Context, number int) ([]Thread, error) {
 		return nil, err
 	}
 	var threads []Thread
-	for _, first := range comments {
-		// A thread is named by its first comment, never by a reply to it.
-		if first.InReplyTo == 0 && first.User.ID == c.bot {
-			threads = append(threads, Thread{ID: first.NodeID, URL: first.URL, Body: first.Body})
+	replies := map[int64][]string{}
+	for _, said := range comments {
+		switch {
+		case said.User.ID != c.bot:
+		case said.InReplyTo != 0:
+			replies[said.InReplyTo] = append(replies[said.InReplyTo], said.Body)
+		default:
+			threads = append(threads, Thread{ID: said.NodeID, Comment: said.ID, URL: said.URL, Body: said.Body})
 		}
+	}
+	for i := range threads {
+		threads[i].Replies = replies[threads[i].Comment]
 	}
 	return threads, nil
 }
