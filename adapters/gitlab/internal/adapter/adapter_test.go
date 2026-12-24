@@ -17,20 +17,23 @@ const (
 	moved     = surfacev1.Revision("c0ffee00000000000000000000000000000000aa")
 	mergeBase = surfacev1.Revision("41ab000000000000000000000000000000000000")
 	shop      = "acme/tools/shop"
+	panel     = int64(900)
 )
 
 var (
 	ctx    = context.Background()
 	asked  = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: shop, Change: "42"}
 	change = surfacev1.Change{Repository: shop, Head: head, Target: "main", MergeBase: mergeBase}
-	mr     = gitlab.MergeRequest{Open: true, Head: head, Target: "main", Description: "Round every amount.", Project: "7"}
+	mr     = gitlab.MergeRequest{Open: true, Head: head, Target: "main", Description: "Round every amount.", Project: "7", Web: "https://gitlab.example.test/acme/tools/shop"}
 )
 
 func initialized(t *testing.T) (*Adapter, *MockHost) {
 	t.Helper()
 	host := NewMockHost(t)
 	host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
-	host.EXPECT().Role(ctx, "7").Return(gitlab.Planner-1, nil).Once()
+	host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
+	host.EXPECT().User(ctx).Return(panel, nil).Once()
+	host.EXPECT().Role(ctx, "7", panel).Return(gitlab.Planner-1, nil).Once()
 	a := New(host, io.Discard, Options{})
 	_, err := a.Initialize(ctx, asked)
 	require.NoError(t, err)
@@ -78,7 +81,9 @@ func TestInitialize_AProjectSitsUnderAnyNumberOfGroups(t *testing.T) {
 	for _, path := range []string{"acme/shop", "acme/tools/shop", "a/b/c/d/e.f/web-app_v2"} {
 		host := NewMockHost(t)
 		host.EXPECT().MergeRequest(ctx, path, 42).Return(mr, nil).Once()
-		host.EXPECT().Role(ctx, "7").Return(gitlab.Planner, nil).Once()
+		host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
+		host.EXPECT().User(ctx).Return(panel, nil).Once()
+		host.EXPECT().Role(ctx, "7", panel).Return(gitlab.Planner, nil).Once()
 		params := asked
 		params.Repository = path
 
@@ -210,13 +215,13 @@ func TestStillStands_AChangeInAnotherProjectDoesNotStand(t *testing.T) {
 	assert.False(t, got.Stands)
 }
 
-func TestPublish_MakesNothingVisibleAndSaysTryingAgainCannotHelp(t *testing.T) {
-	a, _ := initialized(t)
+func TestInitialize_AUserGitLabDoesNotNameIsAFailedRead(t *testing.T) {
+	host := NewMockHost(t)
+	host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
+	host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
+	host.EXPECT().User(ctx).Return(0, &surfacev1.NotThisAdapters{Message: "404"}).Once()
 
-	_, err := a.Publish(ctx, surfacev1.PublishParams{Key: "k", Change: change})
+	_, err := New(host, io.Discard, Options{}).Initialize(ctx, asked)
 
-	var failed *surfacev1.CouldNotPublish
-	require.ErrorAs(t, err, &failed)
-	assert.False(t, failed.Published)
-	assert.False(t, surfacev1.Retryable(err))
+	assert.Equal(t, &surfacev1.CouldNotRead{Message: "404"}, err)
 }

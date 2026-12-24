@@ -11,9 +11,9 @@ import (
 
 // If the user's role is too low, or cannot be read, the review goes on without
 // issues and the log says why.
-func (a *Adapter) mayReadIssues(ctx context.Context, project string) (bool, error) {
+func (a *Adapter) mayReadIssues(ctx context.Context, project string, user int64) (bool, error) {
 	const without = "so the review goes without the issues the merge request closes"
-	role, err := a.host.Role(ctx, project)
+	role, err := a.host.Role(ctx, project, user)
 	var refused *surfacev1.NotPermitted
 	switch {
 	case errors.As(err, &refused):

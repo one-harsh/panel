@@ -19,7 +19,9 @@ func withRole(t *testing.T, role int, failure error) (surfacev1.InitializeResult
 	t.Helper()
 	host := NewMockHost(t)
 	host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
-	host.EXPECT().Role(ctx, "7").Return(role, failure).Once()
+	host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
+	host.EXPECT().User(ctx).Return(panel, nil).Once()
+	host.EXPECT().Role(ctx, "7", panel).Return(role, failure).Once()
 	var log strings.Builder
 	got, err := New(host, &log, Options{}).Initialize(ctx, asked)
 	return got, log.String(), err
@@ -32,7 +34,9 @@ func reading(t *testing.T, options Options, restricted bool) ([]surfacev1.Issue,
 		host.EXPECT().IssuesRestricted(ctx, "7").Return(restricted, nil).Once()
 	}
 	host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
-	host.EXPECT().Role(ctx, "7").Return(gitlab.Planner, nil).Once()
+	host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
+	host.EXPECT().User(ctx).Return(panel, nil).Once()
+	host.EXPECT().Role(ctx, "7", panel).Return(gitlab.Planner, nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	host.EXPECT().MergeBase(ctx, "7", "main", head).Return(mergeBase, nil).Once()
 	host.EXPECT().ClosingIssues(ctx, "7", 42).Return([]gitlab.Issue{
@@ -109,7 +113,9 @@ func TestReadChange_LeavesOutIssuesThatReadersOfTheMergeRequestMayNotSee(t *test
 func TestReadChange_IssuesThatCouldNotBeReadAreAFailedReadNeverNone(t *testing.T) {
 	host := NewMockHost(t)
 	host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
-	host.EXPECT().Role(ctx, "7").Return(gitlab.Planner, nil).Once()
+	host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
+	host.EXPECT().User(ctx).Return(panel, nil).Once()
+	host.EXPECT().Role(ctx, "7", panel).Return(gitlab.Planner, nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	host.EXPECT().MergeBase(ctx, "7", "main", head).Return(mergeBase, nil).Once()
 	host.EXPECT().ClosingIssues(ctx, "7", 42).Return(nil, &surfacev1.NotThisAdapters{Message: "404"}).Once()

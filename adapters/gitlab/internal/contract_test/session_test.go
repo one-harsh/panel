@@ -84,15 +84,16 @@ func asking(path string) any {
 }
 
 func mergeRequest(state string) string {
-	return `{"project_id":7,"state":"` + state + `","title":"Round amounts","description":"Round every amount.","sha":"` + string(head) + `","target_branch":"main"}`
+	return `{"project_id":7,"state":"` + state + `","title":"Round amounts","description":"Round every amount.","sha":"` + string(head) + `","target_branch":"main","web_url":"https://example.test/git/acme/tools/shop/-/merge_requests/42"}`
 }
 
 // The calls succeed and fail in different ways, to check that the token never
 // reaches the log or an answer.
-func TestSession_AReviewReadsTheMergeRequestAndPublishesNothingYet(t *testing.T) {
+func TestSession_AReviewReadsTheMergeRequestAndPublishesOneComment(t *testing.T) {
 	ctx := context.Background()
 	base := NewMockRoundTripper(t)
 	base.EXPECT().RoundTrip(asking("/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/personal_access_tokens/self")).RunAndReturn(answering(200, `{"scopes":["api"]}`)).Once()
 	base.EXPECT().RoundTrip(asking("/git/api/v4/user")).RunAndReturn(answering(200, `{"id":900}`)).Once()
 	base.EXPECT().RoundTrip(asking(project + "/members/all/900")).RunAndReturn(answering(404, `{"message":"404 Not found"}`)).Once()
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Twice()
@@ -101,6 +102,26 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesNothingYet(t *testing.T)
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(401, `{"message":"401 Unauthorized"}`)).Once()
 	base.EXPECT().RoundTrip(asking(project+"/merge_requests/42")).Return(nil, errors.New("connection reset by peer")).Once()
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("merged"))).Once()
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/notes")).RunAndReturn(answering(200, `[]`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	var posted string
+	base.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
+		return r.Method == http.MethodPost && r.URL.EscapedPath() == project+"/merge_requests/42/notes" && r.Header.Get("PRIVATE-TOKEN") == token
+	})).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		sent, err := io.ReadAll(r.Body)
+		posted = string(sent)
+		require.NoError(t, err)
+		return answering(201, `{"id":301}`)(r)
+	}).Once()
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/notes")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		var sent struct {
+			Body string `json:"body"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(posted), &sent))
+		listed, err := json.Marshal([]any{map[string]any{"id": 301, "body": sent.Body, "author": map[string]int{"id": 900}}})
+		require.NoError(t, err)
+		return answering(200, string(listed))(r)
+	}).Once()
 	var log strings.Builder
 	calling := serving(t, base, &log, adapter.Options{})
 
@@ -126,14 +147,16 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesNothingYet(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, surfacev1.StillStandsResult{Stands: false}, merged)
 
-	_, unpublished := calling.Publish(ctx, surfacev1.PublishParams{Key: "k", Change: change, Review: review,
-		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
-	var failed *surfacev1.CouldNotPublish
-	require.ErrorAs(t, unpublished, &failed)
-	assert.False(t, failed.Published)
-	assert.False(t, surfacev1.Retryable(unpublished))
+	publishing := surfacev1.PublishParams{Key: "k", Change: change, Review: review,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
+	for range 2 {
+		published, err := calling.Publish(ctx, publishing)
+		require.NoError(t, err, "the second finds the first, and posts nothing")
+		assert.Empty(t, published.Threads)
+	}
+	assert.Contains(t, posted, "# Approvable")
 
-	answered, err := json.Marshal([]any{initialized, read, stands, merged, refused.Error(), unread.Error(), unpublished.Error()})
+	answered, err := json.Marshal([]any{initialized, read, stands, merged, refused.Error(), unread.Error(), posted})
 	require.NoError(t, err)
 	assert.Contains(t, log.String(), "panel-gitlab: GET example.test/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42: 200 OK")
 	assert.NotContains(t, string(answered)+log.String(), token)
@@ -156,6 +179,7 @@ func TestSession_ConfidentialTextReachesPanelOnlyWhenTheOperatorSaysSoAndTheLogN
 		t.Run(name, func(t *testing.T) {
 			base := NewMockRoundTripper(t)
 			base.EXPECT().RoundTrip(asking("/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+			base.EXPECT().RoundTrip(asking("/git/api/v4/personal_access_tokens/self")).RunAndReturn(answering(200, `{"scopes":["api"]}`)).Once()
 			base.EXPECT().RoundTrip(asking("/git/api/v4/user")).RunAndReturn(answering(200, `{"id":900}`)).Once()
 			base.EXPECT().RoundTrip(asking(project + "/members/all/900")).RunAndReturn(answering(200, `{"access_level":20}`)).Once()
 			base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()

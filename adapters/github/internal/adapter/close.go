@@ -7,6 +7,7 @@ import (
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
 	"github.com/one-harsh/panel/adapters/internal/layout"
+	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -49,7 +50,7 @@ func (a *Adapter) closeThread(ctx context.Context, finding surfacev1.ClosedFindi
 func notClosed(failed ...error) error {
 	messages := make([]string, len(failed))
 	for i, err := range failed {
-		messages[i] = said(err)
+		messages[i] = transport.Said(err)
 	}
 	return &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: " + strings.Join(messages, "; "), Published: true,
 		Retryable: slices.ContainsFunc(failed, surfacev1.Retryable)}

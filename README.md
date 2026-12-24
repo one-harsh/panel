@@ -38,8 +38,9 @@ Panel also reviews its own pull requests. [Here it blocks one](https://github.co
 |---|---|
 | Your terminal | A review of a local branch, printed or saved as Markdown or JSON |
 | GitHub | A review on the pull request, with findings on their lines. Early: Panel reviews its own pull requests this way |
+| GitLab | The whole review as one comment on the merge request. Being built: findings on their lines, and following up on earlier reviews, are not there yet |
 
-GitLab is being built. Any other code host can be connected with a small program that speaks Panel's [surface protocol](docs/surface-protocol.md).
+Any other code host can be connected with a small program that speaks Panel's [surface protocol](docs/surface-protocol.md).
 
 ## Before you try it
 

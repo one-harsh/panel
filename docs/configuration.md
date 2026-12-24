@@ -34,7 +34,7 @@ This reviews the commits on the checked-out branch that `main` does not have, an
 | `--previous <file>` | Start from an earlier review of the same change, as `--artifact` wrote it. Its open findings are checked again, not raised twice |
 | `--settings <file>` | The settings. The `PANEL_SETTINGS` environment variable by default |
 | `--log-level <level>` | The least severe log line to show. `warn` by default |
-| `--surface <name>` | Review a change on a code host, [as set up below](#reviewing-on-github) |
+| `--surface <name>` | Review a change on a code host, as set up below for [GitHub](#reviewing-on-github) or [GitLab](#reviewing-on-gitlab) |
 | `--repository <name>`, `--change <name>` | With `--surface`, which change, such as `acme/shop` and `42` |
 | `--request <name>` | With `--surface`, the comment that asked for the review, such as `4051`, to mark as seen |
 
@@ -248,7 +248,33 @@ Panel posts one review, with each finding on its lines where GitHub allows. A fi
 
 **The job holds both keys, so never build or run the pull request's code in it.** The workflow only fetches its commits, for Panel to read. That fetch uses no login, so it works only for a public repository.
 
-### Other adapters
+## Reviewing on GitLab
+
+`panel-gitlab` is still being built. It posts the whole review as one comment on the merge request. Findings on their lines, and following up on earlier reviews, are not there yet.
+
+**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Reviews appear under that account's name. Give it the Reporter role on the project.
+
+**2. Add the adapter to the settings.** `--base-url` is needed only if the instance is not GitLab.com:
+
+```yaml
+surfaces:
+  gitlab:
+    command: [/opt/panel/bin/panel-gitlab, --token-file, /run/panel/token, --base-url, "https://gitlab.example.com"]
+    timeout: 2m
+```
+
+**The adapter deletes the token file once it has read it,** so give each run a fresh copy.
+
+**3. Review a merge request,** from a checkout that has its head, its merge base and its target branch:
+
+```sh
+panel review --settings panel.yaml --surface gitlab \
+  --repository group/project --change 42
+```
+
+Panel leaves out issues that some readers of the merge request cannot see. `--include-confidential` takes them in.
+
+## Other adapters
 
 | Setting | | What it is |
 |---|---|---|

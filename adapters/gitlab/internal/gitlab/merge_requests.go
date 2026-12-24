@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
@@ -16,6 +17,8 @@ type MergeRequest struct {
 	Description string
 	// The target project's id, which stays the same when it is renamed.
 	Project string
+	// The target project's page.
+	Web string
 }
 
 // project is a path, such as group/subgroup/project, or an id.
@@ -28,6 +31,7 @@ func (c *Client) MergeRequest(ctx context.Context, project string, iid int) (Mer
 		Description string `json:"description"`
 		SHA         string `json:"sha"`
 		Target      string `json:"target_branch"`
+		WebURL      string `json:"web_url"`
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d", url.PathEscape(project), iid)
 	if err := c.get(ctx, path, nil, &got); err != nil {
@@ -40,12 +44,14 @@ func (c *Client) MergeRequest(ctx context.Context, project string, iid int) (Mer
 		return MergeRequest{}, &surfacev1.CouldNotRead{Retryable: true, Message: fmt.Sprintf(
 			"GET %s: GitLab named no head for merge request %d: it has no commits, or was only just created", path, iid)}
 	}
+	web, _, _ := strings.Cut(got.WebURL, "/-/")
 	mr := MergeRequest{
 		// The other states are closed, merged, and locked while merging.
 		Open:    got.State == "opened",
 		Head:    surfacev1.Revision(got.SHA),
 		Target:  got.Target,
 		Project: strconv.FormatInt(got.ProjectID, 10),
+		Web:     web,
 		// The title is part of what the author claims, and may be all there is.
 		Description: got.Title,
 	}
