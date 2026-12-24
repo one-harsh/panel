@@ -117,6 +117,7 @@ type comment struct {
 	Association string    `json:"author_association"`
 	Body        string    `json:"body"`
 	CreatedAt   time.Time `json:"created_at"`
+	URL         string    `json:"html_url"`
 }
 
 type reviewComment struct {

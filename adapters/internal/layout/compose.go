@@ -155,13 +155,19 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 		b.WriteString("No findings.\n\n")
 		return
 	}
-	advisories, threaded := 0, 0
+	advisories, threaded, named := 0, 0, 0
 	var files []string
 	wholeChange := false
 	for _, finding := range findings {
-		if finding.Severity == surfacev1.FindingSeverityBlocking {
-			fmt.Fprintf(b, "- **Blocking**%s · %s: %s\n", tagged(labelsOf(finding)),
-				code(place(finding.Anchor)), profile.inline(finding.Substance.Problem))
+		address, stillOpen := profile.host.StillOpen[finding.ID]
+		if stillOpen || finding.Severity == surfacev1.FindingSeverityBlocking {
+			named++
+			since := ""
+			if stillOpen {
+				since = " · still open"
+			}
+			fmt.Fprintf(b, "- **%s**%s%s · %s: %s\n", severityOf(finding), tagged(labelsOf(finding)), since,
+				linked(code(place(finding.Anchor)), address), profile.inline(finding.Substance.Problem))
 			continue
 		}
 		advisories++
@@ -181,7 +187,7 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 		b.WriteString("\n")
 		return
 	}
-	if advisories < len(findings) {
+	if named > 0 {
 		b.WriteString("\n")
 	}
 	told := "set out below"

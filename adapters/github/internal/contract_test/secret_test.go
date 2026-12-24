@@ -81,10 +81,9 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 		{http.MethodGet, "/repos/acme/shop/pulls/42", `{"state":"open","head":{"sha":"` + string(head) + `"},"base":{"ref":"main"}}`, 3},
 		{http.MethodGet, "/repos/acme/shop/compare/refs/heads/main..." + string(head), `{"merge_base_commit":{"sha":"` + string(mergeBase) + `"}}`, 1},
 		{http.MethodGet, "/repos/acme/shop/issues/42/comments", `[]`, 1},
-		{http.MethodGet, "/repos/acme/shop/pulls/42/comments", `[]`, 1},
+		{http.MethodGet, "/repos/acme/shop/pulls/42/comments", `[]`, 4},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews", `[]`, 4},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/files", `[{"filename":"orders.py","patch":"@@ -1,9 +1,9 @@"}]`, 2},
-		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews/1/comments", `[]`, 1},
 		{http.MethodPost, "/graphql", `{"data":{"repository":{"pullRequest":{"closingIssuesReferences":{}}}}}`, 1},
 		{http.MethodGet, "/repos/acme/shop/commits/" + string(head) + "/check-runs", `{}`, 1},
 		{http.MethodGet, "/repos/acme/shop/commits/" + string(head) + "/status", `{}`, 1},
@@ -126,7 +125,7 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, signed)
 	assert.Contains(t, log.String(), "panel-github: POST api.github.test/app/installations/7/access_tokens: 201 Created")
-	assert.Contains(t, log.String(), "panel-github: GitHub refused the review, so it is posted again with no finding on its lines: ")
+	assert.Contains(t, log.String(), "panel-github: GitHub refused the review, so it is posted again with no new finding on its lines: ")
 	assert.Contains(t, log.String(), "check-runs: 200 OK")
 	for _, written := range []string{string(answered), log.String()} {
 		assert.NotContains(t, written, token)

@@ -88,6 +88,7 @@ var (
 func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 6, Body: "An earlier review." + markerOf("k0")}}, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
 	var body string
 	var comments []github.LineComment
@@ -96,7 +97,7 @@ func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.
 			body, comments = posted, on
 			return 7, nil
 		}).Once()
-	host.EXPECT().Threads(ctx, 42, int64(7)).RunAndReturn(func(context.Context, int, int64) ([]github.Thread, error) {
+	host.EXPECT().OwnThreads(ctx, 42).RunAndReturn(func(context.Context, int) ([]github.Thread, error) {
 		return []github.Thread{{ID: "T1", Body: comments[0].Body}, {ID: "T2", Body: comments[1].Body}}, nil
 	}).Once()
 
@@ -121,13 +122,46 @@ func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.
 	}
 }
 
+func TestPublish_AFindingWithAThreadGetsNoSecondOneAndTheReviewLinksToIt(t *testing.T) {
+	a, host := initialized(t, github.Access{})
+	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 6, Body: "An earlier review." + markerOf("k0")}}, nil).Once()
+	open := []github.Thread{
+		{ID: "T1", URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: "Drifts.\n\n" + threadMarkerOf("shown")},
+		{ID: "T2", URL: "https://github.com/acme/shop/pull/42#discussion_r2", Body: "Drifts.\n\n" + threadMarkerOf("shown")},
+		{ID: "T3", URL: "https://github.com/acme/shop/pull/42#discussion_r3", Body: "Closed.\n\n" + threadMarkerOf("gone")},
+		{ID: "T4", URL: "https://github.com/acme/shop/pull/42#discussion_r4", Body: "No marker."},
+	}
+	host.EXPECT().OwnThreads(ctx, 42).Return(open, nil).Twice()
+	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
+	var body string
+	// The still-open finding keeps its link when GitHub refuses the new line.
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool {
+		return len(on) == 1 && strings.HasSuffix(on[0].Body, threadMarkerOf("far"))
+	})).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(
+		func(_ context.Context, _ int, _ surfacev1.Revision, posted string, _ []github.LineComment) (int64, error) {
+			body = posted
+			return 7, nil
+		}).Once()
+
+	got, err := a.Publish(ctx, drifting())
+
+	require.NoError(t, err)
+	assert.Equal(t, []surfacev1.Placement{{Finding: "shown", Thread: "T1"}}, got.Threads)
+	assert.Contains(t, body, "still open · [`orders.py:4–6`](https://github.com/acme/shop/pull/42#discussion_r1): shown drifts")
+	assert.NotContains(t, body, "**Problem.** shown drifts")
+	assert.Contains(t, body, "**Problem.** far drifts")
+	assert.NotContains(t, body, "discussion_r3")
+}
+
 func TestPublish_ALineGitHubRefusesCostsItsPlaceAndNoFinding(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
 	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 2 })).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
 	host.EXPECT().Review(ctx, 42, head, mock.MatchedBy(func(body string) bool { return strings.Count(body, "**Problem.**") == 4 }), []github.LineComment(nil)).Return(7, nil).Once()
-	host.EXPECT().Threads(ctx, 42, int64(7)).Return(nil, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 
 	got, err := a.Publish(ctx, drifting())
 
@@ -139,9 +173,10 @@ func TestPublish_ALineGitHubRefusesCostsItsPlaceAndNoFinding(t *testing.T) {
 func TestPublish_ThreadsThatCannotBeNamedLeaveTheReviewPublished(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
 	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything).Return(7, nil).Once()
-	host.EXPECT().Threads(ctx, 42, int64(7)).Return(nil, &surfacev1.CouldNotRead{Message: "502", Retryable: true}).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return(nil, &surfacev1.CouldNotRead{Message: "502", Retryable: true}).Once()
 
 	got, err := a.Publish(ctx, drifting())
 
@@ -152,9 +187,9 @@ func TestPublish_ThreadsThatCannotBeNamedLeaveTheReviewPublished(t *testing.T) {
 func TestPublish_AReviewAlreadyOutUnderItsKeyIsNotPublishedAgain(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Body: "# Approvable\r\n\r\n" + markerOf("k1")}}, nil).Once()
-	host.EXPECT().Threads(ctx, 42, int64(7)).Return([]github.Thread{{ID: "T1", Body: "Drifts.\r\n\r\n" + threadMarkerOf("shown")}}, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "T1", Body: "Drifts.\r\n\r\n" + threadMarkerOf("shown")}}, nil).Once()
 
-	got, err := a.Publish(ctx, publishing("Fine."))
+	got, err := a.Publish(ctx, drifting())
 
 	require.NoError(t, err)
 	assert.Equal(t, []surfacev1.Placement{{Finding: "shown", Thread: "T1"}}, got.Threads)
@@ -176,6 +211,7 @@ func TestPublish_AnotherRepositorysReviewReachesNoHost(t *testing.T) {
 func TestPublish_AReviewOverTheLimitIsNotPosted(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, 42).Return(nil, nil).Once()
 
 	_, err := a.Publish(ctx, publishing(strings.Repeat("x", 70_000)))
@@ -202,7 +238,12 @@ func TestPublish_AFailureSaysNothingIsPublishedAndWhetherToTryAgain(t *testing.T
 			_, err := a.Publish(ctx, publishing("Fine."))
 			assert.Equal(t, tc.want, err, "looking for the review")
 
-			host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Twice()
+			host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Times(3)
+			host.EXPECT().OwnThreads(ctx, 42).Return(nil, tc.failure).Once()
+			_, err = a.Publish(ctx, publishing("Fine."))
+			assert.Equal(t, tc.want, err, "reading Panel's threads")
+
+			host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Twice()
 			host.EXPECT().Diff(ctx, 42).Return(nil, tc.failure).Once()
 			_, err = a.Publish(ctx, publishing("Fine."))
 			assert.Equal(t, tc.want, err, "reading the diff")

@@ -204,6 +204,18 @@ func TestCompose_AdvisoriesAreCountedAndOnlySecurityOnesNamedByFile(t *testing.T
 	assert.NotContains(t, summary, "The token is logged")
 }
 
+func TestCompose_AFindingStillOpenOnAnEarlierThreadIsNamedAndLinkedNotCounted(t *testing.T) {
+	p := publication()
+	leak := advisory()
+	leak.ID, leak.Lens = "p3-security-1", "security"
+	p.Findings = append(p.Findings, leak)
+	profile := CommonMark.On(Host{Threaded: map[string]bool{leak.ID: true}, StillOpen: map[string]string{leak.ID: "https://host/thread"}})
+
+	summary := compose(p, profile).summary
+
+	assert.Contains(t, summary, "- **Advisory** · Security · still open · ["+code(place(leak.Anchor))+"](https://host/thread): "+CommonMark.inline(leak.Substance.Problem)+"\n\n1 advisory finding, set out below.")
+}
+
 func TestCompose_AReviewWithOnlyOneSeverityStillReadsAsSections(t *testing.T) {
 	for name, tc := range map[string]struct {
 		findings []surfacev1.Finding

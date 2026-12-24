@@ -541,6 +541,65 @@ func (_c *MockHost_OwnReviews_Call) RunAndReturn(run func(context.Context, int) 
 	return _c
 }
 
+// OwnThreads provides a mock function with given fields: ctx, number
+func (_m *MockHost) OwnThreads(ctx context.Context, number int) ([]github.Thread, error) {
+	ret := _m.Called(ctx, number)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OwnThreads")
+	}
+
+	var r0 []github.Thread
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, int) ([]github.Thread, error)); ok {
+		return rf(ctx, number)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, int) []github.Thread); ok {
+		r0 = rf(ctx, number)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]github.Thread)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, int) error); ok {
+		r1 = rf(ctx, number)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_OwnThreads_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OwnThreads'
+type MockHost_OwnThreads_Call struct {
+	*mock.Call
+}
+
+// OwnThreads is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+func (_e *MockHost_Expecter) OwnThreads(ctx interface{}, number interface{}) *MockHost_OwnThreads_Call {
+	return &MockHost_OwnThreads_Call{Call: _e.mock.On("OwnThreads", ctx, number)}
+}
+
+func (_c *MockHost_OwnThreads_Call) Run(run func(ctx context.Context, number int)) *MockHost_OwnThreads_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_OwnThreads_Call) Return(_a0 []github.Thread, _a1 error) *MockHost_OwnThreads_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_OwnThreads_Call) RunAndReturn(run func(context.Context, int) ([]github.Thread, error)) *MockHost_OwnThreads_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PullRequest provides a mock function with given fields: ctx, number
 func (_m *MockHost) PullRequest(ctx context.Context, number int) (github.PullRequest, error) {
 	ret := _m.Called(ctx, number)
@@ -654,66 +713,6 @@ func (_c *MockHost_Review_Call) Return(_a0 int64, _a1 error) *MockHost_Review_Ca
 }
 
 func (_c *MockHost_Review_Call) RunAndReturn(run func(context.Context, int, surfacev1.Revision, string, []github.LineComment) (int64, error)) *MockHost_Review_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// Threads provides a mock function with given fields: ctx, number, review
-func (_m *MockHost) Threads(ctx context.Context, number int, review int64) ([]github.Thread, error) {
-	ret := _m.Called(ctx, number, review)
-
-	if len(ret) == 0 {
-		panic("no return value specified for Threads")
-	}
-
-	var r0 []github.Thread
-	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, int, int64) ([]github.Thread, error)); ok {
-		return rf(ctx, number, review)
-	}
-	if rf, ok := ret.Get(0).(func(context.Context, int, int64) []github.Thread); ok {
-		r0 = rf(ctx, number, review)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]github.Thread)
-		}
-	}
-
-	if rf, ok := ret.Get(1).(func(context.Context, int, int64) error); ok {
-		r1 = rf(ctx, number, review)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// MockHost_Threads_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Threads'
-type MockHost_Threads_Call struct {
-	*mock.Call
-}
-
-// Threads is a helper method to define mock.On call
-//   - ctx context.Context
-//   - number int
-//   - review int64
-func (_e *MockHost_Expecter) Threads(ctx interface{}, number interface{}, review interface{}) *MockHost_Threads_Call {
-	return &MockHost_Threads_Call{Call: _e.mock.On("Threads", ctx, number, review)}
-}
-
-func (_c *MockHost_Threads_Call) Run(run func(ctx context.Context, number int, review int64)) *MockHost_Threads_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(int), args[2].(int64))
-	})
-	return _c
-}
-
-func (_c *MockHost_Threads_Call) Return(_a0 []github.Thread, _a1 error) *MockHost_Threads_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *MockHost_Threads_Call) RunAndReturn(run func(context.Context, int, int64) ([]github.Thread, error)) *MockHost_Threads_Call {
 	_c.Call.Return(run)
 	return _c
 }

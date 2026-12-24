@@ -72,6 +72,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	var posted string
 	var thread github.LineComment
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
+	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Once()
 	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, comments []github.LineComment) (int64, error) {
 		require.Len(t, comments, 1)
@@ -99,7 +100,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 		kept = run
 		return nil
 	}).Once()
-	host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return([]github.Thread{{ID: "PRRC_1", Body: thread.Body}}, nil).Once()
+	host.EXPECT().OwnThreads(mock.Anything, 42).Return([]github.Thread{{ID: "PRRC_1", Body: thread.Body}}, nil).Once()
 	published, err := calling.Publish(ctx, publish)
 	require.NoError(t, err, "the review is found, never posted twice, and its record written")
 	assert.Equal(t, []surfacev1.Placement{{Finding: "f2", Thread: "PRRC_1"}}, published.Threads)
@@ -123,11 +124,12 @@ func TestSession_ARecordIsKeptOnlyWhereDeclaredAndItsFailureSaysTheReviewIsOut(t
 			host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
 			host.EXPECT().Diff(mock.Anything, 42).Return(nil, nil).Once()
 			host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).Return(7, nil).Once()
+			reads := 2
 			if access.Record {
 				host.EXPECT().CreateCheckRun(mock.Anything, mock.Anything).Return(&surfacev1.NotPermitted{Message: "403"}).Once()
-			} else {
-				host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return(nil, nil).Once()
+				reads = 1
 			}
+			host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Times(reads)
 			calling := served(t, host)
 			_, err := calling.Initialize(context.Background(), asked)
 			require.NoError(t, err)
@@ -160,7 +162,7 @@ func TestSession_AReviewGitHubRefusesIsPostedAgainWithEveryFindingInIt(t *testin
 		posted = body
 		return 7, nil
 	}).Once()
-	host.EXPECT().Threads(mock.Anything, 42, int64(7)).Return(nil, nil).Once()
+	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Twice()
 	var log bytes.Buffer
 	calling := serving(t, adapter.New(host, &log))
 	_, err := calling.Initialize(ctx, asked)

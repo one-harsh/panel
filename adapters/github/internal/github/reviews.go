@@ -24,6 +24,7 @@ type LineComment struct {
 // Named by its first comment, as the discussion names a thread.
 type Thread struct {
 	ID   string
+	URL  string
 	Body string
 }
 
@@ -86,16 +87,18 @@ func (c *Client) Review(ctx context.Context, number int, head surfacev1.Revision
 	return made.ID, err
 }
 
-func (c *Client) Threads(ctx context.Context, number int, review int64) ([]Thread, error) {
+// Panel's own threads from every review of the pull request, matched by the
+// bot user's id because anyone can copy a finding's marker into a comment.
+func (c *Client) OwnThreads(ctx context.Context, number int) ([]Thread, error) {
 	var comments []reviewComment
-	if err := c.pages(ctx, fmt.Sprintf("%s/pulls/%d/reviews/%d/comments", c.repository(), number, review), collect(&comments)); err != nil {
+	if err := c.pages(ctx, fmt.Sprintf("%s/pulls/%d/comments", c.repository(), number), collect(&comments)); err != nil {
 		return nil, err
 	}
 	var threads []Thread
 	for _, first := range comments {
 		// A thread is named by its first comment, never by a reply to it.
-		if first.InReplyTo == 0 {
-			threads = append(threads, Thread{ID: first.NodeID, Body: first.Body})
+		if first.InReplyTo == 0 && first.User.ID == c.bot {
+			threads = append(threads, Thread{ID: first.NodeID, URL: first.URL, Body: first.Body})
 		}
 	}
 	return threads, nil
