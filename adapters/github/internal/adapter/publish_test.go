@@ -39,18 +39,19 @@ func TestBodyOf_IsTheReviewEscapedForGitHubThenTheMarker(t *testing.T) {
 // A retry finds the review by its marker, and an opened comment would hide
 // what follows it, so no text of the review's starts or ends one.
 func TestBodyOf_TheMarkerIsTheOnlyHiddenComment(t *testing.T) {
-	hiding, path := "--> <!-- hidden", "orders.py"
+	hiding, path := "--> <!-- hidden `--> <!-- in code`", "orders.py"
+	block := hiding + "\n" + hiding
 	review := publishing(hiding).Review
 	review.Findings = []surfacev1.Finding{{
 		Severity: surfacev1.FindingSeverityBlocking, Anchor: surfacev1.Anchor{Kind: surfacev1.AnchorKindFile, Path: &path},
-		Substance: surfacev1.Substance{Problem: hiding, Impact: hiding, Remedy: hiding, Proposal: &hiding},
+		Substance: surfacev1.Substance{Problem: hiding, Impact: hiding, Remedy: hiding, Proposal: &block},
 	}}
 
 	body, err := bodyOf(review, layout.Host{}, "<!-- m -->")
 
 	require.NoError(t, err)
-	assert.Equal(t, 1, strings.Count(body, "```\n"+hiding+"\n```"), "a proposal is code, where nothing is a comment")
-	outside := strings.Replace(body, "```\n"+hiding+"\n```", "", 1)
+	assert.Equal(t, 1, strings.Count(body, "```\n"+block+"\n```"), "a block is code, where nothing is a comment")
+	outside := strings.Replace(body, "```\n"+block+"\n```", "", 1)
 	assert.Equal(t, 1, strings.Count(outside, "<!--"), body)
 	assert.Equal(t, 1, strings.Count(outside, "-->"), body)
 }

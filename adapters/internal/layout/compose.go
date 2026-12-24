@@ -478,15 +478,15 @@ func sentAs(used surfacev1.PersonaUsage) [2]string {
 // escaped like any other string the publication carries.
 func personaOf(used surfacev1.PersonaUsage, profile Profile) string {
 	if lens := valueOf(used.Lens); lens != "" {
-		return profile.inline(lens)
+		return profile.plain(lens)
 	}
-	return profile.inline(capitalized(used.Persona))
+	return profile.plain(capitalized(used.Persona))
 }
 
 func money(amount float64, decimals int, currency string, profile Profile) string {
 	number := strconv.FormatFloat(amount, 'f', decimals, 64)
 	// Escaping adds characters, so the currency is measured as it was given.
-	shown := profile.inline(currency)
+	shown := profile.plain(currency)
 	switch utf8.RuneCountInString(currency) {
 	case 0:
 		return number
@@ -534,15 +534,20 @@ func threadOf(finding surfacev1.Finding, profile Profile) string {
 	fmt.Fprintf(&b, "**%s**%s\n\n", severityOf(finding), tagged(labelsOf(finding)))
 	fmt.Fprintf(&b, "**Problem.** %s\n\n**Impact.** %s\n\n**Remedy.** %s\n", profile.inline(finding.Substance.Problem),
 		profile.inline(finding.Substance.Impact), profile.inline(finding.Substance.Remedy))
-	if proposal := strings.TrimRight(literal(valueOf(finding.Substance.Proposal)), "\n"); proposal != "" {
+	proposal := strings.TrimRight(literal(valueOf(finding.Substance.Proposal)), "\n")
+	switch {
+	case strings.TrimSpace(proposal) == "":
+	case !strings.Contains(proposal, "\n"):
+		fmt.Fprintf(&b, "\n**Proposal.** %s\n", profile.inline(proposal))
+	default:
 		fence := fenceFor(proposal)
 		fmt.Fprintf(&b, "\n%s\n%s\n%s\n", fence, proposal, fence)
 	}
 	return strings.TrimSpace(b.String())
 }
 
-// A proposal is code a model wrote, so its fence is longer than any run of
-// backticks inside it, or the code could end the block early.
+// The fence is longer than any run of backticks inside the proposal, or the
+// proposal could end the block early.
 func fenceFor(proposal string) string {
 	return strings.Repeat("`", max(3, longestRun(proposal, '`')+1))
 }

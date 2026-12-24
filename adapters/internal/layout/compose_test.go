@@ -160,7 +160,7 @@ func TestCompose_EachFindingHasItsThreadBlockingFirstNamingOnlySecurity(t *testi
 	assert.Equal(t, merged().Anchor, threads[0].anchor)
 	assert.Equal(t, "**Blocking** · Security\n\n"+
 		"**Problem.** The amount is not rounded\\.\n\n**Impact.** Totals drift\\.\n\n**Remedy.** Round it\\.\n\n"+
-		"```\namount = round(price * quantity, 2)\n```", threads[0].body)
+		"**Proposal.** amount = round\\(price \\* quantity, 2\\)", threads[0].body)
 	assert.Equal(t, surfacev1.FindingSeverityAdvisory, threads[1].severity)
 	assert.True(t, strings.HasPrefix(threads[1].body, "**Advisory**\n\n"))
 }
@@ -337,6 +337,12 @@ func outsideCode(text string) string {
 		}
 	}
 	return strings.Join(kept, "\n")
+}
+
+func TestCompose_ALensThatMarksCodeStaysInItsCell(t *testing.T) {
+	body := usagePerPersona([]surfacev1.PersonaUsage{{Persona: "specialist", Lens: ptr("`a|b`")}}, "", CommonMark).body
+
+	assert.Contains(t, body, "| \\`a\\|b\\` |")
 }
 
 func TestCompose_FilesLeftOutForOneReasonAreSaidOnce(t *testing.T) {

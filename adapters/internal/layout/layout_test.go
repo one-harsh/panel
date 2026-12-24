@@ -138,7 +138,14 @@ func TestThread_SaysAllOfAFindingAsItsReviewWould(t *testing.T) {
 	found := surfacev1.Finding{Severity: surfacev1.FindingSeverityBlocking, Anchor: wholeChange,
 		Substance: surfacev1.Substance{Problem: "Ask @ada" + bell, Impact: "x", Remedy: "y", Proposal: ptr("total = 1")}}
 
-	assert.Equal(t, "**Blocking**\n\n**Problem.** Ask @\u200bada"+replaced+"\n\n**Impact.** x\n\n**Remedy.** y\n\n```\ntotal = 1\n```", Thread(found, GitHub))
+	assert.Equal(t, "**Blocking**\n\n**Problem.** Ask @\u200bada"+replaced+"\n\n**Impact.** x\n\n**Remedy.** y\n\n**Proposal.** total = 1", Thread(found, GitHub))
+}
+
+func TestThread_AProposalOfSeveralLinesIsABlockOfCode(t *testing.T) {
+	found := surfacev1.Finding{Severity: surfacev1.FindingSeverityAdvisory, Anchor: wholeChange,
+		Substance: surfacev1.Substance{Problem: "x", Impact: "y", Remedy: "z", Proposal: ptr("if a {\n\treturn b_c\n}\n")}}
+
+	assert.True(t, strings.HasSuffix(Thread(found, GitHub), "**Remedy.** z\n\n```\nif a {\n\treturn b_c\n}\n```"))
 }
 
 func TestClosed_SaysWhatFixedTheFindingAsTextAndTheHeadItCountedAt(t *testing.T) {

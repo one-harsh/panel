@@ -44,9 +44,9 @@ func document(report composed, trailer string, collapsed bool, profile Profile) 
 			continue
 		}
 		if collapsed {
-			fmt.Fprintf(&b, "\n\n<details>\n<summary>%s</summary>\n\n%s\n\n</details>", profile.inline(details.title), details.body)
+			fmt.Fprintf(&b, "\n\n<details>\n<summary>%s</summary>\n\n%s\n\n</details>", profile.plain(details.title), details.body)
 		} else {
-			fmt.Fprintf(&b, "\n\n## %s\n\n%s", profile.inline(details.title), details.body)
+			fmt.Fprintf(&b, "\n\n## %s\n\n%s", profile.plain(details.title), details.body)
 		}
 	}
 	// In one document, what blocks is never found among the advisories.
