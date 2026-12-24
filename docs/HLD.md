@@ -185,7 +185,7 @@ A finding is **open** until it closes with exactly one cause:
 | **fixed** | a re-check finds the issue no longer holds | Panel's reply on its thread |
 | **withdrawn** | Panel is persuaded by a factual correction that checks out against the code | Panel's reply on its thread |
 | **accepted** | the author explicitly accepts the risk | the author's reply, and Panel's reply recording it and whether Panel concurs |
-| **resolved by a person** | someone other than the author resolves its thread | the surface's record of the thread |
+| **resolved by a person** | a person other than the author resolves its thread | the surface's record of the thread |
 
 A closure counts only as recorded on the thread Panel opened for that finding, carrying the finding's identity, so a finding closes only in the ways its thread supports on that surface (9.2). Where a surface keeps no threads, a finding closes only as fixed, recorded in the artifact. A closure found by a review's own re-check counts in that review; one recorded between reviews counts at the next (8.1). The verdict, and whatever it acts on, moves only at a review.
 
@@ -202,9 +202,9 @@ A risk flag marks a change as needing a person's approval whatever its findings.
 A risk the Scout raised stands while the Scout raises it, unless it is settled on its thread:
 
 - **withdrawn** — the Scout is persuaded by a reason that checks out against the code, or against the repository's documents at the base revision;
-- **resolved by a person** — someone other than the author resolves the thread.
+- **resolved by a person** — a person other than the author resolves the thread.
 
-The author's word, or the author resolving the thread, settles nothing. A settled risk raises no flag from the next review on, for as long as what it concerns is unchanged. A risk is settled only in the ways its thread supports on that surface (9.2). No other persona raises or withdraws a risk.
+The author's word, or the author resolving the thread, settles nothing. A settled risk raises no flag from the next review on, for as long as what it concerns is unchanged; raised again after that, it is a new risk, linked to the earlier one. A risk is settled only in the ways its thread supports on that surface (9.2). No other persona raises or withdraws a risk.
 
 ## 4.6 Coverage
 
