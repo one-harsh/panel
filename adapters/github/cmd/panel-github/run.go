@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
 	"github.com/one-harsh/panel/adapters/github/internal/adapter"
 	"github.com/one-harsh/panel/adapters/github/internal/github"
+	"github.com/one-harsh/panel/adapters/internal/credential"
 	"github.com/one-harsh/panel/protocol/surface/v1/server"
 )
 
@@ -101,19 +101,14 @@ func parse(args []string, errOut io.Writer) (given, error) {
 	return g, nil
 }
 
-// The guide has a key file read once and then deleted, so no later program
-// running as the same user finds it.
 // TODO: the guide's other route, a key passed through a variable, after
 // which the adapter restarts itself without the variable.
 func readKey(path string) (*rsa.PrivateKey, error) {
-	data, err := os.ReadFile(path)
+	data, err := credential.Take(path)
 	if err != nil {
 		return nil, fmt.Errorf("--key-file: %w", err)
 	}
 	defer clear(data)
-	if err := os.Remove(path); err != nil {
-		return nil, fmt.Errorf("--key-file: deleting it once read: %w", err)
-	}
 	key, err := github.ParseKey(data)
 	if err != nil {
 		return nil, fmt.Errorf("--key-file: %w", err)

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -120,7 +121,7 @@ func (c *Client) query(ctx context.Context, query string, variables map[string]a
 		// in a repository the token cannot read; an error fails the read.
 		return &surfacev1.CouldNotRead{
 			Retryable: limited(header),
-			Message:   fmt.Sprintf("%s: GitHub answered with %d error(s): %s", asked, len(answer.Errors), bounded(answer.Errors[0].Message)),
+			Message:   fmt.Sprintf("%s: GitHub answered with %d error(s): %s", asked, len(answer.Errors), transport.Bounded(answer.Errors[0].Message)),
 		}
 	}
 	return decode(asked, answer.Data, into)

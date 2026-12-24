@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -86,7 +87,7 @@ func (c *Client) MergeBase(ctx context.Context, target string, head surfacev1.Re
 	}
 	// In full, so that a tag of the same name never stands in for the branch.
 	path := fmt.Sprintf("%s/compare/refs/heads/%s...%s", c.repository(), strings.Join(segments, "/"), url.PathEscape(string(head)))
-	resolved, err := c.resolve(path, url.Values{"per_page": {"1"}})
+	resolved, err := transport.Resolve(c.api, path, url.Values{"per_page": {"1"}})
 	if err != nil {
 		return "", err
 	}

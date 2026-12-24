@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -88,7 +89,7 @@ func (a *appAuth) RoundTrip(req *http.Request) (*http.Response, error) {
 	// The credential holds authority on GitHub alone, so a request anywhere
 	// else, such as a redirect the client was not stopped from following,
 	// goes without it.
-	if req.URL.Scheme != a.api.Scheme || req.URL.Host != a.api.Host {
+	if !transport.SameOrigin(req.URL, a.api) {
 		return a.next.RoundTrip(req)
 	}
 	if req.Context().Value(asAppKey{}) != nil {
@@ -109,7 +110,7 @@ func (a *appAuth) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	// A token GitHub refuses may have expired or been revoked early, so it is
 	// made again once and the request sent again; a second refusal stands.
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, transport.MaxBody))
 	resp.Body.Close()
 	renewed, err := a.token(req.Context(), current)
 	if err != nil {
