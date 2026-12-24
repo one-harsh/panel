@@ -21,6 +21,11 @@ model:
   # A model's default reasoning can run long enough to spend a persona's whole
   # budget; medium leaves room to finish.
   effort: medium
+surfaces:
+  github:
+    # The review workflow builds the adapter and writes the App's key here.
+    command: [/home/runner/panel/panel-github, --app-id, "6380856", --key-file, /home/runner/panel/app.pem]
+    timeout: 2m
 budget:
   # GLM reasons at length even at medium effort, and its reasoning is charged
   # as output: at 400,000 a lens ran out in 3 of its first 11 reviews.

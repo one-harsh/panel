@@ -1,14 +1,9 @@
 # Panel reviews its own pull requests.
 #
-# Nothing from the pull request is ever built, run or tested here. This
-# workflow, its settings and the Panel binary all come from the default branch,
-# with the model's credential in reach; the pull request's commits are fetched
-# only as git objects for Panel to read. That keeps a change from altering its
-# own review, and the credential out of reach of code nobody has reviewed.
-#
-# HLD-Deviation (a code host is reached only through its adapter): until there
-# is a GitHub adapter, this workflow reads the pull request and posts its
-# review with gh, and posts without checking that the change still stands.
+# This job has the App's key and the model's API key, so it must never build, run
+# or test code from the pull request. The workflow, its settings and Panel itself
+# come from the default branch. The pull request's commits are only fetched, for
+# Panel to read.
 name: panel review
 
 on:
@@ -19,15 +14,13 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   review:
     name: review
-    # On its own, on every push, for a pull request out of draft by the
-    # repository's owner, a member or a collaborator; otherwise only when one
-    # of them comments /panel alone on the comment's first line, so opening
-    # pull requests never spends the model budget.
+    # Reviews cost money, so only the owner, a member or a collaborator can start
+    # one: by pushing to their own pull request once it is not a draft, or by
+    # commenting /panel, alone on the first line, on any pull request.
     if: >-
       (github.event_name == 'pull_request_target'
         && !github.event.pull_request.draft
@@ -38,9 +31,9 @@ jobs:
         && (github.event.comment.body == '/panel'
           || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\n"')))
           || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\r\n"')))))
-    # On the job, not the workflow: every comment starts a run, and a run that
-    # joined the group before its condition skipped it would cancel a review.
-    # A push, or asking again, cancels the review it replaces.
+    # A new push or /panel cancels the review already running. This is set on the
+    # job because every comment starts the workflow, and set there, an unrelated
+    # comment would cancel a review.
     concurrency:
       group: panel-review-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: true
@@ -49,111 +42,54 @@ jobs:
     env:
       NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
-          # The merge base can lie anywhere in the target's history.
+          # Panel needs the merge base, which can be any earlier commit.
           fetch-depth: 0
+          persist-credentials: false
 
+      # Panel reads the rules from the target branch, so every branch is fetched.
+      # Git cannot fetch into a branch that is checked out, hence the detach.
       - name: Fetch the pull request as objects to read
         run: |
-          git fetch --no-tags origin "+refs/pull/$NUMBER/head:refs/panel/head"
-          # Panel reads the repository without the token that fetched it.
-          git config --local --unset-all http.https://github.com/.extraheader || true
+          git checkout --quiet --detach
+          git fetch --no-tags origin '+refs/heads/*:refs/heads/*' "+refs/pull/$NUMBER/head:refs/panel/head"
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
 
-      # Panel shows its review through panel-terminal, which it finds beside
-      # its own executable.
+      # .github/panel.yaml expects the adapter at this path.
       - name: Build Panel from the default branch
         run: |
-          go build -o "$RUNNER_TEMP/panel" ./cmd/panel
-          go -C adapters/terminal build -o "$RUNNER_TEMP/panel-terminal" ./cmd/panel-terminal
+          mkdir -m 700 /home/runner/panel
+          go build -o /home/runner/panel/panel ./cmd/panel
+          go -C adapters/github build -o /home/runner/panel/panel-github ./cmd/panel-github
 
-      # The token that writes to pull requests reaches only the steps that call
-      # gh, never Panel, which reads what the pull request holds.
-      - name: Read the pull request
+      # A separate step, so that Panel's environment never holds the key. The
+      # adapter deletes the file after reading it.
+      - name: Hand the App's key to the adapter
         env:
-          GH_TOKEN: ${{ github.token }}
+          PANEL_APP_KEY: ${{ secrets.PANEL_APP_KEY }}
         run: |
-          gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body,baseRefName > "$RUNNER_TEMP/pull-request.json"
-          jq -r '.title + "\n\n" + .body' "$RUNNER_TEMP/pull-request.json" > "$RUNNER_TEMP/description.md"
+          umask 077
+          printf '%s\n' "$PANEL_APP_KEY" > /home/runner/panel/app.pem
 
       - name: Review
         env:
           REVIEW_API_KEY: ${{ secrets.REVIEW_API_KEY }}
         run: |
-          "$RUNNER_TEMP/panel" review \
-            --target "origin/$(jq -r .baseRefName "$RUNNER_TEMP/pull-request.json")" \
-            --description "$RUNNER_TEMP/description.md" \
+          /home/runner/panel/panel review \
+            --surface github --repository "$GITHUB_REPOSITORY" --change "$NUMBER" \
             --settings .github/panel.yaml \
-            --artifact "$RUNNER_TEMP/review.json" \
-            --report "$RUNNER_TEMP/review.md" \
-            "$(git rev-parse refs/panel/head)" \
-            2> >(tee "$RUNNER_TEMP/panel-stderr.txt" >&2)
+            --artifact "$RUNNER_TEMP/review.json"
 
-      # Kept before posting, so a review that cannot be posted is not lost.
+      # Saved even if publishing fails, so that a finished review is not lost.
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: panel-review
-          path: |
-            ${{ runner.temp }}/review.json
-            ${{ runner.temp }}/review.md
-
-      # The comment names the commit reviewed, since the pull request may have
-      # moved on while it ran. A review longer than a comment can hold keeps
-      # its verdict and points to the run that holds it whole. Each review is
-      # a new comment, so it notifies and the last one stays readable; the
-      # last one, found by its marker among this workflow's comments, is then
-      # collapsed as outdated. It is collapsed only once its replacement is
-      # posted, and a failure to collapse it leaves both showing rather than
-      # failing a review that was posted.
-      - name: Post the review
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          marker='<!-- panel review -->'
-          if [ "$(jq -Rs length "$RUNNER_TEMP/review.md")" -le 60000 ]; then
-            cp "$RUNNER_TEMP/review.md" "$RUNNER_TEMP/comment.md"
-          else
-            { head -n 1 "$RUNNER_TEMP/review.md"
-              printf '\nThe review is too long for a comment. It is attached to [its run](%s).\n' \
-                "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            } > "$RUNNER_TEMP/comment.md"
-          fi
-          printf '\nReviewed at %s.\n%s\n' "$(git rev-parse refs/panel/head)" "$marker" >> "$RUNNER_TEMP/comment.md"
-          jq -n --rawfile body "$RUNNER_TEMP/comment.md" '{body: $body}' > "$RUNNER_TEMP/comment.json"
-          comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .node_id")
-          previous=$(printf '%s\n' "$comments" | tail -n 1)
-          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --input "$RUNNER_TEMP/comment.json" > /dev/null
-          if [ -n "$previous" ]; then
-            gh api graphql -f id="$previous" \
-              -f query='mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) { minimizedComment { isMinimized } } }' \
-              > /dev/null || echo "::warning::The previous review could not be collapsed as outdated."
-          fi
-
-      # A review that could not be done publishes nothing of its own, so the
-      # run says why on the pull request rather than only in its log; the next
-      # review collapses this notice as it does an earlier review.
-      - name: Say why there is no review
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          marker='<!-- panel review -->'
-          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          if [ -s "$RUNNER_TEMP/review.json" ]; then
-            reason="the review was done but could not be posted; it is attached to the run"
-          else
-            reason=$(grep '^panel: ' "$RUNNER_TEMP/panel-stderr.txt" 2>/dev/null | tail -n 1)
-            [ -n "$reason" ] || reason="the run failed before the review started"
-          fi
-          echo "::error::$reason"
-          printf '**Panel could not review this change.**\n\n%s\n\nSee [the run](%s). Re-run it, or comment `/panel`, to try again.\n\n%s\n' \
-            "$reason" "$run" "$marker" > "$RUNNER_TEMP/failed.md"
-          jq -n --rawfile body "$RUNNER_TEMP/failed.md" '{body: $body}' > "$RUNNER_TEMP/failed.json"
-          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --input "$RUNNER_TEMP/failed.json" > /dev/null
+          path: ${{ runner.temp }}/review.json
+          if-no-files-found: ignore
