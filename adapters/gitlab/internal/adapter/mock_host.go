@@ -24,6 +24,123 @@ func (_m *MockHost) EXPECT() *MockHost_Expecter {
 	return &MockHost_Expecter{mock: &_m.Mock}
 }
 
+// ClosingIssues provides a mock function with given fields: ctx, project, iid
+func (_m *MockHost) ClosingIssues(ctx context.Context, project string, iid int) ([]gitlab.Issue, error) {
+	ret := _m.Called(ctx, project, iid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClosingIssues")
+	}
+
+	var r0 []gitlab.Issue
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) ([]gitlab.Issue, error)); ok {
+		return rf(ctx, project, iid)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) []gitlab.Issue); ok {
+		r0 = rf(ctx, project, iid)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]gitlab.Issue)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = rf(ctx, project, iid)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_ClosingIssues_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClosingIssues'
+type MockHost_ClosingIssues_Call struct {
+	*mock.Call
+}
+
+// ClosingIssues is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+func (_e *MockHost_Expecter) ClosingIssues(ctx interface{}, project interface{}, iid interface{}) *MockHost_ClosingIssues_Call {
+	return &MockHost_ClosingIssues_Call{Call: _e.mock.On("ClosingIssues", ctx, project, iid)}
+}
+
+func (_c *MockHost_ClosingIssues_Call) Run(run func(ctx context.Context, project string, iid int)) *MockHost_ClosingIssues_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_ClosingIssues_Call) Return(_a0 []gitlab.Issue, _a1 error) *MockHost_ClosingIssues_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_ClosingIssues_Call) RunAndReturn(run func(context.Context, string, int) ([]gitlab.Issue, error)) *MockHost_ClosingIssues_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// IssuesRestricted provides a mock function with given fields: ctx, project
+func (_m *MockHost) IssuesRestricted(ctx context.Context, project string) (bool, error) {
+	ret := _m.Called(ctx, project)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IssuesRestricted")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string) (bool, error)); ok {
+		return rf(ctx, project)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string) bool); ok {
+		r0 = rf(ctx, project)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = rf(ctx, project)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_IssuesRestricted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IssuesRestricted'
+type MockHost_IssuesRestricted_Call struct {
+	*mock.Call
+}
+
+// IssuesRestricted is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+func (_e *MockHost_Expecter) IssuesRestricted(ctx interface{}, project interface{}) *MockHost_IssuesRestricted_Call {
+	return &MockHost_IssuesRestricted_Call{Call: _e.mock.On("IssuesRestricted", ctx, project)}
+}
+
+func (_c *MockHost_IssuesRestricted_Call) Run(run func(ctx context.Context, project string)) *MockHost_IssuesRestricted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_IssuesRestricted_Call) Return(_a0 bool, _a1 error) *MockHost_IssuesRestricted_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_IssuesRestricted_Call) RunAndReturn(run func(context.Context, string) (bool, error)) *MockHost_IssuesRestricted_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // MergeBase provides a mock function with given fields: ctx, project, target, head
 func (_m *MockHost) MergeBase(ctx context.Context, project string, target string, head surfacev1.Revision) (surfacev1.Revision, error) {
 	ret := _m.Called(ctx, project, target, head)
@@ -137,6 +254,63 @@ func (_c *MockHost_MergeRequest_Call) Return(_a0 gitlab.MergeRequest, _a1 error)
 }
 
 func (_c *MockHost_MergeRequest_Call) RunAndReturn(run func(context.Context, string, int) (gitlab.MergeRequest, error)) *MockHost_MergeRequest_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Role provides a mock function with given fields: ctx, project
+func (_m *MockHost) Role(ctx context.Context, project string) (int, error) {
+	ret := _m.Called(ctx, project)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Role")
+	}
+
+	var r0 int
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string) (int, error)); ok {
+		return rf(ctx, project)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string) int); ok {
+		r0 = rf(ctx, project)
+	} else {
+		r0 = ret.Get(0).(int)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = rf(ctx, project)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Role_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Role'
+type MockHost_Role_Call struct {
+	*mock.Call
+}
+
+// Role is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+func (_e *MockHost_Expecter) Role(ctx interface{}, project interface{}) *MockHost_Role_Call {
+	return &MockHost_Role_Call{Call: _e.mock.On("Role", ctx, project)}
+}
+
+func (_c *MockHost_Role_Call) Run(run func(ctx context.Context, project string)) *MockHost_Role_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_Role_Call) Return(_a0 int, _a1 error) *MockHost_Role_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Role_Call) RunAndReturn(run func(context.Context, string) (int, error)) *MockHost_Role_Call {
 	_c.Call.Return(run)
 	return _c
 }

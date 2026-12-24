@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,17 +16,28 @@ import (
 type Host interface {
 	MergeRequest(ctx context.Context, project string, iid int) (gitlab.MergeRequest, error)
 	MergeBase(ctx context.Context, project, target string, head surfacev1.Revision) (surfacev1.Revision, error)
+	Role(ctx context.Context, project string) (int, error)
+	ClosingIssues(ctx context.Context, project string, iid int) ([]gitlab.Issue, error)
+	IssuesRestricted(ctx context.Context, project string) (bool, error)
+}
+
+type Options struct {
+	// Also read issues that some readers of the merge request cannot see.
+	IncludeConfidential bool
 }
 
 type Adapter struct {
 	host       Host
+	log        io.Writer
+	options    Options
 	repository string
 	project    string
 	iid        int
+	readIssues bool
 }
 
-func New(host Host) *Adapter {
-	return &Adapter{host: host}
+func New(host Host, log io.Writer, options Options) *Adapter {
+	return &Adapter{host: host, log: log, options: options}
 }
 
 // Highest first, because the first version Panel also speaks is used.
@@ -56,10 +68,18 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	a.repository, a.project, a.iid = params.Repository, mr.Project, iid
-	// TODO: declare linked issues, discussion and checks once they are read, each
-	// only where the token's user may read it.
-	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: surfacev1.Capabilities{}}, nil
+	readIssues, err := a.mayReadIssues(ctx, mr.Project)
+	if err != nil {
+		return surfacev1.InitializeResult{}, err
+	}
+	a.repository, a.project, a.iid, a.readIssues = params.Repository, mr.Project, iid, readIssues
+	// TODO: declare the discussion and checks once they are read, each only where
+	// the token's user may read it.
+	capabilities := surfacev1.Capabilities{}
+	if readIssues {
+		capabilities.Reads = &surfacev1.CapabilitiesReads{Issues: &readIssues}
+	}
+	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: capabilities}, nil
 }
 
 func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, error) {
@@ -71,7 +91,13 @@ func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, e
 	if err != nil {
 		return surfacev1.ReadChangeResult{}, err
 	}
-	return surfacev1.ReadChangeResult{Change: change, Description: mr.Description}, nil
+	result := surfacev1.ReadChangeResult{Change: change, Description: mr.Description}
+	if a.readIssues {
+		if result.Issues, err = a.issues(ctx); err != nil {
+			return surfacev1.ReadChangeResult{}, err
+		}
+	}
+	return result, nil
 }
 
 func (a *Adapter) StillStands(ctx context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error) {

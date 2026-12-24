@@ -44,7 +44,7 @@ var (
 	}
 )
 
-func serving(t *testing.T, base http.RoundTripper, log io.Writer) *client.Client {
+func serving(t *testing.T, base http.RoundTripper, log io.Writer, options adapter.Options) *client.Client {
 	t.Helper()
 	host, err := gitlab.New(base, log, gitlab.Options{BaseURL: "https://example.test/git", Token: token})
 	require.NoError(t, err)
@@ -52,7 +52,7 @@ func serving(t *testing.T, base http.RoundTripper, log io.Writer) *client.Client
 	toPanel, fromAdapter := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		done <- server.Serve(context.Background(), toAdapter, fromAdapter, adapter.New(host))
+		done <- server.Serve(context.Background(), toAdapter, fromAdapter, adapter.New(host, log, options))
 		_ = fromAdapter.Close()
 	}()
 	calling, err := client.New(jsonrpc.NewStream(toPanel, fromPanel), client.Options{Timeout: 10 * time.Second})
@@ -93,6 +93,8 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesNothingYet(t *testing.T)
 	ctx := context.Background()
 	base := NewMockRoundTripper(t)
 	base.EXPECT().RoundTrip(asking("/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/user")).RunAndReturn(answering(200, `{"id":900}`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/members/all/900")).RunAndReturn(answering(404, `{"message":"404 Not found"}`)).Once()
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Twice()
 	base.EXPECT().RoundTrip(asking(project + "/repository/branches/main")).RunAndReturn(answering(200, `{"commit":{"id":"`+tip+`"}}`)).Twice()
 	base.EXPECT().RoundTrip(asking(project + "/repository/merge_base")).RunAndReturn(answering(200, `{"id":"`+string(mergeBase)+`"}`)).Twice()
@@ -100,7 +102,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesNothingYet(t *testing.T)
 	base.EXPECT().RoundTrip(asking(project+"/merge_requests/42")).Return(nil, errors.New("connection reset by peer")).Once()
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("merged"))).Once()
 	var log strings.Builder
-	calling := serving(t, base, &log)
+	calling := serving(t, base, &log, adapter.Options{})
 
 	initialized, err := calling.Initialize(ctx, asked)
 	require.NoError(t, err)
@@ -141,9 +143,44 @@ func TestSession_AMergeRequestGitLabDoesNotShowDoesNotStart(t *testing.T) {
 	base := NewMockRoundTripper(t)
 	base.EXPECT().RoundTrip(mock.Anything).RunAndReturn(answering(404, `{"message":"404 Project Not Found"}`)).Once()
 
-	_, err := serving(t, base, io.Discard).Initialize(context.Background(), asked)
+	_, err := serving(t, base, io.Discard, adapter.Options{}).Initialize(context.Background(), asked)
 
 	var unknown *surfacev1.NotThisAdapters
 	require.ErrorAs(t, err, &unknown)
 	assert.Contains(t, unknown.Message, "404 Project Not Found")
+}
+
+func TestSession_ConfidentialTextReachesPanelOnlyWhenTheOperatorSaysSoAndTheLogNever(t *testing.T) {
+	const private = "the unpatched hole"
+	for name, options := range map[string]adapter.Options{"by default": {}, "taken in": {IncludeConfidential: true}} {
+		t.Run(name, func(t *testing.T) {
+			base := NewMockRoundTripper(t)
+			base.EXPECT().RoundTrip(asking("/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+			base.EXPECT().RoundTrip(asking("/git/api/v4/user")).RunAndReturn(answering(200, `{"id":900}`)).Once()
+			base.EXPECT().RoundTrip(asking(project + "/members/all/900")).RunAndReturn(answering(200, `{"access_level":20}`)).Once()
+			base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+			base.EXPECT().RoundTrip(asking(project + "/repository/branches/main")).RunAndReturn(answering(200, `{"commit":{"id":"`+tip+`"}}`)).Once()
+			base.EXPECT().RoundTrip(asking(project + "/repository/merge_base")).RunAndReturn(answering(200, `{"id":"`+string(mergeBase)+`"}`)).Once()
+			base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/closes_issues")).
+				RunAndReturn(answering(200, `[{"iid":6,"project_id":7,"title":"Fix `+private+`","description":"Of `+private+`.","confidential":true}]`)).Once()
+			if !options.IncludeConfidential {
+				base.EXPECT().RoundTrip(asking(project)).RunAndReturn(answering(200, `{"visibility":"public","issues_access_level":"enabled"}`)).Once()
+			}
+			var log strings.Builder
+			calling := serving(t, base, &log, options)
+
+			initialized, err := calling.Initialize(context.Background(), asked)
+			require.NoError(t, err)
+			require.NotNil(t, initialized.Capabilities.Reads)
+			assert.True(t, *initialized.Capabilities.Reads.Issues)
+			read, err := calling.ReadChange(context.Background())
+			require.NoError(t, err)
+
+			assert.NotNil(t, read.Issues, "a read that was declared is empty, never left out")
+			answered, err := json.Marshal(read)
+			require.NoError(t, err)
+			assert.Equal(t, options.IncludeConfidential, strings.Contains(string(answered), private))
+			assert.NotContains(t, log.String(), private)
+		})
+	}
 }

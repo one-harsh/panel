@@ -115,7 +115,7 @@ rules:
 | `rules.risk` | Files a change to which always needs a person's approval |
 | `rules.guidance` | Prose every reviewer follows |
 
-**Paths** start at the repository's root. `*` and `?` match within a directory, and `**` matches across directories: `app/**` is everything under `app/`, and `**/*.sql` is every SQL file. `!` and `\` have no special meaning, so patterns that use them are refused.
+**Paths** start at the repository's root. `*` and `?` match within a directory, and `**` matches across directories: `app/**` is everything under `app/`, and `**/*.sql` is every SQL file. A pattern that starts with `!` or contains `\` is refused.
 
 ### Acting on the verdict
 

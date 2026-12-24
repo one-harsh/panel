@@ -31,8 +31,8 @@ func (c *Client) ClosingIssues(ctx context.Context, number int) ([]surfacev1.Iss
 		after  *string
 	)
 	for page := 0; ; page++ {
-		if page == maxPages {
-			return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("closing issues: more than %d pages", maxPages)}
+		if page == transport.MaxPages {
+			return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("closing issues: more than %d pages", transport.MaxPages)}
 		}
 		var data struct {
 			Repository *struct {

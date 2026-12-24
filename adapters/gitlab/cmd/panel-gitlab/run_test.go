@@ -69,6 +69,7 @@ func TestRun_HelpIsNoMisuse(t *testing.T) {
 
 	assert.Equal(t, 0, exit)
 	assert.Contains(t, errOut.String(), "-base-url")
+	assert.Contains(t, errOut.String(), "A finding may quote them", "taking in confidential issues is the operator's informed choice")
 	assert.Contains(t, errOut.String(), "-token-file")
 }
 
