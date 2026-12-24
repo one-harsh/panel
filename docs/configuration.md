@@ -36,6 +36,7 @@ This reviews the commits on the checked-out branch that `main` does not have, an
 | `--log-level <level>` | The least severe log line to show. `warn` by default |
 | `--surface <name>` | Review a change on a code host, [as set up below](#reviewing-on-github) |
 | `--repository <name>`, `--change <name>` | With `--surface`, which change, such as `acme/shop` and `42` |
+| `--request <name>` | With `--surface`, the comment that asked for the review, such as `4051`, to mark as seen |
 
 Only their owner can read the files `--report` and `--artifact` write.
 
@@ -199,6 +200,7 @@ Panel publishes to a code host through an adapter, a separate program. `panel-gi
 | Pull requests: write | Required | Read the pull request and post the review |
 | Contents: read | Required | Work out where the change starts |
 | Issues: read | Optional | Read the issues the change says it resolves |
+| Issues: write | Optional | React with 👀 to the comment that asked for a review. GitHub has no smaller permission for it, and this one also allows editing and closing issues |
 | Checks and commit statuses: read | Optional | Read the results of other checks |
 | Checks: write | Optional | Keep Panel's record of each review, so the next one starts from it |
 | Contents: write | Optional | Resolve the thread of a fixed finding. Without it, Panel replies and collapses its comment. It also lets anyone who steals the App's key push to unprotected branches, so leave it off unless you need it |
@@ -252,6 +254,7 @@ Panel posts one review, with each finding on its lines where GitHub allows. A fi
 |---|---|---|
 | `surfaces.<name>.command` | Required | The adapter's program, by absolute path, and its arguments |
 | `surfaces.<name>.timeout` | Required | How long each call to it may take, at most `10m` |
+| `surfaces.<name>.acknowledge` | `true` | Mark the comment that asked for a review, once the review has started |
 | `surfaces.<name>.environment` | | The environment variables it is given, by name |
 
 An adapter gets only the variables listed here, and never the model's API key. Panel masks their values in what the adapter logs. The settings choose which program runs, so keep them where only the operator can write.

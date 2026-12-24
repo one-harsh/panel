@@ -118,7 +118,11 @@ type Surface struct {
 	// environment, so the model's credential never reaches it.
 	Environment []string      `yaml:"environment"`
 	Timeout     time.Duration `yaml:"timeout"`
+	// On unless turned off, so absent differs from false.
+	Acknowledge *bool `yaml:"acknowledge"`
 }
+
+func (s Surface) Acknowledges() bool { return s.Acknowledge == nil || *s.Acknowledge }
 
 // TODO: the longest a call to an adapter may take is a first guess.
 const maxSurfaceTimeout = 10 * time.Minute

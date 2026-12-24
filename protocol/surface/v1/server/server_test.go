@@ -138,3 +138,24 @@ func TestServe_OnlyAnAdapterThatReadsItsRecordBackIsAskedForIt(t *testing.T) {
 	answers = served(t, declaring(t), initializeRequest, readRecord)
 	assert.Equal(t, -32601.0, answers[1]["error"].(map[string]any)["code"])
 }
+
+func TestServe_OnlyAnAdapterThatMarksRequestsIsAskedTo(t *testing.T) {
+	const acknowledge = `{"jsonrpc":"2.0","id":2,"method":"acknowledge","params":{"request":"4051"}}`
+	declaring := func(t *testing.T) *MockAdapter {
+		adapter := NewMockAdapter(t)
+		adapter.EXPECT().Initialize(mock.Anything, mock.Anything).
+			Return(surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{Acknowledge: yes()}}, nil).Once()
+		return adapter
+	}
+	acknowledger := NewMockAcknowledger(t)
+	acknowledger.EXPECT().Acknowledge(mock.Anything, surfacev1.AcknowledgeParams{Request: "4051"}).Return(nil).Once()
+
+	answers := served(t, struct {
+		Adapter
+		Acknowledger
+	}{declaring(t), acknowledger}, initializeRequest, acknowledge)
+	assert.Equal(t, map[string]any{}, answers[1]["result"])
+
+	answers = served(t, declaring(t), initializeRequest, acknowledge)
+	assert.Equal(t, -32601.0, answers[1]["error"].(map[string]any)["code"])
+}

@@ -31,6 +31,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
 | `previous_review` | `read_previous`, and reopening threads with `threads.resolving` (a draft) | adapters whose host keeps Panel's threads |
 | `record` | Panel's record of the review, kept by `publish`, and returned at the next review by `read_record` | adapters whose host has a place only Panel's identity can write |
+| `acknowledge` | marking the message that asked for the review: `acknowledge` | adapters whose host can mark one |
 | `conversation` | `read_message` and `answer` (a draft) | adapters on which Panel can be addressed |
 
 Three rules make it work:
@@ -47,7 +48,7 @@ Some capabilities need others. A declaration that breaks one of these is an adap
 | `threads.whole_change` | `threads.replies` and `threads.resolving` | it is a thread about the whole change that can be answered and resolved |
 | `previous_review` | a place for a thread, and `threads.replies` | a later review finds findings by their threads and records closures as Panel's replies |
 
-`record` needs none of them: a host with no thread or reply can still keep one.
+`record` and `acknowledge` need none of them: a host with no thread or reply can still keep one.
 
 Other features do less when a capability is missing, and are not mistakes:
 
@@ -60,11 +61,11 @@ Once 1.0 is final, a new capability arrives in a minor version, optional, and an
 ## Sequence
 
 ```
-initialize ─▶ read_change ─▶ [read_record] ─▶ [read_previous] ─▶ … review runs …
+initialize ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ [read_previous] ─▶ … review runs …
            ─▶ still_stands ─▶ publish ─▶ (stdin closed)
 ```
 
-`read_record` is called only when `record` is declared, and `read_previous`, still a draft, only when `previous_review` is. `read_message` and `answer`, with `conversation`, run in a sequence of their own: `initialize ─▶ read_message ─▶ … ─▶ answer`.
+`acknowledge` is called only when it is declared and the front end named the message that asked for the review. `read_record` is called only when `record` is declared, and `read_previous`, still a draft, only when `previous_review` is. `read_message` and `answer`, with `conversation`, run in a sequence of their own: `initialize ─▶ read_message ─▶ … ─▶ answer`.
 
 ## Shapes
 
@@ -75,6 +76,10 @@ initialize ─▶ read_change ─▶ [read_record] ─▶ [read_previous] ─▶
 ### `initialize`
 
 Always first. `change` is the host's own name for the change, such as a pull request number, as the front end was given it; it is not the `Change` that `read_change` returns. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs. A capability whose calls are still a draft, such as `previous_review`, is ignored, though what it needs is still checked.
+
+### `acknowledge`
+
+Marks the message that asked for the review, so whoever wrote it sees that the review has started: a reaction on a comment, for example. `request` is the host's own name for that message, such as a comment's number, as the front end was given it. Asked right after `initialize`, so the mark appears as early as it can. Marking again leaves the host as marking once does. An error is logged, and the review goes on without the mark. The operator can turn it off for a surface.
 
 ### `read_change`
 
@@ -162,16 +167,18 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 
 ```jsonc
 → {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0-draft"],"repository":"acme/shop","change":"42"}}
-← {"jsonrpc":"2.0","id":1,"result":{"version":"1.0-draft","capabilities":{"reads":{"issues":true,"discussion":true,"checks":true},"threads":{"lines":true,"files":true,"whole_change":false,"replies":true,"resolving":true},"actions":{"request_changes":true,"check":true},"record":true}}}
-→ {"jsonrpc":"2.0","id":2,"method":"read_change","params":{}}
-← {"jsonrpc":"2.0","id":2,"result":{"change":{"repository":"acme/shop","head":"9f2c…","target":"main","merge_base":"41ab…"},"description":"Name the amount…","issues":[],"discussion":[],"checks":[]}}
-→ {"jsonrpc":"2.0","id":3,"method":"read_record","params":{}}
-← {"jsonrpc":"2.0","id":3,"result":{"record":"1.H4sI…"}}
+← {"jsonrpc":"2.0","id":1,"result":{"version":"1.0-draft","capabilities":{"reads":{"issues":true,"discussion":true,"checks":true},"threads":{"lines":true,"files":true,"whole_change":false,"replies":true,"resolving":true},"actions":{"request_changes":true,"check":true},"record":true,"acknowledge":true}}}
+→ {"jsonrpc":"2.0","id":2,"method":"acknowledge","params":{"request":"4051"}}
+← {"jsonrpc":"2.0","id":2,"result":{}}
+→ {"jsonrpc":"2.0","id":3,"method":"read_change","params":{}}
+← {"jsonrpc":"2.0","id":3,"result":{"change":{"repository":"acme/shop","head":"9f2c…","target":"main","merge_base":"41ab…"},"description":"Name the amount…","issues":[],"discussion":[],"checks":[]}}
+→ {"jsonrpc":"2.0","id":4,"method":"read_record","params":{}}
+← {"jsonrpc":"2.0","id":4,"result":{"record":"1.H4sI…"}}
    … the review runs …
-→ {"jsonrpc":"2.0","id":4,"method":"still_stands","params":{"change":{…}}}
-← {"jsonrpc":"2.0","id":4,"result":{"stands":true,"now":{…}}}
-→ {"jsonrpc":"2.0","id":5,"method":"publish","params":{"key":"…","change":{…},"review":{…},"actions":{"request_changes":"set","approve":false,"check":"failure"},"record":"1.H4sI…"}}
-← {"jsonrpc":"2.0","id":5,"result":{"threads":[{"finding":"f1","thread":"PRRT_kw…"}]}}
+→ {"jsonrpc":"2.0","id":5,"method":"still_stands","params":{"change":{…}}}
+← {"jsonrpc":"2.0","id":5,"result":{"stands":true,"now":{…}}}
+→ {"jsonrpc":"2.0","id":6,"method":"publish","params":{"key":"…","change":{…},"review":{…},"actions":{"request_changes":"set","approve":false,"check":"failure"},"record":"1.H4sI…"}}
+← {"jsonrpc":"2.0","id":6,"result":{"threads":[{"finding":"f1","thread":"PRRT_kw…"}]}}
 ```
 
 A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. A re-review publishes an earlier finding since fixed in `closed`, never in `findings`:

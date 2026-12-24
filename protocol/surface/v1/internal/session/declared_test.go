@@ -139,3 +139,13 @@ func TestDeclared_TheRecordIsAskedForOnlyWhereDeclared(t *testing.T) {
 		assert.Equal(t, jsonrpc.CodeMethodNotFound, codeOf(t, err))
 	}
 }
+
+func TestDeclared_ARequestIsMarkedOnlyWhereDeclared(t *testing.T) {
+	for _, side := range []Side{Calling, Answering} {
+		_, _, err := exchange(initialized(t, side, `{"acknowledge":true}`), surfacev1.MethodAcknowledge, `{"request":"4051"}`, `{}`)
+		require.NoError(t, err)
+
+		_, _, err = exchange(initialized(t, side, `{}`), surfacev1.MethodAcknowledge, `{"request":"4051"}`, `{}`)
+		assert.Equal(t, jsonrpc.CodeMethodNotFound, codeOf(t, err))
+	}
+}

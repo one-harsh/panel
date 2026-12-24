@@ -1,7 +1,9 @@
 # The operator's settings for Panel reviewing its own pull requests. The
 # workflow reads them from the default branch, so a pull request cannot change
-# the settings it is reviewed under. The credential is read from the variable
-# named by credential_env, which the workflow fills from a repository secret.
+# the settings it is reviewed under. A review uses two keys, and this file holds
+# neither. The model's API key is read from the variable named by
+# credential_env, and the App's key from the file named by --key-file. The
+# workflow fills both from repository secrets.
 providers:
   graphn:
     api: messages

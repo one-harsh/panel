@@ -21,6 +21,7 @@ type options struct {
 	surface     settings.SurfaceName
 	repository  string
 	change      string
+	request     string
 	settings    string
 	logLevel    string
 	heads       []string
@@ -51,6 +52,7 @@ func parseReview(args []string, stderr io.Writer) (options, error) {
 	})
 	flags.StringVar(&o.repository, "repository", "", "with --surface, the repository as its host names it")
 	flags.StringVar(&o.change, "change", "", "with --surface, the change as its host names it, such as a pull request number")
+	flags.StringVar(&o.request, "request", "", "with --surface, the message that asked for this review as its host names it, such as a comment's number, to mark as seen")
 	flags.StringVar(&o.settings, "settings", "", "the operator's settings file; "+settings.PathEnv+" otherwise")
 	flags.StringVar(&o.logLevel, "log-level", "warn", "the least severe log line written to stderr")
 	if err := flags.Parse(args); err != nil {
@@ -82,9 +84,9 @@ func (o options) validate(operator settings.Settings) error {
 		return errors.New("review one head at a time")
 	}
 	if o.surface == "" {
-		for _, name := range []string{"repository", "change"} {
+		for _, name := range []string{"repository", "change", "request"} {
 			if o.given[name] {
-				return fmt.Errorf("--%s names the change on a surface; name the surface with --surface", name)
+				return fmt.Errorf("--%s goes with a change on a surface; name the surface with --surface", name)
 			}
 		}
 		return nil

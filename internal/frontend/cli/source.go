@@ -42,15 +42,21 @@ func newSource(ctx context.Context, c sourceConfig) (Source, error) {
 			out:      c.stdout,
 		}, nil
 	}
-	client, err := c.wiring.Adapter(ctx, c.operator.Surfaces[c.options.surface], c.logger)
+	surface := c.operator.Surfaces[c.options.surface]
+	client, err := c.wiring.Adapter(ctx, surface, c.logger)
 	if err != nil {
 		return nil, err
+	}
+	request := c.options.request
+	if !surface.Acknowledges() {
+		request = ""
 	}
 	return &adapterSource{
 		client:     client,
 		reader:     c.git,
 		repository: c.options.repository,
 		change:     c.options.change,
+		request:    request,
 		trailer:    c.operator.Trailer,
 		logger:     c.logger,
 	}, nil
