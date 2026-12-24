@@ -62,24 +62,29 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, into an
 	if err != nil {
 		return err
 	}
+	_, err = c.ask(ctx, target, into)
+	return err
+}
+
+func (c *Client) ask(ctx context.Context, target *url.URL, into any) (http.Header, error) {
 	asked := http.MethodGet + " " + target.Path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: %v", asked, err)}
+		return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: %v", asked, err)}
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "panel-gitlab")
 	answer, err := transport.Do(c.http, req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !answer.Succeeded() {
-		return failure(asked, answer)
+		return nil, failure(asked, answer)
 	}
 	if err := json.Unmarshal(answer.Body, into); err != nil {
-		return &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: GitLab's answer could not be read: %v", asked, err)}
+		return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: GitLab's answer could not be read: %v", asked, err)}
 	}
-	return nil
+	return answer.Header, nil
 }
 
 // https://docs.gitlab.com/api/rest/troubleshooting/#status-codes

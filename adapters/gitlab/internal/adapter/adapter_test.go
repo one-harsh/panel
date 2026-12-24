@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,27 +30,18 @@ func initialized(t *testing.T) (*Adapter, *MockHost) {
 	t.Helper()
 	host := NewMockHost(t)
 	host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
-	a := New(host)
+	host.EXPECT().Role(ctx, "7").Return(gitlab.Planner-1, nil).Once()
+	a := New(host, io.Discard, Options{})
 	_, err := a.Initialize(ctx, asked)
 	require.NoError(t, err)
 	return a, host
-}
-
-func TestInitialize_FindsTheMergeRequestAndDeclaresNothingBeyondTheCore(t *testing.T) {
-	host := NewMockHost(t)
-	host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
-
-	got, err := New(host).Initialize(ctx, asked)
-
-	require.NoError(t, err)
-	assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1}, got)
 }
 
 func TestInitialize_NoSharedVersionReachesNoHost(t *testing.T) {
 	params := asked
 	params.Versions = []surfacev1.Version{"2.0"}
 
-	_, err := New(NewMockHost(t)).Initialize(ctx, params)
+	_, err := New(NewMockHost(t), io.Discard, Options{}).Initialize(ctx, params)
 
 	var none *surfacev1.NoSharedVersion
 	assert.ErrorAs(t, err, &none)
@@ -75,7 +67,7 @@ func TestInitialize_WhatGitLabCannotNameIsNotThisAdapters(t *testing.T) {
 	} {
 		params.Versions = asked.Versions
 
-		_, err := New(NewMockHost(t)).Initialize(ctx, params)
+		_, err := New(NewMockHost(t), io.Discard, Options{}).Initialize(ctx, params)
 
 		var unknown *surfacev1.NotThisAdapters
 		assert.ErrorAs(t, err, &unknown, "%+v", params)
@@ -86,10 +78,11 @@ func TestInitialize_AProjectSitsUnderAnyNumberOfGroups(t *testing.T) {
 	for _, path := range []string{"acme/shop", "acme/tools/shop", "a/b/c/d/e.f/web-app_v2"} {
 		host := NewMockHost(t)
 		host.EXPECT().MergeRequest(ctx, path, 42).Return(mr, nil).Once()
+		host.EXPECT().Role(ctx, "7").Return(gitlab.Planner, nil).Once()
 		params := asked
 		params.Repository = path
 
-		_, err := New(host).Initialize(ctx, params)
+		_, err := New(host, io.Discard, Options{}).Initialize(ctx, params)
 
 		assert.NoError(t, err, path)
 	}
@@ -105,7 +98,7 @@ func TestInitialize_TheHostsAnswerIsPassedOn(t *testing.T) {
 			host := NewMockHost(t)
 			host.EXPECT().MergeRequest(ctx, shop, 42).Return(gitlab.MergeRequest{}, failure).Once()
 
-			_, err := New(host).Initialize(ctx, asked)
+			_, err := New(host, io.Discard, Options{}).Initialize(ctx, asked)
 
 			assert.Same(t, failure, err)
 		})

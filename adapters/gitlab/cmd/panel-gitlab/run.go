@@ -22,7 +22,7 @@ const (
 )
 
 func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer, base http.RoundTripper) int {
-	host, err := reach(args, errOut, base)
+	host, options, err := reach(args, errOut, base)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
@@ -30,41 +30,45 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		fmt.Fprintln(errOut, "panel-gitlab:", err)
 		return exitMisuse
 	}
-	if err := server.Serve(ctx, in, out, adapter.New(host)); err != nil {
+	if err := server.Serve(ctx, in, out, adapter.New(host, errOut, options)); err != nil {
 		fmt.Fprintln(errOut, "panel-gitlab:", err)
 		return exitFailed
 	}
 	return 0
 }
 
-func reach(args []string, errOut io.Writer, base http.RoundTripper) (*gitlab.Client, error) {
+func reach(args []string, errOut io.Writer, base http.RoundTripper) (*gitlab.Client, adapter.Options, error) {
 	flags := flag.NewFlagSet("panel-gitlab", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	tokenFile := flags.String("token-file", "", "a file holding the access token of the user Panel acts as; deleted once read")
 	baseURL := flags.String("base-url", "https://gitlab.com", "the GitLab instance, such as https://gitlab.example.com")
+	var options adapter.Options
+	flags.BoolVar(&options.IncludeConfidential, "include-confidential", false, "also read issues that some readers of the merge request cannot see: those\n"+
+		"that are confidential, in another project, or limited to the project's members.\n"+
+		"A finding may quote them, and everyone who can read the merge request sees it")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			flags.SetOutput(errOut)
 			flags.Usage()
 		}
-		return nil, err
+		return nil, adapter.Options{}, err
 	}
 	// The argument is not quoted, because it could be the token.
 	if flags.NArg() > 0 {
-		return nil, errors.New("it takes flags alone, and was given another argument")
+		return nil, adapter.Options{}, errors.New("it takes flags alone, and was given another argument")
 	}
 	if *tokenFile == "" {
-		return nil, errors.New("--token-file is required")
+		return nil, adapter.Options{}, errors.New("--token-file is required")
 	}
 	token, err := readToken(*tokenFile)
 	if err != nil {
-		return nil, fmt.Errorf("--token-file: %w", err)
+		return nil, adapter.Options{}, fmt.Errorf("--token-file: %w", err)
 	}
 	host, err := gitlab.New(base, errOut, gitlab.Options{BaseURL: *baseURL, Token: token})
 	if err != nil {
-		return nil, fmt.Errorf("--base-url: %w", err)
+		return nil, adapter.Options{}, fmt.Errorf("--base-url: %w", err)
 	}
-	return host, nil
+	return host, options, nil
 }
 
 // TODO: also accept the token in an environment variable, as the guide allows,

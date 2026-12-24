@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -39,7 +40,7 @@ type node struct {
 // GitHub resolves a thread by an id of its own, which only this listing gives.
 func (c *Client) Resolve(ctx context.Context, number int, thread Thread) error {
 	var after *string
-	for range maxPages {
+	for range transport.MaxPages {
 		var data struct {
 			Repository struct {
 				PullRequest struct {
