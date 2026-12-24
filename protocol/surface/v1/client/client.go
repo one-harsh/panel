@@ -116,6 +116,12 @@ func (c *Client) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, er
 	return result, err
 }
 
+func (c *Client) ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error) {
+	var result surfacev1.ReadRecordResult
+	err := c.call(ctx, surfacev1.MethodReadRecord, struct{}{}, &result)
+	return result, err
+}
+
 func (c *Client) StillStands(ctx context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error) {
 	var result surfacev1.StillStandsResult
 	err := c.call(ctx, surfacev1.MethodStillStands, params, &result)

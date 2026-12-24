@@ -24,7 +24,7 @@ type Host interface {
 	OwnReviews(ctx context.Context, number int) ([]github.Review, error)
 	Review(ctx context.Context, number int, head surfacev1.Revision, body string, comments []github.LineComment) (int64, error)
 	Threads(ctx context.Context, number int, review int64) ([]github.Thread, error)
-	HasCheckRun(ctx context.Context, head surfacev1.Revision, reference string) (bool, error)
+	OwnCheckRuns(ctx context.Context, head surfacev1.Revision) ([]github.CheckRun, error)
 	CreateCheckRun(ctx context.Context, run github.CheckRun) error
 }
 

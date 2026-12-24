@@ -80,3 +80,4 @@ packages:
       filename: "mock_{{.InterfaceNameSnake}}_test.go"
     interfaces:
       Adapter:
+      RecordKeeper:

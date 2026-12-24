@@ -32,9 +32,9 @@ Early. Panel reviews a branch in a local checkout and prints the review in the t
 | `panel review`, for a branch in a local checkout | Built |
 | Panel reviewing its own pull requests, through a workflow | Built |
 | Repository rules: lenses turned off, paths a lens is never skipped on, exclusions, risk categories, and `REVIEW.md` guidance | Built |
-| The GitHub adapter | Reads a pull request and posts the review, with findings on their lines, and keeps Panel's record of it; no threads on files, passing or failing checks, or approvals yet |
-| Re-reviews from a handed-in artifact: narrowed to what changed, each open finding re-checked and closed once fixed | Built |
-| Re-reviews on a pull request, other code-host adapters | Not started |
+| The GitHub adapter | Reads a pull request and posts the review, with findings on their lines, and keeps Panel's record of it for the next review to start from; no threads on files, passing or failing checks, or approvals yet |
+| Re-reviews, from Panel's record on a pull request or a handed-in artifact: narrowed to what changed, each open finding re-checked and closed once fixed | Built |
+| Other code-host adapters | Not started |
 
 ## Reviewing a branch
 
@@ -97,7 +97,7 @@ The six invariants, in short:
 | `internal/repository` | Reading the repository under review at a revision |
 | `internal/surface` | The seam to wherever reviews are published: `adapter` starts a surface adapter and speaks the protocol to it |
 | `adapters/terminal` | `panel-terminal`, the terminal adapter, a module of its own: it lays a review out as a report for a terminal or a Markdown file |
-| `adapters/github` | `panel-github`, the GitHub adapter, a module of its own: it acts on GitHub as a GitHub App, through `github`, the only code that knows GitHub's API, and answers the protocol in `adapter`. It reads a pull request, and posts one comment-only review on the head reviewed, each finding on its lines where GitHub takes it and in the review otherwise. Beside it, a neutral check run named Panel keeps Panel's record of the review, the whole artifact, where only the App can write; whoever can read the repository's checks can read it, and GitHub deletes it with the repository's retention, 90 days by default. The App needs `pull_requests: write` and `contents: read`, and reads issues and checks where `issues: read`, or `checks: read` with `statuses: read`, is granted too; it keeps the record only with `checks: write` |
+| `adapters/github` | `panel-github`, the GitHub adapter, a module of its own: it acts on GitHub as a GitHub App, through `github`, the only code that knows GitHub's API, and answers the protocol in `adapter`. It reads a pull request, and posts one comment-only review on the head reviewed, each finding on its lines where GitHub takes it and in the review otherwise. Beside it, a neutral check run named Panel keeps Panel's record of the review, the whole artifact, where only the App can write; whoever can read the repository's checks can read it, and GitHub deletes it with the repository's retention, 90 days by default. The next review reads the last one's record back and starts from it. The App needs `pull_requests: write` and `contents: read`, and reads issues and checks where `issues: read`, or `checks: read` with `statuses: read`, is granted too; it keeps the record only with `checks: write` |
 | `adapters/internal` | What surface adapters share, a module of its own that only the adapters under `adapters/` can import: `layout` composes a review into Markdown, escaped for the surface that shows it; `transport` holds what a code host's adapter makes its calls with: a client that never follows a redirect elsewhere, and a log of each request that never carries a credential; `credential` takes a credential from its file, once |
 | `protocol` | The surface protocol in Go, a module of its own any adapter can import: `jsonrpc` is the wire; `surface/v1` holds version 1's contract, the types generated from it, and its methods and errors, with `client` and `server` each running a call through the session's checks in order |
 | `internal/rules` | The three layers of rules, and operator settings in `settings` |

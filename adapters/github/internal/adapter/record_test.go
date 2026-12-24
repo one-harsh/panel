@@ -60,12 +60,15 @@ func TestRecordReference_TellsApartPullRequestsAndReviewsOnOneHead(t *testing.T)
 }
 
 func TestPublish_ARetryKeepsAMissingRecordAndNeverASecond(t *testing.T) {
-	for name, kept := range map[string]bool{"missing": false, "kept already": true} {
+	for name, runs := range map[string][]github.CheckRun{
+		"missing":      {{Reference: recordReference(42, "another review")}, {Reference: recordReference(43, "k1")}},
+		"kept already": {{Reference: recordReference(42, "k1")}},
+	} {
 		t.Run(name, func(t *testing.T) {
 			a, host, _ := published(t)
 			host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Body: markerOf("k1")}}, nil).Once()
-			host.EXPECT().HasCheckRun(ctx, head, recordReference(42, "k1")).Return(kept, nil).Once()
-			if !kept {
+			host.EXPECT().OwnCheckRuns(ctx, head).Return(runs, nil).Once()
+			if name == "missing" {
 				host.EXPECT().CreateCheckRun(ctx, mock.MatchedBy(func(run github.CheckRun) bool {
 					return strings.Contains(run.Summary, "#pullrequestreview-7)") && strings.Contains(run.Summary, "<!-- panel:record:1/1:1.aa -->")
 				})).Return(nil).Once()
@@ -140,9 +143,106 @@ func TestPublish_ARecordThatCannotBeKeptSaysTheReviewIsOut(t *testing.T) {
 			assert.Equal(t, want, err, "writing it")
 
 			host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Body: markerOf("k1")}}, nil).Once()
-			host.EXPECT().HasCheckRun(ctx, head, mock.Anything).Return(false, tc.failure).Once()
+			host.EXPECT().OwnCheckRuns(ctx, head).Return(nil, tc.failure).Once()
 			_, err = a.Publish(ctx, recorded("1.aa"))
 			assert.Equal(t, want, err, "looking for it")
 		})
 	}
+}
+
+const lastHead = surfacev1.Revision("77aa0000000000000000000000000000000000aa")
+
+// Returns the check run that keepRecord writes for the given review.
+func checkRunOf(t *testing.T, review int64, key, record string) github.CheckRun {
+	t.Helper()
+	a, host, _ := published(t)
+	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: review, Body: markerOf(key)}}, nil).Once()
+	host.EXPECT().OwnCheckRuns(ctx, head).Return(nil, nil).Once()
+	host.EXPECT().Threads(ctx, 42, review).Return(nil, nil).Maybe()
+	var written github.CheckRun
+	host.EXPECT().CreateCheckRun(ctx, mock.Anything).RunAndReturn(func(_ context.Context, run github.CheckRun) error {
+		written = run
+		return nil
+	}).Once()
+	params := recorded(record)
+	params.Key = key
+	_, err := a.Publish(ctx, params)
+	require.NoError(t, err)
+	return written
+}
+
+func TestReadRecord_IsTheLastReviewsWhicheverHeadItWasOf(t *testing.T) {
+	long := strings.Repeat("abcdefg", 10_000)
+	for name, record := range map[string]string{"in one part": "1.H4sI+/8=", "in two": long} {
+		t.Run(name, func(t *testing.T) {
+			a, host, _ := published(t)
+			host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 6, Head: head}, {ID: 7, Head: lastHead}}, nil).Once()
+			host.EXPECT().OwnCheckRuns(ctx, lastHead).Return([]github.CheckRun{checkRunOf(t, 6, "k0", "1.older"), checkRunOf(t, 7, "k1", record)}, nil).Once()
+
+			kept, err := a.ReadRecord(ctx)
+
+			require.NoError(t, err)
+			require.NotNil(t, kept.Record)
+			assert.Equal(t, record, *kept.Record)
+		})
+	}
+}
+
+func TestReadRecord_ReturnsNoneRatherThanAnyButTheLastReviewsWholeOne(t *testing.T) {
+	last := []github.Review{{ID: 6, Head: head}, {ID: 7, Head: lastHead}}
+	whole := checkRunOf(t, 7, "k1", "1.H4sI")
+	split := checkRunOf(t, 7, "k1", strings.Repeat("abcdefg", 10_000))
+	with := func(run github.CheckRun, change func(*github.CheckRun)) []github.CheckRun {
+		change(&run)
+		return []github.CheckRun{run}
+	}
+	for name, tc := range map[string]struct {
+		reviews []github.Review
+		runs    []github.CheckRun
+		failure error
+		log     string
+	}{
+		"never reviewed":                   {nil, nil, nil, "has not reviewed this pull request before"},
+		"no check run":                     {last, nil, nil, "no check run keeps a record of Panel's last review, at " + string(lastHead)},
+		"only an earlier review's":         {last, []github.CheckRun{checkRunOf(t, 6, "k0", "1.older")}, nil, "no check run keeps a record"},
+		"of another pull request":          {last, with(whole, func(r *github.CheckRun) { r.Reference = recordReference(43, "k1") }), nil, "no check run keeps a record"},
+		"of one whose number starts alike": {last, with(whole, func(r *github.CheckRun) { r.Reference = recordReference(421, "k1") }), nil, "no check run keeps a record"},
+		"one too long to keep":             {last, []github.CheckRun{checkRunOf(t, 7, "k1", strings.Repeat("a", 140_000))}, nil, "holds no whole record"},
+		"its second part missing":          {last, with(split, func(r *github.CheckRun) { r.Text = "" }), nil, "holds no whole record"},
+		"its first part missing":           {last, with(split, func(r *github.CheckRun) { r.Summary = whole.Summary[:strings.Index(whole.Summary, "<!--")] }), nil, "holds no whole record"},
+		"its parts changed over": {last, with(split, func(r *github.CheckRun) {
+			visible, first, _ := strings.Cut(r.Summary, "<!--")
+			r.Summary, r.Text = visible+r.Text, "<!--"+first
+		}), nil, "holds no whole record"},
+		"a second part beside a whole one": {last, with(whole, func(r *github.CheckRun) { r.Text = split.Text }), nil, "holds no whole record"},
+		"on a commit GitHub let go": {last, nil, &github.Refused{Failure: &surfacev1.CouldNotRead{Message: "No commit found"}},
+			"GitHub no longer holds the commit of Panel's last review"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, host, log := published(t)
+			host.EXPECT().OwnReviews(ctx, 42).Return(tc.reviews, nil).Once()
+			if tc.reviews != nil {
+				host.EXPECT().OwnCheckRuns(ctx, lastHead).Return(tc.runs, tc.failure).Once()
+			}
+
+			kept, err := a.ReadRecord(ctx)
+
+			require.NoError(t, err)
+			assert.Nil(t, kept.Record)
+			assert.Contains(t, log.String(), tc.log)
+		})
+	}
+}
+
+func TestReadRecord_AFailedReadIsNeverNone(t *testing.T) {
+	down := &surfacev1.CouldNotRead{Message: "502", Retryable: true}
+	a, host, _ := published(t)
+	host.EXPECT().OwnReviews(ctx, 42).Return(nil, down).Once()
+	_, err := a.ReadRecord(ctx)
+	assert.Equal(t, down, err)
+
+	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Head: lastHead}}, nil).Once()
+	host.EXPECT().OwnCheckRuns(ctx, lastHead).Return(nil, &surfacev1.NotThisAdapters{Message: "404"}).Once()
+	_, err = a.ReadRecord(ctx)
+	assert.Equal(t, &surfacev1.CouldNotRead{Message: "404"}, err)
 }

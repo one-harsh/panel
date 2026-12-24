@@ -7,6 +7,7 @@ const Version1 Version = "1.0-draft"
 const (
 	MethodInitialize  = "initialize"
 	MethodReadChange  = "read_change"
+	MethodReadRecord  = "read_record"
 	MethodStillStands = "still_stands"
 	MethodPublish     = "publish"
 )

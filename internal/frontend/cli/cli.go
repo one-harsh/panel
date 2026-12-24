@@ -148,7 +148,9 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if err != nil {
 		return report(err)
 	}
-	request.Previous = previous
+	if previous != nil {
+		request.Previous = previous
+	}
 
 	transcript, transcriptPath, err := openTranscript(operator, request.Change.Standing.Head, time.Now())
 	if err != nil {

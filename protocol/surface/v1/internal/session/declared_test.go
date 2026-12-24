@@ -124,3 +124,18 @@ func TestDeclared_ARecordThatCouldEndTheMarkupHidingItIsRefusedOnBothSides(t *te
 		assert.Equal(t, jsonrpc.CodeInvalidParams, codeOf(t, err))
 	}
 }
+
+func TestDeclared_TheRecordIsAskedForOnlyWhereDeclared(t *testing.T) {
+	for _, side := range []Side{Calling, Answering} {
+		_, kept, err := exchange(initialized(t, side, `{"record":true}`), surfacev1.MethodReadRecord, `{}`, `{"record":"1.H4sI+/8="}`)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"record":"1.H4sI+/8="}`, string(kept))
+
+		_, none, err := exchange(initialized(t, side, `{"record":true}`), surfacev1.MethodReadRecord, `{}`, `{}`)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{}`, string(none), "none is a record left out")
+
+		_, _, err = exchange(initialized(t, side, `{}`), surfacev1.MethodReadRecord, `{}`, `{}`)
+		assert.Equal(t, jsonrpc.CodeMethodNotFound, codeOf(t, err))
+	}
+}

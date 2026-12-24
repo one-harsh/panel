@@ -307,64 +307,6 @@ func (_c *MockHost_Discussion_Call) RunAndReturn(run func(context.Context, githu
 	return _c
 }
 
-// HasCheckRun provides a mock function with given fields: ctx, head, reference
-func (_m *MockHost) HasCheckRun(ctx context.Context, head surfacev1.Revision, reference string) (bool, error) {
-	ret := _m.Called(ctx, head, reference)
-
-	if len(ret) == 0 {
-		panic("no return value specified for HasCheckRun")
-	}
-
-	var r0 bool
-	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, surfacev1.Revision, string) (bool, error)); ok {
-		return rf(ctx, head, reference)
-	}
-	if rf, ok := ret.Get(0).(func(context.Context, surfacev1.Revision, string) bool); ok {
-		r0 = rf(ctx, head, reference)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-
-	if rf, ok := ret.Get(1).(func(context.Context, surfacev1.Revision, string) error); ok {
-		r1 = rf(ctx, head, reference)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// MockHost_HasCheckRun_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'HasCheckRun'
-type MockHost_HasCheckRun_Call struct {
-	*mock.Call
-}
-
-// HasCheckRun is a helper method to define mock.On call
-//   - ctx context.Context
-//   - head surfacev1.Revision
-//   - reference string
-func (_e *MockHost_Expecter) HasCheckRun(ctx interface{}, head interface{}, reference interface{}) *MockHost_HasCheckRun_Call {
-	return &MockHost_HasCheckRun_Call{Call: _e.mock.On("HasCheckRun", ctx, head, reference)}
-}
-
-func (_c *MockHost_HasCheckRun_Call) Run(run func(ctx context.Context, head surfacev1.Revision, reference string)) *MockHost_HasCheckRun_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(surfacev1.Revision), args[2].(string))
-	})
-	return _c
-}
-
-func (_c *MockHost_HasCheckRun_Call) Return(_a0 bool, _a1 error) *MockHost_HasCheckRun_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *MockHost_HasCheckRun_Call) RunAndReturn(run func(context.Context, surfacev1.Revision, string) (bool, error)) *MockHost_HasCheckRun_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // MergeBase provides a mock function with given fields: ctx, target, head
 func (_m *MockHost) MergeBase(ctx context.Context, target string, head surfacev1.Revision) (surfacev1.Revision, error) {
 	ret := _m.Called(ctx, target, head)
@@ -477,6 +419,65 @@ func (_c *MockHost_Open_Call) Return(_a0 github.Access, _a1 error) *MockHost_Ope
 }
 
 func (_c *MockHost_Open_Call) RunAndReturn(run func(context.Context, string, string) (github.Access, error)) *MockHost_Open_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// OwnCheckRuns provides a mock function with given fields: ctx, head
+func (_m *MockHost) OwnCheckRuns(ctx context.Context, head surfacev1.Revision) ([]github.CheckRun, error) {
+	ret := _m.Called(ctx, head)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OwnCheckRuns")
+	}
+
+	var r0 []github.CheckRun
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, surfacev1.Revision) ([]github.CheckRun, error)); ok {
+		return rf(ctx, head)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, surfacev1.Revision) []github.CheckRun); ok {
+		r0 = rf(ctx, head)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]github.CheckRun)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, surfacev1.Revision) error); ok {
+		r1 = rf(ctx, head)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_OwnCheckRuns_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OwnCheckRuns'
+type MockHost_OwnCheckRuns_Call struct {
+	*mock.Call
+}
+
+// OwnCheckRuns is a helper method to define mock.On call
+//   - ctx context.Context
+//   - head surfacev1.Revision
+func (_e *MockHost_Expecter) OwnCheckRuns(ctx interface{}, head interface{}) *MockHost_OwnCheckRuns_Call {
+	return &MockHost_OwnCheckRuns_Call{Call: _e.mock.On("OwnCheckRuns", ctx, head)}
+}
+
+func (_c *MockHost_OwnCheckRuns_Call) Run(run func(ctx context.Context, head surfacev1.Revision)) *MockHost_OwnCheckRuns_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(surfacev1.Revision))
+	})
+	return _c
+}
+
+func (_c *MockHost_OwnCheckRuns_Call) Return(_a0 []github.CheckRun, _a1 error) *MockHost_OwnCheckRuns_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_OwnCheckRuns_Call) RunAndReturn(run func(context.Context, surfacev1.Revision) ([]github.CheckRun, error)) *MockHost_OwnCheckRuns_Call {
 	_c.Call.Return(run)
 	return _c
 }

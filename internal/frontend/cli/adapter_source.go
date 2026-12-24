@@ -68,16 +68,44 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	for _, issue := range read.Issues {
 		issues = append(issues, review.Issue{Reference: issue.Reference, Title: issue.Title, Body: issue.Body})
 	}
+	change := review.Change{
+		Repository:  read.Change.Repository,
+		Standing:    review.Standing{Head: review.Revision(read.Change.Head), MergeBase: review.Revision(read.Change.MergeBase), Target: read.Change.Target},
+		Description: read.Description,
+		Issues:      issues,
+	}
+	var previous *review.Artifact
+	if record := initialized.Capabilities.Record; record != nil && *record {
+		if previous, err = s.lastReview(ctx, change); err != nil {
+			return convener.Request{}, nil, err
+		}
+	}
 	relay := herald.NewRelay(s.client, initialized.Capabilities, s.trailer, publishRetry, s.logger)
-	return convener.Request{
-		Change: review.Change{
-			Repository:  read.Change.Repository,
-			Standing:    review.Standing{Head: review.Revision(read.Change.Head), MergeBase: review.Revision(read.Change.MergeBase), Target: read.Change.Target},
-			Description: read.Description,
-			Issues:      issues,
-		},
-		BaseRevision: base,
-	}, relay, nil
+	return convener.Request{Change: change, BaseRevision: base, Previous: previous}, relay, nil
+}
+
+// A failed read returns an error, because continuing would silently drop the
+// open findings. An unusable record returns nil, and the whole change is
+// reviewed.
+func (s *adapterSource) lastReview(ctx context.Context, change review.Change) (*review.Artifact, error) {
+	log := s.logger.WithContext(ctx)
+	kept, err := s.client.ReadRecord(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("the surface's record of the last review could not be read: %w", err)
+	}
+	if kept.Record == nil {
+		log.Info("the surface holds no record of an earlier review of the change")
+		return nil, nil
+	}
+	previous, err := herald.OpenRecord(*kept.Record)
+	if err == nil {
+		err = convener.Carriable(previous, change)
+	}
+	if err != nil {
+		log.Warn("the surface's record of the last review cannot be used, so the whole change is reviewed", logging.Error(err))
+		return nil, nil
+	}
+	return &previous, nil
 }
 
 // TODO: a checkout made for one change may hold its target only as a remote's

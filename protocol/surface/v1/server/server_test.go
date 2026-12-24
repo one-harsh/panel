@@ -116,3 +116,25 @@ func TestSession_BothSidesOverOnePairOfStreams(t *testing.T) {
 		"undeclared actions arrive as leave and false")
 	assert.NoError(t, <-done, "the adapter stops serving once its input ends")
 }
+
+func TestServe_OnlyAnAdapterThatReadsItsRecordBackIsAskedForIt(t *testing.T) {
+	const readRecord = `{"jsonrpc":"2.0","id":2,"method":"read_record","params":{}}`
+	declaring := func(t *testing.T) *MockAdapter {
+		adapter := NewMockAdapter(t)
+		adapter.EXPECT().Initialize(mock.Anything, mock.Anything).
+			Return(surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{Record: yes()}}, nil).Once()
+		return adapter
+	}
+	record := "1.H4sI"
+	keeper := NewMockRecordKeeper(t)
+	keeper.EXPECT().ReadRecord(mock.Anything).Return(surfacev1.ReadRecordResult{Record: &record}, nil).Once()
+
+	answers := served(t, struct {
+		Adapter
+		RecordKeeper
+	}{declaring(t), keeper}, initializeRequest, readRecord)
+	assert.Equal(t, map[string]any{"record": record}, answers[1]["result"])
+
+	answers = served(t, declaring(t), initializeRequest, readRecord)
+	assert.Equal(t, -32601.0, answers[1]["error"].(map[string]any)["code"])
+}

@@ -19,7 +19,7 @@ const reviewsPath = pullPath + "/reviews"
 func TestOwnReviews_AreTheAppsSubmittedOnesByItsIdAlone(t *testing.T) {
 	f := opened(t)
 	f.on(http.MethodGet, reviewsPath, 200, `[
-		{"id":7,"user":{"id":900,"login":"panel-review[bot]"},"body":"Panel's.","submitted_at":"2026-12-01T10:00:00Z"},
+		{"id":7,"user":{"id":900,"login":"panel-review[bot]"},"body":"Panel's.","commit_id":"`+string(head)+`","submitted_at":"2026-12-01T10:00:00Z"},
 		{"user":{"id":5,"login":"panel-review[bot]"},"body":"Someone else's.","submitted_at":"2026-12-01T10:00:00Z"},
 		{"user":{"id":900,"login":"panel-review[bot]"},"body":"Not submitted."}
 	]`, nil)
@@ -27,7 +27,7 @@ func TestOwnReviews_AreTheAppsSubmittedOnesByItsIdAlone(t *testing.T) {
 	own, err := f.client.OwnReviews(context.Background(), 42)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Review{{ID: 7, Body: "Panel's."}}, own)
+	assert.Equal(t, []Review{{ID: 7, Head: head, Body: "Panel's."}}, own)
 }
 
 func TestOwnReviews_AFailedPageFailsTheRead(t *testing.T) {

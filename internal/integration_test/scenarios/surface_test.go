@@ -113,8 +113,11 @@ func onTheHostWith(t *testing.T, onMain map[string]string, more string) (*integr
 		"    environment: [PANEL_SCENARIO_GITHUB_KEY]\n    timeout: 30s\n"+more)
 	t.Setenv("PANEL_SCENARIO_GITHUB_KEY", hostCredential)
 	t.Chdir(fixture.Dir)
-	change := `{"repository":"acme/shop","head":"` + fixture.Git("rev-parse", "feature") + `","target":"main","merge_base":"` + fixture.Git("rev-parse", "main") + `"}`
-	return fixture, settingsPath, change
+	return fixture, settingsPath, changeOn(fixture)
+}
+
+func changeOn(fixture *integration_test.Repository) string {
+	return `{"repository":"acme/shop","head":"` + fixture.Git("rev-parse", "feature") + `","target":"main","merge_base":"` + fixture.Git("rev-parse", "main") + `"}`
 }
 
 func reviewOnHost(t *testing.T, settingsPath string, provider inference.Provider, h *host, more ...string) (int, string, string) {
@@ -298,22 +301,32 @@ func TestSurface_APublicationThatFailsIsRetriedOnlyAsTheProtocolAllows(t *testin
 		data, _ := json.Marshal(map[string]bool{"published": published, "retryable": retryable})
 		return &jsonrpc.Error{Code: surfacev1.CodeCouldNotPublish, Message: "the host failed", Data: data}
 	}
+	const published = "the review is published, but an action it called for, or keeping its record, failed: "
 	for name, tc := range map[string]struct {
 		first     error
+		moves     bool
 		code      int
+		asks      int
 		publishes int
 		want      string
 	}{
-		"nothing visible, and trying again may help": {couldNotPublish(false, true), 0, 2, ""},
-		"nothing visible, and trying again will not": {couldNotPublish(false, false), 1, 1, "could not publish: the host failed"},
-		"visible, and only what follows it failed":   {couldNotPublish(true, true), 1, 1, "the review is published, but an action it called for, or keeping its record, failed: "},
+		"nothing visible, and trying again may help":      {couldNotPublish(false, true), false, 0, 2, 2, ""},
+		"nothing visible, and trying again will not":      {couldNotPublish(false, false), false, 1, 1, 1, "could not publish: the host failed"},
+		"visible, and its record is kept on trying again": {couldNotPublish(true, true), false, 0, 2, 2, ""},
+		"visible, and trying again will not help":         {couldNotPublish(true, false), false, 1, 1, 1, published},
+		"visible, and the change moves before the retry":  {couldNotPublish(true, true), true, 1, 2, 1, published},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, settingsPath, change := onTheHost(t)
 			h := hostAnswering(t, map[string]answer{
-				surfacev1.MethodInitialize:  result(declaringEverything),
-				surfacev1.MethodReadChange:  readChange(change),
-				surfacev1.MethodStillStands: stands(change),
+				surfacev1.MethodInitialize: result(declaringEverything),
+				surfacev1.MethodReadChange: readChange(change),
+				surfacev1.MethodStillStands: func(attempt int) (string, error) {
+					if tc.moves && attempt > 1 {
+						return `{"stands":false}`, nil
+					}
+					return stands(change)(attempt)
+				},
 				surfacev1.MethodPublish: func(attempt int) (string, error) {
 					if attempt == 1 {
 						return "", tc.first
@@ -330,7 +343,8 @@ func TestSurface_APublicationThatFailsIsRetriedOnlyAsTheProtocolAllows(t *testin
 			}
 			publishes := h.sent("publish")
 			require.Len(t, publishes, tc.publishes)
-			assert.Len(t, h.sent("still_stands"), tc.publishes, "the change is asked after just before each attempt")
+			assert.Len(t, h.sent("still_stands"), tc.asks, "the change is asked after just before each attempt")
+			assert.NotContains(t, stderr, "outdated and was not published")
 			assert.Equal(t, publishes[0]["key"], publishes[len(publishes)-1]["key"], "a retry carries the same key")
 		})
 	}
@@ -351,6 +365,7 @@ func TestSurface_TheArtifactIsSealedAsTheRecordOnlyWhereTheSurfaceKeepsOne(t *te
 			h := hostAnswering(t, map[string]answer{
 				surfacev1.MethodInitialize:  result(tc.declared),
 				surfacev1.MethodReadChange:  readChange(change),
+				surfacev1.MethodReadRecord:  result(`{}`),
 				surfacev1.MethodStillStands: stands(change),
 				surfacev1.MethodPublish:     result(`{"threads":[]}`),
 			})
@@ -373,4 +388,122 @@ func TestSurface_TheArtifactIsSealedAsTheRecordOnlyWhereTheSurfaceKeepsOne(t *te
 			assert.Equal(t, read(t, filepath.Dir(artifactPath), "review.json"), string(artifact))
 		})
 	}
+}
+
+// Runs a first review with one finding on a surface that keeps records, then
+// adds a commit.
+func recordedThenMoved(t *testing.T) (settingsPath, record, change string, first review.Artifact) {
+	t.Helper()
+	fixture, settingsPath, change := onTheHost(t)
+	h := keepingRecords(t, change, result(`{}`))
+	m := integration_test.NewModel(t, integration_test.Script{
+		Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
+			if lens == review.LensCorrectness {
+				return found("advisory", "app/orders.py", 1, 3)
+			}
+			return integration_test.Call("finish", `{}`)
+		},
+	})
+	artifactPath := filepath.Join(t.TempDir(), "first.json")
+	code, _, stderr := reviewOnHost(t, settingsPath, m.Provider, h, "--artifact", artifactPath)
+	require.Equal(t, 0, code, stderr)
+	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = price * quantity\n    return amount  # named\n")
+	fixture.Commit("Say the amount is named")
+	return settingsPath, h.sent("publish")[0]["record"].(string), changeOn(fixture), writtenArtifact(t, artifactPath)
+}
+
+func keepingRecords(t *testing.T, change string, readRecord answer) *host {
+	t.Helper()
+	return hostAnswering(t, map[string]answer{
+		surfacev1.MethodInitialize:  result(`{"version":"1.0-draft","capabilities":{"record":true}}`),
+		surfacev1.MethodReadChange:  readChange(change),
+		surfacev1.MethodReadRecord:  readRecord,
+		surfacev1.MethodStillStands: stands(change),
+		surfacev1.MethodPublish:     result(`{"threads":[]}`),
+	})
+}
+
+func kept(record string) answer { return result(`{"record":"` + record + `"}`) }
+
+func TestSurface_ASecondReviewReadsTheFirstsRecordAndNarrows(t *testing.T) {
+	settingsPath, record, change, first := recordedThenMoved(t)
+	require.Len(t, first.Findings, 1)
+	h := keepingRecords(t, change, kept(record))
+	artifactPath := filepath.Join(t.TempDir(), "second.json")
+
+	code, _, stderr := reviewOnHost(t, settingsPath, integration_test.NewModel(t, integration_test.Script{}).Provider, h, "--artifact", artifactPath)
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, []string{"initialize", "read_change", "read_record", "still_stands", "publish"}, h.asked())
+	second := writtenArtifact(t, artifactPath)
+	assert.Equal(t, review.ScopeDelta, second.Plan.Scope)
+	assert.Equal(t, first.Change.Standing.Head, second.Plan.Since)
+	require.Len(t, second.Plan.Partitions, 1)
+	assert.Equal(t, []string{"app/orders.py"}, pathsOf(second.Plan.Partitions[0].Hunks), "only the new commit's hunk is examined anew")
+	assert.Equal(t, []review.Finding{stillHolding(first.Findings[0], string(second.Change.Standing.Head))}, second.Findings, "the earlier finding is carried and re-checked")
+	published := h.sent("publish")[0]
+	assert.Equal(t, string(first.Findings[0].ID), published["review"].(map[string]any)["findings"].([]any)[0].(map[string]any)["id"])
+	assert.NotEqual(t, record, published["record"], "the second review leaves a record of its own")
+}
+
+// A missing record is normal and logs no warning. An unusable one does.
+func TestSurface_ARecordThatCannotBeUsedWidensTheReviewAndSaysWhy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kept func(t *testing.T, record string, first review.Artifact) answer
+		want string
+	}{
+		"none kept": {func(*testing.T, string, review.Artifact) answer { return result(`{}`) }, ""},
+		"damaged":   {func(_ *testing.T, record string, _ review.Artifact) answer { return kept(record[:len(record)-8]) }, "opening the record"},
+		"sealed by a later Panel": {func(_ *testing.T, record string, _ review.Artifact) answer { return kept("2" + record[1:]) },
+			"not in the sealed form this Panel opens"},
+		"of another repository": {func(t *testing.T, _ string, first review.Artifact) answer {
+			first.Change.Repository = "acme/billing"
+			return kept(sealedAs(t, first))
+		}, "it is a review of acme/billing, not of acme/shop"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settingsPath, record, change, first := recordedThenMoved(t)
+			h := keepingRecords(t, change, tc.kept(t, record, first))
+			artifactPath := filepath.Join(t.TempDir(), "second.json")
+
+			code, _, stderr := reviewOnHost(t, settingsPath, integration_test.NewModel(t, integration_test.Script{}).Provider, h, "--artifact", artifactPath)
+
+			require.Equal(t, 0, code, stderr)
+			second := writtenArtifact(t, artifactPath)
+			assert.Equal(t, review.ScopeWhole, second.Plan.Scope)
+			assert.Empty(t, second.Findings)
+			assert.Len(t, h.sent("publish"), 1)
+			if tc.want == "" {
+				assert.NotContains(t, stderr, "record of the last review")
+				return
+			}
+			assert.Contains(t, stderr, "the surface's record of the last review cannot be used, so the whole change is reviewed")
+			assert.Contains(t, stderr, tc.want)
+		})
+	}
+}
+
+func sealedAs(t *testing.T, artifact review.Artifact) string {
+	t.Helper()
+	encoded, err := artifact.Encoded()
+	require.NoError(t, err)
+	var packed bytes.Buffer
+	writer := gzip.NewWriter(&packed)
+	_, err = writer.Write(encoded)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	return "1." + base64.StdEncoding.EncodeToString(packed.Bytes())
+}
+
+func TestSurface_ARecordThatCouldNotBeReadFailsTheReviewBeforeAnythingIsSpent(t *testing.T) {
+	_, settingsPath, change := onTheHost(t)
+	h := keepingRecords(t, change, func(int) (string, error) {
+		return "", &jsonrpc.Error{Code: surfacev1.CodeCouldNotRead, Message: "502 Bad Gateway", Data: json.RawMessage(`{"retryable":true}`)}
+	})
+
+	code, _, stderr := reviewOnHost(t, settingsPath, inference.NewMockProvider(t), h)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "panel: the surface's record of the last review could not be read: ")
+	assert.Equal(t, []string{"initialize", "read_change", "read_record"}, h.asked())
 }

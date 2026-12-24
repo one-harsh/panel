@@ -28,6 +28,9 @@ func (s *Session) declaredParams(method string, params json.RawMessage) (json.Ra
 	if method != surfacev1.MethodInitialize && agreed == nil {
 		return nil, broken(jsonrpc.CodeInvalidRequest, "%s cannot be called before initialize is answered", method)
 	}
+	if method == surfacev1.MethodReadRecord && !on(agreed.Record) {
+		return nil, broken(jsonrpc.CodeMethodNotFound, "%s cannot be called, since record was not declared", method)
+	}
 	if method != surfacev1.MethodPublish {
 		return params, nil
 	}
