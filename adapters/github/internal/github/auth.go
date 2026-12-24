@@ -199,6 +199,7 @@ func (a *appAuth) drop() {
 
 type Access struct {
 	Issues  bool
+	React   bool
 	Checks  bool
 	Record  bool
 	Resolve bool
@@ -247,7 +248,7 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 		return Access{}, &surfacev1.NotPermitted{Message: fmt.Sprintf(
 			"the App's installation on %s/%s cannot %s", owner, name, strings.Join(missing, " or "))}
 	}
-	access := Access{Issues: found.grants("issues", "read"), Checks: found.grants("checks", "read") && found.grants("statuses", "read"),
+	access := Access{Issues: found.grants("issues", "read"), React: found.grants("issues", "write"), Checks: found.grants("checks", "read") && found.grants("statuses", "read"),
 		Record: found.grants("checks", "write"), Resolve: found.grants("contents", "write")}
 	// An extension is given only the authority its work needs: the token acts
 	// on this one repository, whatever more the installation grants. GitHub
@@ -256,6 +257,10 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 	permissions := map[string]string{"pull_requests": "write", "contents": "read"}
 	if access.Issues {
 		permissions["issues"] = "read"
+	}
+	// GitHub counts a comment on a pull request as an issue's.
+	if access.React {
+		permissions["issues"] = "write"
 	}
 	if access.Checks {
 		permissions["checks"], permissions["statuses"] = "read", "read"

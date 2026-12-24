@@ -132,6 +132,40 @@
       ]
     },
     {
+      "name": "acknowledge",
+      "summary": "Mark the message that asked for the review, so whoever wrote it sees that the review has started.",
+      "description": "Called only when acknowledge is declared and the front end named the message, right after initialize. Marking it again leaves the host as marking it once does. The mark says nothing of the change. An error is logged, and the review goes on without the mark.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "request",
+          "required": true,
+          "description": "The host's own name for the message, such as a comment's number, as the front end was given it.",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "result": {
+        "name": "acknowledged",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/CouldNotRead"
+        },
+        {
+          "$ref": "#/components/errors/NotPermitted"
+        },
+        {
+          "$ref": "#/components/errors/NotThisAdapters"
+        }
+      ]
+    },
+    {
       "name": "read_record",
       "summary": "Return Panel's record of its last review of the change.",
       "description": "Called only when record is declared, after read_change and before the review runs. The last review is the latest Panel published on the change, whichever head it was of. The adapter returns the record publish gave it, whole and as it was given, and only one it can tell that Panel's own identity wrote for this change. It leaves record out when it knows there is none to use: no earlier review, one whose record was not kept, or one no longer whole, which it logs and never returns in part. It never returns an older review's record in place of the last one's. A host that could not be read is CouldNotRead, never a record left out, and fails the review before any persona runs.",
@@ -532,6 +566,10 @@
           "record": {
             "type": "boolean",
             "description": "The adapter keeps Panel's record of a review where only Panel's own identity can write, and returns the last one: publish's record, and read_record. It needs no thread and no reply."
+          },
+          "acknowledge": {
+            "type": "boolean",
+            "description": "The adapter can mark the message that asked for a review, so whoever wrote it sees that the review has started: acknowledge."
           },
           "conversation": {
             "type": "boolean",

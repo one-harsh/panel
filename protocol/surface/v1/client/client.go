@@ -110,6 +110,10 @@ func (c *Client) Initialize(ctx context.Context, params surfacev1.InitializePara
 	return result, err
 }
 
+func (c *Client) Acknowledge(ctx context.Context, params surfacev1.AcknowledgeParams) error {
+	return c.call(ctx, surfacev1.MethodAcknowledge, params, &surfacev1.AcknowledgeResult{})
+}
+
 func (c *Client) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, error) {
 	var result surfacev1.ReadChangeResult
 	err := c.call(ctx, surfacev1.MethodReadChange, struct{}{}, &result)

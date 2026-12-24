@@ -4,6 +4,13 @@ package surfacev1
 
 import "time"
 
+type AcknowledgeParams struct {
+	// Request corresponds to the JSON schema field "request".
+	Request string `json:"request"`
+}
+
+type AcknowledgeResult map[string]interface{}
+
 // What the verdict calls for and the repository enables, limited to the actions
 // the adapter declared. An undeclared action always arrives as leave, false or
 // none. The adapter takes these and no others.
@@ -60,6 +67,10 @@ const AnchorKindLines AnchorKind = "lines"
 // replies. Panel refuses a declaration that breaks one of these, at initialize,
 // even for a capability Panel does not use yet.
 type Capabilities struct {
+	// The adapter can mark the message that asked for a review, so whoever wrote it
+	// sees that the review has started: acknowledge.
+	Acknowledge *bool `json:"acknowledge,omitempty,omitzero"`
+
 	// Actions that would take effect on this repository. Panel sends only these.
 	Actions *CapabilitiesActions `json:"actions,omitempty,omitzero"`
 

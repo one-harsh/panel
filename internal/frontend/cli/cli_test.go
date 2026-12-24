@@ -55,7 +55,7 @@ func TestValidate_WhatAReviewCannotBeAskedFor(t *testing.T) {
 		"two heads":             {with(local, func(o *options) { o.heads = []string{"a", "b"} }), "review one head at a time"},
 		"a flag after the head": {with(local, func(o *options) { o.heads = []string{"a", "--target", "main"} }), `flags go before the head, so "--target" was read as a second head`},
 		"a host's name with no surface": {with(local, func(o *options) { o.given["change"] = true }),
-			"--change names the change on a surface; name the surface with --surface"},
+			"--change goes with a change on a surface; name the surface with --surface"},
 		"a surface and a local target": {with(onSurface, func(o *options) { o.given["target"] = true }),
 			"--target names a change from local revisions; with --surface, the surface names the change"},
 		"a surface and a report": {with(onSurface, func(o *options) { o.given["report"] = true }),

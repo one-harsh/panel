@@ -507,3 +507,48 @@ func TestSurface_ARecordThatCouldNotBeReadFailsTheReviewBeforeAnythingIsSpent(t 
 	assert.Contains(t, stderr, "panel: the surface's record of the last review could not be read: ")
 	assert.Equal(t, []string{"initialize", "read_change", "read_record"}, h.asked())
 }
+
+func TestSurface_TheCommentThatAskedIsMarkedBeforeTheReviewAndNeverStopsIt(t *testing.T) {
+	const able, unable = `{"acknowledge":true}`, `{}`
+	refused := func(int) (string, error) {
+		return "", &jsonrpc.Error{Code: surfacev1.CodeNotPermitted, Message: "403 Forbidden"}
+	}
+	for name, tc := range map[string]struct {
+		settings, capabilities string
+		request                []string
+		marking                answer
+		marked                 bool
+		says                   string
+	}{
+		"marked":                     {"", able, []string{"--request", "4051"}, result(`{}`), true, "was marked"},
+		"marking it fails":           {"", able, []string{"--request", "4051"}, refused, true, "was not marked; the review goes on"},
+		"the surface cannot":         {"", unable, []string{"--request", "4051"}, nil, false, "the surface cannot mark the request"},
+		"the operator turned it off": {"    acknowledge: false\n", able, []string{"--request", "4051"}, nil, false, ""},
+		"no comment asked for it":    {"", able, []string{"--request", ""}, nil, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, settingsPath, change := onTheHostWith(t, nil, tc.settings)
+			answers := map[string]answer{
+				surfacev1.MethodInitialize:  result(`{"version":"1.0-draft","capabilities":` + tc.capabilities + `}`),
+				surfacev1.MethodReadChange:  readChange(change),
+				surfacev1.MethodStillStands: stands(change),
+				surfacev1.MethodPublish:     result(`{"threads":[]}`),
+			}
+			want := []string{"initialize", "read_change", "still_stands", "publish"}
+			if tc.marked {
+				answers[surfacev1.MethodAcknowledge] = tc.marking
+				want = []string{"initialize", "acknowledge", "read_change", "still_stands", "publish"}
+			}
+			h := hostAnswering(t, answers)
+
+			code, _, stderr := reviewOnHost(t, settingsPath, integration_test.NewModel(t, integration_test.Script{}).Provider, h, append(tc.request, "--log-level", "info")...)
+
+			require.Equal(t, 0, code, stderr)
+			assert.Equal(t, want, h.asked())
+			assert.Contains(t, stderr, tc.says)
+			if tc.marked {
+				assert.Equal(t, []map[string]any{{"request": "4051"}}, h.sent("acknowledge"))
+			}
+		})
+	}
+}

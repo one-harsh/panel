@@ -24,6 +24,11 @@ type RecordKeeper interface {
 	ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error)
 }
 
+// Required of an adapter that declares the acknowledge capability.
+type Acknowledger interface {
+	Acknowledge(ctx context.Context, params surfacev1.AcknowledgeParams) error
+}
+
 func Serve(ctx context.Context, r io.Reader, w io.Writer, adapter Adapter) error {
 	s, err := session.New(session.Answering)
 	if err != nil {
@@ -50,6 +55,14 @@ func dispatch(ctx context.Context, adapter Adapter, method string, raw json.RawM
 			return nil, err
 		}
 		return encode(adapter.Initialize(ctx, params))
+	case surfacev1.MethodAcknowledge:
+		if acknowledger, ok := adapter.(Acknowledger); ok {
+			var params surfacev1.AcknowledgeParams
+			if err := decode(raw, &params); err != nil {
+				return nil, err
+			}
+			return encode(surfacev1.AcknowledgeResult{}, acknowledger.Acknowledge(ctx, params))
+		}
 	case surfacev1.MethodReadChange:
 		return encode(adapter.ReadChange(ctx))
 	case surfacev1.MethodReadRecord:

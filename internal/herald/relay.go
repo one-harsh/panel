@@ -14,6 +14,7 @@ import (
 )
 
 type Adapter interface {
+	Acknowledge(ctx context.Context, params surfacev1.AcknowledgeParams) error
 	StillStands(ctx context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error)
 	Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error)
 }
@@ -26,16 +27,32 @@ type Retry struct {
 var ErrOutdated = errors.New("herald: the change has moved since it was reviewed, so nothing was published")
 
 type Relay struct {
-	adapter Adapter
-	records bool
-	trailer string
-	retries Retry
-	logger  *logging.Logger
+	adapter      Adapter
+	acknowledges bool
+	records      bool
+	trailer      string
+	retries      Retry
+	logger       *logging.Logger
 }
 
 func NewRelay(adapter Adapter, declared surfacev1.Capabilities, trailer string, retry Retry, logger *logging.Logger) *Relay {
 	records := declared.Record != nil && *declared.Record
-	return &Relay{adapter: adapter, records: records, trailer: trailer, retries: retry, logger: logger}
+	acknowledges := declared.Acknowledge != nil && *declared.Acknowledge
+	return &Relay{adapter: adapter, acknowledges: acknowledges, records: records, trailer: trailer, retries: retry, logger: logger}
+}
+
+// The review is what was asked for, so a mark that fails never stops it.
+func (r *Relay) Acknowledge(ctx context.Context, request string) {
+	log := r.logger.WithContext(ctx)
+	if !r.acknowledges {
+		log.Info("the surface cannot mark the request that asked for this review")
+		return
+	}
+	if err := r.adapter.Acknowledge(ctx, surfacev1.AcknowledgeParams{Request: request}); err != nil {
+		log.Warn("the request that asked for this review was not marked; the review goes on", logging.Error(err))
+		return
+	}
+	log.Info("the request that asked for this review was marked")
 }
 
 // A review publishes once, and only while its change still stands as

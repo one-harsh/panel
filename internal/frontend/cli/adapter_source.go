@@ -22,6 +22,8 @@ type adapterSource struct {
 	reader     repository.Reader
 	repository string
 	change     string
+	// The message that asked for the review, or empty.
+	request string
 	// The target's tip, where Panel's own checkout is where the change comes
 	// from; empty where a host names the target, which is then read as a branch.
 	base    review.Revision
@@ -38,6 +40,10 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	})
 	if err != nil {
 		return convener.Request{}, nil, err
+	}
+	relay := herald.NewRelay(s.client, initialized.Capabilities, s.trailer, publishRetry, s.logger)
+	if s.request != "" {
+		relay.Acknowledge(ctx, s.request)
 	}
 	read, err := s.client.ReadChange(ctx)
 	if err != nil {
@@ -80,7 +86,6 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 			return convener.Request{}, nil, err
 		}
 	}
-	relay := herald.NewRelay(s.client, initialized.Capabilities, s.trailer, publishRetry, s.logger)
 	return convener.Request{Change: change, BaseRevision: base, Previous: previous}, relay, nil
 }
 

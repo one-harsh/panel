@@ -16,6 +16,7 @@ import (
 type Host interface {
 	Open(ctx context.Context, owner, name string) (github.Access, error)
 	PullRequest(ctx context.Context, number int) (github.PullRequest, error)
+	AcknowledgeInvocation(ctx context.Context, comment int64) error
 	MergeBase(ctx context.Context, target string, head surfacev1.Revision) (surfacev1.Revision, error)
 	ClosingIssues(ctx context.Context, number int) ([]surfacev1.Issue, error)
 	Discussion(ctx context.Context, pr github.PullRequest) ([]surfacev1.Comment, error)
@@ -74,8 +75,7 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 
 	// A capability means it takes effect: each read is declared only where the
 	// installation lets the adapter make it.
-	// TODO: declare threads on files once a finding about one is placed there,
-	// and actions from the target's rulesets.
+	// TODO: declare actions from the target's rulesets.
 	yes := true
 	reads := &surfacev1.CapabilitiesReads{Discussion: &yes}
 	if access.Issues {
@@ -96,6 +96,11 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write contents, which GitHub asks for to resolve a thread, so Panel replies on a fixed finding's thread and collapses its own comment")
 	}
 	capabilities := surfacev1.Capabilities{Reads: reads, Threads: threads}
+	if access.React {
+		capabilities.Acknowledge = &yes
+	} else {
+		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write issues, which GitHub asks for to react to a comment, so a comment that asks for a review gets no reaction")
+	}
 	if access.Record {
 		capabilities.Record = &yes
 	} else {

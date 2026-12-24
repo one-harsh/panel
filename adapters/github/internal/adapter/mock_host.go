@@ -24,6 +24,53 @@ func (_m *MockHost) EXPECT() *MockHost_Expecter {
 	return &MockHost_Expecter{mock: &_m.Mock}
 }
 
+// AcknowledgeInvocation provides a mock function with given fields: ctx, comment
+func (_m *MockHost) AcknowledgeInvocation(ctx context.Context, comment int64) error {
+	ret := _m.Called(ctx, comment)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AcknowledgeInvocation")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, int64) error); ok {
+		r0 = rf(ctx, comment)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_AcknowledgeInvocation_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AcknowledgeInvocation'
+type MockHost_AcknowledgeInvocation_Call struct {
+	*mock.Call
+}
+
+// AcknowledgeInvocation is a helper method to define mock.On call
+//   - ctx context.Context
+//   - comment int64
+func (_e *MockHost_Expecter) AcknowledgeInvocation(ctx interface{}, comment interface{}) *MockHost_AcknowledgeInvocation_Call {
+	return &MockHost_AcknowledgeInvocation_Call{Call: _e.mock.On("AcknowledgeInvocation", ctx, comment)}
+}
+
+func (_c *MockHost_AcknowledgeInvocation_Call) Run(run func(ctx context.Context, comment int64)) *MockHost_AcknowledgeInvocation_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int64))
+	})
+	return _c
+}
+
+func (_c *MockHost_AcknowledgeInvocation_Call) Return(_a0 error) *MockHost_AcknowledgeInvocation_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_AcknowledgeInvocation_Call) RunAndReturn(run func(context.Context, int64) error) *MockHost_AcknowledgeInvocation_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Checks provides a mock function with given fields: ctx, head
 func (_m *MockHost) Checks(ctx context.Context, head surfacev1.Revision) ([]surfacev1.Check, error) {
 	ret := _m.Called(ctx, head)
