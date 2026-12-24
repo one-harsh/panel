@@ -35,9 +35,9 @@ def average(totals):
 `
 )
 
-// Both findings are in the file that the fix edits, so the changed file alone
-// does not tell them apart.
-func TestConformance_AReReviewClosesOnlyTheFindingThatWasFixed(t *testing.T) {
+// The first two findings are in the file that the fix edits, so the changed file
+// alone does not tell them apart. The third is in a file that was removed.
+func TestConformance_AReReviewClosesOnlyTheFindingsThatWereFixed(t *testing.T) {
 	provider, model := configuredProvider(t)
 	fixture := integration_test.NewRepository(t)
 	// A fresh first line makes what this run's personas share new to the
@@ -50,8 +50,10 @@ func TestConformance_AReReviewClosesOnlyTheFindingThatWasFixed(t *testing.T) {
 	fixture.Write("app/orders.py", totalsBase)
 	base := review.Revision(fixture.Commit("base"))
 	fixture.Write("app/orders.py", totalsFirst)
+	fixture.Write("app/legacy.py", "def parse(line):\n    return eval(line)\n")
 	first := review.Revision(fixture.Commit("Add a bulk discount and an average"))
 	fixture.Write("app/orders.py", strings.Replace(totalsFirst, "quantity > 10", "quantity >= 10", 1))
+	fixture.Git("rm", "--quiet", "app/legacy.py")
 	head := review.Revision(fixture.Commit("Discount from ten items"))
 
 	finding := func(id string, start, end int, problem, impact, remedy string) review.Finding {
@@ -66,12 +68,15 @@ func TestConformance_AReReviewClosesOnlyTheFindingThatWasFixed(t *testing.T) {
 		"An order of exactly ten items pays full price.", "Compare with quantity >= 10.")
 	holds := finding("2", 8, 9, "average divides by the number of totals without checking that there are any.",
 		"A customer with no orders makes it raise ZeroDivisionError.", "Return 0 when totals is empty.")
+	removed := finding("3", 1, 2, "parse evaluates a line of an order file as code.",
+		"Anyone who can write an order file runs code in the service.", "Parse the line as data.")
+	removed.Anchor.Path, removed.Citations[0].Path = "app/legacy.py", "app/legacy.py"
 	change := review.Change{
 		Repository:  "conformance/orders",
 		Standing:    review.Standing{Head: first, MergeBase: base, Target: "main"},
 		Description: "Orders of ten or more items get 10 percent off. Adds average, which gives a customer's average total, 0 for one with no orders.",
 	}
-	previous := review.Artifact{Version: review.ArtifactVersion, Change: change, Findings: []review.Finding{fixed, holds},
+	previous := review.Artifact{Version: review.ArtifactVersion, Change: change, Findings: []review.Finding{fixed, holds, removed},
 		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked}}}
 	change.Standing.Head = head
 
@@ -100,7 +105,7 @@ func TestConformance_AReReviewClosesOnlyTheFindingThatWasFixed(t *testing.T) {
 	for _, found := range artifact.Findings {
 		t.Logf("%s (%s, %d merged, closed %t): %s", found.ID, found.Severity, len(found.MergedFrom), found.Closure != nil, found.Substance.Problem)
 		for _, recheck := range found.Rechecks {
-			t.Logf("  %s says it is %s: %s %v", recheck.Lens, recheck.Result, recheck.Reason, recheck.Citations)
+			t.Logf("  %s says it is %s: %s %v %s", recheck.Lens, recheck.Result, recheck.Reason, recheck.Citations, recheck.Gone)
 		}
 	}
 	for _, shortfall := range artifact.Coverage.Shortfalls {
@@ -112,7 +117,7 @@ func TestConformance_AReReviewClosesOnlyTheFindingThatWasFixed(t *testing.T) {
 	}
 	firstTurns(t, transcriptPath)
 
-	require.GreaterOrEqual(t, len(artifact.Findings), 2)
+	require.GreaterOrEqual(t, len(artifact.Findings), 3)
 	require.Len(t, artifact.Findings[0].Rechecks, 1, "the re-check finished")
 	require.NotNil(t, artifact.Findings[0].Closure, "the discount now starts at ten items")
 	assert.Equal(t, review.ClosureFixed, artifact.Findings[0].Closure.Cause)
@@ -120,5 +125,8 @@ func TestConformance_AReReviewClosesOnlyTheFindingThatWasFixed(t *testing.T) {
 	require.Len(t, artifact.Findings[1].Rechecks, 1, "the re-check answered for both")
 	assert.Equal(t, review.RecheckHolds, artifact.Findings[1].Rechecks[0].Result, "average still divides by zero")
 	assert.Nil(t, artifact.Findings[1].Closure)
+	require.Len(t, artifact.Findings[2].Rechecks, 1, "the re-check answered for the removed file too")
+	assert.Equal(t, "app/legacy.py", artifact.Findings[2].Rechecks[0].Gone)
+	assert.NotNil(t, artifact.Findings[2].Closure, "its file was removed")
 	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
 }

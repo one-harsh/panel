@@ -214,6 +214,26 @@ func TestRecheck_AFixInAnotherFileClosesTheFindingWhenItIsCited(t *testing.T) {
 	assert.Equal(t, []review.CodeRef{pin}, second.Findings[0].Rechecks[0].Citations)
 }
 
+// Example: the code with the bug is removed, so no line at the head shows a fix.
+func TestRecheck_RemovingTheFileClosesTheFinding(t *testing.T) {
+	fixture := featureBranch(t)
+	blocker, firstPath := blockedAt(t, fixture, review.LensCorrectness)
+	fixture.Git("rm", "--quiet", "app/orders.py")
+	fixture.Commit("Drop the order total")
+	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
+		return integration_test.Calls(
+			integration_test.Call("recheck_finding", `{"id":"`+string(blocker.ID)+`","result":"fixed","reason":"The total is gone.","gone":"app/orders.py"}`).Content[0],
+			integration_test.Call("finish", `{}`).Content[0])
+	}})
+
+	second, _ := reviewLarge(t, fixture, m, "--previous", firstPath)
+
+	require.NotNil(t, second.Findings[0].Closure)
+	assert.Equal(t, review.ClosureFixed, second.Findings[0].Closure.Cause)
+	assert.Equal(t, "app/orders.py", second.Findings[0].Rechecks[0].Gone)
+	assert.Equal(t, review.OutcomeApprovableClean, second.Verdict.Outcome)
+}
+
 // After a force-push, the revision where the finding was raised may no longer
 // exist, so there is nothing to diff against.
 func TestRecheck_AFixClosesTheFindingAfterItsHeadIsGone(t *testing.T) {

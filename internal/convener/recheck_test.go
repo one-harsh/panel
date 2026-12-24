@@ -307,7 +307,7 @@ func TestUntouched_NamesTheHeadsSinceWhichNothingAFindingRestsOnChanged(t *testi
 			}
 			r.request.Previous.Change.Issues = []review.Issue{{Reference: "#1", Title: "Name the amount"}}
 
-			untouched, err := c.untouched(t.Context(), r, review.LensCorrectness, tc.finding, map[review.Revision]map[string]bool{})
+			untouched, err := c.untouched(t.Context(), r, tc.finding, foundAt(tc.finding, review.LensCorrectness, r.request.Previous.Change), map[review.Revision]map[string]bool{})
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, untouched)
@@ -333,7 +333,7 @@ func TestUntouched_AHeadThatIsGoneHoldsNoFindingOpen(t *testing.T) {
 			open := raised("e1", review.LensCorrectness)
 			r := afterPlanCarrying(review.Plan{}, open)
 
-			untouched, err := c.untouched(t.Context(), r, review.LensCorrectness, open, map[review.Revision]map[string]bool{})
+			untouched, err := c.untouched(t.Context(), r, open, foundAt(open, review.LensCorrectness, r.request.Previous.Change), map[review.Revision]map[string]bool{})
 
 			assert.Empty(t, untouched)
 			if tc.err == "" {
