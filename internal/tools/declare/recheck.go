@@ -17,7 +17,19 @@ import (
 
 var errRaisesNothing = errors.New("not recorded: a re-check raises no findings; answer for the earlier ones with recheck_finding")
 
-func NewRecheck(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change review.Change, earlier []review.Finding, logger *logging.Logger) *Toolset {
+type Earlier struct {
+	Finding   review.Finding
+	Untouched []Untouched
+}
+
+// The finding was confirmed at Since, and none of its files changed after that.
+// Changed lists the files that did.
+type Untouched struct {
+	Since   review.Revision
+	Changed map[string]bool
+}
+
+func NewRecheck(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change review.Change, earlier []Earlier, logger *logging.Logger) *Toolset {
 	s := New(reader, trees, reads, change, nil, logger)
 	s.earlier, s.answers = earlier, map[review.FindingID]review.Recheck{}
 	return s
@@ -58,7 +70,7 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 			}
 			normalize(args.Citations)
 			answer := review.Recheck{Lens: lens, Result: args.Result, Reason: strings.TrimSpace(args.Reason), Citations: args.Citations, At: s.change.Standing.Head}
-			if err := s.acceptable(args.ID, answer); err != nil {
+			if err := s.acceptable(ctx, args.ID, answer); err != nil {
 				s.logger.WithContext(ctx).Info("re-check answer refused", logging.Reason(err.Error()))
 				return "", fmt.Errorf("not recorded: %w", err)
 			}
@@ -69,8 +81,9 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 	}
 }
 
-func (s *Toolset) acceptable(id review.FindingID, answer review.Recheck) error {
-	if !slices.ContainsFunc(s.earlier, func(f review.Finding) bool { return f.ID == id }) {
+func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer review.Recheck) error {
+	given := slices.IndexFunc(s.earlier, func(e Earlier) bool { return e.Finding.ID == id })
+	if given < 0 {
 		return fmt.Errorf("%q is not an earlier finding you were given to re-check", id)
 	}
 	// TODO: a lens that finds, over unchanged code, that a finding was never
@@ -93,8 +106,17 @@ func (s *Toolset) acceptable(id review.FindingID, answer review.Recheck) error {
 		case !slices.ContainsFunc(answer.Citations, func(c review.CodeRef) bool { return c.At == "" }):
 			return errors.New("an issue is fixed only as the code now stands: cite lines at the change's head that show it")
 		}
+		for _, head := range s.earlier[given].Untouched {
+			if !slices.ContainsFunc(answer.Citations, func(c review.CodeRef) bool { return head.Changed[c.Path] }) {
+				return fmt.Errorf("nothing %s rests on, and nothing you cite, has changed since %s, where it was found. If something else that has changed fixes it, cite that; otherwise answer that it holds", id, head.Since)
+			}
+		}
 	}
-	if unread := s.unread(answer.Citations); len(unread) > 0 {
+	unread, slips := s.existing(ctx, s.unread(answer.Citations))
+	if len(slips) > 0 {
+		return fmt.Errorf("%s. Correct the citation, then answer again", strings.Join(slips, "; "))
+	}
+	if len(unread) > 0 {
 		return fmt.Errorf("you have not read %s. Read them, then answer again", describe(unread))
 	}
 	return nil
@@ -103,8 +125,8 @@ func (s *Toolset) acceptable(id review.FindingID, answer review.Recheck) error {
 func (s *Toolset) unanswered() []review.Finding {
 	var left []review.Finding
 	for _, earlier := range s.earlier {
-		if _, answered := s.answers[earlier.ID]; !answered {
-			left = append(left, earlier)
+		if _, answered := s.answers[earlier.Finding.ID]; !answered {
+			left = append(left, earlier.Finding)
 		}
 	}
 	return left

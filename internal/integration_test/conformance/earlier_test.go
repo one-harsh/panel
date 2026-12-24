@@ -117,12 +117,12 @@ func TestConformance_ALensAndTheSynthesizerAreGivenAnEarlierFinding(t *testing.T
 	assert.NotEmpty(t, reviewed.Summary)
 	assert.True(t, slices.ContainsFunc(reviewed.Findings, func(f review.Finding) bool { return f.ID == earlier.ID }),
 		"the earlier finding stands under its own id, alone or leading a merge")
-	// A real model words the wrong comparison its own way. The rule itself says
-	// ten, so a finding on another issue, such as a missing test, may say it.
+	// The model's wording varies, so match several phrasings. Check only the
+	// problem: an unrelated finding, such as a missing test, can mention the
+	// comparison in its impact.
 	comparison := regexp.MustCompile(`(?i)>=|>\s*10\b|\boff[- ]by[- ]one\b|\bexactly (ten|10)\b|\b(eleven|11)\b`)
 	for _, finding := range reviewed.Findings {
-		said := finding.Substance.Problem + " " + finding.Substance.Impact
-		assert.False(t, finding.ID != earlier.ID && comparison.MatchString(said),
+		assert.False(t, finding.ID != earlier.ID && comparison.MatchString(finding.Substance.Problem),
 			"%s stands beside the earlier finding on the same comparison, unmerged: %s", finding.ID, finding.Substance.Problem)
 	}
 }

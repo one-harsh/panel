@@ -2,6 +2,7 @@ package convener
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -12,16 +13,21 @@ import (
 
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/persona/charter"
+	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules"
+	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
-const recheckedHead review.Revision = "2222222222222222222222222222222222222222"
+const (
+	raisedHead    review.Revision = "1111111111111111111111111111111111111111"
+	recheckedHead review.Revision = "2222222222222222222222222222222222222222"
+)
 
 // An earlier finding about app/orders.py, raised by the lenses given.
 func raised(id string, lenses ...review.Lens) review.Finding {
 	finding := review.Finding{
-		ID: review.FindingID(id), Lens: lenses[0], Severity: review.SeverityBlocking,
+		ID: review.FindingID(id), Lens: lenses[0], Severity: review.SeverityBlocking, RaisedAt: raisedHead,
 		Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3},
 		Substance: review.Substance{Problem: "p", Impact: "i", Remedy: "r"},
 		Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 1, EndLine: 3}},
@@ -29,7 +35,7 @@ func raised(id string, lenses ...review.Lens) review.Finding {
 	if len(lenses) > 1 {
 		for _, lens := range lenses {
 			member := origin(finding)
-			member.Lens = lens
+			member.Lens, member.RaisedAt = lens, raisedHead
 			if lens != finding.Lens {
 				member.ID += "-" + review.FindingID(lens)
 			}
@@ -41,9 +47,21 @@ func raised(id string, lenses ...review.Lens) review.Finding {
 
 func afterPlanCarrying(plan review.Plan, carried ...review.Finding) *reviewing {
 	r := afterPlan(plan, time.Time{})
+	r.request.Previous = &review.Artifact{Change: review.Change{Standing: review.Standing{Head: recheckedHead}, Description: change.Description}}
 	r.applied = rules.Merge(rules.Operator{}, rules.Repository{})
 	r.carried = carried
 	return r
+}
+
+func movedReader(t *testing.T, hunks ...review.Hunk) *repository.MockReader {
+	reader := newReader(t, files(), changePatch())
+	reader.EXPECT().Resolve(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, ref string) (review.Revision, error) {
+		return review.Revision(ref), nil
+	}).Maybe()
+	for _, since := range []review.Revision{raisedHead, recheckedHead} {
+		reader.EXPECT().Hunks(mock.Anything, since, head).Return(hunks, nil).Maybe()
+	}
+	return reader
 }
 
 // A runner whose re-checks give each lens's answers and finish, except those
@@ -88,9 +106,7 @@ func fixedAnswer(id string) string {
 
 func holdsAnswer(id string) string { return `{"id":"` + id + `","result":"holds"}` }
 
-// Every lens that raised a finding still open answers for it, and it keeps each
-// one's last answer, whole and open whatever they say.
-func TestExamine_AnEarlierFindingKeepsWhatEachLensThatRaisedItAnswers(t *testing.T) {
+func TestExamine_AnEarlierFindingClosesOnlyWhenEveryLensThatRaisedItFindsItFixed(t *testing.T) {
 	result := func(lens review.Lens, said review.RecheckResult) review.Recheck {
 		recheck := review.Recheck{Lens: lens, Result: said, At: head}
 		if said == review.RecheckFixed {
@@ -106,14 +122,15 @@ func TestExamine_AnEarlierFindingKeepsWhatEachLensThatRaisedItAnswers(t *testing
 		off        []review.Lens
 		answers    map[review.Lens][]string
 		rechecks   []review.Recheck
+		closed     bool
 		shortfalls []review.Shortfall
 	}{
 		"its one lens finds it fixed": {lenses: both[:1], answers: map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}},
-			rechecks: []review.Recheck{result(review.LensCorrectness, review.RecheckFixed)}},
+			rechecks: []review.Recheck{result(review.LensCorrectness, review.RecheckFixed)}, closed: true},
 		"its one lens finds it holds": {lenses: both[:1], answers: map[review.Lens][]string{review.LensCorrectness: {holdsAnswer("e1")}},
 			rechecks: []review.Recheck{result(review.LensCorrectness, review.RecheckHolds)}},
 		"both lenses find it fixed": {lenses: both, answers: map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}, review.LensTests: {fixedAnswer("e1")}},
-			rechecks: []review.Recheck{result(review.LensCorrectness, review.RecheckFixed), result(review.LensTests, review.RecheckFixed)}},
+			rechecks: []review.Recheck{result(review.LensCorrectness, review.RecheckFixed), result(review.LensTests, review.RecheckFixed)}, closed: true},
 		"one of two finds it holds": {lenses: both, answers: map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}, review.LensTests: {holdsAnswer("e1")}},
 			rechecks: []review.Recheck{result(review.LensCorrectness, review.RecheckFixed), result(review.LensTests, review.RecheckHolds)}},
 		"one of two falls short": {lenses: both, answers: map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}},
@@ -122,13 +139,16 @@ func TestExamine_AnEarlierFindingKeepsWhatEachLensThatRaisedItAnswers(t *testing
 			answers: map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}},
 			rechecks: []review.Recheck{{Lens: review.LensTests, Result: review.RecheckFixed, At: recheckedHead},
 				result(review.LensCorrectness, review.RecheckFixed)}, shortfalls: refused},
+		"its one lens answered at an earlier review too": {lenses: both[:1], before: []review.Recheck{{Lens: review.LensCorrectness, Result: review.RecheckHolds, At: recheckedHead}},
+			answers:  map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}},
+			rechecks: []review.Recheck{result(review.LensCorrectness, review.RecheckFixed)}, closed: true},
 		"one of two is turned off": {lenses: both, off: both[1:], answers: map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}},
 			rechecks: []review.Recheck{result(review.LensCorrectness, review.RecheckFixed)}},
 		"its one lens is turned off": {lenses: both[1:], off: both[1:]},
 	} {
 		t.Run(name, func(t *testing.T) {
 			runner, _ := answering(t, tc.answers)
-			c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000)
+			c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)
 			before := raised("e1", tc.lenses...)
 			before.Rechecks = tc.before
 			r := afterPlanCarrying(partitionPlan(), before, earlierFixed)
@@ -138,17 +158,19 @@ func TestExamine_AnEarlierFindingKeepsWhatEachLensThatRaisedItAnswers(t *testing
 
 			want := before
 			want.Rechecks = tc.rechecks
-			assert.Equal(t, []review.Finding{want, earlierFixed}, r.carried, "nothing but its re-checks changes")
+			if tc.closed {
+				want.Closure = &review.Closure{Cause: review.ClosureFixed, By: "Panel", At: head}
+			}
+			assert.Equal(t, []review.Finding{want, earlierFixed}, r.carried, "nothing but its closure and its re-checks changes")
 			assert.Equal(t, tc.shortfalls, r.shortfalls)
 			assert.Equal(t, tc.before, before.Rechecks, "the previous artifact is left as it was")
 		})
 	}
 }
 
-// What a re-check answered before falling short counts for nothing.
-func TestExamine_ARecheckThatDoesNotFinishAnswersForNoneOfItsFindings(t *testing.T) {
+func TestExamine_ARecheckThatDoesNotFinishLeavesAllItsFindingsOpen(t *testing.T) {
 	runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}})
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000)
+	c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)
 	first, second := raised("e1", review.LensCorrectness), raised("e2", review.LensCorrectness)
 	r := afterPlanCarrying(partitionPlan(), first, second)
 
@@ -163,7 +185,7 @@ func TestExamine_ARecheckThatDoesNotFinishAnswersForNoneOfItsFindings(t *testing
 // stored.
 func TestExamine_ARecheckRunsBesideThePartitionsLensesOnAShareOfTheirs(t *testing.T) {
 	runner, given := answering(t, map[review.Lens][]string{review.LensCorrectness: {holdsAnswer("e1")}, review.LensTests: {holdsAnswer("e1"), holdsAnswer("e2")}})
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 70_000)
+	c := newConvener(t, runner, movedReader(t, editOrders), 70_000)
 	r := afterPlanCarrying(partitionPlan(), raised("e1", review.LensCorrectness, review.LensTests), raised("e2", review.LensTests))
 
 	require.NoError(t, c.examine(t.Context(), r))
@@ -192,13 +214,13 @@ func TestExamine_ARecheckRunsBesideThePartitionsLensesOnAShareOfTheirs(t *testin
 // Every open finding is re-checked, whether or not anything is examined anew.
 func TestExamine_WithNoPartitionEarlierFindingsAreStillRechecked(t *testing.T) {
 	runner, given := answering(t, map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}, review.LensTests: {fixedAnswer("e1")}})
-	c := newConvener(t, runner, newReader(t, files(), changePatch()), 1_000_000)
+	c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)
 	r := afterPlanCarrying(review.Plan{Scope: review.ScopeWhole}, raised("e1", review.LensCorrectness, review.LensTests))
 
 	require.NoError(t, c.examine(t.Context(), r))
 
 	assert.Len(t, given(), 2)
-	assert.Len(t, r.carried[0].Rechecks, 2)
+	assert.NotNil(t, r.carried[0].Closure)
 }
 
 func TestExamine_ARecheckTheBudgetOrTheTimeLeavesNothingForIsAShortfall(t *testing.T) {
@@ -211,7 +233,7 @@ func TestExamine_ARecheckTheBudgetOrTheTimeLeavesNothingForIsAShortfall(t *testi
 		"time":   {1_000_000, fixed, "the review ran out of time"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := newConvener(t, NewMockRunner(t), newReader(t, files(), changePatch()), tc.tokenCap)
+			c := newConvener(t, NewMockRunner(t), movedReader(t, editOrders), tc.tokenCap)
 			open := raised("e1", review.LensCorrectness)
 			r := afterPlanCarrying(review.Plan{}, open)
 			r.until.examining = tc.examining
@@ -220,6 +242,106 @@ func TestExamine_ARecheckTheBudgetOrTheTimeLeavesNothingForIsAShortfall(t *testi
 
 			assert.Equal(t, []review.Finding{open}, r.carried)
 			assert.Equal(t, []review.Shortfall{{Lens: review.LensCorrectness, Reason: "earlier findings were not re-checked, so they stay open: " + tc.reason}}, r.shortfalls)
+		})
+	}
+}
+
+func TestUntouched_NamesTheHeadsSinceWhichNothingAFindingRestsOnChanged(t *testing.T) {
+	elsewhere := review.Hunk{Path: "docs/notes.md", NewStart: 1, NewLines: 1}
+	with := func(edit func(*review.Finding)) review.Finding {
+		finding := raised("e1", review.LensCorrectness)
+		edit(&finding)
+		return finding
+	}
+	quoting := func(source review.QuoteSource, reference string) review.Finding {
+		return with(func(f *review.Finding) {
+			f.Quotes = []review.Quote{{Source: source, Reference: reference, Text: "Name the amount"}}
+		})
+	}
+	since := func(at review.Revision, changed ...string) []declare.Untouched {
+		paths := map[string]bool{}
+		for _, path := range changed {
+			paths[path] = true
+		}
+		return []declare.Untouched{{Since: at, Changed: paths}}
+	}
+	for name, tc := range map[string]struct {
+		finding                     review.Finding
+		sinceRaised, sinceRechecked []review.Hunk
+		description                 string
+		want                        []declare.Untouched
+	}{
+		"its file changed":          {finding: with(func(*review.Finding) {}), sinceRaised: []review.Hunk{editOrders}},
+		"only another file changed": {finding: with(func(*review.Finding) {}), sinceRaised: []review.Hunk{elsewhere}, want: since(raisedHead, "docs/notes.md")},
+		"its file was renamed":      {finding: with(func(*review.Finding) {}), sinceRaised: []review.Hunk{{Path: "app/totals.py", OldPath: "app/orders.py"}}},
+		"a file it only cites changed": {finding: with(func(f *review.Finding) {
+			f.Citations = append(f.Citations, review.CodeRef{Path: "docs/notes.md", StartLine: 1, EndLine: 1})
+		}), sinceRaised: []review.Hunk{elsewhere}},
+		"it is about the whole change, which moved": {finding: with(func(f *review.Finding) { f.Anchor, f.Citations = review.Anchor{Kind: review.AnchorChange}, nil }),
+			sinceRaised: []review.Hunk{elsewhere}},
+		"it is about the whole change, which did not": {finding: with(func(f *review.Finding) { f.Anchor, f.Citations = review.Anchor{Kind: review.AnchorChange}, nil }),
+			want: since(raisedHead)},
+		"the description it quotes changed":      {finding: quoting(review.QuoteDescription, ""), description: "Another."},
+		"the issue it quotes is no longer given": {finding: quoting(review.QuoteIssue, "#1")},
+		"the description it does not quote changed": {finding: with(func(*review.Finding) {}), description: "Another.",
+			want: since(raisedHead)},
+		"changed since raised but not since a re-check found it holds": {finding: with(func(f *review.Finding) {
+			f.Rechecks = []review.Recheck{{Lens: review.LensCorrectness, Result: review.RecheckHolds, At: recheckedHead}}
+		}), sinceRaised: []review.Hunk{editOrders}, want: since(recheckedHead)},
+		// A previous "fixed" answer does not count as confirming the finding.
+		"changed since raised and found fixed by a re-check": {finding: with(func(f *review.Finding) {
+			f.Rechecks = []review.Recheck{{Lens: review.LensCorrectness, Result: review.RecheckFixed, At: recheckedHead}, {Lens: review.LensTests, Result: review.RecheckHolds, At: recheckedHead}}
+		}), sinceRaised: []review.Hunk{editOrders}},
+		"raised where no artifact said": {finding: with(func(f *review.Finding) { f.RaisedAt = "" }), sinceRaised: []review.Hunk{editOrders},
+			want: since(recheckedHead)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := repository.NewMockReader(t)
+			reader.EXPECT().Resolve(mock.Anything, mock.Anything).Return(head, nil).Maybe()
+			reader.EXPECT().Hunks(mock.Anything, raisedHead, head).Return(tc.sinceRaised, nil).Maybe()
+			reader.EXPECT().Hunks(mock.Anything, recheckedHead, head).Return(tc.sinceRechecked, nil).Maybe()
+			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
+			r := afterPlanCarrying(review.Plan{}, tc.finding)
+			if tc.description != "" {
+				r.request.Previous.Change.Description = tc.description
+			}
+			r.request.Previous.Change.Issues = []review.Issue{{Reference: "#1", Title: "Name the amount"}}
+
+			untouched, err := c.untouched(t.Context(), r, review.LensCorrectness, tc.finding, map[review.Revision]map[string]bool{})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, untouched)
+		})
+	}
+}
+
+// A missing revision is skipped. Any other read error fails the review.
+func TestUntouched_AHeadThatIsGoneHoldsNoFindingOpen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		resolve, hunks error
+		err            string
+	}{
+		"not in this checkout": {resolve: repository.ErrUnknownRef},
+		"the head unreadable":  {resolve: errors.New("git failed"), err: "convener: the head an earlier finding was found at: git failed"},
+		"the diff unreadable":  {hunks: errors.New("git failed"), err: "convener: what changed since an earlier finding was found: git failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := repository.NewMockReader(t)
+			reader.EXPECT().Resolve(mock.Anything, string(raisedHead)).Return(raisedHead, tc.resolve)
+			reader.EXPECT().Hunks(mock.Anything, raisedHead, head).Return(nil, tc.hunks).Maybe()
+			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
+			open := raised("e1", review.LensCorrectness)
+			r := afterPlanCarrying(review.Plan{}, open)
+
+			untouched, err := c.untouched(t.Context(), r, review.LensCorrectness, open, map[review.Revision]map[string]bool{})
+
+			assert.Empty(t, untouched)
+			if tc.err == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.EqualError(t, err, tc.err)
+			assert.EqualError(t, c.examine(t.Context(), r), tc.err)
 		})
 	}
 }

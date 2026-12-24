@@ -1,14 +1,20 @@
 package convener
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona/opening"
+	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools/declare"
 )
+
+const closedByPanel = "Panel"
 
 // One job for each lens that raised a finding still open, covering all of
 // them. A lens since turned off has none, so what it raised stays open for a
@@ -18,18 +24,26 @@ func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error
 	if len(open) == 0 {
 		return nil, nil
 	}
+	changed := map[review.Revision]map[string]bool{}
 	var jobs []lensJob
 	for _, lens := range r.applied.Lenses {
 		job := lensJob{lens: lens}
+		var findings []review.Finding
 		for _, finding := range open {
-			if slices.Contains(raisedBy(finding), lens) {
-				job.earlier = append(job.earlier, finding)
+			if !slices.Contains(raisedBy(finding), lens) {
+				continue
 			}
+			untouched, err := c.untouched(ctx, r, lens, finding, changed)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(findings, finding)
+			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, Untouched: untouched})
 		}
-		if len(job.earlier) == 0 {
+		if len(findings) == 0 {
 			continue
 		}
-		prepared, err := opening.PrepareRecheck(c.common(r), lens, job.earlier)
+		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings)
 		if err != nil {
 			return nil, fmt.Errorf("convener: %w", err)
 		}
@@ -50,8 +64,93 @@ func raisedBy(finding review.Finding) []review.Lens {
 	return lenses
 }
 
-// A re-check that fell short answers for nothing: falling short is never a
-// reason to close.
+// A finding can only be fixed if code changed after it was last confirmed.
+// This returns the revisions where the finding was confirmed and none of its
+// files have changed since. For those, the fix must cite another changed file.
+// Revisions missing from the checkout are skipped: they cannot be diffed.
+func (c *Convener) untouched(ctx context.Context, r *reviewing, lens review.Lens, finding review.Finding, changed map[review.Revision]map[string]bool) ([]declare.Untouched, error) {
+	earlier := r.request.Previous.Change
+	if requoted(finding.Quotes, earlier, r.request.Change) {
+		return nil, nil
+	}
+	var foundAt []review.Revision
+	for _, origin := range originsOf(finding) {
+		if origin.Lens == lens {
+			// Older artifacts have no RaisedAt, so use the previous review's head.
+			foundAt = append(foundAt, cmp.Or(origin.RaisedAt, earlier.Standing.Head))
+		}
+	}
+	for _, recheck := range finding.Rechecks {
+		if recheck.Lens == lens && recheck.Result == review.RecheckHolds {
+			foundAt = append(foundAt, recheck.At)
+		}
+	}
+	var untouched []declare.Untouched
+	for _, at := range foundAt {
+		paths, compared := changed[at]
+		if !compared {
+			var err error
+			if paths, err = c.changedSince(ctx, r, at); err != nil {
+				return nil, err
+			}
+			changed[at] = paths
+		}
+		if paths != nil && !restsOn(finding, paths) {
+			untouched = append(untouched, declare.Untouched{Since: at, Changed: paths})
+		}
+	}
+	return untouched, nil
+}
+
+// Returns nil if the revision is not in the checkout, e.g. after a force-push.
+func (c *Convener) changedSince(ctx context.Context, r *reviewing, since review.Revision) (map[string]bool, error) {
+	if _, err := c.reader.Resolve(ctx, string(since)); errors.Is(err, repository.ErrUnknownRef) {
+		c.logger.WithContext(ctx).Warn("the head earlier findings were found at is not in this checkout: a cited fix closes them, whatever changed", logging.PreviousHead(since))
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("convener: the head an earlier finding was found at: %w", err)
+	}
+	hunks, err := c.reader.Hunks(ctx, since, r.request.Change.Standing.Head)
+	if err != nil {
+		return nil, fmt.Errorf("convener: what changed since an earlier finding was found: %w", err)
+	}
+	paths := map[string]bool{}
+	for _, hunk := range hunks {
+		paths[hunk.Path], paths[hunk.OldPath] = true, true
+	}
+	delete(paths, "")
+	return paths, nil
+}
+
+// A finding anchored to the whole change is affected by any changed file.
+func restsOn(finding review.Finding, changed map[string]bool) bool {
+	anchors := []review.Anchor{finding.Anchor}
+	for _, origin := range finding.MergedFrom {
+		anchors = append(anchors, origin.Anchor)
+	}
+	return slices.ContainsFunc(anchors, func(a review.Anchor) bool {
+		return changed[a.Path] || a.Kind == review.AnchorChange && len(changed) > 0
+	}) || slices.ContainsFunc(finding.Citations, func(citation review.CodeRef) bool { return changed[citation.Path] })
+}
+
+func requoted(quotes []review.Quote, earlier, now review.Change) bool {
+	return slices.ContainsFunc(quotes, func(quote review.Quote) bool { return quoted(quote, earlier) != quoted(quote, now) })
+}
+
+func quoted(quote review.Quote, from review.Change) string {
+	if quote.Source == review.QuoteDescription {
+		return from.Description
+	}
+	for _, issue := range from.Issues {
+		if issue.Reference == quote.Reference {
+			return issue.Title + "\n" + issue.Body
+		}
+	}
+	return ""
+}
+
+// A finding closes only if every lens that raised it answers "fixed" in this
+// review. Answers from an unfinished re-check are ignored.
 func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[review.Lens]map[review.FindingID]review.Recheck) {
 	log := c.logger.WithContext(ctx)
 	for i := range r.carried {
@@ -59,8 +158,9 @@ func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[rev
 		if finding.Closure != nil {
 			continue
 		}
+		lenses, fixed := raisedBy(*finding), 0
 		rechecks := slices.Clone(finding.Rechecks)
-		for _, lens := range raisedBy(*finding) {
+		for _, lens := range lenses {
 			answer, ok := answered[lens][finding.ID]
 			if !ok {
 				if !slices.Contains(r.applied.Lenses, lens) {
@@ -69,7 +169,14 @@ func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[rev
 				continue
 			}
 			rechecks = append(slices.DeleteFunc(rechecks, func(before review.Recheck) bool { return before.Lens == lens }), answer)
+			if answer.Result == review.RecheckFixed {
+				fixed++
+			}
 		}
 		finding.Rechecks = rechecks
+		if fixed == len(lenses) {
+			finding.Closure = &review.Closure{Cause: review.ClosureFixed, By: closedByPanel, At: r.request.Change.Standing.Head}
+			log.Info("earlier finding closed as fixed", logging.Finding(finding.ID))
+		}
 	}
 }

@@ -22,9 +22,6 @@ import (
 // approved on a merge Panel cannot vouch for.
 func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 	findings := r.findings
-	// HLD-Deviation (every open finding is re-checked by its lens): a re-check
-	// that finds an earlier finding fixed is recorded on it and closes nothing
-	// yet, so the finding stays open and the Gate counts it.
 	earlier := stillOpen(r.carried)
 	r.findings = inOrder(r.carried, slices.Concat(earlier, findings))
 	if len(findings) == 0 && len(earlier) == 0 {
@@ -181,15 +178,15 @@ func originsOf(finding review.Finding) []review.Origin {
 	if len(finding.MergedFrom) > 0 {
 		return finding.MergedFrom
 	}
-	return []review.Origin{{ID: finding.ID, Lens: finding.Lens, Severity: finding.Severity, Anchor: finding.Anchor, Substance: finding.Substance}}
+	return []review.Origin{{ID: finding.ID, Lens: finding.Lens, Severity: finding.Severity, Anchor: finding.Anchor, Substance: finding.Substance, RaisedAt: finding.RaisedAt}}
 }
 
 func sameOrigin(a, b review.Origin) bool {
-	return a.ID == b.ID && a.Lens == b.Lens && a.Severity == b.Severity && reflect.DeepEqual(a.Anchor, b.Anchor) && a.Substance == b.Substance
+	return a.ID == b.ID && a.Lens == b.Lens && a.Severity == b.Severity && reflect.DeepEqual(a.Anchor, b.Anchor) && a.Substance == b.Substance && a.RaisedAt == b.RaisedAt
 }
 
 // Severity and evidence grow with a merge; nothing else of the lead changes.
 func sameIdentity(merged, lead review.Finding) bool {
 	return merged.Lens == lead.Lens && reflect.DeepEqual(merged.Anchor, lead.Anchor) && merged.Substance == lead.Substance &&
-		merged.RecursOf == lead.RecursOf && reflect.DeepEqual(merged.Rechecks, lead.Rechecks) && reflect.DeepEqual(merged.Closure, lead.Closure)
+		merged.RecursOf == lead.RecursOf && merged.RaisedAt == lead.RaisedAt && reflect.DeepEqual(merged.Rechecks, lead.Rechecks) && reflect.DeepEqual(merged.Closure, lead.Closure)
 }

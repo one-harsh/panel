@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/logging"
@@ -14,29 +15,37 @@ import (
 
 const recheckedAt review.Revision = "3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a"
 
-// A re-check of two findings, whose lens has read a.go lines 1–10 at the head
-// and at the merge base.
+// Setup: a.go lines 1–10 are already read at the head and the merge base. For
+// e2, only b.go changed since the finding was raised.
 func newRecheck(t *testing.T) *Toolset {
 	reads := tools.NewReads()
 	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10}, review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10, At: review.SideMergeBase})
 	change := review.Change{Standing: review.Standing{Head: recheckedAt}}
-	return NewRecheck(repository.NewMockReader(t), tools.Trees{Standing: change.Standing}, reads, change, []review.Finding{{ID: "e1", Severity: review.SeverityAdvisory}, {ID: "e2", Severity: review.SeverityBlocking}}, logging.Nop())
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().File(mock.Anything, recheckedAt, "b.go").Return([]byte("one\ntwo\nthree\nfour\n"), nil).Maybe()
+	return NewRecheck(reader, tools.Trees{Standing: change.Standing}, reads, change, []Earlier{
+		{Finding: review.Finding{ID: "e1", Severity: review.SeverityAdvisory}},
+		{Finding: review.Finding{ID: "e2", Severity: review.SeverityBlocking}, Untouched: []Untouched{{Since: "0a1b2c3", Changed: map[string]bool{"b.go": true}}}},
+	}, logging.Nop())
 }
 
-// Every closure has a cause: "fixed" stands only on code the lens read at the
-// head.
 func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
+	const cited = `"citations":[{"path":"a.go","start_line":3,"end_line":4}]`
 	for name, tc := range map[string]struct{ input, want string }{
 		"an id it was not given": {`{"id":"e9","result":"holds"}`, `not recorded: "e9" is not an earlier finding you were given to re-check`},
 		"another result":         {`{"id":"e1","result":"wrong"}`, `not recorded: result must be holds or fixed, not "wrong"`},
-		"fixed with no reason":   {`{"id":"e1","result":"fixed","reason":" ","citations":[{"path":"a.go","start_line":3,"end_line":4}]}`, "not recorded: say in reason what fixes it"},
+		"fixed with no reason":   {`{"id":"e1","result":"fixed","reason":" ",` + cited + `}`, "not recorded: say in reason what fixes it"},
 		"fixed with no citation": {`{"id":"e1","result":"fixed","reason":"It rounds."}`, "cite lines at the change's head that show it"},
 		"fixed citing only the merge base": {`{"id":"e1","result":"fixed","reason":"It rounds.","citations":[{"path":"a.go","start_line":3,"end_line":4,"at":"merge_base"}]}`,
 			"cite lines at the change's head that show it"},
 		"fixed citing what it has not read": {`{"id":"e1","result":"fixed","reason":"It rounds.","citations":[{"path":"b.go","start_line":1,"end_line":2}]}`,
 			"not recorded: you have not read b.go lines 1–2. Read them, then answer again"},
+		"fixed citing lines that do not exist": {`{"id":"e1","result":"fixed","reason":"It rounds.","citations":[{"path":"b.go","start_line":4,"end_line":9}]}`,
+			"not recorded: b.go has 4 lines at the change's head, so there is no line 9. Correct the citation, then answer again"},
 		"fixed citing no lines": {`{"id":"e1","result":"fixed","reason":"It rounds.","citations":[{"path":"a.go","start_line":0,"end_line":2}]}`,
 			"each citation needs a path and a start_line no later than its end_line"},
+		"fixed over what did not change": {`{"id":"e2","result":"fixed","reason":"It rounds.",` + cited + `}`,
+			"not recorded: nothing e2 rests on, and nothing you cite, has changed since 0a1b2c3, where it was found"},
 		"a reason too long": {`{"id":"e1","result":"holds","reason":"` + words(findingWords+1) + `"}`, "reason has 81 words, and the most is 80"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -48,6 +57,16 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 			assert.Empty(t, s.Declared(t.Context()).Rechecked)
 		})
 	}
+}
+
+func TestRecheckFinding_AFixMayBeInAnotherFileThatChanged(t *testing.T) {
+	s := newRecheck(t)
+	s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 4})
+
+	_, err := run(t, s.RecheckFinding(review.LensTests), `{"id":"e2","result":"fixed","reason":"A test pins it.","citations":[{"path":"b.go","start_line":1,"end_line":4}]}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, review.RecheckFixed, s.Declared(t.Context()).Rechecked["e2"].Result)
 }
 
 // Nothing is silently lost: a re-check is reminded of what it left unanswered

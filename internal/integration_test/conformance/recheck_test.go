@@ -35,10 +35,9 @@ def average(totals):
 `
 )
 
-// A re-review of a change that fixed one of two earlier findings, both in the
-// file the fix edits: the lens that raised them finds the one fixed and the
-// other to hold, with every persona against a real model.
-func TestConformance_AReReviewFindsOnlyTheFixedFindingFixed(t *testing.T) {
+// Both findings are in the file that the fix edits, so the changed file alone
+// does not tell them apart.
+func TestConformance_AReReviewClosesOnlyTheFindingThatWasFixed(t *testing.T) {
 	provider, model := configuredProvider(t)
 	fixture := integration_test.NewRepository(t)
 	// A fresh first line makes what this run's personas share new to the
@@ -57,7 +56,7 @@ func TestConformance_AReReviewFindsOnlyTheFixedFindingFixed(t *testing.T) {
 
 	finding := func(id string, start, end int, problem, impact, remedy string) review.Finding {
 		return review.Finding{
-			ID: review.FindingID(string(first[:7]) + "-p1-correctness-" + id), Lens: review.LensCorrectness, Severity: review.SeverityBlocking,
+			ID: review.FindingID(string(first[:7]) + "-p1-correctness-" + id), Lens: review.LensCorrectness, Severity: review.SeverityBlocking, RaisedAt: first,
 			Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: start, EndLine: end},
 			Substance: review.Substance{Problem: problem, Impact: impact, Remedy: remedy},
 			Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: start, EndLine: end}},
@@ -114,14 +113,10 @@ func TestConformance_AReReviewFindsOnlyTheFixedFindingFixed(t *testing.T) {
 	firstTurns(t, transcriptPath)
 
 	require.GreaterOrEqual(t, len(artifact.Findings), 2)
-	for i, want := range []struct {
-		result review.RecheckResult
-		why    string
-	}{{review.RecheckFixed, "the discount now starts at ten items"}, {review.RecheckHolds, "average still divides by zero"}} {
-		require.Len(t, artifact.Findings[i].Rechecks, 1, "the re-check finished")
-		assert.Equal(t, want.result, artifact.Findings[i].Rechecks[0].Result, want.why)
-		assert.Equal(t, head, artifact.Findings[i].Rechecks[0].At)
-		assert.Nil(t, artifact.Findings[i].Closure)
-	}
+	require.Len(t, artifact.Findings[0].Rechecks, 1, "the re-check finished")
+	require.NotNil(t, artifact.Findings[0].Closure, "the discount now starts at ten items")
+	assert.Equal(t, review.ClosureFixed, artifact.Findings[0].Closure.Cause)
+	assert.Equal(t, head, artifact.Findings[0].Closure.At)
+	assert.Nil(t, artifact.Findings[1].Closure, "average still divides by zero")
 	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
 }

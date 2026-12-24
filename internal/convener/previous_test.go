@@ -106,9 +106,13 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 			`is closed with a cause Panel does not know, "ignored"`},
 		"a closure at no full commit id": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: review.ClosureFixed, At: earlierHead} })),
 			`is closed at "0a1b2c3d4e5f", which is not a full commit id`},
+		"raised at no full commit id": {with(finding(func(f *review.Finding) { f.RaisedAt = "--output=x" })), `was raised or re-checked at "--output=x", which is not a full commit id`},
+		"a member raised at no full commit id": {with(finding(func(f *review.Finding) {
+			f.MergedFrom = []review.Origin{{ID: f.ID, RaisedAt: earlierHead}}
+		})), "which is not a full commit id"},
 		"re-checked at no full commit id": {with(finding(func(f *review.Finding) {
 			f.Rechecks = []review.Recheck{{Lens: review.LensTests, Result: review.RecheckHolds}}
-		})), `was re-checked at "", which is not a full commit id`},
+		})), `was raised or re-checked at "", which is not a full commit id`},
 		"another re-check answer": {with(finding(func(f *review.Finding) {
 			f.Rechecks = []review.Recheck{{Lens: review.LensTests, Result: "wrong", At: closedAt}}
 		})), `has a re-check Panel does not know, "wrong" by "tests"`},
@@ -400,9 +404,12 @@ func TestIntact_RefusesAnEarlierFindingLostOrOutranked(t *testing.T) {
 		"the lead's identity changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
 			f.Substance.Problem = "reworded"
 		}, earlierOpen, blocking)}, "0a1b2c3-p1-correctness-1 does not keep its lead's identity"},
-		"what the lead's re-checks answered changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
-			f.Rechecks = []review.Recheck{{Lens: review.LensCorrectness, Result: review.RecheckHolds, At: closedAt}}
+		"where the lead was raised changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
+			f.RaisedAt = closedAt
 		}, earlierOpen, blocking)}, "0a1b2c3-p1-correctness-1 does not keep its lead's identity"},
+		"a member's head changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
+			f.MergedFrom[1].RaisedAt = closedAt
+		}, earlierOpen, blocking)}, "does not carry p1-security-1 as it was recorded"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.ErrorContains(t, intact(tc.earlier, []review.Finding{blocking}, tc.reviewed), tc.want)

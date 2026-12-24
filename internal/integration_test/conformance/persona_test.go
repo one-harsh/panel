@@ -154,19 +154,25 @@ func TestConformanceReuse_TwoLensesExamineAPartitionFromOneOpening(t *testing.T)
 	// so the first lens's first turn sets the floor; the second lens reusing
 	// more than that floor can only be the opening the first one stored.
 	turns := firstTurns(t, transcriptPath)
-	assert.Greater(t, turns[partition.Lenses[1]].CachedTokens, turns[partition.Lenses[0]].CachedTokens,
+	assert.Greater(t, turns[opened{partition.ID, partition.Lenses[1]}].CachedTokens, turns[opened{partition.ID, partition.Lenses[0]}].CachedTokens,
 		"the second lens reuses the opening the first one stored")
 }
 
-// Each lens's first turn is where the opening is stored or reused, before its
-// own conversation adds anything to reuse.
-func firstTurns(t *testing.T, path string) map[review.Lens]persona.Usage {
+// The partition is empty for a re-check. One lens can have both in a review.
+type opened struct {
+	partition review.PartitionID
+	lens      review.Lens
+}
+
+// Only the first turn shows whether the opening was reused. Later turns also
+// reuse the conversation.
+func firstTurns(t *testing.T, path string) map[opened]persona.Usage {
 	t.Helper()
 	file, err := os.Open(path)
 	require.NoError(t, err)
 	defer func() { _ = file.Close() }()
 
-	turns := map[review.Lens]persona.Usage{}
+	turns := map[opened]persona.Usage{}
 	lines := bufio.NewScanner(file)
 	lines.Buffer(nil, 16<<20)
 	for lines.Scan() {
@@ -175,7 +181,7 @@ func firstTurns(t *testing.T, path string) map[review.Lens]persona.Usage {
 		if entry.Event == persona.EventReceived && entry.Turn == 1 && entry.Usage != nil {
 			t.Logf("%s %s %s, first turn: fresh %d, stored %d, reused %d",
 				entry.Persona, entry.Partition, entry.Lens, entry.Usage.InputTokens, entry.Usage.CacheWriteTokens, entry.Usage.CachedTokens)
-			turns[entry.Lens] = *entry.Usage
+			turns[opened{entry.Partition, entry.Lens}] = *entry.Usage
 		}
 	}
 	require.NoError(t, lines.Err())

@@ -61,6 +61,7 @@ type Origin struct {
 	Severity  Severity  `json:"severity"`
 	Anchor    Anchor    `json:"anchor"`
 	Substance Substance `json:"substance"`
+	RaisedAt  Revision  `json:"raised_at,omitempty"`
 }
 
 type RecheckResult string
@@ -105,8 +106,11 @@ type Finding struct {
 	Quotes     []Quote   `json:"quotes,omitempty"`
 	MergedFrom []Origin  `json:"merged_from,omitempty"`
 	RecursOf   FindingID `json:"recurs_of,omitempty"`
-	Rechecks   []Recheck `json:"rechecks,omitempty"`
-	Closure    *Closure  `json:"closure,omitempty"`
+	// Used to check that code changed before a finding is closed as fixed.
+	// Empty in older artifacts.
+	RaisedAt Revision  `json:"raised_at,omitempty"`
+	Rechecks []Recheck `json:"rechecks,omitempty"`
+	Closure  *Closure  `json:"closure,omitempty"`
 }
 
 // What a Specialist took back before it first finished: kept, so a finding

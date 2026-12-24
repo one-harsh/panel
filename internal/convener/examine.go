@@ -24,7 +24,7 @@ import (
 type lensJob struct {
 	partition review.Partition
 	lens      review.Lens
-	earlier   []review.Finding
+	earlier   []declare.Earlier
 	opening   []inference.Segment
 	shown     []review.CodeRef
 	task      string
