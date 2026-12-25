@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -31,12 +32,15 @@ func publishing(summary string) surfacev1.PublishParams {
 
 func TestPublish_IsOneCommentThatTellsEveryFinding(t *testing.T) {
 	a, host := initialized(t)
-	host.EXPECT().CommentsBy(ctx, "7", 42, panel).Return([]string{"An earlier review." + markerOf("k0")}, nil).Once()
+	host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).Return([]gitlab.Discussion{{Body: "An earlier review." + markerOf("k0")}}, nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	var body string
 	host.EXPECT().Comment(ctx, "7", 42, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, posted string) error {
 		body = posted
 		return nil
+	}).Once()
+	host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).RunAndReturn(func(context.Context, string, int, int64) ([]gitlab.Discussion, error) {
+		return []gitlab.Discussion{{Body: body}}, nil
 	}).Once()
 
 	got, err := a.Publish(ctx, publishing("/close"))
@@ -55,7 +59,7 @@ func TestPublish_IsOneCommentThatTellsEveryFinding(t *testing.T) {
 
 func TestPublish_ARetryFindsTheReviewAndPostsNoSecondOne(t *testing.T) {
 	a, host := initialized(t)
-	host.EXPECT().CommentsBy(ctx, "7", 42, panel).Return([]string{"# Blocked\n\n" + markerOf("k1")}, nil).Once()
+	host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).Return([]gitlab.Discussion{{Body: "# Blocked\n\n" + markerOf("k1")}}, nil).Once()
 
 	got, err := a.Publish(ctx, publishing("Fine."))
 
@@ -67,7 +71,7 @@ func TestPublish_AReviewOfAnotherHeadOrProjectIsNotPosted(t *testing.T) {
 	a, host := initialized(t)
 	pushed := mr
 	pushed.Head = moved
-	host.EXPECT().CommentsBy(ctx, "7", 42, panel).Return(nil, nil).Once()
+	host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).Return(nil, nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(pushed, nil).Once()
 	elsewhere := publishing("Fine.")
 	elsewhere.Change.Repository = "acme/ledger"
@@ -82,42 +86,69 @@ func TestPublish_AReviewOfAnotherHeadOrProjectIsNotPosted(t *testing.T) {
 	}
 }
 
-func TestPublish_AFailureSaysNothingIsVisibleAndWhetherToTryAgain(t *testing.T) {
-	down := &surfacev1.CouldNotRead{Message: "down", Retryable: true}
-	for name, failing := range map[string]func(*MockHost){
-		"reading the comments": func(host *MockHost) {
-			host.EXPECT().CommentsBy(ctx, "7", 42, panel).Return(nil, down).Once()
-		},
-		"checking the head": func(host *MockHost) {
-			host.EXPECT().CommentsBy(ctx, "7", 42, panel).Return(nil, nil).Once()
+func TestPublish_AFailureSaysWhetherAnythingIsVisibleAndWhetherToTryAgain(t *testing.T) {
+	down, refused := &surfacev1.CouldNotRead{Message: "down", Retryable: true}, &surfacev1.CouldNotRead{Message: "422"}
+	showing := func(host *MockHost, shown []gitlab.Discussion, err error) {
+		host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).Return(shown, err).Once()
+	}
+	posting := func(host *MockHost, answer error) {
+		showing(host, nil, nil)
+		host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+		host.EXPECT().Comment(ctx, "7", 42, mock.Anything).Return(answer).Once()
+	}
+	for name, tc := range map[string]struct {
+		failing func(*MockHost)
+		want    error
+	}{
+		"reading what is there": {func(host *MockHost) {
+			showing(host, nil, down)
+		}, &surfacev1.CouldNotPublish{Message: "down", Retryable: true}},
+		"checking the head": {func(host *MockHost) {
+			showing(host, nil, nil)
 			host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, down).Once()
-		},
-		"posting": func(host *MockHost) {
-			host.EXPECT().CommentsBy(ctx, "7", 42, panel).Return(nil, nil).Once()
-			host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
-			host.EXPECT().Comment(ctx, "7", 42, mock.Anything).Return(down).Once()
-		},
+		}, &surfacev1.CouldNotPublish{Message: "down", Retryable: true}},
+		"posting": {func(host *MockHost) {
+			posting(host, refused)
+			showing(host, nil, nil)
+		}, &surfacev1.CouldNotPublish{Message: "422"}},
+		"posting, and then reading": {func(host *MockHost) {
+			posting(host, down)
+			showing(host, nil, refused)
+		}, &surfacev1.CouldNotPublish{Message: "down", Retryable: true}},
+		"posting, though the comment is there": {func(host *MockHost) {
+			posting(host, down)
+			showing(host, []gitlab.Discussion{{Body: markerOf("k1")}}, nil)
+		}, nil},
+		"showing the comment": {func(host *MockHost) {
+			posting(host, nil)
+			showing(host, nil, nil)
+		}, &surfacev1.CouldNotPublish{Retryable: true, Message: "GitLab does not show the summary it was sent"}},
+		"reading it back": {func(host *MockHost) {
+			posting(host, nil)
+			showing(host, nil, down)
+		}, &surfacev1.CouldNotPublish{Published: true, Retryable: true, Message: "down"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, host := initialized(t)
-			failing(host)
+			tc.failing(host)
 
 			_, err := a.Publish(ctx, publishing("Fine."))
 
-			assert.Equal(t, &surfacev1.CouldNotPublish{Message: "down", Retryable: true}, err)
+			assert.Equal(t, tc.want, err)
 		})
 	}
 }
 
-func TestBodyOf_AReviewOverGitLabsLimitIsRefusedNeverCut(t *testing.T) {
-	empty, err := bodyOf(publishing("é"), mr.Web, "<!-- m -->")
+func TestSummaryOf_AReviewOverGitLabsLimitIsRefusedNeverCut(t *testing.T) {
+	a, _ := initialized(t)
+	empty, err := a.summaryOf(publishing("é"), "<!-- m -->")
 	require.NoError(t, err)
 	room := maxBody - utf8.RuneCountInString(empty)
 
-	_, err = bodyOf(publishing(strings.Repeat("é", room+1)), mr.Web, "<!-- m -->")
+	_, err = a.summaryOf(publishing(strings.Repeat("é", room+1)), "<!-- m -->")
 	assert.NoError(t, err)
 
-	_, err = bodyOf(publishing(strings.Repeat("é", room+2)), mr.Web, "<!-- m -->")
+	_, err = a.summaryOf(publishing(strings.Repeat("é", room+2)), "<!-- m -->")
 	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "the review is 1000001 characters long, and GitLab takes at most 1000000 in one comment"}, err)
 }
 

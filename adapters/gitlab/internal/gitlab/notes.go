@@ -8,26 +8,33 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-// The text of every comment the author has made on the merge request.
-// https://docs.gitlab.com/api/notes/#list-all-merge-request-notes
-func (c *Client) CommentsBy(ctx context.Context, project string, iid int, author int64) ([]string, error) {
-	type note struct {
-		Body   string `json:"body"`
-		Author struct {
-			ID int64 `json:"id"`
-		} `json:"author"`
+// A thread, or a comment nobody has replied to, as its first note began it.
+type Discussion struct {
+	Body string
+}
+
+// The discussions the author began on the merge request.
+// https://docs.gitlab.com/api/discussions/#list-all-merge-request-discussion-items
+func (c *Client) DiscussionsBy(ctx context.Context, project string, iid int, author int64) ([]Discussion, error) {
+	type discussion struct {
+		Notes []struct {
+			Body   string `json:"body"`
+			Author struct {
+				ID int64 `json:"id"`
+			} `json:"author"`
+		} `json:"notes"`
 	}
-	notes, err := list[note](ctx, c, notesOf(project, iid)+"?activity_filter=only_comments")
+	listed, err := list[discussion](ctx, c, mergeRequestOf(project, iid)+"/discussions")
 	if err != nil {
 		return nil, err
 	}
-	var bodies []string
-	for _, note := range notes {
-		if note.Author.ID == author {
-			bodies = append(bodies, note.Body)
+	var own []Discussion
+	for _, each := range listed {
+		if len(each.Notes) > 0 && each.Notes[0].Author.ID == author {
+			own = append(own, Discussion{Body: each.Notes[0].Body})
 		}
 	}
-	return bodies, nil
+	return own, nil
 }
 
 // https://docs.gitlab.com/api/notes/#create-a-merge-request-note
@@ -35,7 +42,7 @@ func (c *Client) Comment(ctx context.Context, project string, iid int, body stri
 	var made struct {
 		ID int64 `json:"id"`
 	}
-	path := notesOf(project, iid)
+	path := mergeRequestOf(project, iid) + "/notes"
 	if err := c.post(ctx, path, map[string]string{"body": body}, &made); err != nil {
 		return err
 	}
@@ -47,6 +54,6 @@ func (c *Client) Comment(ctx context.Context, project string, iid int, body stri
 	return nil
 }
 
-func notesOf(project string, iid int) string {
-	return fmt.Sprintf("/projects/%s/merge_requests/%d/notes", url.PathEscape(project), iid)
+func mergeRequestOf(project string, iid int) string {
+	return fmt.Sprintf("/projects/%s/merge_requests/%d", url.PathEscape(project), iid)
 }

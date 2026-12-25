@@ -133,24 +133,24 @@ func (_c *MockHost_Comment_Call) RunAndReturn(run func(context.Context, string, 
 	return _c
 }
 
-// CommentsBy provides a mock function with given fields: ctx, project, iid, author
-func (_m *MockHost) CommentsBy(ctx context.Context, project string, iid int, author int64) ([]string, error) {
+// DiscussionsBy provides a mock function with given fields: ctx, project, iid, author
+func (_m *MockHost) DiscussionsBy(ctx context.Context, project string, iid int, author int64) ([]gitlab.Discussion, error) {
 	ret := _m.Called(ctx, project, iid, author)
 
 	if len(ret) == 0 {
-		panic("no return value specified for CommentsBy")
+		panic("no return value specified for DiscussionsBy")
 	}
 
-	var r0 []string
+	var r0 []gitlab.Discussion
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) ([]string, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) ([]gitlab.Discussion, error)); ok {
 		return rf(ctx, project, iid, author)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) []string); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) []gitlab.Discussion); ok {
 		r0 = rf(ctx, project, iid, author)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]string)
+			r0 = ret.Get(0).([]gitlab.Discussion)
 		}
 	}
 
@@ -163,33 +163,33 @@ func (_m *MockHost) CommentsBy(ctx context.Context, project string, iid int, aut
 	return r0, r1
 }
 
-// MockHost_CommentsBy_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CommentsBy'
-type MockHost_CommentsBy_Call struct {
+// MockHost_DiscussionsBy_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DiscussionsBy'
+type MockHost_DiscussionsBy_Call struct {
 	*mock.Call
 }
 
-// CommentsBy is a helper method to define mock.On call
+// DiscussionsBy is a helper method to define mock.On call
 //   - ctx context.Context
 //   - project string
 //   - iid int
 //   - author int64
-func (_e *MockHost_Expecter) CommentsBy(ctx interface{}, project interface{}, iid interface{}, author interface{}) *MockHost_CommentsBy_Call {
-	return &MockHost_CommentsBy_Call{Call: _e.mock.On("CommentsBy", ctx, project, iid, author)}
+func (_e *MockHost_Expecter) DiscussionsBy(ctx interface{}, project interface{}, iid interface{}, author interface{}) *MockHost_DiscussionsBy_Call {
+	return &MockHost_DiscussionsBy_Call{Call: _e.mock.On("DiscussionsBy", ctx, project, iid, author)}
 }
 
-func (_c *MockHost_CommentsBy_Call) Run(run func(ctx context.Context, project string, iid int, author int64)) *MockHost_CommentsBy_Call {
+func (_c *MockHost_DiscussionsBy_Call) Run(run func(ctx context.Context, project string, iid int, author int64)) *MockHost_DiscussionsBy_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(int64))
 	})
 	return _c
 }
 
-func (_c *MockHost_CommentsBy_Call) Return(_a0 []string, _a1 error) *MockHost_CommentsBy_Call {
+func (_c *MockHost_DiscussionsBy_Call) Return(_a0 []gitlab.Discussion, _a1 error) *MockHost_DiscussionsBy_Call {
 	_c.Call.Return(_a0, _a1)
 	return _c
 }
 
-func (_c *MockHost_CommentsBy_Call) RunAndReturn(run func(context.Context, string, int, int64) ([]string, error)) *MockHost_CommentsBy_Call {
+func (_c *MockHost_DiscussionsBy_Call) RunAndReturn(run func(context.Context, string, int, int64) ([]gitlab.Discussion, error)) *MockHost_DiscussionsBy_Call {
 	_c.Call.Return(run)
 	return _c
 }

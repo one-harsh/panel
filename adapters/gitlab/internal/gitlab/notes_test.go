@@ -13,19 +13,24 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-const notes = projects + "7/merge_requests/42/notes"
+const (
+	reviewed = projects + "7/merge_requests/42"
+	notes    = reviewed + "/notes"
+)
 
-func TestCommentsBy_AreTheAuthorsOwnFromEveryPage(t *testing.T) {
+func TestDiscussionsBy_AreThoseTheAuthorBeganFromEveryPage(t *testing.T) {
 	client, rt := reaching(t)
-	rt.EXPECT().RoundTrip(asking(notes + "?activity_filter=only_comments&per_page=100")).RunAndReturn(replying(200,
-		`[{"id":3,"body":"Mine.","author":{"id":900}},{"id":2,"body":"Another's.","author":{"id":12}}]`,
-		http.Header{"Link": {`<` + notes + `?page=2>; rel="next"`}})).Once()
-	rt.EXPECT().RoundTrip(asking(notes + "?page=2")).RunAndReturn(replying(200, `[{"id":1,"body":"Mine, earlier.","author":{"id":900}}]`, nil)).Once()
+	rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?per_page=100")).RunAndReturn(replying(200,
+		`[{"id":"d1","notes":[{"id":3,"body":"Mine.","author":{"id":900}},{"id":4,"body":"A reply.","author":{"id":12}}]},
+		  {"id":"d2","notes":[{"id":5,"body":"Another's.","author":{"id":12}},{"id":6,"body":"My reply.","author":{"id":900}}]}]`,
+		http.Header{"Link": {`<` + reviewed + `/discussions?page=2>; rel="next"`}})).Once()
+	rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?page=2")).RunAndReturn(replying(200,
+		`[{"id":"d3","individual_note":true,"notes":[{"id":7,"body":"Mine alone.","author":{"id":900}}]}]`, nil)).Once()
 
-	got, err := client.CommentsBy(context.Background(), "7", 42, 900)
+	got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"Mine.", "Mine, earlier."}, got)
+	assert.Equal(t, []Discussion{{Body: "Mine."}, {Body: "Mine alone."}}, got)
 }
 
 func commenting(t *testing.T, answer responder) error {

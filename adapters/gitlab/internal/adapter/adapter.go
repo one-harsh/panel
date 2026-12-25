@@ -21,7 +21,7 @@ type Host interface {
 	Role(ctx context.Context, project string, user int64) (int, error)
 	ClosingIssues(ctx context.Context, project string, iid int) ([]gitlab.Issue, error)
 	IssuesRestricted(ctx context.Context, project string) (bool, error)
-	CommentsBy(ctx context.Context, project string, iid int, author int64) ([]string, error)
+	DiscussionsBy(ctx context.Context, project string, iid int, author int64) ([]gitlab.Discussion, error)
 	Comment(ctx context.Context, project string, iid int, body string) error
 }
 
@@ -36,6 +36,7 @@ type Adapter struct {
 	options    Options
 	repository string
 	project    string
+	web        string
 	iid        int
 	user       int64
 	readIssues bool
@@ -84,7 +85,7 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	a.repository, a.project, a.iid, a.user, a.readIssues = params.Repository, mr.Project, iid, user, readIssues
+	a.repository, a.project, a.web, a.iid, a.user, a.readIssues = params.Repository, mr.Project, mr.Web, iid, user, readIssues
 	// TODO: declare the discussion and checks once they are read, each only where
 	// the token's user may read it.
 	capabilities := surfacev1.Capabilities{}
