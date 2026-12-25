@@ -34,7 +34,7 @@ func TestCommand_ALensThatRunsOutIsGivenWhatOthersLeft(t *testing.T) {
 			}
 			// One read that spends the lens's whole share.
 			spent := integration_test.Call("read_file", `{"path":"app/orders.py"}`)
-			spent.Usage.InputTokens = 100_000
+			spent.Usage.InputTokens = 150_000
 			return spent
 		},
 	})

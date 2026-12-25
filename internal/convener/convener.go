@@ -29,7 +29,7 @@ import (
 // Allowances per assignment, so a review's budget grows with its plan.
 const (
 	scoutTokens       = 150_000
-	lensTokens        = 100_000
+	lensTokens        = 150_000
 	synthesizerTokens = 40_000
 
 	// The Synthesizer answers about every finding at once, so its budget
