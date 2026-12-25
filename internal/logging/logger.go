@@ -21,7 +21,12 @@ const service = "panel"
 
 func New(cfg Config) (*Logger, error) {
 	cfg.Service = service
-	return contextlogging.New(cfg)
+	logger, err := contextlogging.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	// The library's own frame is skipped, so a line names the code that logged it.
+	return logger.WithCallerSkip(1), nil
 }
 
 func Nop() *Logger {
