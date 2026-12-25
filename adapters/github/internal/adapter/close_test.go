@@ -110,8 +110,8 @@ func TestPublish_WhatRemainsOfAWithdrawnFindingIsToldOnItsThreadAndLinkedFromThe
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{withdrawn}, nil).Twice()
 	var body string
-	host.EXPECT().Review(ctx, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(
-		func(_ context.Context, _ int, _ surfacev1.Revision, posted string, _ []github.LineComment) (int64, error) {
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything, []github.LineComment(nil)).RunAndReturn(
+		func(_ context.Context, _ int, _ surfacev1.Revision, _ github.ReviewEvent, posted string, _ []github.LineComment) (int64, error) {
 			body = posted
 			return 7, nil
 		}).Once()

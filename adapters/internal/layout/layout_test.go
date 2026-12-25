@@ -99,6 +99,13 @@ func TestMarkdown_ComposesThePublicationIntoOneDocument(t *testing.T) {
 	assert.Equal(t, document(compose(p, CommonMark), "powered by GLM 5.3", false, CommonMark), Markdown(p, CommonMark, false))
 }
 
+func TestMarkdown_TheAdaptersNoticeFollowsTheVerdictAndIsLeftOutWhenEmpty(t *testing.T) {
+	p := surfacev1.Publication{Verdict: surfacev1.Verdict{Outcome: surfacev1.OutcomeBlocked, Holds: []surfacev1.Outcome{surfacev1.OutcomeIncomplete}}, Summary: "Fine"}
+
+	assert.True(t, strings.HasPrefix(Markdown(p, GitHub.On(Host{Notice: "The host can't."}), true), "# Blocked\n\nAlso incomplete.\n\nThe host can't.\n\nFine"))
+	assert.True(t, strings.HasPrefix(Markdown(p, GitHub.On(Host{}), true), "# Blocked\n\nAlso incomplete.\n\nFine"))
+}
+
 // Nothing is silently lost: a finding on a thread of its own is still counted
 // in the review, and one with none is still set out there.
 func TestMarkdown_AFindingOnItsOwnThreadIsCountedAndToldThere(t *testing.T) {

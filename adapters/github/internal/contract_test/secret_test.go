@@ -70,7 +70,7 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 	var signed string
 	base.EXPECT().RoundTrip(asking(http.MethodGet, "/repos/acme/shop/installation")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
 		signed = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		return answering(200, `{"id":7,"app_slug":"panel","permissions":{"pull_requests":"write","contents":"read","issues":"read","checks":"write","statuses":"read"}}`)(r)
+		return answering(200, `{"id":7,"app_slug":"panel","permissions":{"pull_requests":"write","contents":"write","issues":"read","checks":"write","statuses":"read"}}`)(r)
 	}).Once()
 	base.EXPECT().RoundTrip(asking(http.MethodPost, "/app/installations/7/access_tokens")).RunAndReturn(answering(201, `{"token":"`+token+`"}`)).Once()
 	for _, call := range []struct {
@@ -84,7 +84,8 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 		{http.MethodGet, "/repos/acme/shop/pulls/42/comments", `[]`, 4},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/reviews", `[]`, 4},
 		{http.MethodGet, "/repos/acme/shop/pulls/42/files", `[{"filename":"orders.py","patch":"@@ -1,9 +1,9 @@"}]`, 2},
-		{http.MethodPost, "/graphql", `{"data":{"repository":{"pullRequest":{"closingIssuesReferences":{}}}}}`, 1},
+		{http.MethodGet, "/repos/acme/shop/rules/branches/main", `[]`, 1},
+		{http.MethodPost, "/graphql", `{"data":{"repository":{"pullRequest":{"closingIssuesReferences":{}}}}}`, 2},
 		{http.MethodGet, "/repos/acme/shop/commits/" + string(head) + "/check-runs", `{}`, 1},
 		{http.MethodGet, "/repos/acme/shop/commits/" + string(head) + "/status", `{}`, 1},
 		{http.MethodPost, "/repos/acme/shop/check-runs", `{}`, 1},

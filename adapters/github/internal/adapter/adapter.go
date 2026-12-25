@@ -23,7 +23,10 @@ type Host interface {
 	Checks(ctx context.Context, head surfacev1.Revision) ([]surfacev1.Check, error)
 	Diff(ctx context.Context, number int) (map[string][]github.Lines, error)
 	OwnReviews(ctx context.Context, number int) ([]github.Review, error)
-	Review(ctx context.Context, number int, head surfacev1.Revision, body string, comments []github.LineComment) (int64, error)
+	TargetRules(ctx context.Context, pr github.PullRequest) (github.TargetRules, error)
+	Review(ctx context.Context, number int, head surfacev1.Revision, event github.ReviewEvent, body string, comments []github.LineComment) (int64, error)
+	Dismiss(ctx context.Context, number int, review int64, message string) error
+	EditReview(ctx context.Context, number int, review int64, body string) error
 	OwnThreads(ctx context.Context, number int) ([]github.Thread, error)
 	Reply(ctx context.Context, number int, thread github.Thread, body string) error
 	Collapse(ctx context.Context, thread github.Thread) error
@@ -41,6 +44,8 @@ type Adapter struct {
 	number     int
 	access     github.Access
 	web        string
+	// The App may not dismiss a review here, so it could not take a request back.
+	cannotWithdraw bool
 }
 
 func New(host Host, log io.Writer) *Adapter {
@@ -77,7 +82,6 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 
 	// A capability means it takes effect: each read is declared only where the
 	// installation lets the adapter make it.
-	// TODO: declare actions from the target's rulesets.
 	yes := true
 	reads := &surfacev1.CapabilitiesReads{Discussion: &yes}
 	if access.Issues {
@@ -107,6 +111,14 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 		capabilities.Record, capabilities.PreviousReview = &yes, &yes
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write checks, so Panel's record of the review is not kept, and the next review covers the whole change")
+	}
+	requests, err := a.requestsTakeEffect(ctx, pr)
+	if err != nil {
+		return surfacev1.InitializeResult{}, err
+	}
+	// TODO: declare approving and the check once the adapter can take them.
+	if requests {
+		capabilities.Actions = &surfacev1.CapabilitiesActions{RequestChanges: &yes}
 	}
 	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: capabilities}, nil
 }

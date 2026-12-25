@@ -95,8 +95,8 @@ func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
 	var body string
 	var comments []github.LineComment
-	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, _ int, _ surfacev1.Revision, posted string, on []github.LineComment) (int64, error) {
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ int, _ surfacev1.Revision, _ github.ReviewEvent, posted string, on []github.LineComment) (int64, error) {
 			body, comments = posted, on
 			return 7, nil
 		}).Once()
@@ -149,11 +149,11 @@ func TestPublish_AFindingWithAThreadGetsNoSecondOneAndTheReviewLinksToIt(t *test
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
 	var body string
 	// The still-open finding keeps its link when GitHub refuses the new line.
-	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool {
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool {
 		return len(on) == 2 && strings.HasSuffix(on[0].Body, layout.ThreadMarker("far"))
 	})).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
-	host.EXPECT().Review(ctx, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(
-		func(_ context.Context, _ int, _ surfacev1.Revision, posted string, _ []github.LineComment) (int64, error) {
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything, []github.LineComment(nil)).RunAndReturn(
+		func(_ context.Context, _ int, _ surfacev1.Revision, _ github.ReviewEvent, posted string, _ []github.LineComment) (int64, error) {
 			body = posted
 			return 7, nil
 		}).Once()
@@ -180,8 +180,8 @@ func TestPublish_ALineGitHubRefusesCostsItsPlaceAndNoFinding(t *testing.T) {
 	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
-	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 3 })).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
-	host.EXPECT().Review(ctx, 42, head, mock.MatchedBy(func(body string) bool { return strings.Count(body, "**Problem.**") == 4 }), []github.LineComment(nil)).Return(7, nil).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 3 })).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(body string) bool { return strings.Count(body, "**Problem.**") == 4 }), []github.LineComment(nil)).Return(7, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 
 	got, err := a.Publish(ctx, drifting())
@@ -196,7 +196,7 @@ func TestPublish_ThreadsThatCannotBeNamedLeaveTheReviewPublished(t *testing.T) {
 	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
-	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything).Return(7, nil).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything, mock.Anything).Return(7, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, &surfacev1.CouldNotRead{Message: "502", Retryable: true}).Once()
 
 	got, err := a.Publish(ctx, drifting())
@@ -270,7 +270,7 @@ func TestPublish_AFailureSaysNothingIsPublishedAndWhetherToTryAgain(t *testing.T
 			assert.Equal(t, tc.want, err, "reading the diff")
 
 			host.EXPECT().Diff(ctx, 42).Return(nil, nil).Once()
-			host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything).Return(0, tc.failure).Once()
+			host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything, mock.Anything).Return(0, tc.failure).Once()
 			_, err = a.Publish(ctx, publishing("Fine."))
 			assert.Equal(t, tc.want, err, "posting it")
 		})

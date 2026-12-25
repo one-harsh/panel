@@ -110,6 +110,9 @@ func verdict(b *strings.Builder, v surfacev1.Verdict, risks []surfacev1.Risk, pr
 			fmt.Fprintf(b, "**Blocked by Panel's rules:** %s.\n\n", profile.inline(risk.Reason))
 		}
 	}
+	if profile.host.Notice != "" {
+		fmt.Fprintf(b, "%s\n\n", profile.host.Notice)
+	}
 }
 
 func blocks(risk surfacev1.Risk) bool {

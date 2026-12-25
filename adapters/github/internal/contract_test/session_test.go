@@ -55,7 +55,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	assert.True(t, *initialized.Capabilities.Record)
 	assert.True(t, *initialized.Capabilities.Threads.Lines)
 	assert.Nil(t, initialized.Capabilities.Threads.Files, "what is about a whole file is told in the review")
-	assert.Nil(t, initialized.Capabilities.Actions)
+	assert.Nil(t, initialized.Capabilities.Actions, "nothing holds up merging here")
 
 	read, err := calling.ReadChange(ctx)
 	require.NoError(t, err)
@@ -75,7 +75,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Once()
-	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, comments []github.LineComment) (int64, error) {
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ github.ReviewEvent, body string, comments []github.LineComment) (int64, error) {
 		posted, threads = body, comments
 		return 0, &surfacev1.CouldNotRead{Message: "connection reset", Retryable: true}
 	}).Once()
@@ -125,7 +125,7 @@ func TestSession_ARecordIsKeptOnlyWhereDeclaredAndItsFailureSaysTheReviewIsOut(t
 			host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Once()
 			host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
 			host.EXPECT().Diff(mock.Anything, 42).Return(nil, nil).Once()
-			host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).Return(7, nil).Once()
+			host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything, mock.Anything).Return(7, nil).Once()
 			reads := 2
 			if access.Record {
 				host.EXPECT().CreateCheckRun(mock.Anything, mock.Anything).Return(&surfacev1.NotPermitted{Message: "403"}).Once()
@@ -157,10 +157,10 @@ func TestSession_AReviewGitHubRefusesIsPostedAgainWithEveryFindingInIt(t *testin
 	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Once()
 	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Once()
-	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 2 })).
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 2 })).
 		Return(0, &github.Refused{Failure: &surfacev1.CouldNotRead{Message: "line could not be resolved"}}).Once()
 	var posted string
-	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, _ []github.LineComment) (int64, error) {
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything, []github.LineComment(nil)).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ github.ReviewEvent, body string, _ []github.LineComment) (int64, error) {
 		posted = body
 		return 7, nil
 	}).Once()
@@ -194,7 +194,7 @@ func TestSession_AFindingWithAThreadGetsNoSecondOne(t *testing.T) {
 
 	var opened []github.Thread
 	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Once()
-	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ string, comments []github.LineComment) (int64, error) {
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ github.ReviewEvent, _ string, comments []github.LineComment) (int64, error) {
 		for i, comment := range comments {
 			opened = append(opened, github.Thread{ID: fmt.Sprintf("PRRC_%d", i+1), URL: fmt.Sprintf("https://github.com/acme/shop/pull/42#discussion_r%d", i+1), Body: comment.Body})
 		}
@@ -207,7 +207,7 @@ func TestSession_AFindingWithAThreadGetsNoSecondOne(t *testing.T) {
 	require.NoError(t, err)
 
 	var posted string
-	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, _ []github.LineComment) (int64, error) {
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything, []github.LineComment(nil)).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ github.ReviewEvent, body string, _ []github.LineComment) (int64, error) {
 		posted = body
 		return 8, nil
 	}).Once()
@@ -261,7 +261,7 @@ func TestSession_AClosedFindingsThreadIsToldOnceAndPanelsReplyIsNeverReadBack(t 
 				}
 				return []github.Thread{thread}, nil
 			}).Times(7)
-			host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, comments []github.LineComment) (int64, error) {
+			host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ github.ReviewEvent, body string, comments []github.LineComment) (int64, error) {
 				posted = body
 				if len(comments) > 0 {
 					thread = github.Thread{ID: "PRRC_1", Comment: 1, URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: comments[0].Body}

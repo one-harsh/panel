@@ -13,7 +13,16 @@ type Review struct {
 	ID   int64
 	Head surfacev1.Revision
 	Body string
+	// False once it is dismissed.
+	RequestsChanges bool
 }
+
+type ReviewEvent string
+
+const (
+	CommentReview        ReviewEvent = "COMMENT"
+	RequestChangesReview ReviewEvent = "REQUEST_CHANGES"
+)
 
 type LineComment struct {
 	Path  string
@@ -60,7 +69,7 @@ func (c *Client) OwnReviews(ctx context.Context, number int) ([]Review, error) {
 	var own []Review
 	for _, r := range reviews {
 		if r.User.ID == c.bot && r.SubmittedAt != nil {
-			own = append(own, Review{ID: r.ID, Head: r.Commit, Body: r.Body})
+			own = append(own, Review{ID: r.ID, Head: r.Commit, Body: r.Body, RequestsChanges: r.State == "CHANGES_REQUESTED"})
 		}
 	}
 	return own, nil
@@ -70,7 +79,7 @@ func (c *Client) OwnReviews(ctx context.Context, number int) ([]Review, error) {
 // not at all, and it names its commit, so a push never receives it.
 // TODO: a real App confirms GitHub refuses a commit that a force push took
 // out of the pull request.
-func (c *Client) Review(ctx context.Context, number int, head surfacev1.Revision, body string, comments []LineComment) (int64, error) {
+func (c *Client) Review(ctx context.Context, number int, head surfacev1.Revision, event ReviewEvent, body string, comments []LineComment) (int64, error) {
 	type placed struct {
 		Path      string `json:"path"`
 		Body      string `json:"body"`
@@ -81,10 +90,10 @@ func (c *Client) Review(ctx context.Context, number int, head surfacev1.Revision
 	}
 	review := struct {
 		Commit   surfacev1.Revision `json:"commit_id"`
-		Event    string             `json:"event"`
+		Event    ReviewEvent        `json:"event"`
 		Body     string             `json:"body"`
 		Comments []placed           `json:"comments,omitempty"`
-	}{Commit: head, Event: "COMMENT", Body: body}
+	}{Commit: head, Event: event, Body: body}
 	for _, comment := range comments {
 		on := placed{Path: comment.Path, Body: comment.Body, Line: comment.Lines.End, Side: "RIGHT"}
 		if comment.Lines.Start < comment.Lines.End {
@@ -101,6 +110,22 @@ func (c *Client) Review(ctx context.Context, number int, head surfacev1.Revision
 	}
 	err = c.call(ctx, http.MethodPost, fmt.Sprintf("%s/pulls/%d/reviews", c.repository(), number), sent, &made)
 	return made.ID, err
+}
+
+func (c *Client) EditReview(ctx context.Context, number int, review int64, body string) error {
+	sent, err := json.Marshal(map[string]string{"body": body})
+	if err != nil {
+		return err
+	}
+	return c.call(ctx, http.MethodPut, fmt.Sprintf("%s/pulls/%d/reviews/%d", c.repository(), number, review), sent, nil)
+}
+
+func (c *Client) Dismiss(ctx context.Context, number int, review int64, message string) error {
+	sent, err := json.Marshal(map[string]string{"message": message})
+	if err != nil {
+		return err
+	}
+	return c.call(ctx, http.MethodPut, fmt.Sprintf("%s/pulls/%d/reviews/%d/dismissals", c.repository(), number, review), sent, nil)
 }
 
 // Panel's own threads from every review of the pull request, matched by the

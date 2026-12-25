@@ -134,3 +134,48 @@ func TestActing_ARepositoryTheOperatorLetsDecideActsAsItsRulesSay(t *testing.T) 
 		})
 	}
 }
+
+// Only a blocked verdict keeps Panel's request standing: once the blocker is
+// fixed, a change left needing a person has it withdrawn.
+func TestActing_ABlockedChangeThatNextNeedsAPersonHasItsRequestWithdrawn(t *testing.T) {
+	fixture, settingsPath, _ := onTheHostWith(t, nil, "repositories:\n  acme/shop: {acting: off}\n")
+	record := result(`{}`)
+	reviewed := func(script integration_test.Script) (review.Artifact, map[string]any) {
+		change := changeOn(fixture)
+		h := hostAnswering(t, map[string]answer{
+			surfacev1.MethodInitialize:  result(`{"version":"1.0-draft","capabilities":{"record":true,"actions":{"request_changes":true}}}`),
+			surfacev1.MethodReadChange:  readChange(change),
+			surfacev1.MethodReadRecord:  record,
+			surfacev1.MethodStillStands: stands(change),
+			surfacev1.MethodPublish:     result(`{"threads":[]}`),
+		})
+		path := filepath.Join(t.TempDir(), "review.json")
+		code, _, stderr := reviewOnHost(t, settingsPath, integration_test.NewModel(t, script).Provider, h, "--artifact", path)
+		require.Equal(t, 0, code, stderr)
+		require.Len(t, h.sent("publish"), 1)
+		publish := h.sent("publish")[0]
+		record = kept(publish["record"].(string))
+		return writtenArtifact(t, path), publish
+	}
+
+	first, publish := reviewed(integration_test.Script{Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
+		if lens == review.LensCorrectness {
+			return found("blocking", "app/orders.py", 1, 3)
+		}
+		return integration_test.Call("finish", `{}`)
+	}})
+	require.Equal(t, review.OutcomeBlocked, first.Verdict.Outcome)
+	assert.Equal(t, actions("set", false, "none"), publish["actions"])
+
+	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = round(price * quantity, 2)\n    return amount\n")
+	fixture.Commit("Round the amount")
+	second, publish := reviewed(integration_test.Script{
+		Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
+			return findsFixed(first.Findings[0])(turn)
+		},
+		Risks: []integration_test.Risk{{Reason: "Changes what buyers pay.", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}},
+	})
+	assert.Equal(t, review.Verdict{Outcome: review.OutcomeNeedsPerson, Holds: []review.Outcome{review.OutcomeNeedsPerson}}, second.Verdict)
+	assert.Equal(t, "needs_a_person", publish["review"].(map[string]any)["verdict"].(map[string]any)["outcome"])
+	assert.Equal(t, actions("withdraw", false, "none"), publish["actions"])
+}
