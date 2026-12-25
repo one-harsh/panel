@@ -146,11 +146,8 @@ func (c *Convener) relate(ctx context.Context, previous review.Artifact, now rev
 	switch {
 	case !complete(previous):
 		return "", "the earlier review was not complete", nil
-	// HLD-Deviation (re-review scope): an unmoved change's re-review should
-	// examine nothing anew and only re-check its open findings; it examines
-	// the whole change too, until a plan may hold no partition.
-	case earlier.Head == now.Head && earlier.MergeBase == now.MergeBase && earlier.Target == now.Target:
-		return "", "the change has not moved since the earlier review", nil
+	case earlier == now:
+		return now.Head, "the change has not moved since the last complete review", nil
 	case earlier.Target != now.Target:
 		return "", "the earlier review was of another target", nil
 	case earlier.MergeBase != now.MergeBase:
@@ -169,9 +166,6 @@ func (c *Convener) relate(ctx context.Context, previous review.Artifact, now rev
 	if !ancestor {
 		return "", "the change's history was rewritten since the earlier review", nil
 	}
-	// TODO: whether rules that changed at the base revision since the earlier
-	// review, such as a lens turned on, widen the scope is not settled; it
-	// narrows, as the HLD's list of whole-change cases reads.
 	return earlier.Head, fmt.Sprintf("the last complete review, at %s, examined what is unchanged since", short(earlier.Head)), nil
 }
 

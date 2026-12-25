@@ -92,7 +92,17 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 			return convener.Request{}, nil, err
 		}
 	}
-	return convener.Request{Change: change, BaseRevision: base, Previous: previous, Threads: threads}, relay, nil
+	return convener.Request{Change: change, BaseRevision: base, Previous: previous, Threads: threads, UnreadComments: commentsSince(previous, read.Discussion)}, relay, nil
+}
+
+func commentsSince(previous *review.Artifact, discussion []surfacev1.Comment) int {
+	count := 0
+	for _, comment := range discussion {
+		if previous != nil && comment.Thread == nil && comment.Anchor == nil && comment.At.After(previous.StartedAt) {
+			count++
+		}
+	}
+	return count
 }
 
 func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) {

@@ -108,12 +108,18 @@ func onTheHost(t *testing.T) (*integration_test.Repository, string, string) {
 func onTheHostWith(t *testing.T, onMain map[string]string, more string) (*integration_test.Repository, string, string) {
 	t.Helper()
 	fixture := featureBranchOff(t, onMain)
+	settingsPath := hostSettings(t, more)
+	t.Chdir(fixture.Dir)
+	return fixture, settingsPath, changeOn(fixture)
+}
+
+func hostSettings(t *testing.T, more string) string {
+	t.Helper()
 	settingsPath, _ := operatorSettingsWith(t, "trailer: powered by Panel\nsurfaces:\n  github:\n"+
 		"    command: [/opt/panel/bin/panel-github, --config, /etc/panel/github.yaml]\n"+
 		"    environment: [PANEL_SCENARIO_GITHUB_KEY]\n    timeout: 30s\n"+more)
 	t.Setenv("PANEL_SCENARIO_GITHUB_KEY", hostCredential)
-	t.Chdir(fixture.Dir)
-	return fixture, settingsPath, changeOn(fixture)
+	return settingsPath
 }
 
 func changeOn(fixture *integration_test.Repository) string {
@@ -403,28 +409,38 @@ func recordedThenMoved(t *testing.T) (settingsPath, record, change string, first
 
 func raisedThenMoved(t *testing.T, severity review.Severity) (settingsPath, record, change string, first review.Artifact) {
 	t.Helper()
+	fixture, settingsPath, record, first := raisedOnHost(t, func(lens review.Lens) inference.Response {
+		if lens == review.LensCorrectness {
+			return found(string(severity), "app/orders.py", 1, 3)
+		}
+		return integration_test.Call("finish", `{}`)
+	})
+	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = price * quantity\n    return amount  # named\n")
+	fixture.Commit("Say the amount is named")
+	return settingsPath, record, changeOn(fixture), first
+}
+
+// Runs a first review on a surface that keeps records, each lens answering as
+// given.
+func raisedOnHost(t *testing.T, answers func(review.Lens) inference.Response) (fixture *integration_test.Repository, settingsPath, record string, first review.Artifact) {
+	t.Helper()
 	fixture, settingsPath, change := onTheHost(t)
 	h := keepingRecords(t, change, result(`{}`))
 	m := integration_test.NewModel(t, integration_test.Script{
 		Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
-			if lens == review.LensCorrectness {
-				return found(string(severity), "app/orders.py", 1, 3)
-			}
-			return integration_test.Call("finish", `{}`)
+			return answers(lens)
 		},
 	})
 	artifactPath := filepath.Join(t.TempDir(), "first.json")
 	code, _, stderr := reviewOnHost(t, settingsPath, m.Provider, h, "--artifact", artifactPath)
 	require.Equal(t, 0, code, stderr)
-	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = price * quantity\n    return amount  # named\n")
-	fixture.Commit("Say the amount is named")
-	return settingsPath, h.sent("publish")[0]["record"].(string), changeOn(fixture), writtenArtifact(t, artifactPath)
+	return fixture, settingsPath, h.sent("publish")[0]["record"].(string), writtenArtifact(t, artifactPath)
 }
 
 func keepingRecords(t *testing.T, change string, readRecord answer) *host {
 	t.Helper()
 	return hostAnswering(t, map[string]answer{
-		surfacev1.MethodInitialize:  result(`{"version":"1.0-draft","capabilities":{"record":true}}`),
+		surfacev1.MethodInitialize:  result(`{"version":"1.0-draft","capabilities":{"reads":{"issues":true},"record":true}}`),
 		surfacev1.MethodReadChange:  readChange(change),
 		surfacev1.MethodReadRecord:  readRecord,
 		surfacev1.MethodStillStands: stands(change),

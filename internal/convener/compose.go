@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
@@ -16,7 +17,8 @@ import (
 )
 
 // With no finding standing, new or carried, there is nothing to merge or
-// summarize, so the Synthesizer is not run. When it does not finish, or what it returns fails
+// summarize, so the Synthesizer is not run; nor is it when an unmoved change
+// has nothing to re-check. When it does not finish, or what it returns fails
 // the check, the findings are kept as the Specialists recorded them: only
 // the merging is in doubt, and the review is marked incomplete rather than
 // approved on a merge Panel cannot vouch for.
@@ -24,7 +26,8 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 	findings := r.findings
 	earlier := stillOpen(r.carried)
 	r.findings = inOrder(r.carried, slices.Concat(earlier, findings))
-	if len(findings) == 0 && len(earlier) == 0 {
+	r.summary = r.told
+	if len(findings) == 0 && len(earlier) == 0 || r.unmoved() && !r.rechecking {
 		return nil
 	}
 	spare := max(0, c.budget.TokenCap-synthesizerTokens-r.charged())
@@ -64,7 +67,7 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		unmerged("the merged findings did not match those recorded, so they are not merged")
 		return nil
 	}
-	r.findings, r.summary = inOrder(r.carried, reviewed.Findings), reviewed.Summary
+	r.findings, r.summary = inOrder(r.carried, reviewed.Findings), strings.TrimSpace(r.told+" "+reviewed.Summary)
 	return nil
 }
 

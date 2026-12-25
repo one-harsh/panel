@@ -17,10 +17,13 @@ import (
 const closedByPanel = "Panel"
 
 // One job for each lens that raised a finding still open, covering all of
-// them. A lens since turned off has none, so what it raised stays open for a
-// person to resolve.
+// them, or on an unmoved change those with something new to weigh. A lens since
+// turned off has none, so what it raised stays open for a person to resolve.
 func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error) {
 	open := stillOpen(r.carried)
+	if r.unmoved() {
+		open, r.told = r.toWeigh(open)
+	}
 	if len(open) == 0 {
 		return nil, nil
 	}

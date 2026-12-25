@@ -138,8 +138,8 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 }
 
 // Every case carries the findings; the plan's scope is the change since the
-// earlier head only when that review was complete and the change moved on
-// from it, and which case held is logged.
+// earlier head only when that review was complete and the change stands there
+// still or moved on from it, and which case held is logged.
 func TestCarry_DecidesThePlansScope(t *testing.T) {
 	unfinished := func(change func(*review.Artifact)) *review.Artifact {
 		previous := previousOf(movedOn(), earlierOpen, earlierFixed)
@@ -165,7 +165,7 @@ func TestCarry_DecidesThePlansScope(t *testing.T) {
 		}), reason: "the earlier review was not complete"},
 		"an earlier review with no verdict": {previous: unfinished(func(a *review.Artifact) { a.Verdict = review.Verdict{} }),
 			reason: "the earlier review was not complete"},
-		"the change has not moved": {previous: previousOf(movedOn(), earlierOpen, earlierFixed), unmoved: true, reason: "the change has not moved since the earlier review"},
+		"the change has not moved": {previous: previousOf(movedOn(), earlierOpen, earlierFixed), unmoved: true, since: earlierHead, reason: "the change has not moved since the last complete review"},
 		"another target": {previous: previousOf(review.Standing{Head: earlierHead, MergeBase: base, Target: "release"}, earlierOpen, earlierFixed),
 			reason: "the earlier review was of another target"},
 		"a moved merge base": {previous: previousOf(review.Standing{Head: earlierHead, MergeBase: "older", Target: "main"}, earlierOpen, earlierFixed),

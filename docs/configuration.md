@@ -31,7 +31,7 @@ This reviews the commits on the checked-out branch that `main` does not have, an
 | `--description <file>` | What the change sets out to do. The commit messages by default |
 | `--report <file>` | Also write the review as Markdown |
 | `--artifact <file>` | Also write the review as JSON |
-| `--previous <file>` | Start from an earlier review of the same change, as `--artifact` wrote it. Its open findings are checked again, not raised twice |
+| `--previous <file>` | Start from an earlier review of the same change, as `--artifact` wrote it. Its open findings are checked again, not raised twice. If the change has not moved since that review, its code is not examined again |
 | `--settings <file>` | The settings. The `PANEL_SETTINGS` environment variable by default |
 | `--log-level <level>` | The least severe log line to show. `warn` by default |
 | `--surface <name>` | Review a change on a code host, as set up below for [GitHub](#reviewing-on-github) or [GitLab](#reviewing-on-gitlab) |
