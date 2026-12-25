@@ -510,6 +510,66 @@ func TestSurface_ARecordThatCouldNotBeReadFailsTheReviewBeforeAnythingIsSpent(t 
 	assert.Equal(t, []string{"initialize", "read_change", "read_record"}, h.asked())
 }
 
+func TestSurface_AFindingWhoseThreadAnotherPersonResolvedIsClosedAtTheNextReview(t *testing.T) {
+	// Each case records a first review of its own: transcripts are named by the
+	// second, so two reviews of one head cannot share a directory.
+	review2 := func(t *testing.T, readPrevious func(finding review.FindingID) answer) (*host, review.Artifact, int, string, string) {
+		settingsPath, record, change, first := recordedThenMoved(t)
+		h := hostAnswering(t, map[string]answer{
+			surfacev1.MethodInitialize:   result(`{"version":"1.0-draft","capabilities":{"record":true,"threads":{"lines":true,"replies":true},"previous_review":true}}`),
+			surfacev1.MethodReadChange:   readChange(change),
+			surfacev1.MethodReadRecord:   kept(record),
+			surfacev1.MethodReadPrevious: readPrevious(first.Findings[0].ID),
+			surfacev1.MethodStillStands:  stands(change),
+			surfacev1.MethodPublish:      result(`{"threads":[]}`),
+		})
+		artifactPath := filepath.Join(t.TempDir(), "second.json")
+		code, _, stderr := reviewOnHost(t, settingsPath, integration_test.NewModel(t, integration_test.Script{}).Provider, h, "--artifact", artifactPath)
+		return h, first, code, stderr, artifactPath
+	}
+	resolvedBy := func(who string) func(review.FindingID) answer {
+		return func(finding review.FindingID) answer {
+			return result(`{"threads":[{"thread":"T1","finding":"` + string(finding) + `","resolved_by":"` + who + `","resolver":"someone"}]}`)
+		}
+	}
+
+	t.Run("another person", func(t *testing.T) {
+		h, first, code, stderr, artifactPath := review2(t, resolvedBy("person"))
+
+		require.Equal(t, 0, code, stderr)
+		assert.Equal(t, []string{"initialize", "read_change", "read_record", "read_previous", "still_stands", "publish"}, h.asked())
+		second := writtenArtifact(t, artifactPath)
+		assert.Equal(t, review.OutcomeApprovableClean, second.Verdict.Outcome)
+		assert.Equal(t, &review.Closure{Cause: review.ClosureResolvedByPerson, By: "someone", At: second.Change.Standing.Head}, second.Findings[0].Closure)
+		assert.Empty(t, second.Findings[0].Rechecks, "a finding a person closed is not re-checked")
+		published := h.sent("publish")[0]["review"].(map[string]any)
+		assert.Empty(t, published["findings"])
+		closed := published["closed"].([]any)[0].(map[string]any)
+		assert.Equal(t, []any{string(first.Findings[0].ID), "resolved_by_person", "someone"}, []any{closed["id"], closed["cause"], closed["by"]})
+	})
+
+	t.Run("the change's author", func(t *testing.T) {
+		_, first, code, stderr, artifactPath := review2(t, resolvedBy("author"))
+
+		require.Equal(t, 0, code, stderr)
+		second := writtenArtifact(t, artifactPath)
+		assert.Equal(t, review.OutcomeApprovableWithAdvisories, second.Verdict.Outcome)
+		assert.Equal(t, []review.Finding{stillHolding(first.Findings[0], string(second.Change.Standing.Head))}, second.Findings, "it is re-checked, and still open")
+	})
+
+	t.Run("the threads cannot be read", func(t *testing.T) {
+		h, _, code, stderr, _ := review2(t, func(review.FindingID) answer {
+			return func(int) (string, error) {
+				return "", &jsonrpc.Error{Code: surfacev1.CodeCouldNotRead, Message: "502 Bad Gateway", Data: json.RawMessage(`{"retryable":true}`)}
+			}
+		})
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr, "reading Panel's threads back from the surface")
+		assert.NotContains(t, h.asked(), "publish")
+	})
+}
+
 func TestSurface_TheCommentThatAskedIsMarkedBeforeTheReviewAndNeverStopsIt(t *testing.T) {
 	const able, unable = `{"acknowledge":true}`, `{}`
 	refused := func(int) (string, error) {

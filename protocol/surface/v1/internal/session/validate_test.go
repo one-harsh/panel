@@ -33,7 +33,7 @@ func TestValidate_EveryMessageAgainstTheContract(t *testing.T) {
 			strings.Replace(publishParams(cited, ""), `"severity":"blocking"`, `"severity":"urgent"`, 1), ``, jsonrpc.CodeInvalidParams, false},
 		"lines with no place": {surfacev1.MethodPublish,
 			strings.Replace(publishParams(cited, ""), `"anchor":{"kind":"change"}`, `"anchor":{"kind":"lines"}`, 1), ``, jsonrpc.CodeInvalidParams, false},
-		"a method still drafted in the guide": {"read_previous", `{}`, ``, jsonrpc.CodeMethodNotFound, false},
+		"a method still drafted in the guide": {"read_message", `{}`, ``, jsonrpc.CodeMethodNotFound, false},
 		"a review started at no time":         {surfacev1.MethodPublish, publishParams(cited, `,"started_at":"yesterday"`), ``, jsonrpc.CodeInvalidParams, false},
 		"a review with its start and end": {surfacev1.MethodPublish, publishParams(cited, `,"started_at":"2026-12-10T12:00:00Z","finished_at":"2026-12-10T12:00:28Z"`),
 			`{"threads":[]}`, 0, true},

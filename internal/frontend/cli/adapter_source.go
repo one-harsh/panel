@@ -86,7 +86,32 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 			return convener.Request{}, nil, err
 		}
 	}
-	return convener.Request{Change: change, BaseRevision: base, Previous: previous}, relay, nil
+	var threads []convener.Thread
+	if keeps := initialized.Capabilities.PreviousReview; previous != nil && keeps != nil && *keeps {
+		if threads, err = s.threads(ctx); err != nil {
+			return convener.Request{}, nil, err
+		}
+	}
+	return convener.Request{Change: change, BaseRevision: base, Previous: previous, Threads: threads}, relay, nil
+}
+
+func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) {
+	read, err := s.client.ReadPrevious(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading Panel's threads back from the surface: %w", err)
+	}
+	var threads []convener.Thread
+	for _, each := range read.Threads {
+		thread := convener.Thread{Finding: review.FindingID(each.Finding)}
+		if each.ResolvedBy != nil {
+			thread.ResolvedBy = convener.Resolver(*each.ResolvedBy)
+		}
+		if each.Resolver != nil {
+			thread.Name = *each.Resolver
+		}
+		threads = append(threads, thread)
+	}
+	return threads, nil
 }
 
 // A failed read returns an error, because continuing would silently drop the

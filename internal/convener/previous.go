@@ -45,7 +45,45 @@ func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding
 	}
 	log.Info("previous review carried", logging.PreviousHead(previous.Change.Standing.Head), logging.Scope(scope),
 		logging.Reason(reason), logging.Carried(len(previous.Findings)))
-	return slices.Clone(previous.Findings), scoping{since: since, reason: reason, earlier: previous.Plan}, nil
+	carried := slices.Clone(previous.Findings)
+	c.countResolved(ctx, carried, request.Threads, request.Change.Standing.Head)
+	return carried, scoping{since: since, reason: reason, earlier: previous.Plan}, nil
+}
+
+type Resolver string
+
+const (
+	ResolverAuthor  Resolver = "author"
+	ResolverPerson  Resolver = "person"
+	ResolverProgram Resolver = "program"
+)
+
+type Thread struct {
+	Finding review.FindingID
+	// Empty while the thread is unresolved.
+	ResolvedBy Resolver
+	Name       string
+}
+
+// The author's word does not vouch for the author's change, so only another
+// person's resolution closes a finding.
+func (c *Convener) countResolved(ctx context.Context, carried []review.Finding, threads []Thread, head review.Revision) {
+	log := c.logger.WithContext(ctx)
+	for i := range carried {
+		finding := &carried[i]
+		// A finding keeps its first thread, as when it is published.
+		at := slices.IndexFunc(threads, func(thread Thread) bool { return thread.Finding == finding.ID })
+		if finding.Closure != nil || at < 0 || threads[at].ResolvedBy == "" {
+			continue
+		}
+		if threads[at].ResolvedBy != ResolverPerson {
+			log.Info("earlier finding stays open: its thread was not resolved by a person other than the author",
+				logging.Finding(finding.ID), logging.ResolvedBy(string(threads[at].ResolvedBy)))
+			continue
+		}
+		finding.Closure = &review.Closure{Cause: review.ClosureResolvedByPerson, By: threads[at].Name, At: head}
+		log.Info("earlier finding closed: a person other than the author resolved its thread", logging.Finding(finding.ID))
+	}
 }
 
 // Exported so a front end can check a record it read from a surface: an unusable

@@ -251,6 +251,40 @@ func TestCarry_AHistoryThatCannotBeReadReviewsNothing(t *testing.T) {
 	}
 }
 
+func TestCarry_OnlyAPersonOtherThanTheAuthorClosesAFindingByResolvingItsThread(t *testing.T) {
+	resolved := func(by Resolver) Thread { return Thread{Finding: earlierOpen.ID, ResolvedBy: by, Name: "someone"} }
+	for name, tc := range map[string]struct {
+		threads []Thread
+		closes  bool
+	}{
+		"a person":                         {[]Thread{resolved(ResolverPerson)}, true},
+		"the author":                       {[]Thread{resolved(ResolverAuthor)}, false},
+		"a program":                        {[]Thread{resolved(ResolverProgram)}, false},
+		"nobody":                           {[]Thread{resolved("")}, false},
+		"a person, on a later thread":      {[]Thread{resolved(""), resolved(ResolverPerson)}, false},
+		"a person, on another's thread":    {[]Thread{{Finding: "another", ResolvedBy: ResolverPerson}}, false},
+		"there is no thread for a finding": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := repository.NewMockReader(t)
+			reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return(earlierHead, nil).Once()
+			reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(true, nil).Once()
+			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
+			previous := previousOf(movedOn(), earlierOpen, earlierFixed)
+
+			carried, _, err := c.carry(t.Context(), Request{Change: change, Previous: previous, Threads: append(tc.threads, Thread{Finding: earlierFixed.ID, ResolvedBy: ResolverPerson})})
+
+			require.NoError(t, err)
+			want := earlierOpen
+			if tc.closes {
+				want.Closure = &review.Closure{Cause: review.ClosureResolvedByPerson, By: "someone", At: head}
+			}
+			assert.Equal(t, []review.Finding{want, earlierFixed}, carried, "one already closed keeps its closure")
+			assert.Nil(t, previous.Findings[0].Closure, "the earlier review's own artifact is left as it was")
+		})
+	}
+}
+
 func TestTakenIDs_EveryCarriedIDAndEveryMembersOwn(t *testing.T) {
 	merged := earlierOpen
 	merged.MergedFrom = []review.Origin{origin(earlierOpen), {ID: "0a1b2c3-p1-security-1"}}

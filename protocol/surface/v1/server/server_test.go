@@ -159,3 +159,24 @@ func TestServe_OnlyAnAdapterThatMarksRequestsIsAskedTo(t *testing.T) {
 	answers = served(t, declaring(t), initializeRequest, acknowledge)
 	assert.Equal(t, -32601.0, answers[1]["error"].(map[string]any)["code"])
 }
+
+func TestServe_OnlyAnAdapterThatKeepsThreadsIsAskedForThem(t *testing.T) {
+	const readPrevious = `{"jsonrpc":"2.0","id":2,"method":"read_previous","params":{}}`
+	declaring := func(t *testing.T) *MockAdapter {
+		adapter := NewMockAdapter(t)
+		adapter.EXPECT().Initialize(mock.Anything, mock.Anything).Return(surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
+			PreviousReview: yes(), Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes()}}}, nil).Once()
+		return adapter
+	}
+	keeper := NewMockThreadKeeper(t)
+	keeper.EXPECT().ReadPrevious(mock.Anything).Return(surfacev1.ReadPreviousResult{Threads: []surfacev1.Thread{{Thread: "T1", Finding: "f1"}}}, nil).Once()
+
+	answers := served(t, struct {
+		Adapter
+		ThreadKeeper
+	}{declaring(t), keeper}, initializeRequest, readPrevious)
+	assert.Equal(t, map[string]any{"threads": []any{map[string]any{"thread": "T1", "finding": "f1"}}}, answers[1]["result"])
+
+	answers = served(t, declaring(t), initializeRequest, readPrevious)
+	assert.Equal(t, -32601.0, answers[1]["error"].(map[string]any)["code"])
+}

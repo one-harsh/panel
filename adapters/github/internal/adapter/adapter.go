@@ -28,6 +28,7 @@ type Host interface {
 	Reply(ctx context.Context, number int, thread github.Thread, body string) error
 	Collapse(ctx context.Context, thread github.Thread) error
 	Resolve(ctx context.Context, number int, thread github.Thread) error
+	Resolutions(ctx context.Context, pr github.PullRequest) (map[string]github.Resolution, error)
 	OwnCheckRuns(ctx context.Context, head surfacev1.Revision) ([]github.CheckRun, error)
 	CreateCheckRun(ctx context.Context, run github.CheckRun) error
 }
@@ -95,7 +96,7 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write contents, which GitHub asks for to resolve a thread, so Panel replies on a fixed finding's thread and collapses its own comment")
 	}
-	capabilities := surfacev1.Capabilities{Reads: reads, Threads: threads}
+	capabilities := surfacev1.Capabilities{Reads: reads, Threads: threads, PreviousReview: &yes}
 	if access.React {
 		capabilities.Acknowledge = &yes
 	} else {

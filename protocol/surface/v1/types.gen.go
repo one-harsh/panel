@@ -79,10 +79,8 @@ type Capabilities struct {
 	// until then Panel ignores this capability.
 	Conversation *bool `json:"conversation,omitempty,omitzero"`
 
-	// The host keeps Panel's threads, index and last reviewed head for a later
-	// review: read_previous. read_previous is still a draft in the guide, joining
-	// this contract once an adapter implements it; until then Panel ignores this
-	// capability.
+	// The adapter returns Panel's threads and who resolved each, so a later review
+	// counts what a person resolved: read_previous.
 	PreviousReview *bool `json:"previous_review,omitempty,omitzero"`
 
 	// What read_change returns beyond the change and its description. A field not
@@ -560,6 +558,11 @@ type ReadChangeResult struct {
 	Issues []Issue `json:"issues,omitempty,omitzero"`
 }
 
+type ReadPreviousResult struct {
+	// Threads corresponds to the JSON schema field "threads".
+	Threads []Thread `json:"threads"`
+}
+
 type ReadRecordResult struct {
 	// As publish gave it. Left out when there is none.
 	Record *string `json:"record,omitempty,omitzero"`
@@ -644,6 +647,31 @@ type Substance struct {
 	// Remedy corresponds to the JSON schema field "remedy".
 	Remedy string `json:"remedy"`
 }
+
+// A thread Panel opened for a finding.
+type Thread struct {
+	// The id of the finding it holds.
+	Finding string `json:"finding"`
+
+	// Who resolved it, left out while it is unresolved: the change's author; another
+	// person; or a program, such as a bot, Panel itself or the host on its own. One
+	// the host does not name is a program, since only a person's resolution closes a
+	// finding.
+	ResolvedBy *ThreadResolvedBy `json:"resolved_by,omitempty,omitzero"`
+
+	// The name on the host of whoever resolved it, where the host gives one. Text
+	// from the host: escaped like any other wherever it is rendered.
+	Resolver *string `json:"resolver,omitempty,omitzero"`
+
+	// The host's identifier for the thread, as publish names it.
+	Thread string `json:"thread"`
+}
+
+type ThreadResolvedBy string
+
+const ThreadResolvedByAuthor ThreadResolvedBy = "author"
+const ThreadResolvedByPerson ThreadResolvedBy = "person"
+const ThreadResolvedByProgram ThreadResolvedBy = "program"
 
 type Verdict struct {
 	// Every outcome that holds, in order of precedence.
