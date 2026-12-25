@@ -39,7 +39,7 @@ func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error
 				return nil, err
 			}
 			findings = append(findings, finding)
-			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched, Replies: r.replies[finding.ID]})
+			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched, Replies: opening.ShownReplies(r.replies[finding.ID])})
 		}
 		if len(findings) == 0 {
 			continue

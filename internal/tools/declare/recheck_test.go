@@ -59,7 +59,7 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 			`{"path":"b.go","start_line":1,"end_line":2,"at":"merge_base"}]}`, "has changed since 0a1b2c3, where it was found"},
 		"holds citing lines that do not exist": {`{"id":"e1","result":"holds","citations":[{"path":"b.go","start_line":4,"end_line":9}]}`,
 			"so there is no line 9. Correct the citation, then answer again"},
-		"withdrawn when nobody replied":               {`{"id":"e1","result":"withdrawn","reason":"It rounds.",` + cited + `}`, "nobody replied on it"},
+		"withdrawn when nobody replied":               {`{"id":"e1","result":"withdrawn","reason":"It rounds.",` + cited + `}`, "you were shown no reply on it"},
 		"withdrawn with no reason":                    {`{"id":"answered","result":"withdrawn",` + cited + `}`, "say in reason what shows the finding was wrong"},
 		"withdrawn with no citation":                  {`{"id":"answered","result":"withdrawn","reason":"It rounds."}`, "cite the lines that show it"},
 		"withdrawn citing what it has not read":       {`{"id":"answered","result":"withdrawn","reason":"It rounds.","citations":[{"path":"b.go","start_line":1,"end_line":2}]}`, "you have not read b.go lines 1–2"},

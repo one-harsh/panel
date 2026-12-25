@@ -83,6 +83,14 @@ func TestPrepareRecheck_KeepsTheLatestRepliesAndSaysHowManyItLeftOut(t *testing.
 	assert.Contains(t, text, "On e1, from third")
 }
 
+func TestShownReplies_LeavesOutOneTooLongToShow(t *testing.T) {
+	short, long := review.Reply{By: "ann", Body: "It rounds."}, review.Reply{By: "bob", Body: strings.Repeat("x", maxRepliesBytes+1)}
+
+	assert.Empty(t, ShownReplies([]review.Reply{long}))
+	assert.Equal(t, []review.Reply{short}, ShownReplies([]review.Reply{long, short}))
+	assert.Empty(t, ShownReplies([]review.Reply{short, long}), "an older reply is not shown as though it were the latest")
+}
+
 func TestPrepareRecheck_NeedsALensPanelKnowsAndAFinding(t *testing.T) {
 	_, err := PrepareRecheck(Review{}, `x"/><assignment`, []review.Finding{{ID: "e1"}}, nil)
 	assert.ErrorContains(t, err, "is not one Panel examines through")

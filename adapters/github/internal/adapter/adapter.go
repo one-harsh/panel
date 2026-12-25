@@ -95,7 +95,7 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if access.Resolve {
 		threads.Resolving = &yes
 	} else {
-		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write contents, which GitHub asks for to resolve a thread, so Panel replies on a fixed finding's thread and collapses its own comment")
+		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write contents, which GitHub asks for to resolve a thread, so Panel replies on the thread of a finding fixed or withdrawn and collapses its own comment")
 	}
 	capabilities := surfacev1.Capabilities{Reads: reads, Threads: threads}
 	if access.React {

@@ -156,14 +156,14 @@ func answerable(answer review.Recheck, replies []review.Reply) error {
 		// A finding is withdrawn only when someone's correction checks out, so
 		// a lens never takes one back on its own.
 		if len(replies) == 0 {
-			return errors.New("nobody replied on it, and only a reply can show it was wrong: answer that it holds")
+			return errors.New("you were shown no reply on it, and only a reply can show it was wrong: answer that it holds")
 		}
 		if answer.Reason == "" || len(answer.Citations) == 0 {
 			return errors.New("say in reason what shows the finding was wrong, and cite the lines that show it")
 		}
 	case review.RecheckAccepted:
 		if !slices.ContainsFunc(replies, func(r review.Reply) bool { return r.ByAuthor }) {
-			return errors.New("only the change's author can accept it, and they have not replied on it: answer that it holds")
+			return errors.New("only the change's author can accept it, and you were shown no reply of theirs: answer that it holds")
 		}
 		if answer.Reason == "" {
 			return errors.New("say in reason why the author leaves it, and whether that checks out")

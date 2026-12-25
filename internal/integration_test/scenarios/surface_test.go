@@ -603,7 +603,9 @@ func TestSurface_ARepliedFindingIsWeighedAtTheNextReview(t *testing.T) {
 		"an argument that does not stand leaves it open": {"writer", "It is fine.", `"result":"holds","reason":"Nothing rounds it."`,
 			"", "", review.OutcomeBlocked, ""},
 		"a stranger's reply is not read": {"other", "The caller rounds.", `"result":"withdrawn","reason":"The caller rounds."` + cited,
-			"", "", review.OutcomeBlocked, "nobody replied on it"},
+			"", "", review.OutcomeBlocked, "you were shown no reply on it"},
+		"a reply too long to show counts for nothing": {"writer", strings.Repeat("The caller rounds. ", 500), `"result":"withdrawn","reason":"The caller rounds."` + cited,
+			"", "", review.OutcomeBlocked, "you were shown no reply on it"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settingsPath, record, change, first := raisedThenMoved(t, review.SeverityBlocking)
@@ -638,7 +640,7 @@ func TestSurface_ARepliedFindingIsWeighedAtTheNextReview(t *testing.T) {
 			assert.Equal(t, tc.outcome, second.Verdict.Outcome)
 			opening := m.Requests(integration_test.RecheckTask(review.LensCorrectness))[0].Opening[1].Text
 			published := h.sent("publish")[0]["review"].(map[string]any)
-			if tc.role == "other" {
+			if tc.says != "" {
 				assert.NotContains(t, opening, tc.body)
 				told, err := json.Marshal(m.Requests(integration_test.RecheckTask(review.LensCorrectness))[2].Messages)
 				require.NoError(t, err)

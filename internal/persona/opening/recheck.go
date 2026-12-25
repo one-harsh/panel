@@ -56,17 +56,24 @@ func (r Recheck) Assignment() string {
 	return `<assignment role="recheck" lens="` + string(r.lens) + `"/>`
 }
 
-func describeReplies(on review.FindingID, replies []review.Reply) []string {
+// An answer can rest only on a reply the re-check was shown, so what checks its
+// answers takes the same ones.
+func ShownReplies(replies []review.Reply) []review.Reply {
 	first, left := len(replies), maxRepliesBytes
 	for first > 0 && len(replies[first-1].Body) <= left {
 		first--
 		left -= len(replies[first].Body)
 	}
+	return replies[first:]
+}
+
+func describeReplies(on review.FindingID, replies []review.Reply) []string {
+	shown := ShownReplies(replies)
 	var parts []string
-	if first > 0 {
-		parts = append(parts, fmt.Sprintf("%d earlier or longer replies on %s are not shown.", first, on))
+	if left := len(replies) - len(shown); left > 0 {
+		parts = append(parts, fmt.Sprintf("%d earlier or longer replies on %s are not shown.", left, on))
 	}
-	for _, reply := range replies[first:] {
+	for _, reply := range shown {
 		by := "someone who can write to the repository"
 		if reply.ByAuthor {
 			by = "the change's author"

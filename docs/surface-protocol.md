@@ -180,7 +180,7 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 → {"jsonrpc":"2.0","id":4,"method":"read_record","params":{}}
 ← {"jsonrpc":"2.0","id":4,"result":{"record":"1.H4sI…"}}
 → {"jsonrpc":"2.0","id":5,"method":"read_previous","params":{}}
-← {"jsonrpc":"2.0","id":5,"result":{"threads":[{"thread":"PRRT_kw…","finding":"41ab2c9-p1-tests-1","resolved_by":"person","resolver":"jo"}]}}
+← {"jsonrpc":"2.0","id":5,"result":{"threads":[{"thread":"PRRT_kw…","finding":"41ab2c9-p1-tests-1","resolved_by":"person","resolver":"jo","replies":[{"by":"ann","role":"author","body":"The rounding is tested in…"}]}]}}
    … the review runs …
 → {"jsonrpc":"2.0","id":6,"method":"still_stands","params":{"change":{…}}}
 ← {"jsonrpc":"2.0","id":6,"result":{"stands":true,"now":{…}}}
