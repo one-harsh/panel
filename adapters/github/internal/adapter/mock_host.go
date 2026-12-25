@@ -967,6 +967,64 @@ func (_c *MockHost_Review_Call) RunAndReturn(run func(context.Context, int, surf
 	return _c
 }
 
+// Role provides a mock function with given fields: ctx, pr, by
+func (_m *MockHost) Role(ctx context.Context, pr github.PullRequest, by github.Account) (surfacev1.ReplyRole, error) {
+	ret := _m.Called(ctx, pr, by)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Role")
+	}
+
+	var r0 surfacev1.ReplyRole
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, github.Account) (surfacev1.ReplyRole, error)); ok {
+		return rf(ctx, pr, by)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, github.Account) surfacev1.ReplyRole); ok {
+		r0 = rf(ctx, pr, by)
+	} else {
+		r0 = ret.Get(0).(surfacev1.ReplyRole)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, github.PullRequest, github.Account) error); ok {
+		r1 = rf(ctx, pr, by)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Role_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Role'
+type MockHost_Role_Call struct {
+	*mock.Call
+}
+
+// Role is a helper method to define mock.On call
+//   - ctx context.Context
+//   - pr github.PullRequest
+//   - by github.Account
+func (_e *MockHost_Expecter) Role(ctx interface{}, pr interface{}, by interface{}) *MockHost_Role_Call {
+	return &MockHost_Role_Call{Call: _e.mock.On("Role", ctx, pr, by)}
+}
+
+func (_c *MockHost_Role_Call) Run(run func(ctx context.Context, pr github.PullRequest, by github.Account)) *MockHost_Role_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(github.PullRequest), args[2].(github.Account))
+	})
+	return _c
+}
+
+func (_c *MockHost_Role_Call) Return(_a0 surfacev1.ReplyRole, _a1 error) *MockHost_Role_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Role_Call) RunAndReturn(run func(context.Context, github.PullRequest, github.Account) (surfacev1.ReplyRole, error)) *MockHost_Role_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockHost creates a new instance of MockHost. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockHost(t interface {

@@ -165,7 +165,7 @@ func TestServe_OnlyAnAdapterThatKeepsThreadsIsAskedForThem(t *testing.T) {
 	declaring := func(t *testing.T) *MockAdapter {
 		adapter := NewMockAdapter(t)
 		adapter.EXPECT().Initialize(mock.Anything, mock.Anything).Return(surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
-			PreviousReview: yes(), Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes()}}}, nil).Once()
+			PreviousReview: yes(), Record: yes(), Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes()}}}, nil).Once()
 		return adapter
 	}
 	keeper := NewMockThreadKeeper(t)

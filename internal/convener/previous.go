@@ -63,6 +63,44 @@ type Thread struct {
 	// Empty while the thread is unresolved.
 	ResolvedBy Resolver
 	Name       string
+	Replies    []Reply
+}
+
+type ReplyRole string
+
+const (
+	ReplyRoleAuthor ReplyRole = "author"
+	ReplyRoleWriter ReplyRole = "writer"
+)
+
+type Reply struct {
+	By   string
+	Role ReplyRole
+	Body string
+}
+
+// Anyone may comment on a public repository, so only replies by the
+// change's author and those who can write to the repository count.
+func (c *Convener) countedReplies(ctx context.Context, threads []Thread) map[review.FindingID][]review.Reply {
+	counted, left := map[review.FindingID][]review.Reply{}, 0
+	for _, thread := range threads {
+		// A finding keeps its first thread, as when it is published.
+		if _, known := counted[thread.Finding]; known {
+			continue
+		}
+		counted[thread.Finding] = nil
+		for _, reply := range thread.Replies {
+			if reply.Role != ReplyRoleAuthor && reply.Role != ReplyRoleWriter {
+				left++
+				continue
+			}
+			counted[thread.Finding] = append(counted[thread.Finding], review.Reply{By: reply.By, ByAuthor: reply.Role == ReplyRoleAuthor, Body: reply.Body})
+		}
+	}
+	if left > 0 {
+		c.logger.WithContext(ctx).Info("replies on findings' threads not read: their writers are neither the change's author nor able to write to the repository", logging.Problems(left))
+	}
+	return counted
 }
 
 // The author's word does not vouch for the author's change, so only another
@@ -305,7 +343,7 @@ func wellFormedFinding(finding review.Finding) error {
 		}
 	}
 	for _, recheck := range finding.Rechecks {
-		if recheck.Lens == "" || recheck.Result != review.RecheckHolds && recheck.Result != review.RecheckFixed {
+		if recheck.Lens == "" || !slices.Contains(recheckResults, recheck.Result) {
 			return fmt.Errorf("has a re-check Panel does not know, %q by %q", recheck.Result, recheck.Lens)
 		}
 	}
@@ -324,6 +362,8 @@ func wellFormedFinding(finding review.Finding) error {
 	}
 	return nil
 }
+
+var recheckResults = []review.RecheckResult{review.RecheckHolds, review.RecheckFixed, review.RecheckWithdrawn, review.RecheckAccepted}
 
 func recordedAt(finding review.Finding) []review.Revision {
 	var heads []review.Revision
@@ -356,20 +396,32 @@ func takenIDs(carried []review.Finding) []review.FindingID {
 }
 
 // A Specialist is shown what it must not raise again: findings still open,
-// and those a person closed, whose issue is raised again only where its code
-// changed since. One closed as fixed is shown to none, since its issue found
-// again is always new.
+// and those closed other than as fixed, whose issue is raised again only where
+// its code changed since. A withdrawn finding's issue is also raised again
+// where the code its withdrawal rests on changed, or new code brings it about.
+// One closed as fixed is shown to none, since its issue found again is always
+// new.
 func earlierIn(partition review.Partition, carried []review.Finding) []review.Finding {
 	var shown []review.Finding
 	for _, finding := range carried {
 		if finding.Closure != nil && finding.Closure.Cause == review.ClosureFixed {
 			continue
 		}
-		if finding.Anchor.Kind == review.AnchorChange || touches(partition, finding.Anchor.Path) {
+		if finding.Anchor.Kind == review.AnchorChange || touches(partition, finding.Anchor.Path) || touchesWithdrawal(partition, finding) {
 			shown = append(shown, finding)
 		}
 	}
 	return shown
+}
+
+func touchesWithdrawal(partition review.Partition, finding review.Finding) bool {
+	if finding.Closure == nil || finding.Closure.Cause != review.ClosureWithdrawn {
+		return false
+	}
+	return slices.ContainsFunc(finding.Rechecks, func(recheck review.Recheck) bool {
+		return recheck.Result == review.RecheckWithdrawn &&
+			slices.ContainsFunc(recheck.Citations, func(cited review.CodeRef) bool { return touches(partition, cited.Path) })
+	})
 }
 
 // By file, not by lines: lines are where they stood at the earlier head, and

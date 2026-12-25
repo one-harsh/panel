@@ -3,8 +3,10 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -124,6 +126,38 @@ func (c *Client) Resolutions(ctx context.Context, pr PullRequest) (map[string]Re
 	return resolved, err
 }
 
+// GitHub says whether an account is a member or a collaborator beside each
+// comment, but either may be able only to read, so it is asked for each.
+func (c *Client) Role(ctx context.Context, pr PullRequest, by Account) (surfacev1.ReplyRole, error) {
+	switch {
+	// First: a pull request whose author's account is gone names nobody either.
+	case by.ID == 0:
+		return surfacev1.ReplyRoleOther, nil
+	case by.ID == pr.author:
+		return surfacev1.ReplyRoleAuthor, nil
+	case isBot(by.Login):
+		return surfacev1.ReplyRoleOther, nil
+	}
+	var granted struct {
+		// GitHub gives maintain as write, and triage as read.
+		Permission string `json:"permission"`
+	}
+	err := c.call(ctx, http.MethodGet, c.repository()+"/collaborators/"+url.PathEscape(by.Login)+"/permission", nil, &granted)
+	var unknown *surfacev1.NotThisAdapters
+	switch {
+	case errors.As(err, &unknown):
+		return surfacev1.ReplyRoleOther, nil
+	case err != nil:
+		return "", err
+	case granted.Permission == "admin" || granted.Permission == "write":
+		return surfacev1.ReplyRoleWriter, nil
+	}
+	return surfacev1.ReplyRoleOther, nil
+}
+
+// Only a bot's login can hold brackets.
+func isBot(login string) bool { return strings.HasSuffix(login, "[bot]") }
+
 func (c *Client) resolution(thread reviewThread, author int64) Resolution {
 	by := thread.ResolvedBy
 	switch {
@@ -131,9 +165,8 @@ func (c *Client) resolution(thread reviewThread, author int64) Resolution {
 		return Resolution{By: surfacev1.ThreadResolvedByProgram}
 	case by.ID == author:
 		return Resolution{By: surfacev1.ThreadResolvedByAuthor, Login: by.Login}
-	// GitHub returns a bot as a User here, and only a bot's login can hold
-	// brackets.
-	case strings.HasSuffix(by.Login, "[bot]"):
+	// GitHub returns a bot as a User here.
+	case isBot(by.Login):
 		return Resolution{By: surfacev1.ThreadResolvedByProgram, Login: by.Login}
 	}
 	return Resolution{By: surfacev1.ThreadResolvedByPerson, Login: by.Login}

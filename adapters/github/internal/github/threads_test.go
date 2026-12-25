@@ -110,3 +110,43 @@ func TestResolutions_TellAPersonFromTheAuthorAndFromAProgram(t *testing.T) {
 		"nobody": {By: surfacev1.ThreadResolvedByProgram},
 	}, got)
 }
+
+// A member or a collaborator may only be able to read, so GitHub is asked.
+func TestRole_OnlySomeoneGitHubSaysCanWriteIsAWriter(t *testing.T) {
+	pr := PullRequest{number: 42, author: 7}
+	for name, tc := range map[string]struct {
+		by     Account
+		status int
+		says   string
+		want   surfacev1.ReplyRole
+	}{
+		"the author":          {by: Account{ID: 7, Login: "ann"}, want: surfacev1.ReplyRoleAuthor},
+		"an admin":            {Account{ID: 8, Login: "jo"}, 200, `{"permission":"admin"}`, surfacev1.ReplyRoleWriter},
+		"a writer":            {Account{ID: 8, Login: "jo"}, 200, `{"permission":"write"}`, surfacev1.ReplyRoleWriter},
+		"a reader":            {Account{ID: 8, Login: "jo"}, 200, `{"permission":"read"}`, surfacev1.ReplyRoleOther},
+		"nobody GitHub knows": {Account{ID: 8, Login: "jo"}, 404, `{"message":"Not Found"}`, surfacev1.ReplyRoleOther},
+		"a bot":               {by: Account{ID: 9, Login: "helper[bot]"}, want: surfacev1.ReplyRoleOther},
+		"an account now gone": {want: surfacev1.ReplyRoleOther},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := opened(t)
+			if tc.status != 0 {
+				f.on(http.MethodGet, "/repos/acme/shop/collaborators/jo/permission", tc.status, tc.says, nil)
+			}
+
+			got, err := f.client.Role(context.Background(), pr, tc.by)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	gone, err := opened(t).client.Role(context.Background(), PullRequest{number: 42}, Account{})
+	require.NoError(t, err)
+	assert.Equal(t, surfacev1.ReplyRoleOther, gone, "an author and a writer whose accounts are both gone are not the same person")
+
+	f := opened(t)
+	f.on(http.MethodGet, "/repos/acme/shop/collaborators/jo/permission", 403, `{"message":"Resource not accessible by integration"}`, nil)
+	_, err = f.client.Role(context.Background(), pr, Account{ID: 8, Login: "jo"})
+	assert.ErrorContains(t, err, "Resource not accessible by integration")
+}

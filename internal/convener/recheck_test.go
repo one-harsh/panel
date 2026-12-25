@@ -168,6 +168,38 @@ func TestExamine_AnEarlierFindingClosesOnlyWhenEveryLensThatRaisedItFindsItFixed
 	}
 }
 
+func TestClosureFrom_WhatRestsOnPanelsJudgementNeedsEveryLens(t *testing.T) {
+	fixed, holds := review.Recheck{Result: review.RecheckFixed}, review.Recheck{Result: review.RecheckHolds}
+	withdrawn, accepted := review.Recheck{Result: review.RecheckWithdrawn}, review.Recheck{Result: review.RecheckAccepted}
+	concurs := review.Recheck{Result: review.RecheckAccepted, Concurs: true}
+	replies := []review.Reply{{By: "ann", ByAuthor: true}, {By: "jo"}}
+	byPanel := func(cause review.ClosureCause) *review.Closure { return &review.Closure{Cause: cause, By: "Panel"} }
+	byAuthor := func(concurs bool) *review.Closure {
+		return &review.Closure{Cause: review.ClosureAccepted, By: "ann", Concurs: concurs}
+	}
+	for name, tc := range map[string]struct {
+		answers []review.Recheck
+		lenses  int
+		want    *review.Closure
+	}{
+		"both fixed":                        {[]review.Recheck{fixed, fixed}, 2, byPanel(review.ClosureFixed)},
+		"both withdrawn":                    {[]review.Recheck{withdrawn, withdrawn}, 2, byPanel(review.ClosureWithdrawn)},
+		"one withdrawn, one holds":          {[]review.Recheck{withdrawn, holds}, 2, nil},
+		"one withdrawn, one fixed":          {[]review.Recheck{withdrawn, fixed}, 2, nil},
+		"one withdrawn, one not answered":   {[]review.Recheck{withdrawn}, 2, nil},
+		"both concur":                       {[]review.Recheck{concurs, concurs}, 2, byAuthor(true)},
+		"one concurs, one does not":         {[]review.Recheck{concurs, accepted}, 2, byAuthor(false)},
+		"one concurs, one says it holds":    {[]review.Recheck{concurs, holds}, 2, byAuthor(false)},
+		"one concurs, one not answered":     {[]review.Recheck{concurs}, 2, byAuthor(false)},
+		"accepted without Panel concurring": {[]review.Recheck{accepted}, 1, byAuthor(false)},
+		"nothing answered":                  {nil, 1, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, closureFrom(tc.answers, tc.lenses, replies))
+		})
+	}
+}
+
 func TestExamine_ARecheckThatDoesNotFinishLeavesAllItsFindingsOpen(t *testing.T) {
 	runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}})
 	c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)

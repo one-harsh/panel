@@ -203,7 +203,7 @@ Panel publishes to a code host through an adapter, a separate program. `panel-gi
 | Issues: write | Optional | React with 👀 to the comment that asked for a review. GitHub has no smaller permission for it, and this one also allows editing and closing issues |
 | Checks and commit statuses: read | Optional | Read the results of other checks |
 | Checks: write | Optional | Keep Panel's record of each review, so the next one starts from it |
-| Contents: write | Optional | Resolve the thread of a fixed finding. Without it, Panel replies and collapses its comment. It also lets anyone who steals the App's key push to unprotected branches, so leave it off unless you need it |
+| Contents: write | Optional | Resolve the thread of a finding that is fixed or withdrawn. Without it, Panel replies and collapses its comment. It also lets anyone who steals the App's key push to unprotected branches, so leave it off unless you need it |
 
 **2. Add the adapter to the settings:**
 
@@ -223,7 +223,7 @@ panel review --settings panel.yaml --surface github \
   --repository acme/shop --change 42
 ```
 
-Panel posts one review, with each finding on its lines where GitHub allows. A finding keeps one thread across reviews, and Panel replies there once it is fixed.
+Panel posts one review, with each finding on its lines where GitHub allows. A finding keeps one thread across reviews, and Panel replies there once it is fixed or withdrawn.
 
 **Panel's record** of a review is a neutral check named "Panel". Anyone who can read the repository's checks can read it, and GitHub deletes it with other checks, after 90 days by default. Do not make it a required check: it is neutral whatever the verdict, and GitHub accepts neutral as passing.
 

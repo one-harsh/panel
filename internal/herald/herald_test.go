@@ -437,6 +437,17 @@ func TestPublicationOf_AClosedFindingIsListedApartFromTheOpenOnes(t *testing.T) 
 	assert.Equal(t, []string{"p2-tests-1", "p1-correctness-1"}, open, "a closed finding is never also an open one")
 }
 
+func TestClosedOf_TheReasonIsThatOfTheLensesThatAnsweredSo(t *testing.T) {
+	accepted := advisory
+	accepted.Closure = &review.Closure{Cause: review.ClosureAccepted, By: "ann", At: closedAt}
+	accepted.Rechecks = []review.Recheck{
+		{Lens: review.LensTests, Result: review.RecheckAccepted, Reason: "The author calls it rare.", At: closedAt},
+		{Lens: review.LensCorrectness, Result: review.RecheckHolds, Reason: "It still drifts.", At: closedAt},
+	}
+
+	assert.Equal(t, "The author calls it rare.", *closedOf(accepted).Reason)
+}
+
 func TestClosedOf_EachCauseCrossesUnderItsProtocolName(t *testing.T) {
 	for cause, want := range map[review.ClosureCause]surfacev1.ClosedFindingCause{
 		review.ClosureFixed:            surfacev1.ClosedFindingCauseFixed,

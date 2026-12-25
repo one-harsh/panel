@@ -29,6 +29,7 @@ type Host interface {
 	Collapse(ctx context.Context, thread github.Thread) error
 	Resolve(ctx context.Context, number int, thread github.Thread) error
 	Resolutions(ctx context.Context, pr github.PullRequest) (map[string]github.Resolution, error)
+	Role(ctx context.Context, pr github.PullRequest, by github.Account) (surfacev1.ReplyRole, error)
 	OwnCheckRuns(ctx context.Context, head surfacev1.Revision) ([]github.CheckRun, error)
 	CreateCheckRun(ctx context.Context, run github.CheckRun) error
 }
@@ -94,16 +95,16 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if access.Resolve {
 		threads.Resolving = &yes
 	} else {
-		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write contents, which GitHub asks for to resolve a thread, so Panel replies on a fixed finding's thread and collapses its own comment")
+		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write contents, which GitHub asks for to resolve a thread, so Panel replies on the thread of a finding fixed or withdrawn and collapses its own comment")
 	}
-	capabilities := surfacev1.Capabilities{Reads: reads, Threads: threads, PreviousReview: &yes}
+	capabilities := surfacev1.Capabilities{Reads: reads, Threads: threads}
 	if access.React {
 		capabilities.Acknowledge = &yes
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write issues, which GitHub asks for to react to a comment, so a comment that asks for a review gets no reaction")
 	}
 	if access.Record {
-		capabilities.Record = &yes
+		capabilities.Record, capabilities.PreviousReview = &yes, &yes
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write checks, so Panel's record of the review is not kept, and the next review covers the whole change")
 	}

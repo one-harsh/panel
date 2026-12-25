@@ -29,7 +29,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 | `reads` | issues, discussion and checks in `read_change` | adapters whose host has them |
 | `threads` | a finding's own thread on lines, on a file, or about the whole change; replies; resolving and reopening | adapters whose host has threads |
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
-| `previous_review` | Panel's threads and who resolved each, returned at the next review by `read_previous` | adapters whose host keeps Panel's threads |
+| `previous_review` | Panel's threads, the replies on each and who resolved it, returned at the next review by `read_previous` | adapters whose host keeps Panel's threads |
 | `record` | Panel's record of the review, kept by `publish`, and returned at the next review by `read_record` | adapters whose host has a place only Panel's identity can write |
 | `acknowledge` | marking the message that asked for the review: `acknowledge` | adapters whose host can mark one |
 | `conversation` | `read_message` and `answer` (a draft) | adapters on which Panel can be addressed |
@@ -46,7 +46,7 @@ Some capabilities need others. A declaration that breaks one of these is an adap
 |---|---|---|
 | `threads.replies`, `threads.resolving` | a place for a thread: `threads.lines`, `threads.files` or `threads.whole_change` | there is nothing to reply on or resolve |
 | `threads.whole_change` | `threads.replies` and `threads.resolving` | it is a thread about the whole change that can be answered and resolved |
-| `previous_review` | a place for a thread, and `threads.replies` | a later review finds findings by their threads and records closures as Panel's replies |
+| `previous_review` | a place for a thread, `threads.replies`, and `record` | a later review takes the findings from Panel's record, finds each one's thread, and records closures as Panel's replies |
 
 `record` and `acknowledge` need none of them: a host with no thread or reply can still keep one.
 
@@ -107,7 +107,7 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 - with `threads`, gives each finding a thread at its lines or file where it can, carrying the finding's `id` so a later review finds it. A finding with no such place gets a thread about the whole change with `threads.whole_change`. Without it, a blocking one gets a thread on another line of the diff, which first says what the finding is about, and an advisory one is laid out in the summary alone;
 - opens no second thread for a finding that has one: the summary names it as still open and links to its thread;
 - with `threads.replies`, replies on each person's comment in a finding's `agrees_with` with a link to the finding's thread, and links back from it;
-- with `threads.replies`, replies once on the thread of each finding in `closed` that was fixed, with its `reason`, and with `threads.resolving` resolves that thread too. `closed` lists every finding the change has closed, so a thread already replied on is left as it is. Without `threads.resolving` the adapter may fold its own comment, which resolves nothing;
+- with `threads.replies`, replies once on the thread of each finding in `closed` that was fixed or withdrawn, with its `reason`, and with `threads.resolving` resolves that thread too. `closed` lists every finding the change has closed, so a thread already replied on is left as it is. Without `threads.resolving` the adapter may fold its own comment, which resolves nothing;
 - with `record`, keeps the `record` given (below);
 - takes the `actions` given and no others. Actions are idempotent: taking one again leaves the host as taking it once does, so a retry never applies one twice.
 
@@ -127,13 +127,15 @@ It holds everything Panel recorded of the review, some of which the review does 
 
 ### `read_previous`
 
-The threads Panel opened for findings in earlier reviews of the change, each with who resolved it, asked for when `previous_review` is declared and Panel holds a usable record of an earlier review.
+The threads Panel opened for findings in earlier reviews of the change, each with the replies on it and who resolved it, asked for when `previous_review` is declared and Panel holds a usable record of an earlier review.
 
 ```jsonc
 → {}
 ← { "threads": [ { "thread": string, "finding": string,
                    "resolved_by": "author" | "person" | "program",  // left out while unresolved
-                   "resolver": string } ] }                         // the name, where the host gives one
+                   "resolver": string,                              // the name, where the host gives one
+                   "replies": [ { "by": string, "role": "author" | "writer" | "other",
+                                  "body": string } ] } ] }          // left out when nobody has replied
 ```
 
 - Every thread Panel's own identity opened that carries a finding's id, whichever review opened it, oldest first. It is told by that identity, never by what a comment says: anyone can copy a finding's id into one.
@@ -141,7 +143,9 @@ The threads Panel opened for findings in earlier reviews of the change, each wit
 - `program` is a bot, Panel itself, or the host on its own, such as GitLab resolving an outdated thread after a push. A thread whose resolver the host does not name is one too, so an adapter in doubt never closes a finding.
 - A host that could not be read is `CouldNotRead`, never a thread left out, and fails the review before any persona runs.
 
-Still a draft: each thread's comments, and the index of which thread holds which finding, by which Panel tells a finding whose thread is gone.
+- `replies` are what people wrote on the thread, oldest first, and never what Panel said. A re-check weighs those of the change's `author` and of a `writer`, someone else who can write to the repository. The rest are counted in the log and reach no persona. A program is `other`, and so is anyone the adapter cannot place.
+
+Still a draft: the index of which thread holds which finding, by which Panel tells a finding whose thread is gone.
 
 ### Reopening (draft, with `threads.resolving`)
 
@@ -176,7 +180,7 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 → {"jsonrpc":"2.0","id":4,"method":"read_record","params":{}}
 ← {"jsonrpc":"2.0","id":4,"result":{"record":"1.H4sI…"}}
 → {"jsonrpc":"2.0","id":5,"method":"read_previous","params":{}}
-← {"jsonrpc":"2.0","id":5,"result":{"threads":[{"thread":"PRRT_kw…","finding":"41ab2c9-p1-tests-1","resolved_by":"person","resolver":"jo"}]}}
+← {"jsonrpc":"2.0","id":5,"result":{"threads":[{"thread":"PRRT_kw…","finding":"41ab2c9-p1-tests-1","resolved_by":"person","resolver":"jo","replies":[{"by":"ann","role":"author","body":"The rounding is tested in…"}]}]}}
    … the review runs …
 → {"jsonrpc":"2.0","id":6,"method":"still_stands","params":{"change":{…}}}
 ← {"jsonrpc":"2.0","id":6,"result":{"stands":true,"now":{…}}}

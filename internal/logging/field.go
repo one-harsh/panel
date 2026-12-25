@@ -49,6 +49,8 @@ const (
 	KeyCarried          = "carried"
 	KeyScope            = "scope"
 	KeyResult           = "result"
+	KeyClosure          = "closure"
+	KeyConcurs          = "concurs"
 	KeyRechecks         = "rechecks"
 	KeyUnchanged        = "unchanged_hunks"
 	KeyGuest            = "guest"
@@ -206,6 +208,14 @@ func Scope(scope review.Scope) Field {
 
 func Result(result review.RecheckResult) Field {
 	return contextlogging.StringField(KeyResult, string(result))
+}
+
+func Closure(cause review.ClosureCause) Field {
+	return contextlogging.StringField(KeyClosure, string(cause))
+}
+
+func Concurs(concurs bool) Field {
+	return contextlogging.BoolField(KeyConcurs, concurs)
 }
 
 func Rechecks(lenses int) Field {

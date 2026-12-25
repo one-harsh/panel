@@ -20,23 +20,29 @@ const recheckedAt review.Revision = "3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a"
 
 // Setup: a.go lines 1–10 are already read at the head and the merge base. For
 // e2, only b.go changed since the finding was raised.
-func newRecheck(t *testing.T) *Toolset {
+func newRecheck(t *testing.T, more ...Earlier) *Toolset {
 	reads := tools.NewReads()
 	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10}, review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10, At: review.SideMergeBase})
 	change := review.Change{Standing: review.Standing{Head: recheckedAt}}
 	reader := repository.NewMockReader(t)
 	reader.EXPECT().File(mock.Anything, recheckedAt, "b.go").Return([]byte("one\ntwo\nthree\nfour\n"), nil).Maybe()
-	return NewRecheck(reader, tools.Trees{Standing: change.Standing}, reads, change, []Earlier{
+	return NewRecheck(reader, tools.Trees{Standing: change.Standing}, reads, change, append([]Earlier{
 		{Finding: review.Finding{ID: "e1", Severity: review.SeverityAdvisory}},
 		{Finding: review.Finding{ID: "e2", Severity: review.SeverityBlocking}, Untouched: []Untouched{{Since: "0a1b2c3", Changed: map[string]bool{"b.go": true}}}},
-	}, logging.Nop())
+	}, more...), logging.Nop())
+}
+
+var replied = []Earlier{
+	{Finding: review.Finding{ID: "answered", Severity: review.SeverityBlocking}, Untouched: []Untouched{{Since: "0a1b2c3", Changed: map[string]bool{"b.go": true}}},
+		Replies: []review.Reply{{By: "jo", Body: "It rounds in a.go."}}},
+	{Finding: review.Finding{ID: "authors", Severity: review.SeverityBlocking}, Replies: []review.Reply{{By: "ann", ByAuthor: true, Body: "Won't fix."}}},
 }
 
 func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 	const cited = `"citations":[{"path":"a.go","start_line":3,"end_line":4}]`
 	for name, tc := range map[string]struct{ input, want string }{
 		"an id it was not given": {`{"id":"e9","result":"holds"}`, `not recorded: "e9" is not an earlier finding you were given to re-check`},
-		"another result":         {`{"id":"e1","result":"wrong"}`, `not recorded: result must be holds or fixed, not "wrong"`},
+		"another result":         {`{"id":"e1","result":"wrong"}`, `not recorded: result must be holds, fixed, withdrawn or accepted, not "wrong"`},
 		"fixed with no reason":   {`{"id":"e1","result":"fixed","reason":" ",` + cited + `}`, "not recorded: say in reason what fixes it"},
 		"fixed with no citation": {`{"id":"e1","result":"fixed","reason":"It rounds."}`, "cite lines at the change's head that show it"},
 		"fixed citing only the merge base": {`{"id":"e1","result":"fixed","reason":"It rounds.","citations":[{"path":"a.go","start_line":3,"end_line":4,"at":"merge_base"}]}`,
@@ -53,10 +59,20 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 			`{"path":"b.go","start_line":1,"end_line":2,"at":"merge_base"}]}`, "has changed since 0a1b2c3, where it was found"},
 		"holds citing lines that do not exist": {`{"id":"e1","result":"holds","citations":[{"path":"b.go","start_line":4,"end_line":9}]}`,
 			"so there is no line 9. Correct the citation, then answer again"},
-		"a reason too long": {`{"id":"e1","result":"holds","reason":"` + words(findingWords+1) + `"}`, "reason has 81 words, and the most is 80"},
+		"withdrawn when nobody replied":               {`{"id":"e1","result":"withdrawn","reason":"It rounds.",` + cited + `}`, "you were shown no reply on it"},
+		"withdrawn with no reason":                    {`{"id":"answered","result":"withdrawn",` + cited + `}`, "say in reason what shows the finding was wrong"},
+		"withdrawn with no citation":                  {`{"id":"answered","result":"withdrawn","reason":"It rounds."}`, "cite the lines that show it"},
+		"withdrawn citing what it has not read":       {`{"id":"answered","result":"withdrawn","reason":"It rounds.","citations":[{"path":"b.go","start_line":1,"end_line":2}]}`, "you have not read b.go lines 1–2"},
+		"accepted when only another person replied":   {`{"id":"answered","result":"accepted","reason":"Rare."}`, "only the change's author can accept it"},
+		"accepted with no reason":                     {`{"id":"authors","result":"accepted"}`, "say in reason why the author leaves it"},
+		"accepted without saying whether it concurs":  {`{"id":"authors","result":"accepted","reason":"Rare."}`, "say in concurs whether"},
+		"concurring with nothing cited":               {`{"id":"authors","result":"accepted","reason":"Rare.","concurs":true}`, "cite the lines where the author's reason checks out"},
+		"concurring with something else":              {`{"id":"authors","result":"holds","concurs":true}`, "concurs goes only with accepted"},
+		"fixed over what did not change but answered": {`{"id":"answered","result":"fixed","reason":"It rounds.",` + cited + `}`, "or that it is withdrawn if a reply shows it was wrong"},
+		"a reason too long":                           {`{"id":"e1","result":"holds","reason":"` + words(findingWords+1) + `"}`, "reason has 81 words, and the most is 80"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := newRecheck(t)
+			s := newRecheck(t, replied...)
 
 			_, err := run(t, s.RecheckFinding(review.LensTests), tc.input)
 
@@ -64,6 +80,24 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 			assert.Empty(t, s.Declared(t.Context()).Rechecked)
 		})
 	}
+}
+
+// Neither needs anything to have changed: a finding that was wrong was wrong
+// from the start, and one the author leaves is unchanged.
+func TestRecheckFinding_AReplyCanWithdrawAFindingAndTheAuthorCanAcceptOne(t *testing.T) {
+	s := newRecheck(t, replied...)
+	for _, input := range []string{
+		`{"id":"answered","result":"withdrawn","reason":"It rounds.","citations":[{"path":"a.go","start_line":3,"end_line":4}]}`,
+		`{"id":"authors","result":"accepted","reason":"The callers round.","concurs":true,"citations":[{"path":"a.go","start_line":3,"end_line":4}]}`,
+	} {
+		_, err := run(t, s.RecheckFinding(review.LensTests), input)
+		require.NoError(t, err)
+	}
+
+	answers := s.Declared(t.Context()).Rechecked
+	assert.Equal(t, review.RecheckWithdrawn, answers["answered"].Result)
+	assert.Equal(t, review.RecheckAccepted, answers["authors"].Result)
+	assert.True(t, answers["authors"].Concurs)
 }
 
 func TestRecheckFinding_AFixMustHaveChangedSinceEveryHeadTheFindingWasConfirmedAt(t *testing.T) {

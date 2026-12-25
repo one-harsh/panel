@@ -47,9 +47,8 @@ type Closure struct {
 	// concurrence raises a risk flag, so an author's word alone never clears the
 	// way to approval.
 	Concurs bool `json:"concurs,omitempty"`
-	// An issue found again after a closure other than fixed is a new finding
-	// only where the code it cites changed since the closure, so the head it
-	// counted at is kept with it.
+	// After a closure other than fixed, an issue is raised again only for what
+	// changed since, so the head the closure counted at is kept with it.
 	At Revision `json:"at,omitempty"`
 }
 
@@ -67,19 +66,30 @@ type Origin struct {
 type RecheckResult string
 
 const (
-	RecheckHolds RecheckResult = "holds"
-	RecheckFixed RecheckResult = "fixed"
+	RecheckHolds     RecheckResult = "holds"
+	RecheckFixed     RecheckResult = "fixed"
+	RecheckWithdrawn RecheckResult = "withdrawn"
+	RecheckAccepted  RecheckResult = "accepted"
 )
 
-// A finding closes as fixed only when every lens that raised it says so, so
-// each lens's last answer is kept with the head it was given at.
+// A finding closes as fixed or withdrawn only when every lens that raised it
+// says so, so each lens's last answer is kept with the head it was given at.
 type Recheck struct {
 	Lens      Lens          `json:"lens"`
 	Result    RecheckResult `json:"result"`
 	Reason    string        `json:"reason,omitempty"`
 	Citations []CodeRef     `json:"citations,omitempty"`
 	Gone      string        `json:"gone,omitempty"`
-	At        Revision      `json:"at"`
+	// Only with accepted: the author's reason checks out.
+	Concurs bool     `json:"concurs,omitempty"`
+	At      Revision `json:"at"`
+}
+
+// What a person replied on a finding's thread.
+type Reply struct {
+	By       string
+	ByAuthor bool
+	Body     string
 }
 
 type QuoteSource string

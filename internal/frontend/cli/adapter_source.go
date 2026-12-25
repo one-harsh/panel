@@ -109,6 +109,9 @@ func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) 
 		if each.Resolver != nil {
 			thread.Name = *each.Resolver
 		}
+		for _, reply := range each.Replies {
+			thread.Replies = append(thread.Replies, convener.Reply{By: reply.By, Role: convener.ReplyRole(reply.Role), Body: reply.Body})
+		}
 		threads = append(threads, thread)
 	}
 	return threads, nil

@@ -63,8 +63,8 @@ const AnchorKindLines AnchorKind = "lines"
 // a missing one is false, so a minimal adapter declares {}. The adapter never
 // imitates a capability its host lacks. Some capabilities need others: replies and
 // resolving need a place for a thread (lines, files or whole_change); whole_change
-// needs replies and resolving; previous_review needs a place for a thread and
-// replies. Panel refuses a declaration that breaks one of these, at initialize,
+// needs replies and resolving; previous_review needs a place for a thread, replies
+// and record. Panel refuses a declaration that breaks one of these, at initialize,
 // even for a capability Panel does not use yet.
 type Capabilities struct {
 	// The adapter can mark the message that asked for a review, so whoever wrote it
@@ -79,8 +79,9 @@ type Capabilities struct {
 	// until then Panel ignores this capability.
 	Conversation *bool `json:"conversation,omitempty,omitzero"`
 
-	// The adapter returns Panel's threads and who resolved each, so a later review
-	// counts what a person resolved: read_previous.
+	// The adapter returns Panel's threads, what people replied on each and who
+	// resolved it, so a later review weighs the replies and counts what a person
+	// resolved: read_previous.
 	PreviousReview *bool `json:"previous_review,omitempty,omitzero"`
 
 	// What read_change returns beyond the change and its description. A field not
@@ -204,8 +205,8 @@ type ClosedFinding struct {
 	// other finding text.
 	Problem string `json:"problem"`
 
-	// For a finding closed as fixed, what makes it so, as every lens that raised it
-	// says: text to escape like any other.
+	// For a finding closed as fixed, withdrawn or accepted, what makes it so, as each
+	// lens that answered so says: text to escape like any other.
 	Reason *string `json:"reason,omitempty,omitzero"`
 }
 
@@ -568,6 +569,26 @@ type ReadRecordResult struct {
 	Record *string `json:"record,omitempty,omitzero"`
 }
 
+// What someone replied on a finding's thread. Material.
+type Reply struct {
+	// Body corresponds to the JSON schema field "body".
+	Body string `json:"body"`
+
+	// The name on the host of whoever wrote it, empty when the host gives none.
+	By string `json:"by"`
+
+	// The change's author; someone else who can write to the repository, as the host
+	// itself says; or anyone else, a program included. One the adapter cannot place
+	// is other.
+	Role ReplyRole `json:"role"`
+}
+
+type ReplyRole string
+
+const ReplyRoleAuthor ReplyRole = "author"
+const ReplyRoleOther ReplyRole = "other"
+const ReplyRoleWriter ReplyRole = "writer"
+
 // A full commit identifier.
 type Revision string
 
@@ -652,6 +673,10 @@ type Substance struct {
 type Thread struct {
 	// The id of the finding it holds.
 	Finding string `json:"finding"`
+
+	// What people replied on it, oldest first, and never what Panel said there. Left
+	// out when nobody has.
+	Replies []Reply `json:"replies,omitempty,omitzero"`
 
 	// Who resolved it, left out while it is unresolved: the change's author; another
 	// person; or a program, such as a bot, Panel itself or the host on its own. One

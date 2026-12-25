@@ -39,12 +39,12 @@ func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error
 				return nil, err
 			}
 			findings = append(findings, finding)
-			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched})
+			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched, Replies: opening.ShownReplies(r.replies[finding.ID])})
 		}
 		if len(findings) == 0 {
 			continue
 		}
-		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings)
+		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings, r.replies)
 		if err != nil {
 			return nil, fmt.Errorf("convener: %w", err)
 		}
@@ -186,8 +186,7 @@ func quoted(quote review.Quote, from review.Change) string {
 	return ""
 }
 
-// A finding closes only if every lens that raised it answers "fixed" in this
-// review. Answers from an unfinished re-check are ignored.
+// Answers from an unfinished re-check are ignored.
 func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[review.Lens]map[review.FindingID]review.Recheck) {
 	log := c.logger.WithContext(ctx)
 	for i := range r.carried {
@@ -195,7 +194,8 @@ func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[rev
 		if finding.Closure != nil {
 			continue
 		}
-		lenses, fixed := raisedBy(*finding), 0
+		lenses := raisedBy(*finding)
+		var answers []review.Recheck
 		rechecks := slices.Clone(finding.Rechecks)
 		for _, lens := range lenses {
 			answer, ok := answered[lens][finding.ID]
@@ -206,14 +206,37 @@ func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[rev
 				continue
 			}
 			rechecks = append(slices.DeleteFunc(rechecks, func(before review.Recheck) bool { return before.Lens == lens }), answer)
-			if answer.Result == review.RecheckFixed {
-				fixed++
-			}
+			answers = append(answers, answer)
 		}
 		finding.Rechecks = rechecks
-		if fixed == len(lenses) {
-			finding.Closure = &review.Closure{Cause: review.ClosureFixed, By: closedByPanel, At: r.request.Change.Standing.Head}
-			log.Info("earlier finding closed as fixed", logging.Finding(finding.ID))
+		if closure := closureFrom(answers, len(lenses), r.replies[finding.ID]); closure != nil {
+			closure.At = r.request.Change.Standing.Head
+			finding.Closure = closure
+			log.Info("earlier finding closed", logging.Finding(finding.ID), logging.Closure(closure.Cause), logging.Concurs(closure.Concurs))
 		}
 	}
+}
+
+// What rests on Panel's judgement needs every lens that raised the finding:
+// that it is fixed, that it is withdrawn, or that Panel concurs. The author's
+// acceptance is the author's, so one lens reading it in their reply is enough.
+func closureFrom(answers []review.Recheck, lenses int, replies []review.Reply) *review.Closure {
+	all := func(says func(review.Recheck) bool) bool {
+		return len(answers) == lenses && !slices.ContainsFunc(answers, func(a review.Recheck) bool { return !says(a) })
+	}
+	switch {
+	case all(func(a review.Recheck) bool { return a.Result == review.RecheckFixed }):
+		return &review.Closure{Cause: review.ClosureFixed, By: closedByPanel}
+	case all(func(a review.Recheck) bool { return a.Result == review.RecheckWithdrawn }):
+		return &review.Closure{Cause: review.ClosureWithdrawn, By: closedByPanel}
+	case slices.ContainsFunc(answers, func(a review.Recheck) bool { return a.Result == review.RecheckAccepted }):
+		closure := &review.Closure{Cause: review.ClosureAccepted, Concurs: all(func(a review.Recheck) bool { return a.Concurs })}
+		for _, reply := range replies {
+			if reply.ByAuthor {
+				closure.By = reply.By
+			}
+		}
+		return closure
+	}
+	return nil
 }
