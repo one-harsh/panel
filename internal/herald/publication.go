@@ -140,7 +140,7 @@ func closedOf(finding review.Finding) surfacev1.ClosedFinding {
 	closure := finding.Closure
 	var reasons []string
 	for _, recheck := range finding.Rechecks {
-		if closure.Cause == review.ClosureFixed && recheck.At == closure.At && recheck.Reason != "" {
+		if string(recheck.Result) == string(closure.Cause) && recheck.At == closure.At && recheck.Reason != "" {
 			reasons = append(reasons, recheck.Reason)
 		}
 	}

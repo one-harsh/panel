@@ -392,16 +392,23 @@ func TestSurface_TheArtifactIsSealedAsTheRecordOnlyWhereTheSurfaceKeepsOne(t *te
 	}
 }
 
+const keepsThreads = `{"record":true,"threads":{"lines":true,"replies":true},"previous_review":true}`
+
 // Runs a first review with one finding on a surface that keeps records, then
 // adds a commit.
 func recordedThenMoved(t *testing.T) (settingsPath, record, change string, first review.Artifact) {
+	t.Helper()
+	return raisedThenMoved(t, review.SeverityAdvisory)
+}
+
+func raisedThenMoved(t *testing.T, severity review.Severity) (settingsPath, record, change string, first review.Artifact) {
 	t.Helper()
 	fixture, settingsPath, change := onTheHost(t)
 	h := keepingRecords(t, change, result(`{}`))
 	m := integration_test.NewModel(t, integration_test.Script{
 		Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
 			if lens == review.LensCorrectness {
-				return found("advisory", "app/orders.py", 1, 3)
+				return found(string(severity), "app/orders.py", 1, 3)
 			}
 			return integration_test.Call("finish", `{}`)
 		},
@@ -465,7 +472,15 @@ func TestSurface_ARecordThatCannotBeUsedWidensTheReviewAndSaysWhy(t *testing.T) 
 	} {
 		t.Run(name, func(t *testing.T) {
 			settingsPath, record, change, first := recordedThenMoved(t)
-			h := keepingRecords(t, change, tc.kept(t, record, first))
+			// Threads are declared too, and never asked for: with no record there
+			// is no finding to look for in them.
+			h := hostAnswering(t, map[string]answer{
+				surfacev1.MethodInitialize:  result(`{"version":"1.0-draft","capabilities":` + keepsThreads + `}`),
+				surfacev1.MethodReadChange:  readChange(change),
+				surfacev1.MethodReadRecord:  tc.kept(t, record, first),
+				surfacev1.MethodStillStands: stands(change),
+				surfacev1.MethodPublish:     result(`{"threads":[]}`),
+			})
 			artifactPath := filepath.Join(t.TempDir(), "second.json")
 
 			code, _, stderr := reviewOnHost(t, settingsPath, integration_test.NewModel(t, integration_test.Script{}).Provider, h, "--artifact", artifactPath)
@@ -516,7 +531,7 @@ func TestSurface_AFindingWhoseThreadAnotherPersonResolvedIsClosedAtTheNextReview
 	review2 := func(t *testing.T, readPrevious func(finding review.FindingID) answer) (*host, review.Artifact, int, string, string) {
 		settingsPath, record, change, first := recordedThenMoved(t)
 		h := hostAnswering(t, map[string]answer{
-			surfacev1.MethodInitialize:   result(`{"version":"1.0-draft","capabilities":{"record":true,"threads":{"lines":true,"replies":true},"previous_review":true}}`),
+			surfacev1.MethodInitialize:   result(`{"version":"1.0-draft","capabilities":` + keepsThreads + `}`),
 			surfacev1.MethodReadChange:   readChange(change),
 			surfacev1.MethodReadRecord:   kept(record),
 			surfacev1.MethodReadPrevious: readPrevious(first.Findings[0].ID),
@@ -568,6 +583,82 @@ func TestSurface_AFindingWhoseThreadAnotherPersonResolvedIsClosedAtTheNextReview
 		assert.Contains(t, stderr, "reading Panel's threads back from the surface")
 		assert.NotContains(t, h.asked(), "publish")
 	})
+}
+
+func TestSurface_ARepliedFindingIsWeighedAtTheNextReview(t *testing.T) {
+	const cited = `,"citations":[{"path":"app/orders.py","start_line":2,"end_line":3}]`
+	for name, tc := range map[string]struct {
+		role, body, answer string
+		cause              review.ClosureCause
+		by                 string
+		outcome            review.Outcome
+		says               string
+	}{
+		"a correction that checks out withdraws it": {"writer", "The caller rounds.", `"result":"withdrawn","reason":"The caller rounds."` + cited,
+			review.ClosureWithdrawn, "Panel", review.OutcomeApprovableClean, ""},
+		"the author accepts it for a reason Panel confirms": {"author", "Won't fix, the caller rounds.", `"result":"accepted","concurs":true,"reason":"The caller rounds."` + cited,
+			review.ClosureAccepted, "jo", review.OutcomeApprovableClean, ""},
+		"the author accepts it and Panel cannot confirm why": {"author", "Won't fix, it is rare.", `"result":"accepted","concurs":false,"reason":"The author calls it rare."`,
+			review.ClosureAccepted, "jo", review.OutcomeNeedsPerson, ""},
+		"an argument that does not stand leaves it open": {"writer", "It is fine.", `"result":"holds","reason":"Nothing rounds it."`,
+			"", "", review.OutcomeBlocked, ""},
+		"a stranger's reply is not read": {"other", "The caller rounds.", `"result":"withdrawn","reason":"The caller rounds."` + cited,
+			"", "", review.OutcomeBlocked, "nobody replied on it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settingsPath, record, change, first := raisedThenMoved(t, review.SeverityBlocking)
+			finding := first.Findings[0]
+			h := hostAnswering(t, map[string]answer{
+				surfacev1.MethodInitialize: result(`{"version":"1.0-draft","capabilities":` + keepsThreads + `}`),
+				surfacev1.MethodReadChange: readChange(change),
+				surfacev1.MethodReadRecord: kept(record),
+				surfacev1.MethodReadPrevious: result(`{"threads":[{"thread":"T1","finding":"` + string(finding.ID) + `","replies":[{"by":"jo","role":"` + tc.role +
+					`","body":"` + tc.body + `"}]}]}`),
+				surfacev1.MethodStillStands: stands(change),
+				surfacev1.MethodPublish:     result(`{"threads":[]}`),
+			})
+			m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
+				switch turn.Number {
+				case 1:
+					return integration_test.Call("read_file", `{"path":"app/orders.py"}`)
+				case 2:
+					return integration_test.Call("recheck_finding", `{"id":"`+string(finding.ID)+`",`+tc.answer+`}`)
+				}
+				if tc.says != "" && turn.Number == 3 {
+					return integration_test.Call("recheck_finding", `{"id":"`+string(finding.ID)+`","result":"holds"}`)
+				}
+				return integration_test.Call("finish", `{}`)
+			}})
+			artifactPath := filepath.Join(t.TempDir(), "second.json")
+
+			code, _, stderr := reviewOnHost(t, settingsPath, m.Provider, h, "--artifact", artifactPath)
+
+			require.Equal(t, 0, code, stderr)
+			second := writtenArtifact(t, artifactPath)
+			assert.Equal(t, tc.outcome, second.Verdict.Outcome)
+			opening := m.Requests(integration_test.RecheckTask(review.LensCorrectness))[0].Opening[1].Text
+			published := h.sent("publish")[0]["review"].(map[string]any)
+			if tc.role == "other" {
+				assert.NotContains(t, opening, tc.body)
+				told, err := json.Marshal(m.Requests(integration_test.RecheckTask(review.LensCorrectness))[2].Messages)
+				require.NoError(t, err)
+				assert.Contains(t, string(told), tc.says)
+			} else {
+				assert.Contains(t, opening, tc.body)
+			}
+			if tc.cause == "" {
+				assert.Nil(t, second.Findings[0].Closure)
+				assert.Len(t, published["findings"], 1)
+				return
+			}
+			closure := second.Findings[0].Closure
+			require.NotNil(t, closure)
+			assert.Equal(t, []any{tc.cause, tc.by}, []any{closure.Cause, closure.By})
+			closed := published["closed"].([]any)[0].(map[string]any)
+			assert.Equal(t, string(tc.cause), closed["cause"])
+			assert.NotEmpty(t, closed["reason"])
+		})
+	}
 }
 
 func TestSurface_TheCommentThatAskedIsMarkedBeforeTheReviewAndNeverStopsIt(t *testing.T) {

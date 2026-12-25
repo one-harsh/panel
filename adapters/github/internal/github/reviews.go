@@ -29,6 +29,19 @@ type Thread struct {
 	Body    string
 	// Panel's own replies.
 	Replies []string
+	// Everyone else's, oldest first.
+	Answers []Answer
+}
+
+type Answer struct {
+	By   Account
+	Body string
+}
+
+// Zero when GitHub names nobody, as for an account since deleted.
+type Account struct {
+	ID    int64
+	Login string
 }
 
 func (c *Client) reviews(ctx context.Context, number int) ([]review, error) {
@@ -98,9 +111,11 @@ func (c *Client) OwnThreads(ctx context.Context, number int) ([]Thread, error) {
 		return nil, err
 	}
 	var threads []Thread
-	replies := map[int64][]string{}
+	replies, answers := map[int64][]string{}, map[int64][]Answer{}
 	for _, said := range comments {
 		switch {
+		case said.User.ID != c.bot && said.InReplyTo != 0:
+			answers[said.InReplyTo] = append(answers[said.InReplyTo], Answer{By: Account(said.User), Body: said.Body})
 		case said.User.ID != c.bot:
 		case said.InReplyTo != 0:
 			replies[said.InReplyTo] = append(replies[said.InReplyTo], said.Body)
@@ -109,7 +124,7 @@ func (c *Client) OwnThreads(ctx context.Context, number int) ([]Thread, error) {
 		}
 	}
 	for i := range threads {
-		threads[i].Replies = replies[threads[i].Comment]
+		threads[i].Replies, threads[i].Answers = replies[threads[i].Comment], answers[threads[i].Comment]
 	}
 	return threads, nil
 }

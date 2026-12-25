@@ -197,6 +197,19 @@ func TestReview_AReaderThatFailsReviewsNothing(t *testing.T) {
 	assert.ErrorContains(t, err, "git is gone")
 }
 
+func TestReview_AHeadWhoseFingerprintsCannotBeReadReviewsNothing(t *testing.T) {
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().File(mock.Anything, base, ".panel.yaml").Return(nil, repository.ErrNotFound)
+	reader.EXPECT().Hunks(mock.Anything, base, head).Return(changePatch().Hunks, nil)
+	reader.EXPECT().Diff(mock.Anything, base, head, mock.Anything, mock.Anything).Return(changePatch(), nil)
+	reader.EXPECT().Fingerprints(mock.Anything, head).Return(nil, errors.New("git is gone"))
+	c := newConvener(t, NewMockRunner(t), reader, 500_000)
+
+	_, err := c.Review(t.Context(), Request{Change: change, BaseRevision: base})
+
+	assert.ErrorContains(t, err, "git is gone")
+}
+
 func TestLeftOutRisks_FlagsEachFileFromTheRules(t *testing.T) {
 	risks := leftOutRisks([]declare.LeftOut{{Path: "gen/x_pb2.py", Source: "proto/x.proto"}})
 

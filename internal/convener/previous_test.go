@@ -288,6 +288,18 @@ func TestCarry_OnlyAPersonOtherThanTheAuthorClosesAFindingByResolvingItsThread(t
 	}
 }
 
+func TestCountedReplies_OnlyThoseOfTheAuthorAndOfWritersCount(t *testing.T) {
+	c, out := loggedConvener(t, repository.NewMockReader(t))
+
+	counted := c.countedReplies(t.Context(), []Thread{
+		{Finding: "e1", Replies: []Reply{{By: "ann", Role: ReplyRoleAuthor, Body: "a"}, {By: "passer-by", Role: "other", Body: "b"}, {By: "jo", Role: ReplyRoleWriter, Body: "c"}}},
+		{Finding: "e1", Replies: []Reply{{By: "ann", Role: ReplyRoleAuthor, Body: "on a later thread"}}},
+	})
+
+	assert.Equal(t, map[review.FindingID][]review.Reply{"e1": {{By: "ann", ByAuthor: true, Body: "a"}, {By: "jo", Body: "c"}}}, counted)
+	assert.Equal(t, 1.0, logged(t, out)[logging.KeyProblems])
+}
+
 func TestTakenIDs_EveryCarriedIDAndEveryMembersOwn(t *testing.T) {
 	merged := earlierOpen
 	merged.MergedFrom = []review.Origin{origin(earlierOpen), {ID: "0a1b2c3-p1-security-1"}}

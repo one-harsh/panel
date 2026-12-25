@@ -13,8 +13,9 @@ import (
 
 const closedMarker = "<!-- panel:closed -->"
 
-func isFixed(finding surfacev1.ClosedFinding) bool {
-	return finding.Cause == surfacev1.ClosedFindingCauseFixed
+// An accepted finding's thread stays open, so the accepted issue stays in view.
+func closesThread(finding surfacev1.ClosedFinding) bool {
+	return finding.Cause == surfacev1.ClosedFindingCauseFixed || finding.Cause == surfacev1.ClosedFindingCauseWithdrawn
 }
 
 func (a *Adapter) closeThreads(ctx context.Context, closed []surfacev1.ClosedFinding, threads map[string]github.Thread) []error {
@@ -23,7 +24,7 @@ func (a *Adapter) closeThreads(ctx context.Context, closed []surfacev1.ClosedFin
 		thread, found := threads[finding.ID]
 		// Every review lists all the findings its change has closed, so a thread
 		// that already has Panel's reply is skipped, even if a person reopened it.
-		if !found || !isFixed(finding) || slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, closedMarker) }) {
+		if !found || !closesThread(finding) || slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, closedMarker) }) {
 			continue
 		}
 		if err := a.closeThread(ctx, finding, thread); err != nil {
@@ -52,6 +53,6 @@ func notClosed(failed ...error) error {
 	for i, err := range failed {
 		messages[i] = transport.Said(err)
 	}
-	return &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: " + strings.Join(messages, "; "), Published: true,
+	return &surfacev1.CouldNotPublish{Message: "replying on a closed finding's thread: " + strings.Join(messages, "; "), Published: true,
 		Retryable: slices.ContainsFunc(failed, surfacev1.Retryable)}
 }

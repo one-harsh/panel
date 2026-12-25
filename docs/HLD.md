@@ -193,7 +193,7 @@ Panel concurs with an acceptance only when the author's reason checks out agains
 
 A finding merged from several lenses (5.5) has one thread and one closure, and is re-checked and answered by every lens that raised it. A closure that rests on Panel's judgement — fixed, withdrawn, or concurring with an acceptance — needs all of them to agree; an acceptance or a person's resolution applies to the whole finding.
 
-When the author resolves a finding's thread, the finding stays open; the next review re-checks it and, if it still holds, Panel reopens the thread and says why. An issue found again after closing is raised as a new finding, linked to the earlier one: always after closing as fixed, and after any other closure only where the code it cites has changed since that closure was recorded. Nothing still open is raised twice (8.1).
+When the author resolves a finding's thread, the finding stays open; the next review re-checks it and, if it still holds, Panel reopens the thread and says why. An issue found again after closing is raised as a new finding, linked to the earlier one: always after closing as fixed, and after any other closure only where the code it cites has changed since that closure was recorded; after closing as withdrawn, also where the code its withdrawal rests on has changed, or new code brings the issue about. Nothing still open is raised twice (8.1).
 
 ## 4.5 Risk
 
@@ -285,7 +285,7 @@ Each review runs under a budget of tokens and of time. Tokens scale with the siz
 
 ## 7.1 Settings and rules
 
-- **Operator settings** — the budget's token cap and time limit, the model and its provider, the sandbox, how approval is enabled for each repository (7.4), who may converse with Panel (8.2), and where transcripts and history go. Only the operator sets them; nothing in a repository reaches them, and a change that edits them where they live in the repository, as a CI configuration does, is flagged (4.5).
+- **Operator settings** — the budget's token cap and time limit, the model and its provider, the sandbox, how approval is enabled for each repository (7.4), who may converse with Panel, and where transcripts and history go. Only the operator sets them; nothing in a repository reaches them, and a change that edits them where they live in the repository, as a CI configuration does, is flagged (4.5).
 - **Review rules** — what a review checks and how: lenses, exclusions, risk categories, the cross-check, requesting changes, and prose guidance for the personas.
 
 ## 7.2 Three layers of rules
@@ -314,7 +314,7 @@ A repository its operator has not configured is a **guest**. There, by default, 
 
 ## 8.1 Re-review
 
-When a change moves, or someone who may converse with Panel (8.2) asks for another review, its next review reconciles the previous one, from what 3.4 says it may trust. The Convener locates earlier findings through both the index on the surface and Panel's own threads there: a thread Panel opened is a finding, or a risk the Scout raised (4.5), whether or not the index names it, and a finding's status is read only from its own thread (4.4). A finding the index names whose thread is gone is lost to reconciliation, and the artifact lists it as lost. Where a surface keeps no threads or index, the caller may hand Panel the previous artifact, which stands in for the surface's record and is trusted as far as its caller is. With no record Panel can trust, there is nothing to reconcile, and the review examines the whole change afresh.
+When a change moves, or someone asks for another review, its next review reconciles the previous one, from what 3.4 says it may trust. The Convener locates earlier findings through both the index on the surface and Panel's own threads there: a thread Panel opened is a finding, or a risk the Scout raised (4.5), whether or not the index names it, and a finding's status is read only from its own thread (4.4). A finding the index names whose thread is gone is lost to reconciliation, and the artifact lists it as lost. Where a surface keeps no threads or index, the caller may hand Panel the previous artifact, which stands in for the surface's record and is trusted as far as its caller is. With no record Panel can trust, there is nothing to reconcile, and the review examines the whole change afresh.
 
 Every open finding is re-checked against the change as it now stands by a Specialist of its lens — whether or not that lens has new work in this review — which receives the finding, its thread and the code, never the reasoning that raised it. A finding whose lens has since been turned off stays open for a person to resolve. The plan's scope (4.2) — what is examined anew — is the change since the last reviewed revision: the head the surface itself records Panel's last complete review against, never one read from the index. It is the whole change when the surface records none, when the index is missing or names a finding whose thread is gone, when the merge base or the target moved, when the change's history was rewritten, or when the Scout judges that the new commits changed its shape. An issue lost to reconciliation that still holds is thereby raised again.
 
@@ -322,7 +322,7 @@ Specialists examining anew receive the earlier findings anchored in their partit
 
 ## 8.2 Conversation
 
-Who may converse with Panel is an operator setting per repository: anyone, repository members, or the change's author and reviewers. The Scout reads each message. It answers a general question itself and hands a reply on a finding to a Specialist of that finding's lens, which receives the finding, its thread and the code. The Scout itself answers a reply on a risk it raised, from the risk, its thread and the code. An answer may close a finding (4.4) or withdraw a risk (4.5). Each answer runs under its own budget and is published once (3.2).
+The Scout reads each message. It answers a general question itself and hands a reply on a finding to a Specialist of that finding's lens, which receives the finding, its thread and the code. The Scout itself answers a reply on a risk it raised, from the risk, its thread and the code. An answer may close a finding (4.4) or withdraw a risk (4.5). Each answer runs under its own budget and is published once (3.2).
 
 ---
 

@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 
+	"github.com/one-harsh/panel/adapters/github/internal/github"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -19,7 +20,7 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 	if err != nil {
 		return surfacev1.ReadPreviousResult{}, asRead(err)
 	}
-	threads := []surfacev1.Thread{}
+	threads, roles := []surfacev1.Thread{}, map[github.Account]surfacev1.ReplyRole{}
 	for _, each := range own {
 		finding, marked := findingOf(each.Body)
 		if !marked {
@@ -31,6 +32,16 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 			if resolution.Login != "" {
 				thread.Resolver = &resolution.Login
 			}
+		}
+		for _, answer := range each.Answers {
+			role, known := roles[answer.By]
+			if !known {
+				if role, err = a.host.Role(ctx, pr, answer.By); err != nil {
+					return surfacev1.ReadPreviousResult{}, asRead(err)
+				}
+				roles[answer.By] = role
+			}
+			thread.Replies = append(thread.Replies, surfacev1.Reply{By: answer.By.Login, Role: role, Body: answer.Body})
 		}
 		threads = append(threads, thread)
 	}

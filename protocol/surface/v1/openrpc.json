@@ -195,8 +195,8 @@
     },
     {
       "name": "read_previous",
-      "summary": "Return the threads Panel opened for findings in its earlier reviews of the change, and who resolved each.",
-      "description": "Called only when previous_review is declared and Panel holds a usable record of an earlier review, before the review runs. The adapter returns every thread that Panel's own identity opened and that carries a finding's id, whichever review opened it, oldest first. It tells its threads by that identity and never by what a comment says, since anyone can copy a finding's id into one. Panel closes a finding whose thread a person other than the change's author resolved, and no other: one the author or a program resolved stays open. A host that could not be read is CouldNotRead, never a thread left out, and fails the review before any persona runs.",
+      "summary": "Return the threads Panel opened for findings in its earlier reviews of the change, what people replied on each, and who resolved it.",
+      "description": "Called only when previous_review is declared and Panel holds a usable record of an earlier review, before the review runs. The adapter returns every thread that Panel's own identity opened and that carries a finding's id, whichever review opened it, oldest first. It tells its threads by that identity and never by what a comment says, since anyone can copy a finding's id into one. Panel closes a finding whose thread a person other than the change's author resolved, and no other: one the author or a program resolved stays open. A re-check weighs the replies of the change's author and of those who can write to the repository, and no others. A host that could not be read is CouldNotRead, never a thread left out, and fails the review before any persona runs.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -400,7 +400,7 @@
       },
       "Capabilities": {
         "type": "object",
-        "description": "What this repository on this host supports now. Every capability is optional and a missing one is false, so a minimal adapter declares {}. The adapter never imitates a capability its host lacks. Some capabilities need others: replies and resolving need a place for a thread (lines, files or whole_change); whole_change needs replies and resolving; previous_review needs a place for a thread and replies. Panel refuses a declaration that breaks one of these, at initialize, even for a capability Panel does not use yet.",
+        "description": "What this repository on this host supports now. Every capability is optional and a missing one is false, so a minimal adapter declares {}. The adapter never imitates a capability its host lacks. Some capabilities need others: replies and resolving need a place for a thread (lines, files or whole_change); whole_change needs replies and resolving; previous_review needs a place for a thread, replies and record. Panel refuses a declaration that breaks one of these, at initialize, even for a capability Panel does not use yet.",
         "properties": {
           "reads": {
             "type": "object",
@@ -593,7 +593,7 @@
           },
           "previous_review": {
             "type": "boolean",
-            "description": "The adapter returns Panel's threads and who resolved each, so a later review counts what a person resolved: read_previous."
+            "description": "The adapter returns Panel's threads, what people replied on each and who resolved it, so a later review weighs the replies and counts what a person resolved: read_previous."
           },
           "record": {
             "type": "boolean",
@@ -622,9 +622,13 @@
             },
             "then": {
               "required": [
-                "threads"
+                "threads",
+                "record"
               ],
               "properties": {
+                "record": {
+                  "const": true
+                },
                 "threads": {
                   "allOf": [
                     {
@@ -1334,7 +1338,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "For a finding closed as fixed, what makes it so, as every lens that raised it says: text to escape like any other."
+            "description": "For a finding closed as fixed, withdrawn or accepted, what makes it so, as each lens that answered so says: text to escape like any other."
           }
         }
       },
@@ -1368,6 +1372,33 @@
           }
         }
       },
+      "Reply": {
+        "type": "object",
+        "description": "What someone replied on a finding's thread. Material.",
+        "required": [
+          "by",
+          "role",
+          "body"
+        ],
+        "properties": {
+          "by": {
+            "type": "string",
+            "description": "The name on the host of whoever wrote it, empty when the host gives none."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "author",
+              "writer",
+              "other"
+            ],
+            "description": "The change's author; someone else who can write to the repository, as the host itself says; or anyone else, a program included. One the adapter cannot place is other."
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
       "Thread": {
         "type": "object",
         "description": "A thread Panel opened for a finding.",
@@ -1396,6 +1427,13 @@
           "resolver": {
             "type": "string",
             "description": "The name on the host of whoever resolved it, where the host gives one. Text from the host: escaped like any other wherever it is rendered."
+          },
+          "replies": {
+            "type": "array",
+            "description": "What people replied on it, oldest first, and never what Panel said there. Left out when nobody has.",
+            "items": {
+              "$ref": "#/components/schemas/Reply"
+            }
           }
         }
       },

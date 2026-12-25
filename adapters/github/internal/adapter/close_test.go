@@ -56,10 +56,25 @@ func TestPublish_AFixedFindingsThreadIsClosedAndThenToldOnce(t *testing.T) {
 	}
 }
 
+func TestPublish_AWithdrawnFindingsThreadIsClosedAndToldWhy(t *testing.T) {
+	a, host := initialized(t, github.Access{Resolve: true})
+	posting(host)
+	at, reason := head, "The caller rounds."
+	params := publishing("Fine.")
+	params.Review.Closed = []surfacev1.ClosedFinding{{ID: "fixed", Cause: surfacev1.ClosedFindingCauseWithdrawn, Anchor: surfacev1.Anchor{Kind: surfacev1.AnchorKindChange}, Problem: "Drifts.", At: &at, Reason: &reason}}
+	host.EXPECT().OwnThreads(ctx, 42).Return(own, nil).Twice()
+	host.EXPECT().Resolve(ctx, 42, fixed).Return(nil).Once()
+	host.EXPECT().Reply(ctx, 42, fixed, "**Withdrawn** at `9f2c000`. The caller rounds\\.\n\n"+closedMarker).Return(nil).Once()
+
+	_, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+}
+
 // The review is out by then, so Panel tries again for the reply alone.
 func TestPublish_AFixedFindingThatCannotBeToldSaysTheReviewIsOut(t *testing.T) {
 	down := &surfacev1.CouldNotRead{Message: "502", Retryable: true}
-	want := &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: 502", Published: true, Retryable: true}
+	want := &surfacev1.CouldNotPublish{Message: "replying on a closed finding's thread: 502", Published: true, Retryable: true}
 	published := []github.Review{{ID: 7, Body: markerOf("k1")}}
 	for name, failing := range map[string]func(*MockHost){
 		"its threads not read": func(host *MockHost) { host.EXPECT().OwnThreads(ctx, 42).Return(nil, down).Once() },
@@ -96,10 +111,10 @@ func TestPublish_AThreadThatCannotBeClosedDoesNotStopTheNext(t *testing.T) {
 
 	_, err := a.Publish(ctx, closing())
 
-	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: 403; 502", Published: true, Retryable: true}, err,
+	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "replying on a closed finding's thread: 403; 502", Published: true, Retryable: true}, err,
 		"trying again can still help the second")
 }
 
 func TestNotClosed_AnyFailureSaysTheReviewIsOut(t *testing.T) {
-	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "replying on a fixed finding's thread: odd", Published: true}, notClosed(errors.New("odd")))
+	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "replying on a closed finding's thread: odd", Published: true}, notClosed(errors.New("odd")))
 }

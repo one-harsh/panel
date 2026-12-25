@@ -10,12 +10,15 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-func TestReadPrevious_GivesEachFindingsThreadAndWhoResolvedIt(t *testing.T) {
+func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
+	author, jo := github.Account{ID: 7, Login: "ann"}, github.Account{ID: 8, Login: "jo"}
+	host.EXPECT().Role(ctx, pr, author).Return(surfacev1.ReplyRoleAuthor, nil).Once()
+	host.EXPECT().Role(ctx, pr, jo).Return(surfacev1.ReplyRoleWriter, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{
-		{ID: "PRRC_1", Body: "Drifts." + threadMarkerOf("f1")},
-		{ID: "PRRC_2", Body: "Untested." + threadMarkerOf("f2")},
+		{ID: "PRRC_1", Body: "Drifts." + threadMarkerOf("f1"), Answers: []github.Answer{{By: author, Body: "It rounds."}, {By: jo, Body: "Does it?"}}},
+		{ID: "PRRC_2", Body: "Untested." + threadMarkerOf("f2"), Answers: []github.Answer{{By: jo, Body: "Agreed."}}},
 		{ID: "PRRC_3", Body: "Slow." + threadMarkerOf("f3")},
 		{ID: "PRRC_4", Body: "A comment that holds no finding."},
 	}, nil).Once()
@@ -29,8 +32,9 @@ func TestReadPrevious_GivesEachFindingsThreadAndWhoResolvedIt(t *testing.T) {
 	require.NoError(t, err)
 	person, program, name := surfacev1.ThreadResolvedByPerson, surfacev1.ThreadResolvedByProgram, "reviewer"
 	assert.Equal(t, []surfacev1.Thread{
-		{Thread: "PRRC_1", Finding: "f1", ResolvedBy: &person, Resolver: &name},
-		{Thread: "PRRC_2", Finding: "f2", ResolvedBy: &program},
+		{Thread: "PRRC_1", Finding: "f1", ResolvedBy: &person, Resolver: &name,
+			Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.ReplyRoleAuthor, Body: "It rounds."}, {By: "jo", Role: surfacev1.ReplyRoleWriter, Body: "Does it?"}}},
+		{Thread: "PRRC_2", Finding: "f2", ResolvedBy: &program, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.ReplyRoleWriter, Body: "Agreed."}}},
 		{Thread: "PRRC_3", Finding: "f3"},
 	}, got.Threads)
 }
@@ -41,6 +45,20 @@ func TestReadPrevious_WhatGitHubWillNotGiveIsAnErrorNeverAThreadLeftOut(t *testi
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "PRRC_1", Body: threadMarkerOf("f1")}}, nil).Once()
 	host.EXPECT().Resolutions(ctx, pr).Return(nil, down).Once()
+
+	_, err := a.ReadPrevious(ctx)
+
+	assert.ErrorIs(t, err, down)
+}
+
+func TestReadPrevious_AWriterGitHubWillNotPlaceIsAnError(t *testing.T) {
+	down := &surfacev1.CouldNotRead{Message: "502", Retryable: true}
+	a, host := initialized(t, github.Access{})
+	jo := github.Account{ID: 8, Login: "jo"}
+	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "PRRC_1", Body: threadMarkerOf("f1"), Answers: []github.Answer{{By: jo, Body: "No."}}}}, nil).Once()
+	host.EXPECT().Resolutions(ctx, pr).Return(nil, nil).Once()
+	host.EXPECT().Role(ctx, pr, jo).Return("", down).Once()
 
 	_, err := a.ReadPrevious(ctx)
 

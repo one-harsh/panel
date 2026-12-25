@@ -12,6 +12,10 @@ import (
 
 var errNothingToRecheck = errors.New("opening: there are no earlier findings to re-check")
 
+// What a finding's replies may take of an opening, newest first: the last word
+// on a finding is what a re-check has to weigh.
+const maxRepliesBytes = 8 << 10
+
 type Recheck struct {
 	opening []inference.Segment
 	lens    review.Lens
@@ -20,7 +24,7 @@ type Recheck struct {
 
 // Starts with the bytes every partition's opening starts with, so the
 // provider reuses what the partitions' Specialists stored.
-func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding) (Recheck, error) {
+func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding, replies map[review.FindingID][]review.Reply) (Recheck, error) {
 	if !slices.Contains(lenses, lens) {
 		return Recheck{}, fmt.Errorf("opening: lens %q is not one Panel examines through", lens)
 	}
@@ -28,11 +32,10 @@ func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding) (Reche
 		return Recheck{}, errNothingToRecheck
 	}
 	shared, shown := reviewMaterial(r)
-	parts := make([]string, len(earlier))
-	for i, finding := range earlier {
-		// TODO: once Panel reads a surface's threads, a finding's comments
-		// follow it here, as material of their own.
-		parts[i] = wrap(kindEarlierFinding, describeForRecheck(finding))
+	var parts []string
+	for _, finding := range earlier {
+		parts = append(parts, wrap(kindEarlierFinding, describeForRecheck(finding)))
+		parts = append(parts, describeReplies(finding.ID, replies[finding.ID])...)
 	}
 	return Recheck{
 		opening: []inference.Segment{{Text: shared, Shared: true}, {Text: strings.Join(parts, "\n\n")}},
@@ -51,6 +54,29 @@ func (r Recheck) Shown() []review.CodeRef {
 
 func (r Recheck) Assignment() string {
 	return `<assignment role="recheck" lens="` + string(r.lens) + `"/>`
+}
+
+func describeReplies(on review.FindingID, replies []review.Reply) []string {
+	first, left := len(replies), maxRepliesBytes
+	for first > 0 && len(replies[first-1].Body) <= left {
+		first--
+		left -= len(replies[first].Body)
+	}
+	var parts []string
+	if first > 0 {
+		parts = append(parts, fmt.Sprintf("%d earlier or longer replies on %s are not shown.", first, on))
+	}
+	for _, reply := range replies[first:] {
+		by := "someone who can write to the repository"
+		if reply.ByAuthor {
+			by = "the change's author"
+		}
+		if reply.By != "" {
+			by = reply.By + ", " + by
+		}
+		parts = append(parts, wrap(kindReply, fmt.Sprintf("On %s, from %s:\n%s", on, by, reply.Body)))
+	}
+	return parts
 }
 
 func describeForRecheck(f review.Finding) string {

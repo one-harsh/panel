@@ -157,6 +157,8 @@ type reviewing struct {
 	fingerprints map[string]string
 
 	carried []review.Finding
+	// By finding, those that count, oldest first.
+	replies map[review.FindingID][]review.Reply
 	// Ids stay unique across the reviews of a change, so no new id meets one
 	// of these.
 	taken []review.FindingID
@@ -230,6 +232,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	if r.carried, r.scoping, err = c.carry(ctx, request); err != nil {
 		return nil, err
 	}
+	r.replies = c.countedReplies(ctx, request.Threads)
 	r.taken = takenIDs(r.carried)
 	if r.applied, r.enabled, err = c.rules(ctx, request); err != nil {
 		return nil, err

@@ -21,6 +21,7 @@ type Earlier struct {
 	Finding   review.Finding
 	FoundAt   []review.Revision
 	Untouched []Untouched
+	Replies   []review.Reply
 }
 
 type Untouched struct {
@@ -45,13 +46,16 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 			Description: "In a re-check, answer for one earlier finding you were given: holds when its issue is still there, or " +
 				"fixed when the change as it now stands removes it, with what makes it so and at least one citation, at the " +
 				"change's head, of lines you have read that show it. When it is fixed because a file it rests on was removed, " +
-				"name that file in gone instead. Answering again for a finding replaces your answer.",
+				"name that file in gone instead. Where people replied on it: withdrawn when a reply shows it was wrong, citing " +
+				"lines you have read that bear the reply out, or accepted when the change's author leaves the issue as it is. " +
+				"Answering again for a finding replaces your answer.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"id":{"type":"string","description":"The earlier finding's id, as the material gives it."},` +
-				`"result":{"type":"string","enum":["holds","fixed"]},` +
-				`"reason":{"type":"string","description":"What makes it so, in a sentence or two; needed when fixed."},` +
+				`"result":{"type":"string","enum":["holds","fixed","withdrawn","accepted"]},` +
+				`"reason":{"type":"string","description":"What makes it so, in a sentence or two; needed unless it holds."},` +
 				`"citations":{"type":"array","items":` + citationSchema + `},` +
-				`"gone":{"type":"string","description":"The path of a file the finding rests on that the change no longer has."}},` +
+				`"gone":{"type":"string","description":"The path of a file the finding rests on that the change no longer has."},` +
+				`"concurs":{"type":"boolean","description":"Needed with accepted, and only then: true when the lines you cite show that the author's reason is true and makes the issue harmless as the code is used now, and otherwise false. An acceptance stands either way."}},` +
 				`"required":["id","result"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -61,6 +65,7 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 				Reason    string               `json:"reason"`
 				Citations []review.CodeRef     `json:"citations"`
 				Gone      string               `json:"gone"`
+				Concurs   *bool                `json:"concurs"`
 			}
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what recheck_finding takes: %w", err)
@@ -71,11 +76,15 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 				return "", errFinished
 			}
 			normalize(args.Citations)
-			answer := review.Recheck{Lens: lens, Result: args.Result, Reason: strings.TrimSpace(args.Reason), Citations: args.Citations, At: s.change.Standing.Head}
+			answer := review.Recheck{Lens: lens, Result: args.Result, Reason: strings.TrimSpace(args.Reason), Citations: args.Citations, Concurs: args.Concurs != nil && *args.Concurs, At: s.change.Standing.Head}
 			if args.Gone != "" {
 				answer.Gone = tools.CleanPath(args.Gone)
 			}
-			if err := s.acceptable(ctx, args.ID, answer); err != nil {
+			err := s.acceptable(ctx, args.ID, answer)
+			if err == nil && answer.Result == review.RecheckAccepted && args.Concurs == nil {
+				err = errors.New("say in concurs whether the lines you cite bear out the author's reason: true or false")
+			}
+			if err != nil {
 				s.logger.WithContext(ctx).Info("re-check answer refused", logging.Reason(err.Error()))
 				return "", fmt.Errorf("not recorded: %w", err)
 			}
@@ -95,8 +104,8 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 	// right says why with holds, citing the code that contradicts it. The
 	// finding stays open and a reply on its thread shows the doubt to a person,
 	// once replies are posted there; no later re-check is shown it.
-	if answer.Result != review.RecheckHolds && answer.Result != review.RecheckFixed {
-		return fmt.Errorf("result must be holds or fixed, not %q", answer.Result)
+	if err := answerable(answer, s.earlier[given].Replies); err != nil {
+		return err
 	}
 	if err := validCitations(answer.Citations); err != nil {
 		return err
@@ -112,16 +121,17 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 			return err
 		}
 	}
-	if answer.Result == review.RecheckFixed && answer.Reason == "" {
-		return errors.New("say in reason what fixes it")
-	}
 	if answer.Result == review.RecheckFixed && answer.Gone == "" {
 		if !slices.ContainsFunc(answer.Citations, func(c review.CodeRef) bool { return c.At == "" }) {
 			return errors.New("an issue is fixed only as the code now stands: cite lines at the change's head that show it")
 		}
 		for _, head := range s.earlier[given].Untouched {
 			if !slices.ContainsFunc(answer.Citations, func(c review.CodeRef) bool { return c.At == "" && head.Changed[c.Path] }) {
-				return fmt.Errorf("nothing %s rests on, and nothing you cite at the change's head, has changed since %s, where it was found. If something else that has changed fixes it, cite that; otherwise answer that it holds", id, head.Since)
+				otherwise := "otherwise answer that it holds"
+				if len(s.earlier[given].Replies) > 0 {
+					otherwise += ", or that it is withdrawn if a reply shows it was wrong"
+				}
+				return fmt.Errorf("nothing %s rests on, and nothing you cite at the change's head, has changed since %s, where it was found. If something else that has changed fixes it, cite that; %s", id, head.Since, otherwise)
 			}
 		}
 	}
@@ -131,6 +141,41 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 	}
 	if len(unread) > 0 {
 		return fmt.Errorf("you have not read %s. Read them, then answer again", describe(unread))
+	}
+	return nil
+}
+
+func answerable(answer review.Recheck, replies []review.Reply) error {
+	switch answer.Result {
+	case review.RecheckHolds:
+	case review.RecheckFixed:
+		if answer.Reason == "" {
+			return errors.New("say in reason what fixes it")
+		}
+	case review.RecheckWithdrawn:
+		// A finding is withdrawn only when someone's correction checks out, so
+		// a lens never takes one back on its own.
+		if len(replies) == 0 {
+			return errors.New("nobody replied on it, and only a reply can show it was wrong: answer that it holds")
+		}
+		if answer.Reason == "" || len(answer.Citations) == 0 {
+			return errors.New("say in reason what shows the finding was wrong, and cite the lines that show it")
+		}
+	case review.RecheckAccepted:
+		if !slices.ContainsFunc(replies, func(r review.Reply) bool { return r.ByAuthor }) {
+			return errors.New("only the change's author can accept it, and they have not replied on it: answer that it holds")
+		}
+		if answer.Reason == "" {
+			return errors.New("say in reason why the author leaves it, and whether that checks out")
+		}
+		if answer.Concurs && len(answer.Citations) == 0 {
+			return errors.New("cite the lines where the author's reason checks out, or answer it false")
+		}
+	default:
+		return fmt.Errorf("result must be holds, fixed, withdrawn or accepted, not %q", answer.Result)
+	}
+	if answer.Concurs && answer.Result != review.RecheckAccepted {
+		return errors.New("concurs goes only with accepted")
 	}
 	return nil
 }
