@@ -121,17 +121,17 @@ func TestMarkdown_AFindingOnItsOwnThreadIsCountedAndToldThere(t *testing.T) {
 	got := Markdown(p, GitHub.On(host), true)
 
 	assert.Contains(t, got, "- **Blocking** · `a.py:4–6`: held drifts\n- **Blocking** · `b.py:4–6`: left drifts\n")
-	assert.Contains(t, got, "3 advisory findings, each in a thread of its own or set out below.")
+	assert.Contains(t, got, "3 advisories, each in its own thread or set out below.")
 	assert.Contains(t, got, "## Blocking, not on a line (1)\n\n### [`b.py:4–6`](https://host/b.py)\n")
 	assert.Contains(t, got, "## Advisory, not on a line (1)\n")
 	assert.Equal(t, 2, strings.Count(got, "**Problem.**"))
 	assert.Contains(t, got, "Reviewed [`9f2c000`](https://host/commit)")
 
 	host.Threaded["three"] = true
-	assert.Contains(t, Markdown(p, GitHub.On(host), true), "3 advisory findings, each in a thread of its own.")
+	assert.Contains(t, Markdown(p, GitHub.On(host), true), "3 advisories, each in its own thread.")
 
 	p.Findings = []surfacev1.Finding{advisory("one")}
-	assert.Contains(t, Markdown(p, GitHub.On(host), true), "1 advisory finding, in a thread of its own.")
+	assert.Contains(t, Markdown(p, GitHub.On(host), true), "1 advisory, in its own thread.")
 }
 
 func TestThread_SaysAllOfAFindingAsItsReviewWould(t *testing.T) {
@@ -156,4 +156,15 @@ func TestClosed_SaysWhatFixedTheFindingAsTextAndTheHeadItCountedAt(t *testing.T)
 
 	finding.At, finding.Reason = &at, &reason
 	assert.Equal(t, "**Fixed** at `9f2c000`. "+CommonMark.inline(reason), Closed(finding, CommonMark))
+}
+
+func TestClosed_AnAcceptedFindingSaysByWhomAndWhetherPanelAgrees(t *testing.T) {
+	at, by, reason := surfacev1.Revision("9f2c0000"), "@ann", "The author calls it rare."
+	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseAccepted, At: &at, By: &by, Reason: &reason}
+
+	assert.Equal(t, "**Accepted** at `9f2c000` by @\u200bann. The author calls it rare\\.", Closed(finding, GitHub), "an answer not given is not made up")
+	finding.Concurs = ptr(false)
+	assert.Equal(t, "**Accepted** at `9f2c000` by @\u200bann. Panel does not agree it is harmless. The author calls it rare\\.", Closed(finding, GitHub))
+	finding.Concurs = ptr(true)
+	assert.Contains(t, Closed(finding, GitHub), " Panel agrees it is harmless. ")
 }

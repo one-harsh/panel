@@ -289,7 +289,7 @@
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict with any risk the rules block on (blocks), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every open finding with its citations and quotes, marking as security a finding composed from one a security lens raised, and naming the other places it was raised on (both from merged_from); and it takes the actions given and no others. closed lists the findings of the change that have closed, each with its anchor, problem, cause, the head its closure counted at and who closed it, which the adapter lays out apart from the open ones, folded under a one-line count where the host can fold. An adapter that declared record keeps the record given, whole and unread, once the review is visible. With threads, each finding gets a thread at its lines or file where it can, carrying the finding's id. A finding with no such place gets a thread about the whole change with threads.whole_change. Without it, a blocking one gets a thread on another line of the diff, which first says what the finding is about, and an advisory one is laid out in the summary alone. No second thread is opened for a finding that has one: the summary names it as still open and links to its thread. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it, and replies once on the thread of each finding in closed that was fixed, with its reason; with threads.resolving it resolves that thread too. closed lists every finding the change has closed, so a thread already replied on is left as it is. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. After CouldNotPublish with published and retryable both true, Panel tries again within its bound, and the adapter does only what is still missing. Actions are idempotent: taking one again leaves the host as taking it once does.",
+      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict with any risk the rules block on (blocks), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, any findings lost to reconciliation, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every open finding with its citations and quotes, marking as security a finding composed from one a security lens raised, and naming the other places it was raised on (both from merged_from); and it takes the actions given and no others. closed lists the findings of the change that have closed, each with its anchor, problem, cause, the head its closure counted at and who closed it; the adapter tells, apart from the open ones, those whose closure counted at the head reviewed, since an earlier review told the others, those with no head recorded, and those with no thread that a risk's finding names. One with a thread is counted by its cause, with a link to the thread; one with no thread, or with no head recorded, is laid out with its problem, folded under a one-line count where the host can fold. An adapter that declared record keeps the record given, whole and unread, once the review is visible. With threads, each finding gets a thread at its lines or file where it can, carrying the finding's id. A finding with no such place gets a thread about the whole change with threads.whole_change. Without it, a blocking one gets a thread on another line of the diff, which first says what the finding is about, and an advisory one is laid out in the summary alone. No second thread is opened for a finding that has one: the summary names a blocking one as still open and links to its thread. Advisory findings are counted in the summary, new ones apart from those of earlier reviews. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it, and replies once on the thread of each finding in closed that was fixed, withdrawn or accepted, with its reason and, for an accepted one, who accepted it and whether Panel concurs; with threads.resolving it resolves that thread too, except an accepted one's, which stays open. closed lists every finding the change has closed, so a thread already replied on is left as it is. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. After CouldNotPublish with published and retryable both true, Panel tries again within its bound, and the adapter does only what is still missing. Actions are idempotent: taking one again leaves the host as taking it once does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -920,6 +920,10 @@
           "blocks": {
             "type": "boolean",
             "description": "The rules block the change on this risk, whatever its findings. Absent means they do not."
+          },
+          "finding": {
+            "type": "string",
+            "description": "The id of the finding the risk is about, when it is about one, such as a blocking finding whose acceptance Panel does not concur with. The adapter links to that finding's thread where it has one."
           }
         }
       },
@@ -1024,7 +1028,7 @@
           },
           "merged_from": {
             "type": "array",
-            "description": "The findings this one was composed from, when Specialists raised the same issue through different lenses; a security lens among them makes it a security finding whatever its own lens.",
+            "description": "The findings this one was composed from, when the same issue was raised more than once: through different lenses, in different places, or at an earlier review. Their anchors name the other places it was raised on, and a security lens among them makes it a security finding whatever its own lens.",
             "items": {
               "$ref": "#/components/schemas/Origin"
             }
@@ -1039,6 +1043,10 @@
           "recurs_of": {
             "type": "string",
             "description": "The id of an earlier finding this one raises again. The adapter finds that finding's thread through its own index."
+          },
+          "raised_at": {
+            "$ref": "#/components/schemas/Revision",
+            "description": "The head at which the finding was first raised, whenever recorded. Another head than the one reviewed means an earlier review raised it."
           }
         },
         "anyOf": [
@@ -1242,7 +1250,7 @@
           },
           "closed": {
             "type": "array",
-            "description": "Every finding of the change that has closed, never also in findings. The adapter lays them out apart from the open ones, folded under a one-line count where the host can fold.",
+            "description": "Every finding of the change that has closed, never also in findings. The adapter tells, apart from the open ones, those whose at is the head reviewed, since an earlier review told the others, those with no at, and those with no thread that a risk's finding names: counted by cause with a link to each thread, or, with no thread or no at, folded under a one-line count where the host can fold.",
             "items": {
               "$ref": "#/components/schemas/ClosedFinding"
             }
@@ -1339,6 +1347,10 @@
           "reason": {
             "type": "string",
             "description": "For a finding closed as fixed, withdrawn or accepted, what makes it so, as each lens that answered so says: text to escape like any other."
+          },
+          "concurs": {
+            "type": "boolean",
+            "description": "For an accepted finding, whether Panel concurs: whether the author's reason checks out. Absent for any other cause."
           }
         }
       },

@@ -253,17 +253,18 @@ func TestPrevious_AnEarlierOpenFindingStillDecidesTheVerdict(t *testing.T) {
 
 // An author's word alone never clears the way to approval: an earlier
 // blocking finding carried as accepted without Panel concurring blocks no
-// longer, and the rules hand the change to a person.
+// longer, and the rules hand the change to a person. It is not re-checked.
 func TestPrevious_ABlockerAcceptedWithoutConcurrenceNeedsAPerson(t *testing.T) {
-	fixture, _, previousPath := reviewedThenMoved(t, func(earlier string) []review.Finding {
-		accepted := unrounded(earlier[:7]+"-p1-correctness-1", review.SeverityBlocking)
-		accepted.Closure = &review.Closure{Cause: review.ClosureAccepted, By: "the author"}
+	var accepted review.Finding
+	fixture, earlier, previousPath := reviewedThenMoved(t, func(earlier string) []review.Finding {
+		accepted = unrounded(earlier[:7]+"-p1-correctness-1", review.SeverityBlocking)
+		accepted.Closure = &review.Closure{Cause: review.ClosureAccepted, By: "the author", At: review.Revision(earlier)}
 		return []review.Finding{accepted}
 	})
 	m := integration_test.NewModel(t, integration_test.Script{})
 	settingsPath, _ := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
-	launcher, _ := publishedTo(t)
+	launcher, terminal := publishedTo(t)
 	t.Chdir(fixture.Dir)
 	var stderr bytes.Buffer
 
@@ -273,7 +274,15 @@ func TestPrevious_ABlockerAcceptedWithoutConcurrenceNeedsAPerson(t *testing.T) {
 	require.Equal(t, 0, code, stderr.String())
 	artifact := writtenArtifact(t, artifactPath)
 	assert.Equal(t, review.OutcomeNeedsPerson, artifact.Verdict.Outcome)
-	assert.True(t, slices.ContainsFunc(artifact.Risks, func(r review.RiskFlag) bool { return r.Category == "accepted_without_concurrence" }))
+	assert.Equal(t, []review.Finding{accepted}, artifact.Findings)
+	assert.Empty(t, m.Requests(integration_test.RecheckTask(review.LensCorrectness)))
+	published := terminal.publication()
+	category, about := "accepted_without_concurrence", string(accepted.ID)
+	assert.Contains(t, published.Risks, surfacev1.Risk{Source: surfacev1.RiskSourceRules, Category: &category, Finding: &about,
+		Reason: "the blocking finding on app/orders.py:2–3 was accepted by the author, and Panel does not agree it is harmless, so a person approves the change"})
+	require.Len(t, published.Closed, 1)
+	assert.Equal(t, surfacev1.Revision(earlier), *published.Closed[0].At, "a later review keeps the head it was accepted at")
+	assert.False(t, *published.Closed[0].Concurs)
 }
 
 // What Panel cannot read is never taken as absent, and a review of another

@@ -215,58 +215,81 @@ func TestSession_AFindingWithAThreadGetsNoSecondOne(t *testing.T) {
 	second, err := calling.Publish(ctx, publish)
 
 	require.NoError(t, err)
-	assert.Contains(t, posted, " · still open · [`orders.py:3–4`](https://github.com/acme/shop/pull/42#discussion_r2): Nothing covers rounding")
+	assert.Contains(t, posted, " · still open · [`orders.py`](https://github.com/acme/shop/pull/42#discussion_r1): Totals drift")
+	assert.Contains(t, posted, "\n\n1 advisory from an earlier review, in its own thread.\n\n")
 	assert.Equal(t, []surfacev1.Placement{{Finding: "f1", Thread: "PRRC_1"}, {Finding: "f2", Thread: "PRRC_2"}}, first.Threads)
 	assert.Equal(t, first.Threads, second.Threads)
 }
 
-func TestSession_AFixedFindingsThreadIsClosedAndToldOnce(t *testing.T) {
-	ctx := context.Background()
-	host := adapter.NewMockHost(t)
-	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{}, nil).Once()
-	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Once()
-	calling := served(t, host)
-	initialized, err := calling.Initialize(ctx, asked)
-	require.NoError(t, err)
-	assert.True(t, *initialized.Capabilities.Threads.Replies)
-	assert.Nil(t, initialized.Capabilities.Threads.Resolving, "the App may not write contents here")
+func TestSession_AClosedFindingsThreadIsToldOnceAndPanelsReplyIsNeverReadBack(t *testing.T) {
+	reason, by, disagrees := "A test now covers rounding.", "ann", false
+	for name, tc := range map[string]struct {
+		cause    surfacev1.ClosedFindingCause
+		concurs  *bool
+		told     string
+		collapse bool
+	}{
+		"fixed": {surfacev1.ClosedFindingCauseFixed, nil, "**Fixed** at `9f2c000`. A test now covers rounding\\.", true},
+		"accepted": {surfacev1.ClosedFindingCauseAccepted, &disagrees,
+			"**Accepted** at `9f2c000` by ann. Panel does not agree it is harmless. A test now covers rounding\\.", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			host := adapter.NewMockHost(t)
+			host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{Record: true}, nil).Once()
+			host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Twice()
+			calling := served(t, host)
+			initialized, err := calling.Initialize(ctx, asked)
+			require.NoError(t, err)
+			assert.True(t, *initialized.Capabilities.Threads.Replies)
+			assert.Nil(t, initialized.Capabilities.Threads.Resolving, "the App may not write contents here")
 
-	// The thread f0 got when it was raised.
-	raised := review
-	raised.Findings = []surfacev1.Finding{review.Findings[1]}
-	raised.Findings[0].ID, raised.Closed = "f0", []surfacev1.ClosedFinding{}
-	fixed, reason := review, "A test now covers rounding."
-	fixed.Findings = []surfacev1.Finding{}
-	fixed.Closed = []surfacev1.ClosedFinding{review.Closed[0]}
-	fixed.Closed[0].Reason = &reason
+			// The thread f0 got when it was raised.
+			raised, closed := review, review
+			raised.Findings = []surfacev1.Finding{review.Findings[1]}
+			raised.Findings[0].ID, raised.Closed = "f0", []surfacev1.ClosedFinding{}
+			closed.Findings = []surfacev1.Finding{}
+			closed.Closed = []surfacev1.ClosedFinding{{ID: "f0", Anchor: anchor, Problem: "Nothing tests rounding.", Cause: tc.cause, At: &change.Head, By: &by, Reason: &reason, Concurs: tc.concurs}}
 
-	var thread github.Thread
-	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Times(3)
-	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Times(3)
-	host.EXPECT().OwnThreads(mock.Anything, 42).RunAndReturn(func(context.Context, int) ([]github.Thread, error) {
-		if thread.ID == "" {
-			return nil, nil
-		}
-		return []github.Thread{thread}, nil
-	}).Times(6)
-	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, _ string, comments []github.LineComment) (int64, error) {
-		if len(comments) > 0 {
-			thread = github.Thread{ID: "PRRC_1", Comment: 1, Body: comments[0].Body}
-		}
-		return 7, nil
-	}).Times(3)
-	host.EXPECT().Collapse(mock.Anything, mock.Anything).Return(nil).Once()
-	host.EXPECT().Reply(mock.Anything, 42, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, on github.Thread, body string) error {
-		assert.Equal(t, "PRRC_1", on.ID)
-		assert.Contains(t, body, "**Fixed**. A test now covers rounding\\.")
-		thread.Replies = append(thread.Replies, body)
-		return nil
-	}).Once()
+			var thread github.Thread
+			var posted string
+			host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Times(3)
+			host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Times(3)
+			host.EXPECT().OwnThreads(mock.Anything, 42).RunAndReturn(func(context.Context, int) ([]github.Thread, error) {
+				if thread.ID == "" {
+					return nil, nil
+				}
+				return []github.Thread{thread}, nil
+			}).Times(7)
+			host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ surfacev1.Revision, body string, comments []github.LineComment) (int64, error) {
+				posted = body
+				if len(comments) > 0 {
+					thread = github.Thread{ID: "PRRC_1", Comment: 1, URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: comments[0].Body}
+				}
+				return 7, nil
+			}).Times(3)
+			if tc.collapse {
+				host.EXPECT().Collapse(mock.Anything, mock.Anything).Return(nil).Once()
+			}
+			host.EXPECT().Reply(mock.Anything, 42, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ int, on github.Thread, body string) error {
+				assert.Equal(t, "PRRC_1", on.ID)
+				assert.Contains(t, body, tc.told)
+				thread.Replies = append(thread.Replies, body)
+				return nil
+			}).Once()
 
-	for key, publication := range []surfacev1.Publication{raised, fixed, fixed} {
-		_, err := calling.Publish(ctx, surfacev1.PublishParams{Key: string(rune('a' + key)), Change: change, Review: publication,
-			Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
-		require.NoError(t, err)
+			for key, publication := range []surfacev1.Publication{raised, closed, closed} {
+				_, err := calling.Publish(ctx, surfacev1.PublishParams{Key: string(rune('a' + key)), Change: change, Review: publication,
+					Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
+				require.NoError(t, err)
+			}
+			assert.Contains(t, posted, "Closed at `9f2c000`: 1 "+name+" ([`orders.py`](https://github.com/acme/shop/pull/42#discussion_r1)). More on its thread.")
+
+			host.EXPECT().Resolutions(mock.Anything, pr).Return(nil, nil).Once()
+			previous, err := calling.ReadPrevious(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, []surfacev1.Thread{{Thread: "PRRC_1", Finding: "f0"}}, previous.Threads)
+		})
 	}
 }
 

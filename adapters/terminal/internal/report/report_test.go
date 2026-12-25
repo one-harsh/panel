@@ -15,15 +15,19 @@ import (
 func TestMarkdown_IsTheSharedLayoutEscapedAsPlainMarkdown(t *testing.T) {
 	p := publication()
 	p.Trailer = ptr("powered by GLM 5.3")
+	profile := layout.CommonMark.On(layout.Host{Reviewed: reviewed})
 
-	assert.Equal(t, layout.Markdown(p, layout.CommonMark, true), Layout{}.Markdown(p, true))
-	assert.Equal(t, layout.Markdown(p, layout.CommonMark, false), Layout{}.Markdown(p, false))
+	assert.Equal(t, layout.Markdown(p, profile, true), Layout{}.Markdown(p, reviewed, true))
+	assert.Equal(t, layout.Markdown(p, profile, false), Layout{}.Markdown(p, reviewed, false))
 }
 
-const wrapAt = 100
+const (
+	wrapAt   = 100
+	reviewed = surfacev1.Revision("7e1d0000000000000000000000000000000000cc")
+)
 
 func TestTerminal_LaysOutTheSummaryThenEachThreadUnderItsPlace(t *testing.T) {
-	report, err := Layout{}.Terminal(publication(), false, false, wrapAt)
+	report, err := Layout{}.Terminal(publication(), reviewed, false, false, wrapAt)
 	require.NoError(t, err)
 
 	at := -1
@@ -36,7 +40,7 @@ func TestTerminal_LaysOutTheSummaryThenEachThreadUnderItsPlace(t *testing.T) {
 
 func TestTerminal_WrapsAtTheWidthItIsGiven(t *testing.T) {
 	for _, width := range []int{40, 72} {
-		report, err := Layout{}.Terminal(publication(), false, false, width)
+		report, err := Layout{}.Terminal(publication(), reviewed, false, false, width)
 		require.NoError(t, err)
 
 		widest := 0
@@ -49,16 +53,16 @@ func TestTerminal_WrapsAtTheWidthItIsGiven(t *testing.T) {
 }
 
 func TestTerminal_AReportThatIsNotForATerminalCarriesNoEscapeCodes(t *testing.T) {
-	report, err := Layout{}.Terminal(publication(), false, false, wrapAt)
+	report, err := Layout{}.Terminal(publication(), reviewed, false, false, wrapAt)
 	require.NoError(t, err)
 
 	assert.NotContains(t, report, controlSequence)
 }
 
 func TestTerminal_ATerminalReportIsStyledForItsBackground(t *testing.T) {
-	dark, err := Layout{}.Terminal(publication(), true, true, wrapAt)
+	dark, err := Layout{}.Terminal(publication(), reviewed, true, true, wrapAt)
 	require.NoError(t, err)
-	light, err := Layout{}.Terminal(publication(), true, false, wrapAt)
+	light, err := Layout{}.Terminal(publication(), reviewed, true, false, wrapAt)
 	require.NoError(t, err)
 
 	for _, report := range []string{dark, light} {
@@ -75,7 +79,7 @@ func TestTerminal_NothingInAPublicationDrivesTheTerminal(t *testing.T) {
 	hostile.Findings[0].Substance.Problem = "Body" + red
 	hostile.Findings[1].Substance.Proposal = ptr("x := 1" + red + bell)
 	for _, styled := range []bool{false, true} {
-		report, err := Layout{}.Terminal(hostile, styled, true, wrapAt)
+		report, err := Layout{}.Terminal(hostile, reviewed, styled, true, wrapAt)
 		require.NoError(t, err)
 
 		assert.NotContains(t, report, clearScreen)
@@ -96,7 +100,7 @@ func TestTerminal_NoNumericReferenceIsDecodedIntoAControlCharacter(t *testing.T)
 	hostile.Findings[1].Substance.Remedy = "x `&#27;[2J &#x1b;]52;c;e30=&#7;` y"
 	hostile.Findings[1].Substance.Proposal = ptr("x\n&#27;[2J &#x1b;]52;c;e30=&#7; y")
 	for _, styled := range []bool{false, true} {
-		report, err := Layout{}.Terminal(hostile, styled, true, wrapAt)
+		report, err := Layout{}.Terminal(hostile, reviewed, styled, true, wrapAt)
 		require.NoError(t, err)
 
 		assert.NotContains(t, report, clearScreen)
@@ -111,7 +115,7 @@ func TestTerminal_EscapedStructureReadsWithoutBackslashes(t *testing.T) {
 	p := publication()
 	p.Summary = "Fine. # not a heading [x](y) <b> a_b *c* d` {e} f|g !h +i -j"
 
-	report, err := Layout{}.Terminal(p, false, false, wrapAt)
+	report, err := Layout{}.Terminal(p, reviewed, false, false, wrapAt)
 	require.NoError(t, err)
 
 	assert.Contains(t, report, "Fine. # not a heading [x](y) <b> a_b *c* d` {e} f|g !h +i -j")
@@ -121,7 +125,7 @@ func TestTerminal_LaysOutTheDetailsPlainly(t *testing.T) {
 	p := publication()
 	p.Currency = ptr("$")
 
-	report, err := Layout{}.Terminal(p, false, false, wrapAt)
+	report, err := Layout{}.Terminal(p, reviewed, false, false, wrapAt)
 	require.NoError(t, err)
 
 	assert.Contains(t, report, "Usage per persona")
@@ -133,7 +137,7 @@ func TestTerminal_EndsWithTheTrailer(t *testing.T) {
 	p := publication()
 	p.Trailer = ptr("powered by GLM 5.3")
 
-	report, err := Layout{}.Terminal(p, false, false, wrapAt)
+	report, err := Layout{}.Terminal(p, reviewed, false, false, wrapAt)
 	require.NoError(t, err)
 
 	assert.Contains(t, report, "powered by GLM 5.3")
@@ -144,9 +148,9 @@ func TestTerminal_EndsWithTheTrailer(t *testing.T) {
 func TestTerminal_LaysOutTheClosedFindingsUnderTheirCount(t *testing.T) {
 	p := publication()
 	p.Closed = []surfacev1.ClosedFinding{{ID: "41ab000-p1-tests-1", Anchor: wholeChange, Problem: "Rounding is not tested.",
-		Cause: surfacev1.ClosedFindingCauseFixed, At: ptr(surfacev1.Revision("7e1d0000000000000000000000000000000000cc"))}}
+		Cause: surfacev1.ClosedFindingCauseFixed, At: ptr(reviewed)}}
 
-	report, err := Layout{}.Terminal(p, false, false, wrapAt)
+	report, err := Layout{}.Terminal(p, reviewed, false, false, wrapAt)
 	require.NoError(t, err)
 
 	at := -1
@@ -155,5 +159,5 @@ func TestTerminal_LaysOutTheClosedFindingsUnderTheirCount(t *testing.T) {
 		require.GreaterOrEqual(t, next, 0, part)
 		at = max(at, 0) + next
 	}
-	assert.Contains(t, Layout{}.Markdown(p, true), "<details>\n<summary>1 earlier finding closed</summary>\n\n- `the change as a whole` · Fixed, at `7e1d000`: Rounding is not tested\\.\n\n</details>")
+	assert.Contains(t, Layout{}.Markdown(p, reviewed, true), "<details>\n<summary>1 earlier finding closed</summary>\n\n- `the change as a whole` · Fixed, at `7e1d000`: Rounding is not tested\\.\n\n</details>")
 }

@@ -18,6 +18,7 @@ type RiskFlag struct {
 	// The changed lines a risk the Scout raised concerns: it stands at the next
 	// review while they are unchanged.
 	Citations []CodeRef `json:"citations,omitempty"`
+	Finding   FindingID `json:"finding,omitempty"`
 }
 
 type Shortfall struct {

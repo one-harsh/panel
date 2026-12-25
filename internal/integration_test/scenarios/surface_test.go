@@ -451,7 +451,9 @@ func TestSurface_ASecondReviewReadsTheFirstsRecordAndNarrows(t *testing.T) {
 	assert.Equal(t, []string{"app/orders.py"}, pathsOf(second.Plan.Partitions[0].Hunks), "only the new commit's hunk is examined anew")
 	assert.Equal(t, []review.Finding{stillHolding(first.Findings[0], string(second.Change.Standing.Head))}, second.Findings, "the earlier finding is carried and re-checked")
 	published := h.sent("publish")[0]
-	assert.Equal(t, string(first.Findings[0].ID), published["review"].(map[string]any)["findings"].([]any)[0].(map[string]any)["id"])
+	carried := published["review"].(map[string]any)["findings"].([]any)[0].(map[string]any)
+	assert.Equal(t, string(first.Findings[0].ID), carried["id"])
+	assert.Equal(t, string(first.Change.Standing.Head), carried["raised_at"])
 	assert.NotEqual(t, record, published["record"], "the second review leaves a record of its own")
 }
 
@@ -659,6 +661,9 @@ func TestSurface_ARepliedFindingIsWeighedAtTheNextReview(t *testing.T) {
 			closed := published["closed"].([]any)[0].(map[string]any)
 			assert.Equal(t, string(tc.cause), closed["cause"])
 			assert.NotEmpty(t, closed["reason"])
+			if tc.cause == review.ClosureAccepted {
+				assert.Equal(t, closure.Concurs, closed["concurs"])
+			}
 		})
 	}
 }

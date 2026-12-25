@@ -21,10 +21,18 @@ func Thread(finding surfacev1.Finding, profile Profile) string {
 // What a closed finding's thread is told.
 func Closed(finding surfacev1.ClosedFinding, profile Profile) string {
 	said := "**" + closedAs[finding.Cause] + "**"
-	if at := string(valueOf(finding.At)); at != "" {
-		said += " at " + code(at[:min(len(at), 7)])
+	if at := valueOf(finding.At); at != "" {
+		said += " at " + short(at)
+	}
+	if by := valueOf(finding.By); by != "" && finding.Cause == surfacev1.ClosedFindingCauseAccepted {
+		said += " by " + profile.inline(by)
 	}
 	said += "."
+	if concurs := finding.Concurs; concurs != nil && *concurs {
+		said += " Panel agrees it is harmless."
+	} else if concurs != nil {
+		said += " Panel does not agree it is harmless."
+	}
 	if reason := valueOf(finding.Reason); reason != "" {
 		said += " " + profile.inline(reason)
 	}

@@ -387,11 +387,12 @@ func TestRelay_AReviewGivenUpOnWhileWaitingToRetryPublishesNothingMore(t *testin
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
-func TestPublicationOf_SaysWhichRisksTheRulesBlockOn(t *testing.T) {
+func TestPublicationOf_SaysWhichRisksTheRulesBlockOnAndWhichAreAboutAFinding(t *testing.T) {
 	publication := publicationOf(review.Artifact{Risks: []review.RiskFlag{
 		{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: "the rules do not parse"},
 		{Source: review.RiskFromRules, Category: "repository_rules_changed", Reason: "the change edits .panel.yaml"},
 		{Source: review.RiskFromScout, Category: review.RulesUnreadable, Reason: "the rules look odd"},
+		{Source: review.RiskFromRules, Reason: "a finding was accepted", Finding: "f1"},
 	}}, "")
 
 	encoded, err := json.Marshal(publication.Risks)
@@ -399,7 +400,8 @@ func TestPublicationOf_SaysWhichRisksTheRulesBlockOn(t *testing.T) {
 	assert.JSONEq(t, `[
 		{"source": "rules", "category": "repository_rules_unreadable", "reason": "the rules do not parse", "blocks": true},
 		{"source": "rules", "category": "repository_rules_changed", "reason": "the change edits .panel.yaml"},
-		{"source": "scout", "category": "repository_rules_unreadable", "reason": "the rules look odd"}
+		{"source": "scout", "category": "repository_rules_unreadable", "reason": "the rules look odd"},
+		{"source": "rules", "reason": "a finding was accepted", "finding": "f1"}
 	]`, string(encoded))
 }
 
@@ -446,6 +448,18 @@ func TestClosedOf_TheReasonIsThatOfTheLensesThatAnsweredSo(t *testing.T) {
 	}
 
 	assert.Equal(t, "The author calls it rare.", *closedOf(accepted).Reason)
+}
+
+func TestClosedOf_OnlyAnAcceptedFindingSaysWhetherPanelConcurs(t *testing.T) {
+	for _, concurs := range []bool{true, false} {
+		accepted := advisory
+		accepted.Closure = &review.Closure{Cause: review.ClosureAccepted, Concurs: concurs}
+
+		assert.Equal(t, &concurs, closedOf(accepted).Concurs)
+	}
+	fixed := advisory
+	fixed.Closure = &review.Closure{Cause: review.ClosureFixed}
+	assert.Nil(t, closedOf(fixed).Concurs)
 }
 
 func TestClosedOf_EachCauseCrossesUnderItsProtocolName(t *testing.T) {

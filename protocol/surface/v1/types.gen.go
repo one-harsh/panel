@@ -198,6 +198,10 @@ type ClosedFinding struct {
 	// than the author resolved its thread.
 	Cause ClosedFindingCause `json:"cause"`
 
+	// For an accepted finding, whether Panel concurs: whether the author's reason
+	// checks out. Absent for any other cause.
+	Concurs *bool `json:"concurs,omitempty,omitzero"`
+
 	// The finding's identity, kept across the reviews of its change.
 	ID string `json:"id"`
 
@@ -303,14 +307,19 @@ type Finding struct {
 	// added, and is text to escape like any other.
 	Lens string `json:"lens"`
 
-	// The findings this one was composed from, when Specialists raised the same issue
-	// through different lenses; a security lens among them makes it a security
-	// finding whatever its own lens.
+	// The findings this one was composed from, when the same issue was raised more
+	// than once: through different lenses, in different places, or at an earlier
+	// review. Their anchors name the other places it was raised on, and a security
+	// lens among them makes it a security finding whatever its own lens.
 	MergedFrom []Origin `json:"merged_from,omitempty,omitzero"`
 
 	// What the change's description or a linked issue says, quoted where the finding
 	// weighs the change against it.
 	Quotes []Quote `json:"quotes,omitempty,omitzero"`
+
+	// The head at which the finding was first raised, whenever recorded. Another head
+	// than the one reviewed means an earlier review raised it.
+	RaisedAt *Revision `json:"raised_at,omitempty,omitzero"`
 
 	// The id of an earlier finding this one raises again. The adapter finds that
 	// finding's thread through its own index.
@@ -452,8 +461,11 @@ type Placement struct {
 // change's repository and target wherever the adapter renders them.
 type Publication struct {
 	// Every finding of the change that has closed, never also in findings. The
-	// adapter lays them out apart from the open ones, folded under a one-line count
-	// where the host can fold.
+	// adapter tells, apart from the open ones, those whose at is the head reviewed,
+	// since an earlier review told the others, those with no at, and those with no
+	// thread that a risk's finding names: counted by cause with a link to each
+	// thread, or, with no thread or no at, folded under a one-line count where the
+	// host can fold.
 	Closed []ClosedFinding `json:"closed,omitempty,omitzero"`
 
 	// The currency of estimated_cost.
@@ -599,6 +611,11 @@ type Risk struct {
 
 	// Category corresponds to the JSON schema field "category".
 	Category *string `json:"category,omitempty,omitzero"`
+
+	// The id of the finding the risk is about, when it is about one, such as a
+	// blocking finding whose acceptance Panel does not concur with. The adapter links
+	// to that finding's thread where it has one.
+	Finding *string `json:"finding,omitempty,omitzero"`
 
 	// Reason corresponds to the JSON schema field "reason".
 	Reason string `json:"reason"`

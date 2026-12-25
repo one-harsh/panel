@@ -69,7 +69,7 @@ func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams,
 	}
 	own, err := a.host.OwnThreads(ctx, a.number)
 	if err != nil {
-		if slices.ContainsFunc(params.Review.Closed, closesThread) {
+		if slices.ContainsFunc(params.Review.Closed, tellsThread) {
 			return surfacev1.PublishResult{}, notClosed(err)
 		}
 		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)
@@ -89,11 +89,14 @@ func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams,
 
 func (a *Adapter) laidOut(params surfacev1.PublishParams, earlier map[string]github.Thread, diff map[string][]github.Lines) (string, []github.LineComment, error) {
 	link := func(anchor surfacev1.Anchor) string { return linkTo(a.web, params.Change.Head, anchor) }
-	threaded, stillOpen := map[string]bool{}, map[string]string{}
+	threaded, threads := map[string]bool{}, map[string]string{}
+	for id, thread := range earlier {
+		threads[id] = thread.URL
+	}
 	var comments []github.LineComment
 	for _, finding := range params.Review.Findings {
-		if thread, ok := earlier[finding.ID]; ok {
-			threaded[finding.ID], stillOpen[finding.ID] = true, thread.URL
+		if _, ok := earlier[finding.ID]; ok {
+			threaded[finding.ID] = true
 			continue
 		}
 		if on, ok := spotOf(finding, diff); ok {
@@ -102,7 +105,7 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, earlier map[string]git
 		}
 	}
 	body, err := bodyOf(params.Review, layout.Host{
-		Threaded: threaded, StillOpen: stillOpen, LinkTo: link,
+		Threaded: threaded, Threads: threads, LinkTo: link,
 		Reviewed: params.Change.Head, ReviewedAt: a.web + "/commit/" + url.PathEscape(string(params.Change.Head)),
 	}, markerOf(params.Key))
 	return body, comments, err

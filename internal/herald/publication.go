@@ -74,7 +74,7 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 		publication.Verdict.Holds = append(publication.Verdict.Holds, surfacev1.Outcome(holds))
 	}
 	for _, risk := range artifact.Risks {
-		publication.Risks = append(publication.Risks, surfacev1.Risk{Source: surfacev1.RiskSource(risk.Source), Category: optional(risk.Category), Reason: risk.Reason, Blocks: optional(gate.Blocks(risk))})
+		publication.Risks = append(publication.Risks, surfacev1.Risk{Source: surfacev1.RiskSource(risk.Source), Category: optional(risk.Category), Reason: risk.Reason, Blocks: optional(gate.Blocks(risk)), Finding: optional(string(risk.Finding))})
 	}
 	for _, shortfall := range artifact.Coverage.Shortfalls {
 		publication.Shortfalls = append(publication.Shortfalls, surfacev1.Shortfall{
@@ -117,7 +117,7 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 func findingOf(finding review.Finding) surfacev1.Finding {
 	out := surfacev1.Finding{
 		ID: string(finding.ID), Lens: string(finding.Lens), Severity: surfacev1.FindingSeverity(finding.Severity),
-		Anchor: anchorOf(finding.Anchor), Substance: substanceOf(finding.Substance), RecursOf: optional(string(finding.RecursOf)),
+		Anchor: anchorOf(finding.Anchor), Substance: substanceOf(finding.Substance), RecursOf: optional(string(finding.RecursOf)), RaisedAt: optional(surfacev1.Revision(finding.RaisedAt)),
 	}
 	for _, citation := range finding.Citations {
 		out.Citations = append(out.Citations, surfacev1.CodeRef{
@@ -144,11 +144,16 @@ func closedOf(finding review.Finding) surfacev1.ClosedFinding {
 			reasons = append(reasons, recheck.Reason)
 		}
 	}
-	return surfacev1.ClosedFinding{
+	closed := surfacev1.ClosedFinding{
 		ID: string(finding.ID), Anchor: anchorOf(finding.Anchor), Problem: finding.Substance.Problem,
 		Cause: surfacev1.ClosedFindingCause(closure.Cause), At: optional(surfacev1.Revision(closure.At)), By: optional(closure.By),
 		Reason: optional(strings.Join(reasons, " ")),
 	}
+	if closure.Cause == review.ClosureAccepted {
+		// Not concurring is an answer of its own, so false is sent too.
+		closed.Concurs = &closure.Concurs
+	}
+	return closed
 }
 
 func anchorOf(anchor review.Anchor) surfacev1.Anchor {

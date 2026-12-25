@@ -20,17 +20,17 @@ func (_m *MockLayout) EXPECT() *MockLayout_Expecter {
 	return &MockLayout_Expecter{mock: &_m.Mock}
 }
 
-// Markdown provides a mock function with given fields: publication, collapsed
-func (_m *MockLayout) Markdown(publication surfacev1.Publication, collapsed bool) string {
-	ret := _m.Called(publication, collapsed)
+// Markdown provides a mock function with given fields: publication, reviewed, collapsed
+func (_m *MockLayout) Markdown(publication surfacev1.Publication, reviewed surfacev1.Revision, collapsed bool) string {
+	ret := _m.Called(publication, reviewed, collapsed)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Markdown")
 	}
 
 	var r0 string
-	if rf, ok := ret.Get(0).(func(surfacev1.Publication, bool) string); ok {
-		r0 = rf(publication, collapsed)
+	if rf, ok := ret.Get(0).(func(surfacev1.Publication, surfacev1.Revision, bool) string); ok {
+		r0 = rf(publication, reviewed, collapsed)
 	} else {
 		r0 = ret.Get(0).(string)
 	}
@@ -45,14 +45,15 @@ type MockLayout_Markdown_Call struct {
 
 // Markdown is a helper method to define mock.On call
 //   - publication surfacev1.Publication
+//   - reviewed surfacev1.Revision
 //   - collapsed bool
-func (_e *MockLayout_Expecter) Markdown(publication interface{}, collapsed interface{}) *MockLayout_Markdown_Call {
-	return &MockLayout_Markdown_Call{Call: _e.mock.On("Markdown", publication, collapsed)}
+func (_e *MockLayout_Expecter) Markdown(publication interface{}, reviewed interface{}, collapsed interface{}) *MockLayout_Markdown_Call {
+	return &MockLayout_Markdown_Call{Call: _e.mock.On("Markdown", publication, reviewed, collapsed)}
 }
 
-func (_c *MockLayout_Markdown_Call) Run(run func(publication surfacev1.Publication, collapsed bool)) *MockLayout_Markdown_Call {
+func (_c *MockLayout_Markdown_Call) Run(run func(publication surfacev1.Publication, reviewed surfacev1.Revision, collapsed bool)) *MockLayout_Markdown_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(surfacev1.Publication), args[1].(bool))
+		run(args[0].(surfacev1.Publication), args[1].(surfacev1.Revision), args[2].(bool))
 	})
 	return _c
 }
@@ -62,14 +63,14 @@ func (_c *MockLayout_Markdown_Call) Return(_a0 string) *MockLayout_Markdown_Call
 	return _c
 }
 
-func (_c *MockLayout_Markdown_Call) RunAndReturn(run func(surfacev1.Publication, bool) string) *MockLayout_Markdown_Call {
+func (_c *MockLayout_Markdown_Call) RunAndReturn(run func(surfacev1.Publication, surfacev1.Revision, bool) string) *MockLayout_Markdown_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
-// Terminal provides a mock function with given fields: publication, styled, dark, width
-func (_m *MockLayout) Terminal(publication surfacev1.Publication, styled bool, dark bool, width int) (string, error) {
-	ret := _m.Called(publication, styled, dark, width)
+// Terminal provides a mock function with given fields: publication, reviewed, styled, dark, width
+func (_m *MockLayout) Terminal(publication surfacev1.Publication, reviewed surfacev1.Revision, styled bool, dark bool, width int) (string, error) {
+	ret := _m.Called(publication, reviewed, styled, dark, width)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Terminal")
@@ -77,17 +78,17 @@ func (_m *MockLayout) Terminal(publication surfacev1.Publication, styled bool, d
 
 	var r0 string
 	var r1 error
-	if rf, ok := ret.Get(0).(func(surfacev1.Publication, bool, bool, int) (string, error)); ok {
-		return rf(publication, styled, dark, width)
+	if rf, ok := ret.Get(0).(func(surfacev1.Publication, surfacev1.Revision, bool, bool, int) (string, error)); ok {
+		return rf(publication, reviewed, styled, dark, width)
 	}
-	if rf, ok := ret.Get(0).(func(surfacev1.Publication, bool, bool, int) string); ok {
-		r0 = rf(publication, styled, dark, width)
+	if rf, ok := ret.Get(0).(func(surfacev1.Publication, surfacev1.Revision, bool, bool, int) string); ok {
+		r0 = rf(publication, reviewed, styled, dark, width)
 	} else {
 		r0 = ret.Get(0).(string)
 	}
 
-	if rf, ok := ret.Get(1).(func(surfacev1.Publication, bool, bool, int) error); ok {
-		r1 = rf(publication, styled, dark, width)
+	if rf, ok := ret.Get(1).(func(surfacev1.Publication, surfacev1.Revision, bool, bool, int) error); ok {
+		r1 = rf(publication, reviewed, styled, dark, width)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -102,16 +103,17 @@ type MockLayout_Terminal_Call struct {
 
 // Terminal is a helper method to define mock.On call
 //   - publication surfacev1.Publication
+//   - reviewed surfacev1.Revision
 //   - styled bool
 //   - dark bool
 //   - width int
-func (_e *MockLayout_Expecter) Terminal(publication interface{}, styled interface{}, dark interface{}, width interface{}) *MockLayout_Terminal_Call {
-	return &MockLayout_Terminal_Call{Call: _e.mock.On("Terminal", publication, styled, dark, width)}
+func (_e *MockLayout_Expecter) Terminal(publication interface{}, reviewed interface{}, styled interface{}, dark interface{}, width interface{}) *MockLayout_Terminal_Call {
+	return &MockLayout_Terminal_Call{Call: _e.mock.On("Terminal", publication, reviewed, styled, dark, width)}
 }
 
-func (_c *MockLayout_Terminal_Call) Run(run func(publication surfacev1.Publication, styled bool, dark bool, width int)) *MockLayout_Terminal_Call {
+func (_c *MockLayout_Terminal_Call) Run(run func(publication surfacev1.Publication, reviewed surfacev1.Revision, styled bool, dark bool, width int)) *MockLayout_Terminal_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(surfacev1.Publication), args[1].(bool), args[2].(bool), args[3].(int))
+		run(args[0].(surfacev1.Publication), args[1].(surfacev1.Revision), args[2].(bool), args[3].(bool), args[4].(int))
 	})
 	return _c
 }
@@ -121,7 +123,7 @@ func (_c *MockLayout_Terminal_Call) Return(_a0 string, _a1 error) *MockLayout_Te
 	return _c
 }
 
-func (_c *MockLayout_Terminal_Call) RunAndReturn(run func(surfacev1.Publication, bool, bool, int) (string, error)) *MockLayout_Terminal_Call {
+func (_c *MockLayout_Terminal_Call) RunAndReturn(run func(surfacev1.Publication, surfacev1.Revision, bool, bool, int) (string, error)) *MockLayout_Terminal_Call {
 	_c.Call.Return(run)
 	return _c
 }

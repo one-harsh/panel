@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -24,17 +25,16 @@ func closing() surfacev1.PublishParams {
 	params := publishing("Fine.")
 	params.Review.Closed = []surfacev1.ClosedFinding{
 		closed("fixed", surfacev1.ClosedFindingCauseFixed), closed("told", surfacev1.ClosedFindingCauseFixed),
-		closed("unthreaded", surfacev1.ClosedFindingCauseFixed), closed("accepted", surfacev1.ClosedFindingCauseAccepted),
+		closed("unthreaded", surfacev1.ClosedFindingCauseFixed), closed("resolved", surfacev1.ClosedFindingCauseResolvedByPerson),
 	}
 	return params
 }
 
 var (
 	fixed = threadOf(1, "fixed", "An answer to a question.")
-	own   = []github.Thread{fixed, threadOf(2, "told", "**Fixed**.\r\n\r\n"+closedMarker), threadOf(3, "accepted")}
+	own   = []github.Thread{fixed, threadOf(2, "told", "**Fixed**.\r\n\r\n"+closedMarker), threadOf(3, "resolved")}
 )
 
-// An accepted finding's thread stays open, so the accepted risk stays in view.
 func TestPublish_AFixedFindingsThreadIsClosedAndThenToldOnce(t *testing.T) {
 	for name, access := range map[string]github.Access{"resolved where the App may": {Resolve: true}, "collapsed where it may not": {}} {
 		t.Run(name, func(t *testing.T) {
@@ -68,6 +68,30 @@ func TestPublish_AWithdrawnFindingsThreadIsClosedAndToldWhy(t *testing.T) {
 
 	_, err := a.Publish(ctx, params)
 
+	require.NoError(t, err)
+}
+
+func TestPublish_AnAcceptedFindingsThreadIsToldOnceAndStaysOpen(t *testing.T) {
+	by, disagrees := "ann", false
+	params := closing()
+	params.Review.Closed = params.Review.Closed[:1]
+	params.Review.Closed[0].Cause, params.Review.Closed[0].By, params.Review.Closed[0].Concurs = surfacev1.ClosedFindingCauseAccepted, &by, &disagrees
+	a, host := initialized(t, github.Access{Resolve: true})
+	posting(host)
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{fixed}, nil).Twice()
+	var told string
+	host.EXPECT().Reply(ctx, 42, fixed, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ github.Thread, body string) error {
+		told = body
+		return nil
+	}).Once()
+
+	_, err := a.Publish(ctx, params)
+	require.NoError(t, err)
+	assert.Equal(t, "**Accepted** at `9f2c000` by ann. Panel does not agree it is harmless. It rounds once, see \\#\u200b12\\.\n\n"+closedMarker, told)
+
+	posting(host)
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{threadOf(1, "fixed", told)}, nil).Twice()
+	_, err = a.Publish(ctx, params)
 	require.NoError(t, err)
 }
 

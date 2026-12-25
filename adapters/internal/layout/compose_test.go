@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -78,7 +79,7 @@ func TestCompose_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 		"# Blocked\n\nAlso needs a person, incomplete.",
 		"One unrounded amount matters most\\.",
 		"## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n" +
-			"1 advisory finding, set out below.\n\n",
+			"1 advisory, set out below.\n\n",
 		"## Risks\n\n- Drops the orders table\\. *— raised by the Scout*\n- gen/x\\_pb2\\.py was left out on the Scout's judgement *— left to a person by the rules*",
 		"## Coverage\n\n- Not fully examined for security, as its budget ran out: `app/orders.py`, `app/discount.py`\n- Not fully examined for tests, as its budget ran out: `tests/test_orders.py`\n" +
 			"- A finding was set aside, as it cited code that was not read: “Y is unused\\.”\n- The Synthesizer did not finish",
@@ -198,22 +199,49 @@ func TestCompose_AdvisoriesAreCountedAndOnlySecurityOnesNamedByFile(t *testing.T
 
 	summary := compose(p, CommonMark).summary
 
-	assert.Contains(t, summary, "5 advisory findings, each set out below. "+
+	assert.Contains(t, summary, "5 advisories, each set out below. "+
 		"Security among them: in `app/auth.py`, `app/session.py`, and on the change as a whole.\n")
 	assert.NotContains(t, summary, "app/auth.py:4")
 	assert.NotContains(t, summary, "The token is logged")
 }
 
-func TestCompose_AFindingStillOpenOnAnEarlierThreadIsNamedAndLinkedNotCounted(t *testing.T) {
+func TestCompose_AdvisoriesOfEarlierReviewsAreCountedApartFromTheNewOnes(t *testing.T) {
+	counted := func(ids ...string) string {
+		p := publication()
+		p.Findings = nil
+		for _, id := range ids {
+			finding := advisory()
+			finding.ID = id
+			switch id {
+			case "raised here":
+				finding.RaisedAt = ptr(surfacev1.Revision(closedAt))
+			case "raised before":
+				finding.RaisedAt = ptr(surfacev1.Revision("41ab"))
+			}
+			p.Findings = append(p.Findings, finding)
+		}
+		host := Host{Reviewed: closedAt, Threaded: map[string]bool{"threaded": true}, Threads: map[string]string{"threaded": "https://host/thread"}}
+		_, said, _ := strings.Cut(compose(p, CommonMark.On(host)).summary, "## Findings\n\n")
+		said, _, _ = strings.Cut(said, "\n\n## ")
+		return said
+	}
+	const none = "No blocking findings.\n\n"
+
+	assert.Equal(t, none+"2 advisories, each set out below.", counted("raised here", "not recorded"))
+	assert.Equal(t, none+"1 new advisory and 2 from earlier reviews, each in its own thread or set out below.", counted("raised here", "raised before", "threaded"))
+	assert.Equal(t, none+"2 new advisories and 1 from an earlier review, each set out below.", counted("raised here", "raised here", "raised before"))
+	assert.Equal(t, none+"2 advisories from earlier reviews, each in its own thread or set out below.", counted("raised before", "threaded"))
+	assert.Equal(t, none+"1 advisory from an earlier review, in its own thread.", counted("threaded"))
+}
+
+func TestCompose_ABlockingFindingFromAnEarlierReviewIsStillOpen(t *testing.T) {
 	p := publication()
-	leak := advisory()
-	leak.ID, leak.Lens = "p3-security-1", "security"
-	p.Findings = append(p.Findings, leak)
-	profile := CommonMark.On(Host{Threaded: map[string]bool{leak.ID: true}, StillOpen: map[string]string{leak.ID: "https://host/thread"}})
+	p.Findings = []surfacev1.Finding{merged()}
+	p.Findings[0].RaisedAt = ptr(surfacev1.Revision("41ab"))
+	const said = "- **Blocking** · Security%s · `app/orders.py:2–3`: The amount is not rounded\\.\n\n"
 
-	summary := compose(p, profile).summary
-
-	assert.Contains(t, summary, "- **Advisory** · Security · still open · ["+code(place(leak.Anchor))+"](https://host/thread): "+CommonMark.inline(leak.Substance.Problem)+"\n\n1 more advisory finding, set out below.")
+	assert.Contains(t, compose(p, CommonMark.On(Host{Reviewed: closedAt})).summary, fmt.Sprintf(said, " · still open"))
+	assert.Contains(t, compose(p, CommonMark.On(Host{Reviewed: "41ab"})).summary, fmt.Sprintf(said, ""))
 }
 
 func TestThreadOf_AMergedFindingNamesTheOtherPlacesItWasRaisedOn(t *testing.T) {
@@ -265,7 +293,7 @@ func TestCompose_AFindingStillOpenNamesThePlacesItsThreadMayNot(t *testing.T) {
 	id := p.Findings[1].ID
 	threaded := map[string]bool{id: true}
 
-	assert.Contains(t, compose(p, CommonMark.On(Host{Threaded: threaded, StillOpen: map[string]string{id: "https://host/thread"}})).summary,
+	assert.Contains(t, compose(p, CommonMark.On(Host{Threaded: threaded, Threads: map[string]string{id: "https://host/thread"}})).summary,
 		"still open · [`app/orders.py:2–3`](https://host/thread): The amount is not rounded\\. **Also raised on** `app/invoice.py:7`.\n")
 	assert.NotContains(t, compose(p, CommonMark.On(Host{Threaded: threaded})).summary, "Also raised on", "a thread this review opens names them")
 }
@@ -276,7 +304,7 @@ func TestCompose_AReviewWithOnlyOneSeverityStillReadsAsSections(t *testing.T) {
 		section  string
 	}{
 		"only blocking": {[]surfacev1.Finding{merged()}, "## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n## Risks"},
-		"only advisory": {[]surfacev1.Finding{advisory()}, "## Findings\n\n1 advisory finding, set out below.\n\n## Risks"},
+		"only advisory": {[]surfacev1.Finding{advisory()}, "## Findings\n\nNo blocking findings.\n\n1 advisory, set out below.\n\n## Risks"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := publication()
@@ -444,22 +472,27 @@ func TestCompose_FilesLeftOutForOneReasonAreSaidOnce(t *testing.T) {
 
 const closedAt = "7e1d0000000000000000000000000000000000cc"
 
-// Each closed finding is said by its cause, who closed it where that is
-// known, and the head its closure counted at, under a count of them; none is
-// laid out as a thread, so none reads as still open.
-func TestCompose_CountsTheClosedFindingsAndListsEachUnderTheCount(t *testing.T) {
-	p := publication()
+func closedFindingsOfAReReview() []surfacev1.ClosedFinding {
 	at := ptr(surfacev1.Revision(closedAt))
-	p.Closed = []surfacev1.ClosedFinding{
+	return []surfacev1.ClosedFinding{
 		{ID: "41ab000-p1-tests-1", Anchor: file("tests/test_orders.py"), Problem: "Rounding is not tested.", Cause: surfacev1.ClosedFindingCauseFixed, At: at},
 		{ID: "41ab000-p1-tests-2", Anchor: wholeChange, Problem: "Nothing tests Y.", Cause: surfacev1.ClosedFindingCauseWithdrawn, At: at},
 		{ID: "41ab000-p1-correctness-1", Anchor: lines("app/orders.py", 2, 3), Problem: "The amount is not rounded.",
 			Cause: surfacev1.ClosedFindingCauseAccepted, By: ptr("the *author*"), At: at},
 		{ID: "41ab000-p1-correctness-2", Anchor: lines("app/orders.py", 9, 9), Problem: "Z drifts.", Cause: surfacev1.ClosedFindingCauseResolvedByPerson},
 		{ID: "41ab000-p1-correctness-3", Anchor: wholeChange, Problem: "W drifts.", Cause: surfacev1.ClosedFindingCauseResolvedByPerson, By: ptr("reviewer"), At: at},
+		{ID: "41ab000-p1-correctness-4", Anchor: file("app/earlier.py"), Problem: "V drifts.", Cause: surfacev1.ClosedFindingCauseFixed, At: ptr(surfacev1.Revision("41ab"))},
 	}
+}
 
-	report := compose(p, CommonMark)
+// One with no head recorded is listed too, since an earlier review may not have
+// told it.
+func TestCompose_ListsTheFindingsThisReviewClosedUnderTheirCount(t *testing.T) {
+	p := publication()
+	p.Closed = closedFindingsOfAReReview()
+	reviewed := CommonMark.On(Host{Reviewed: closedAt})
+
+	report := compose(p, reviewed)
 
 	assert.Equal(t, section{title: "5 earlier findings closed", body: "- `tests/test_orders.py` · Fixed, at `7e1d000`: Rounding is not tested\\.\n" +
 		"- `the change as a whole` · Withdrawn, at `7e1d000`: Nothing tests Y\\.\n" +
@@ -467,9 +500,47 @@ func TestCompose_CountsTheClosedFindingsAndListsEachUnderTheCount(t *testing.T) 
 		"- `app/orders.py:9` · Resolved by a person: Z drifts\\.\n" +
 		"- `the change as a whole` · Resolved, at `7e1d000`, by reviewer: W drifts\\."}, report.closed)
 	assert.Len(t, report.threads, 2, "a closed finding has no thread")
+	assert.NotContains(t, report.summary, "Closed at")
 	assert.NotContains(t, report.summary+report.closed.body, "41ab000", "identifiers stay in the publication")
+	stands := p
+	stands.Risks = []surfacev1.Risk{{Source: surfacev1.RiskSourceRules, Reason: "accepted", Finding: ptr("41ab000-p1-correctness-4")}}
+	assert.Contains(t, compose(stands, reviewed).closed.body, "- `app/earlier.py` · Fixed, at `41ab`: V drifts\\.", "a risk still names it")
 	p.Closed = p.Closed[:1]
-	assert.Equal(t, "1 earlier finding closed", compose(p, CommonMark).closed.title)
+	assert.Equal(t, "1 earlier finding closed", compose(p, reviewed).closed.title)
+}
+
+func TestCompose_AClosedFindingWithAThreadIsCountedByCauseAndLinked(t *testing.T) {
+	p := publication()
+	p.Findings, p.Closed = nil, closedFindingsOfAReReview()
+	p.Closed = append(p.Closed, surfacev1.ClosedFinding{ID: "hostile", Anchor: file("a`]\n# b.py"), Problem: "x", Cause: surfacev1.ClosedFindingCauseFixed, At: p.Closed[0].At})
+	threads := map[string]string{}
+	for i, finding := range p.Closed {
+		threads[finding.ID] = fmt.Sprintf("https://host/%d", i)
+	}
+	profile := CommonMark.On(Host{Reviewed: closedAt, Threads: threads})
+
+	report := compose(p, profile)
+
+	assert.Contains(t, report.summary, "## Findings\n\nNo findings.\n\n"+
+		"Closed at `7e1d000`: 2 fixed ([`tests/test_orders.py`](https://host/0), [``a`] # b.py``](https://host/6)), "+
+		"1 withdrawn ([`the change as a whole`](https://host/1)), 1 accepted ([`app/orders.py:2–3`](https://host/2)), "+
+		"1 resolved by a person ([`the change as a whole`](https://host/4)). More on their threads.\n\n")
+	assert.Equal(t, section{title: "1 more earlier finding closed", body: "- `app/orders.py:9` · Resolved by a person: Z drifts\\."}, report.closed)
+	p.Risks = []surfacev1.Risk{{Source: surfacev1.RiskSourceRules, Reason: "accepted", Finding: ptr("41ab000-p1-correctness-4")}}
+	assert.Equal(t, report.closed, compose(p, profile).closed, "a risk links to the thread instead")
+	p.Closed[1].At = nil
+	assert.Equal(t, "2 more earlier findings closed", compose(p, profile).closed.title)
+	p.Closed = p.Closed[:1]
+	assert.Contains(t, compose(p, profile).summary, "Closed at `7e1d000`: 1 fixed ([`tests/test_orders.py`](https://host/0)). More on its thread.\n\n")
+}
+
+func TestCompose_ARiskAboutAFindingLinksToItsThreadWhereItHasOne(t *testing.T) {
+	p := publication()
+	p.Risks = []surfacev1.Risk{{Source: surfacev1.RiskSourceRules, Reason: "the blocking finding on a.py was accepted", Finding: ptr("f1")}}
+
+	assert.Contains(t, compose(p, CommonMark.On(Host{Threads: map[string]string{"f1": "https://host/1"}})).summary,
+		"- the blocking finding on a\\.py was accepted ([its thread](https://host/1)) *— left to a person by the rules*\n")
+	assert.Contains(t, compose(p, CommonMark).summary, "- the blocking finding on a\\.py was accepted *— left to a person by the rules*\n")
 }
 
 // A cause this layout does not know is still said, as it came.
