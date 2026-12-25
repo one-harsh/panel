@@ -117,6 +117,9 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 		"another re-check answer": {with(finding(func(f *review.Finding) {
 			f.Rechecks = []review.Recheck{{Lens: review.LensTests, Result: "wrong", At: closedAt}}
 		})), `has a re-check Panel does not know, "wrong" by "tests"`},
+		"a fingerprint since no review it lists": {with(func(a *review.Artifact) {
+			a.Fingerprints = &review.Fingerprints{Reviewed: []review.Revision{earlierHead}, Files: map[string]review.Fingerprint{"app/orders.py": {Value: "o", Since: 1}}}
+		}), "its fingerprint of app/orders.py is since review 1, and it lists 1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)

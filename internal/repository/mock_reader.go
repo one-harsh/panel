@@ -324,6 +324,65 @@ func (_c *MockReader_Files_Call) RunAndReturn(run func(context.Context, review.R
 	return _c
 }
 
+// Fingerprints provides a mock function with given fields: ctx, at
+func (_m *MockReader) Fingerprints(ctx context.Context, at review.Revision) (map[string]string, error) {
+	ret := _m.Called(ctx, at)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Fingerprints")
+	}
+
+	var r0 map[string]string
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision) (map[string]string, error)); ok {
+		return rf(ctx, at)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision) map[string]string); ok {
+		r0 = rf(ctx, at)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[string]string)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision) error); ok {
+		r1 = rf(ctx, at)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockReader_Fingerprints_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Fingerprints'
+type MockReader_Fingerprints_Call struct {
+	*mock.Call
+}
+
+// Fingerprints is a helper method to define mock.On call
+//   - ctx context.Context
+//   - at review.Revision
+func (_e *MockReader_Expecter) Fingerprints(ctx interface{}, at interface{}) *MockReader_Fingerprints_Call {
+	return &MockReader_Fingerprints_Call{Call: _e.mock.On("Fingerprints", ctx, at)}
+}
+
+func (_c *MockReader_Fingerprints_Call) Run(run func(ctx context.Context, at review.Revision)) *MockReader_Fingerprints_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(review.Revision))
+	})
+	return _c
+}
+
+func (_c *MockReader_Fingerprints_Call) Return(_a0 map[string]string, _a1 error) *MockReader_Fingerprints_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockReader_Fingerprints_Call) RunAndReturn(run func(context.Context, review.Revision) (map[string]string, error)) *MockReader_Fingerprints_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // History provides a mock function with given fields: ctx, at, path, limit
 func (_m *MockReader) History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error) {
 	ret := _m.Called(ctx, at, path, limit)

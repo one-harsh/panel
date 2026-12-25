@@ -239,6 +239,13 @@ func wellFormed(previous review.Artifact) error {
 	if !fullCommitID.MatchString(string(standing.Head)) {
 		return fmt.Errorf("its head is %q, which is not a full commit id", standing.Head)
 	}
+	if recorded := previous.Fingerprints; recorded != nil {
+		for path, file := range recorded.Files {
+			if file.Since < 0 || file.Since >= len(recorded.Reviewed) {
+				return fmt.Errorf("its fingerprint of %s is since review %d, and it lists %d", path, file.Since, len(recorded.Reviewed))
+			}
+		}
+	}
 	seen := map[review.FindingID]bool{}
 	claim := func(id review.FindingID) error {
 		if id == "" {

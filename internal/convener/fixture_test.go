@@ -169,6 +169,9 @@ func newReaderOf(t *testing.T, tree map[review.Revision]map[string]string, patch
 		}
 		return entries, nil
 	}).Maybe()
+	reader.EXPECT().Fingerprints(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, at review.Revision) (map[string]string, error) {
+		return tree[at], nil
+	}).Maybe()
 	reader.EXPECT().Attribute(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(map[string]string{}, nil).Maybe()
 	reader.EXPECT().Hunks(mock.Anything, base, head).Return(hunks, nil).Maybe()
 	reader.EXPECT().Diff(mock.Anything, base, head, mock.Anything, repository.DiffContext{Lines: tools.ContextLines}).Return(patch, nil).Maybe()

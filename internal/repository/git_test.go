@@ -333,6 +333,20 @@ func TestFiles_ListsEveryFileAtTheRevisionButNotSubmodules(t *testing.T) {
 	assert.Equal(t, []string{"docs/guide.md", "main.go"}, names)
 }
 
+func TestFingerprints_TellAFilesContentsAndModeApart(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "100644 blob b10b\tdocs/guide.md\x00160000 commit c0de\tvendor/lib\x00100755 blob b10b\trun.sh\x00", nil,
+		"ls-tree", "-r", "-z", "--full-tree", "--end-of-options", "h1")
+	expectRun(runner, "", gitFailed, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", "h2")
+
+	fingerprints, err := git.Fingerprints(t.Context(), "h1")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"docs/guide.md": "100644 b10b", "vendor/lib": "160000 c0de", "run.sh": "100755 b10b"}, fingerprints)
+
+	_, err = git.Fingerprints(t.Context(), "h2")
+	assert.ErrorIs(t, err, gitFailed)
+}
+
 func TestFiles_AFailedOrUnreadableListingIsAnError(t *testing.T) {
 	git, runner := newGit(t)
 	expectRun(runner, "", gitFailed, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", "h1")

@@ -235,14 +235,17 @@ func TestRecheck_RemovingTheFileClosesTheFinding(t *testing.T) {
 	assert.Equal(t, review.OutcomeApprovableClean, second.Verdict.Outcome)
 }
 
+func headGone(artifact []byte, head review.Revision, digit string) []byte {
+	return []byte(strings.ReplaceAll(string(artifact), string(head), strings.Repeat(digit, len(head))))
+}
+
 // After a force-push, the revision where the finding was raised may no longer
 // exist, so there is nothing to diff against.
 func TestRecheck_AFixClosesTheFindingAfterItsHeadIsGone(t *testing.T) {
 	fixture, blocker, firstPath := blockedThenFixed(t, review.LensCorrectness)
 	encoded, err := os.ReadFile(firstPath)
 	require.NoError(t, err)
-	gone := strings.Repeat("d", len(blocker.RaisedAt))
-	require.NoError(t, os.WriteFile(firstPath, []byte(strings.ReplaceAll(string(encoded), string(blocker.RaisedAt), gone)), 0o600))
+	require.NoError(t, os.WriteFile(firstPath, headGone(encoded, blocker.RaisedAt, "d"), 0o600))
 	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response { return findsFixed(blocker)(turn) }})
 
 	second, _ := reviewLarge(t, fixture, m, "--previous", firstPath)
@@ -250,6 +253,43 @@ func TestRecheck_AFixClosesTheFindingAfterItsHeadIsGone(t *testing.T) {
 	require.NotNil(t, second.Findings[0].Closure)
 	assert.Equal(t, review.ClosureFixed, second.Findings[0].Closure.Cause)
 	assert.Equal(t, review.OutcomeApprovableClean, second.Verdict.Outcome)
+}
+
+// The second review gives no answer for the finding, so only the first
+// review's head shows where it was found. A force-push has lost both heads.
+func TestRecheck_AfterItsHeadIsGoneAFindingOnUnchangedFilesStaysOpen(t *testing.T) {
+	fixture := featureBranch(t)
+	blocker, firstPath := blockedAt(t, fixture, review.LensCorrectness)
+	fixture.Write("NOTES.md", "Amounts are rounded.\n")
+	fixture.Commit("Say how amounts are rounded")
+	silent := integration_test.NewModel(t, integration_test.Script{Recheck: func(review.Lens, integration_test.Turn) inference.Response {
+		return integration_test.Call("finish", `{}`)
+	}})
+	second, _ := reviewLarge(t, fixture, silent, "--previous", firstPath)
+	encoded, err := json.Marshal(second)
+	require.NoError(t, err)
+	encoded = headGone(headGone(encoded, blocker.RaisedAt, "d"), second.Change.Standing.Head, "e")
+	secondPath := filepath.Join(t.TempDir(), "second.json")
+	require.NoError(t, os.WriteFile(secondPath, encoded, 0o600))
+	fixture.Write("NOTES.md", "Amounts are rounded once.\n")
+	fixture.Commit("Say they are rounded once")
+	var refusal string
+	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
+		switch turn.Number {
+		case 1:
+			return findsFixed(blocker)(turn)
+		case 2:
+			return integration_test.Calls(findsFixed(blocker)(turn).Content[0])
+		}
+		refusal = lastToolResult(turn.Request)
+		return integration_test.Rechecked(turn, nil)
+	}})
+
+	third, _ := reviewLarge(t, fixture, m, "--previous", secondPath)
+
+	assert.Contains(t, refusal, "nothing you cite at the change's head, has changed since "+strings.Repeat("d", len(blocker.RaisedAt)))
+	assert.Nil(t, third.Findings[0].Closure)
+	assert.Equal(t, review.OutcomeBlocked, third.Verdict.Outcome)
 }
 
 // A finding whose lens has since been turned off stays open for a person to

@@ -85,7 +85,8 @@ func foundAt(finding review.Finding, lens review.Lens, earlier review.Change) []
 // A finding can only be fixed if code changed after it was last confirmed.
 // This returns the revisions where the finding was confirmed and none of its
 // files have changed since. For those, the fix must cite another changed file.
-// Revisions missing from the checkout are skipped: they cannot be diffed.
+// A revision missing from the checkout is skipped unless the previous review's
+// fingerprints cover it.
 func (c *Convener) untouched(ctx context.Context, r *reviewing, finding review.Finding, foundAt []review.Revision, changed map[review.Revision]map[string]bool) ([]declare.Untouched, error) {
 	if requoted(finding.Quotes, r.request.Previous.Change, r.request.Change) {
 		return nil, nil
@@ -107,9 +108,14 @@ func (c *Convener) untouched(ctx context.Context, r *reviewing, finding review.F
 	return untouched, nil
 }
 
-// Returns nil if the revision is not in the checkout, e.g. after a force-push.
+// Returns nil if the revision is not in the checkout, e.g. after a force-push,
+// and the recorded fingerprints do not cover it.
 func (c *Convener) changedSince(ctx context.Context, r *reviewing, since review.Revision) (map[string]bool, error) {
 	if _, err := c.reader.Resolve(ctx, string(since)); errors.Is(err, repository.ErrUnknownRef) {
+		if changed, recorded := r.changedByFingerprint(since); recorded {
+			c.logger.WithContext(ctx).Info("the head earlier findings were found at is not in this checkout: files are compared by their recorded fingerprints", logging.PreviousHead(since))
+			return changed, nil
+		}
 		c.logger.WithContext(ctx).Warn("the head earlier findings were found at is not in this checkout: a cited fix closes them, whatever changed", logging.PreviousHead(since))
 		return nil, nil
 	} else if err != nil {
@@ -120,22 +126,48 @@ func (c *Convener) changedSince(ctx context.Context, r *reviewing, since review.
 		return nil, fmt.Errorf("convener: what changed since an earlier finding was found: %w", err)
 	}
 	paths := map[string]bool{}
-	for _, hunk := range hunks {
-		paths[hunk.Path], paths[hunk.OldPath] = true, true
+	for _, path := range changedPaths(hunks) {
+		paths[path] = true
 	}
-	delete(paths, "")
 	return paths, nil
+}
+
+func changedPaths(hunks []review.Hunk) []string {
+	var paths []string
+	for _, hunk := range hunks {
+		paths = append(paths, hunk.Path)
+		if hunk.OldPath != "" {
+			paths = append(paths, hunk.OldPath)
+		}
+	}
+	return paths
 }
 
 // A finding anchored to the whole change is affected by any changed file.
 func restsOn(finding review.Finding, changed map[string]bool) bool {
+	wholeChange := slices.ContainsFunc(anchorsOf(finding), func(a review.Anchor) bool { return a.Kind == review.AnchorChange })
+	return wholeChange && len(changed) > 0 || slices.ContainsFunc(filesOf(finding), func(path string) bool { return changed[path] })
+}
+
+func filesOf(finding review.Finding) []string {
+	var paths []string
+	for _, anchor := range anchorsOf(finding) {
+		if anchor.Path != "" {
+			paths = append(paths, anchor.Path)
+		}
+	}
+	for _, citation := range finding.Citations {
+		paths = append(paths, citation.Path)
+	}
+	return paths
+}
+
+func anchorsOf(finding review.Finding) []review.Anchor {
 	anchors := []review.Anchor{finding.Anchor}
 	for _, origin := range finding.MergedFrom {
 		anchors = append(anchors, origin.Anchor)
 	}
-	return slices.ContainsFunc(anchors, func(a review.Anchor) bool {
-		return changed[a.Path] || a.Kind == review.AnchorChange && len(changed) > 0
-	}) || slices.ContainsFunc(finding.Citations, func(citation review.CodeRef) bool { return changed[citation.Path] })
+	return anchors
 }
 
 func requoted(quotes []review.Quote, earlier, now review.Change) bool {

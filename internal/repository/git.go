@@ -209,12 +209,7 @@ func (g *Git) List(ctx context.Context, at review.Revision, dir string) ([]strin
 // A submodule is another repository, not one of this one's files, so it is
 // left out.
 func (g *Git) Files(ctx context.Context, at review.Revision) ([]string, error) {
-	log := g.logger.WithContext(ctx)
-	listed, err := g.run(ctx, log, "ls-tree", "-r", "-z", "--full-tree", noMoreOptions, string(at))
-	if err != nil {
-		return nil, fmt.Errorf("files at %s: %w", at, err)
-	}
-	entries, err := parseTree(string(listed))
+	entries, err := g.wholeTree(ctx, at)
 	if err != nil {
 		return nil, fmt.Errorf("files at %s: %w", at, err)
 	}
@@ -225,6 +220,26 @@ func (g *Git) Files(ctx context.Context, at review.Revision) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+func (g *Git) Fingerprints(ctx context.Context, at review.Revision) (map[string]string, error) {
+	entries, err := g.wholeTree(ctx, at)
+	if err != nil {
+		return nil, fmt.Errorf("fingerprints at %s: %w", at, err)
+	}
+	fingerprints := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		fingerprints[entry.path] = entry.mode + " " + entry.object
+	}
+	return fingerprints, nil
+}
+
+func (g *Git) wholeTree(ctx context.Context, at review.Revision) ([]treeEntry, error) {
+	listed, err := g.run(ctx, g.logger.WithContext(ctx), "ls-tree", "-r", "-z", "--full-tree", noMoreOptions, string(at))
+	if err != nil {
+		return nil, err
+	}
+	return parseTree(string(listed))
 }
 
 func (g *Git) Search(ctx context.Context, at review.Revision, pattern string) ([]Match, error) {
@@ -409,6 +424,7 @@ func emptyTree(in review.Revision) string {
 }
 
 type treeEntry struct {
+	mode   string
 	kind   string
 	object string
 	path   string
@@ -425,7 +441,7 @@ func parseTree(listed string) ([]treeEntry, error) {
 		if !found || len(fields) != 3 {
 			return nil, fmt.Errorf("unexpected tree entry %q", record)
 		}
-		entries = append(entries, treeEntry{kind: fields[1], object: fields[2], path: path})
+		entries = append(entries, treeEntry{mode: fields[0], kind: fields[1], object: fields[2], path: path})
 	}
 	return entries, nil
 }
