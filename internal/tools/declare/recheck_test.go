@@ -2,8 +2,10 @@ package declare
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,14 +28,14 @@ func newRecheck(t *testing.T, more ...Earlier) *Toolset {
 	change := review.Change{Standing: review.Standing{Head: recheckedAt}}
 	reader := repository.NewMockReader(t)
 	reader.EXPECT().File(mock.Anything, recheckedAt, "b.go").Return([]byte("one\ntwo\nthree\nfour\n"), nil).Maybe()
-	return NewRecheck(reader, tools.Trees{Standing: change.Standing}, reads, change, append([]Earlier{
+	return NewRecheck(reader, tools.Trees{Standing: change.Standing}, reads, change, "7c41e0a9d2b6", nil, append([]Earlier{
 		{Finding: review.Finding{ID: "e1", Severity: review.SeverityAdvisory}},
 		{Finding: review.Finding{ID: "e2", Severity: review.SeverityBlocking}, Untouched: []Untouched{{Since: "0a1b2c3", Changed: map[string]bool{"b.go": true}}}},
 	}, more...), logging.Nop())
 }
 
 var replied = []Earlier{
-	{Finding: review.Finding{ID: "answered", Severity: review.SeverityBlocking}, Untouched: []Untouched{{Since: "0a1b2c3", Changed: map[string]bool{"b.go": true}}},
+	{Finding: review.Finding{ID: "answered", Severity: review.SeverityBlocking, Anchor: review.Anchor{Kind: review.AnchorChange}}, Untouched: []Untouched{{Since: "0a1b2c3", Changed: map[string]bool{"b.go": true}}},
 		Replies: []review.Reply{{By: "jo", Body: "It rounds in a.go."}}},
 	{Finding: review.Finding{ID: "authors", Severity: review.SeverityBlocking}, Replies: []review.Reply{{By: "ann", ByAuthor: true, Body: "Won't fix."}}},
 }
@@ -68,7 +70,7 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 		"accepted without saying whether it concurs":  {`{"id":"authors","result":"accepted","reason":"Rare."}`, "say in concurs whether"},
 		"concurring with nothing cited":               {`{"id":"authors","result":"accepted","reason":"Rare.","concurs":true}`, "cite the lines where the author's reason checks out"},
 		"concurring with something else":              {`{"id":"authors","result":"holds","concurs":true}`, "concurs goes only with accepted"},
-		"fixed over what did not change but answered": {`{"id":"answered","result":"fixed","reason":"It rounds.",` + cited + `}`, "or that it is withdrawn if a reply shows it was wrong"},
+		"fixed over what did not change but answered": {`{"id":"answered","result":"fixed","reason":"It rounds.",` + cited + `}`, "or that it is withdrawn if a reply shows it was wrong, with any different, smaller issue you met in remains"},
 		"a reason too long":                           {`{"id":"e1","result":"holds","reason":"` + words(findingWords+1) + `"}`, "reason has 81 words, and the most is 80"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -100,6 +102,108 @@ func TestRecheckFinding_AReplyCanWithdrawAFindingAndTheAuthorCanAcceptOne(t *tes
 	assert.True(t, answers["authors"].Concurs)
 }
 
+const (
+	withdraws = `{"id":"answered","result":"withdrawn","reason":"It rounds.","citations":[{"path":"a.go","start_line":3,"end_line":4}]`
+	drifts    = `"problem":"Its name says cents.","impact":"Readers misread it.","remedy":"Rename it."`
+)
+
+func TestRecheckFinding_WhatRemainsOfAWithdrawnBlockingFindingIsAnAdvisoryLinkedToIt(t *testing.T) {
+	lines := review.Anchor{Kind: review.AnchorLines, Path: "a.go", StartLine: 7, EndLine: 8}
+	for name, tc := range map[string]struct {
+		citation review.CodeRef
+		anchor   review.Anchor
+	}{
+		"on the lines it cites":                              {review.CodeRef{Path: "a.go", StartLine: 7, EndLine: 8}, lines},
+		"where the finding was, when it cites no line there": {review.CodeRef{Path: "a.go", StartLine: 7, EndLine: 8, At: review.SideMergeBase}, review.Anchor{Kind: review.AnchorChange}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newRecheck(t, replied...)
+			cited, err := json.Marshal([]review.CodeRef{tc.citation})
+			require.NoError(t, err)
+
+			_, err = run(t, s.RecheckFinding(review.LensTests), withdraws+`,"remains":{`+drifts+`,"citations":`+string(cited)+`}}`)
+
+			require.NoError(t, err)
+			declared := s.Declared(t.Context())
+			assert.Equal(t, review.RecheckWithdrawn, declared.Rechecked["answered"].Result)
+			assert.Equal(t, map[review.FindingID]review.Finding{"answered": {
+				ID: "7c41e0a-recheck-tests-3", Lens: review.LensTests, Severity: review.SeverityAdvisory, Anchor: tc.anchor,
+				Substance: review.Substance{Problem: "Its name says cents.", Impact: "Readers misread it.", Remedy: "Rename it."},
+				Citations: []review.CodeRef{tc.citation}, RemainsOf: "answered", RaisedAt: recheckedAt,
+			}}, declared.Remains)
+			assert.Empty(t, declared.Findings)
+
+			_, err = run(t, s.RecheckFinding(review.LensTests), `{"id":"answered","result":"holds"}`)
+			require.NoError(t, err)
+			assert.Empty(t, s.Declared(t.Context()).Remains, "a later answer replaces the whole of the one before")
+		})
+	}
+}
+
+func TestRecheckFinding_WhatRemainsIsRefusedWithItsAnswer(t *testing.T) {
+	const cited = `"citations":[{"path":"a.go","start_line":7,"end_line":8}]`
+	remains := `,"remains":{` + drifts + `,` + cited + `}}`
+	for name, tc := range map[string]struct{ input, want string }{
+		"with a finding that holds": {`{"id":"answered","result":"holds"` + remains, "remains goes only with withdrawn, and only for a blocking finding"},
+		"with a withdrawn advisory": {strings.Replace(withdraws, "answered", "minor", 1) + remains, "remains goes only with withdrawn, and only for a blocking finding"},
+		"citing nothing":            {withdraws + `,"remains":{` + drifts + `,"citations":[]}}`, "cite the lines that what remains rests on"},
+		"with no remedy":            {withdraws + `,"remains":{"problem":"p","impact":"i","remedy":" ",` + cited + `}}`, "a finding needs its problem, impact and remedy"},
+		"too long":                  {withdraws + `,"remains":{"problem":"` + words(findingWords+1) + `","impact":"i","remedy":"r",` + cited + `}}`, "problem has 81 words, and the most is 80"},
+		"citing lines that do not exist": {withdraws + `,"remains":{` + drifts + `,"citations":[{"path":"b.go","start_line":5,"end_line":9}]}}`,
+			"b.go has 4 lines at the change's head"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newRecheck(t, append(slices.Clone(replied), Earlier{Finding: review.Finding{ID: "minor", Severity: review.SeverityAdvisory, Anchor: review.Anchor{Kind: review.AnchorChange}}, Replies: replied[0].Replies})...)
+
+			_, err := run(t, s.RecheckFinding(review.LensTests), tc.input)
+
+			assert.ErrorContains(t, err, tc.want)
+			declared := s.Declared(t.Context())
+			assert.Empty(t, declared.Rechecked)
+			assert.Empty(t, declared.Remains)
+			assert.Empty(t, declared.Unsupported)
+		})
+	}
+}
+
+// A claim resting on unread code is listed until its code is read, the
+// finding is answered otherwise, or another issue takes its place.
+func TestRecheckFinding_WhatRemainsRestingOnUnreadCodeIsListedWhileItStaysUnread(t *testing.T) {
+	const unread = withdraws + `,"remains":{` + drifts + `,"citations":[{"path":"b.go","start_line":1,"end_line":2}]}}`
+	for name, tc := range map[string]struct {
+		then   func(s *Toolset) string
+		listed bool
+	}{
+		"withdrawn without it": {func(*Toolset) string { return withdraws + "}" }, true},
+		"withdrawn without it once its code is read": {func(s *Toolset) string {
+			s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 2})
+			return withdraws + "}"
+		}, false},
+		"given again on other lines": {func(*Toolset) string {
+			return withdraws + `,"remains":{` + drifts + `,"citations":[{"path":"a.go","start_line":7,"end_line":8}]}}`
+		}, false},
+		"held after all": {func(*Toolset) string { return `{"id":"answered","result":"holds"}` }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newRecheck(t, replied...)
+			_, err := run(t, s.RecheckFinding(review.LensTests), unread)
+			require.ErrorContains(t, err, "you have not read b.go lines 1–2. Read them, then answer again")
+			assert.Empty(t, s.Declared(t.Context()).Rechecked)
+
+			_, err = run(t, s.RecheckFinding(review.LensTests), tc.then(s))
+
+			require.NoError(t, err)
+			unsupported := s.Declared(t.Context()).Unsupported
+			if !tc.listed {
+				assert.Empty(t, unsupported)
+				return
+			}
+			require.Len(t, unsupported, 1)
+			assert.Equal(t, "Its name says cents.", unsupported[0].Substance.Problem)
+		})
+	}
+}
+
 func TestRecheckFinding_AFixMustHaveChangedSinceEveryHeadTheFindingWasConfirmedAt(t *testing.T) {
 	s := newRecheck(t)
 	s.earlier[1].Untouched = []Untouched{{Since: "0a1b2c3", Changed: map[string]bool{"a.go": true}}, {Since: "4d5e6f7", Changed: map[string]bool{"b.go": true}}}
@@ -124,7 +228,7 @@ func newRecheckOfRemoved(t *testing.T) *Toolset {
 		return nil, repository.ErrNotFound
 	}).Maybe()
 	reader.EXPECT().Hunks(mock.Anything, mock.Anything, recheckedAt).Return([]review.Hunk{{Path: "old.go", OldStart: 1, OldLines: 1}, {Path: "new.go", OldPath: "moved.go"}}, nil).Maybe()
-	return NewRecheck(reader, tools.Trees{Standing: change.Standing}, tools.NewReads(), change, []Earlier{{
+	return NewRecheck(reader, tools.Trees{Standing: change.Standing}, tools.NewReads(), change, "7c41e0a9d2b6", nil, []Earlier{{
 		Finding: review.Finding{ID: "e1", Anchor: review.Anchor{Kind: review.AnchorFile, Path: "old.go"},
 			Citations: []review.CodeRef{{Path: "moved.go"}, {Path: "early.go"}, {Path: "a.go"}}},
 		FoundAt: []review.Revision{"raised", "held"},
@@ -183,7 +287,7 @@ func TestRecheckFinding_ARemovalThatCannotBeCheckedShowsNoFix(t *testing.T) {
 			reader := repository.NewMockReader(t)
 			reader.EXPECT().File(mock.Anything, tc.unread, "old.go").Return(nil, errors.New("bad object")).Once()
 			reader.EXPECT().File(mock.Anything, recheckedAt, "old.go").Return(nil, repository.ErrNotFound).Maybe()
-			s := NewRecheck(reader, tools.Trees{Standing: change.Standing}, tools.NewReads(), change, []Earlier{{
+			s := NewRecheck(reader, tools.Trees{Standing: change.Standing}, tools.NewReads(), change, "7c41e0a9d2b6", nil, []Earlier{{
 				Finding: review.Finding{ID: "e1", Anchor: review.Anchor{Kind: review.AnchorFile, Path: "old.go"}}, FoundAt: []review.Revision{"raised"},
 			}}, logging.Nop())
 

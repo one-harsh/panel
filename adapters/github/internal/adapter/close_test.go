@@ -95,6 +95,37 @@ func TestPublish_AnAcceptedFindingsThreadIsToldOnceAndStaysOpen(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestPublish_WhatRemainsOfAWithdrawnFindingIsToldOnItsThreadAndLinkedFromTheReview(t *testing.T) {
+	a, host := initialized(t, github.Access{Resolve: true})
+	withdrawn := fixed
+	withdrawn.URL = "https://github.com/acme/shop/pull/42#discussion_r1"
+	at, reason := head, "The caller rounds."
+	params := publishing("Fine.")
+	params.Review.Closed = []surfacev1.ClosedFinding{{ID: "fixed", Cause: surfacev1.ClosedFindingCauseWithdrawn, Anchor: onLines(orders, 4, 6), Problem: "Drifts.", At: &at, Reason: &reason}}
+	left := finding("left", onLines(orders, 8, 8))
+	left.Severity, left.RemainsOf = surfacev1.FindingSeverityAdvisory, &params.Review.Closed[0].ID
+	params.Review.Findings = []surfacev1.Finding{left}
+	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{withdrawn}, nil).Twice()
+	var body string
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(
+		func(_ context.Context, _ int, _ surfacev1.Revision, posted string, _ []github.LineComment) (int64, error) {
+			body = posted
+			return 7, nil
+		}).Once()
+	host.EXPECT().Resolve(ctx, 42, withdrawn).Return(nil).Once()
+	host.EXPECT().Reply(ctx, 42, withdrawn, "**Withdrawn** at `9f2c000`. The caller rounds\\.\n\n**What remains, as an advisory:** left drifts\n\n"+closedMarker).Return(nil).Once()
+
+	got, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Threads)
+	assert.Contains(t, body, "1 advisory, set out below.")
+	assert.Contains(t, body, "**Problem.** left drifts")
+	assert.Contains(t, body, "*What remains of a withdrawn finding on* [`orders.py:4–6`]("+withdrawn.URL+")\n")
+}
+
 // The review is out by then, so Panel tries again for the reply alone.
 func TestPublish_AFixedFindingThatCannotBeToldSaysTheReviewIsOut(t *testing.T) {
 	down := &surfacev1.CouldNotRead{Message: "502", Retryable: true}

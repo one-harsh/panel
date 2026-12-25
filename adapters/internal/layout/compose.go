@@ -69,9 +69,17 @@ func compose(publication surfacev1.Publication, profile Profile) composed {
 	report := composed{summary: strings.TrimSpace(b.String()), closed: closedFindings(unthreaded, len(threaded) > 0, profile),
 		details: usagePerPersona(publication.Usage, valueOf(publication.Currency), profile)}
 	for _, finding := range findings {
-		report.threads = append(report.threads, thread{finding: finding.ID, severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile)})
+		report.threads = append(report.threads, thread{finding: finding.ID, severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile) + remainsOf(finding, publication.Closed, profile)})
 	}
 	return report
+}
+
+func remainsOf(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, profile Profile) string {
+	at := slices.IndexFunc(closed, func(c surfacev1.ClosedFinding) bool { return c.ID == valueOf(finding.RemainsOf) })
+	if at < 0 {
+		return ""
+	}
+	return "\n\n*What remains of a withdrawn finding on* " + linked(Place(closed[at].Anchor), profile.host.Threads[closed[at].ID])
 }
 
 func rank(severity surfacev1.FindingSeverity) int {

@@ -487,6 +487,9 @@ func TestIntact_RefusesAnEarlierFindingLostOrOutranked(t *testing.T) {
 		"where the lead was raised changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
 			f.RaisedAt = closedAt
 		}, earlierOpen, blocking)}, "0a1b2c3-p1-correctness-1 does not keep its lead's identity"},
+		"what the lead remains of changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
+			f.RemainsOf = "e1"
+		}, earlierOpen, blocking)}, "0a1b2c3-p1-correctness-1 does not keep its lead's identity"},
 		"a member's head changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
 			f.MergedFrom[1].RaisedAt = closedAt
 		}, earlierOpen, blocking)}, "does not carry p1-security-1 as it was recorded"},

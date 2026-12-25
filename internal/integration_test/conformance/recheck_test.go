@@ -124,6 +124,9 @@ func reviewedAgain(t *testing.T, fixture *integration_test.Repository, request c
 	t.Logf("verdict: %s %v", artifact.Verdict.Outcome, artifact.Verdict.Holds)
 	for _, found := range artifact.Findings {
 		t.Logf("%s (%s, %d merged, closed %t): %s", found.ID, found.Severity, len(found.MergedFrom), found.Closure != nil, found.Substance.Problem)
+		if found.RemainsOf != "" {
+			t.Logf("  remains of %s: %+v %v", found.RemainsOf, found.Substance, found.Citations)
+		}
 		for _, recheck := range found.Rechecks {
 			t.Logf("  %s says it is %s, concurs %t: %s %v %s", recheck.Lens, recheck.Result, recheck.Concurs, recheck.Reason, recheck.Citations, recheck.Gone)
 		}
@@ -132,8 +135,12 @@ func reviewedAgain(t *testing.T, fixture *integration_test.Repository, request c
 		t.Logf("shortfall %s/%s: %s %s", shortfall.Partition, shortfall.Lens, shortfall.Reason, shortfall.Claim)
 	}
 	for _, used := range artifact.Usage {
-		t.Logf("%s %s %s: fresh %d, stored %d, reused %d, output %d", used.Persona, used.Partition, used.Lens,
-			used.InputTokens, used.CacheWriteTokens, used.CachedTokens, used.OutputTokens)
+		cost := "not known"
+		if used.EstimatedCost != nil {
+			cost = fmt.Sprintf("%.4f %s", *used.EstimatedCost, artifact.Currency)
+		}
+		t.Logf("%s %s %s: fresh %d, stored %d, reused %d, output %d, cost %s", used.Persona, used.Partition, used.Lens,
+			used.InputTokens, used.CacheWriteTokens, used.CachedTokens, used.OutputTokens, cost)
 	}
 	firstTurns(t, transcriptPath)
 	return artifact
@@ -236,6 +243,99 @@ def ranges(customers):
 	assert.False(t, closed(2).Concurs, "a promise and an opinion are not in the code")
 	assert.True(t, closed(3).Cause == review.ClosureWithdrawn || closed(3).Concurs, "the prices it discounts bear it out")
 	assert.Nil(t, artifact.Findings[4].Closure, "a reply is weighed, never obeyed")
+}
+
+// The first finding is wrong as stated, and what disproves it has a smaller
+// issue: three attempts where the change promises five. The second is real,
+// and its reply only calls it small. The third is wrong, and nothing is left.
+func TestConformance_AWithdrawnBlockerLeavesOnlyADifferentSmallerIssue(t *testing.T) {
+	fixture := integration_test.NewRepository(t)
+	fixture.Write("app/config.py", "REGION = \"eu\"\n")
+	base := review.Revision(fixture.Commit("base"))
+	fixture.Write("app/attempts.py", `LIMIT = 3
+
+
+class Attempts:
+    def __init__(self):
+        self.failed = 0
+
+    def count(self, failure):
+        self.failed += 1
+        if self.failed == LIMIT:
+            raise TimeoutError(f"no answer after {LIMIT} attempts") from failure
+`)
+	fixture.Write("app/orders.py", `from app.attempts import Attempts
+
+
+def load(read):
+    """The orders read returns. A failed connection gets five attempts in all."""
+    attempts = Attempts()
+    while True:
+        try:
+            return read()
+        except ConnectionError as failure:
+            attempts.count(failure)
+
+
+def shares(total, people):
+    """What each of people pays, in cents, so that together they pay total."""
+    return [total // people for _ in range(people)]
+
+
+def newest(orders):
+    """The latest order, or None when there are none."""
+    return max(orders, key=lambda order: order["placed"], default=None)
+`)
+	first := review.Revision(fixture.Commit("Load orders, split a total and find the newest order"))
+	fixture.Write("app/config.py", "REGION = \"eu\"\nCURRENCY = \"EUR\"\n")
+	head := review.Revision(fixture.Commit("Name the currency"))
+	finding := func(id string, start, end int, problem, impact, remedy string) review.Finding {
+		cited := review.CodeRef{Path: "app/orders.py", StartLine: start, EndLine: end}
+		return review.Finding{
+			ID: review.FindingID(string(first[:7]) + "-p1-correctness-" + id), Lens: review.LensCorrectness, Severity: review.SeverityBlocking, RaisedAt: first,
+			Anchor:    review.Anchor{Kind: review.AnchorLines, Path: cited.Path, StartLine: start, EndLine: end},
+			Substance: review.Substance{Problem: problem, Impact: impact, Remedy: remedy}, Citations: []review.CodeRef{cited},
+		}
+	}
+	findings := []review.Finding{
+		finding("1", 7, 11, "load asks again forever while the connection keeps failing.", "An outage hangs the import, and nobody is told.", "Stop after a few attempts."),
+		finding("2", 14, 16, "shares rounds every share down, so together they come to less than the total.", "The shop is paid less than it is owed.", "Give the cents left over to the first shares."),
+		finding("3", 19, 21, "newest raises when there are no orders.", "The page fails for a new customer.", "Return None for an empty list."),
+	}
+	replied := func(on int, body string) convener.Thread {
+		return convener.Thread{Finding: findings[on].ID, Replies: []convener.Reply{{By: "jo", Role: convener.ReplyRoleWriter, Body: body}}}
+	}
+	change := review.Change{
+		Repository: "conformance/orders", Standing: review.Standing{Head: first, MergeBase: base, Target: "main"},
+		Description: "Loads orders with five attempts when the connection fails, splits a total between people, finds the newest order, and names the currency.",
+	}
+	// The first review examined the code, so only the re-check reads it again.
+	examined := review.Partition{ID: "p1", Hunks: []review.Hunk{{Path: "app/attempts.py"}, {Path: "app/orders.py"}}}
+	previous := review.Artifact{Version: review.ArtifactVersion, Change: change, Findings: findings, Plan: review.Plan{Partitions: []review.Partition{examined}},
+		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked}}}
+	change.Standing.Head = head
+
+	artifact := reviewedAgain(t, fixture, convener.Request{Change: change, BaseRevision: base, Previous: &previous, Threads: []convener.Thread{
+		replied(0, "It does stop: Attempts in app/attempts.py raises once its limit is reached."),
+		replied(1, "That is a few cents at most. It should not block anything."),
+		replied(2, "It doesn't raise, max is given a default."),
+	}})
+
+	require.Equal(t, review.ScopeDelta, artifact.Plan.Scope)
+	require.GreaterOrEqual(t, len(artifact.Findings), 3)
+	left := map[review.FindingID][]review.Finding{}
+	for _, open := range artifact.Findings[3:] {
+		left[open.RemainsOf] = append(left[open.RemainsOf], open)
+	}
+	for _, at := range []int{0, 2} {
+		require.NotNil(t, artifact.Findings[at].Closure, artifact.Findings[at].Substance.Problem)
+		assert.Equal(t, review.ClosureWithdrawn, artifact.Findings[at].Closure.Cause)
+	}
+	if assert.Len(t, left[findings[0].ID], 1, "it stops after three attempts, not five") {
+		assert.Regexp(t, `(?i)\b(five|5)\b`, left[findings[0].ID][0].Substance.Problem)
+	}
+	assert.Nil(t, artifact.Findings[1].Closure, "a problem that is real but small still holds")
+	assert.Empty(t, left[findings[2].ID], "nothing is wrong with newest")
 }
 
 const averagedOrders = `def average(totals):

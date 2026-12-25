@@ -75,7 +75,7 @@ func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams,
 		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)
 	}
 	threads := byFinding(own)
-	if failed := a.closeThreads(ctx, params.Review.Closed, threads); len(failed) > 0 {
+	if failed := a.closeThreads(ctx, params.Review, threads); len(failed) > 0 {
 		return surfacev1.PublishResult{}, notClosed(failed...)
 	}
 	placed := []surfacev1.Placement{}

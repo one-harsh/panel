@@ -38,6 +38,15 @@ func TestNearest_IsWhatTheFirstBlockTouchedHoldsOrElseTheNearestLineShown(t *tes
 	}
 }
 
+func TestSpotOf_WhatRemainsOfAWithdrawnFindingGetsAThreadOnlyWhenItBlocks(t *testing.T) {
+	withdrawn := "gone"
+	diff := map[string][]github.Lines{"orders.py": {{Start: 10, End: 20}}}
+	for severity, placed := range map[surfacev1.FindingSeverity]bool{surfacev1.FindingSeverityBlocking: true, surfacev1.FindingSeverityAdvisory: false} {
+		_, ok := spotOf(surfacev1.Finding{Severity: severity, Anchor: onLines("orders.py", 12, 14), RemainsOf: &withdrawn}, diff)
+		assert.Equal(t, placed, ok, severity)
+	}
+}
+
 func TestSpotOf_AFindingWithNoLineOfItsOwnGetsAThreadOnlyIfItBlocks(t *testing.T) {
 	diff := map[string][]github.Lines{"orders.py": {{Start: 10, End: 20}, {Start: 40, End: 50}}, "ledger.py": {{Start: 5, End: 9}}}
 	onDiff := spot{path: "ledger.py", lines: github.Lines{Start: 5, End: 5}}

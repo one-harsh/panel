@@ -18,8 +18,8 @@ func Thread(finding surfacev1.Finding, profile Profile) string {
 	return literal(threadOf(finding, profile))
 }
 
-// What a closed finding's thread is told.
-func Closed(finding surfacev1.ClosedFinding, profile Profile) string {
+// What a closed finding's thread is told, with what remains of it.
+func Closed(finding surfacev1.ClosedFinding, remains []surfacev1.Finding, profile Profile) string {
 	said := "**" + closedAs[finding.Cause] + "**"
 	if at := valueOf(finding.At); at != "" {
 		said += " at " + short(at)
@@ -35,6 +35,9 @@ func Closed(finding surfacev1.ClosedFinding, profile Profile) string {
 	}
 	if reason := valueOf(finding.Reason); reason != "" {
 		said += " " + profile.inline(reason)
+	}
+	for _, left := range remains {
+		said += "\n\n**What remains, as an advisory:** " + profile.inline(left.Substance.Problem)
 	}
 	return literal(said)
 }

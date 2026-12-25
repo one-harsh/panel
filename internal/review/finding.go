@@ -117,6 +117,7 @@ type Finding struct {
 	Quotes     []Quote   `json:"quotes,omitempty"`
 	MergedFrom []Origin  `json:"merged_from,omitempty"`
 	RecursOf   FindingID `json:"recurs_of,omitempty"`
+	RemainsOf  FindingID `json:"remains_of,omitempty"`
 	// Used to check that code changed before a finding is closed as fixed.
 	// Empty in older artifacts.
 	RaisedAt Revision  `json:"raised_at,omitempty"`

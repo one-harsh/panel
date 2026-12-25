@@ -153,7 +153,7 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 		return fmt.Errorf("convener: %w", ctx.Err())
 	}
 
-	answered := map[review.Lens]map[review.FindingID]review.Recheck{}
+	answered := map[review.Lens]declare.Declared{}
 	for p := range jobs {
 		for i, job := range jobs[p] {
 			outcome := outcomes[p][i]
@@ -161,7 +161,7 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 				return outcome.err
 			}
 			if len(job.earlier) > 0 && outcome.declared.Finished {
-				answered[job.lens] = outcome.declared.Rechecked
+				answered[job.lens] = outcome.declared
 			}
 			r.findings = append(r.findings, outcome.declared.Findings...)
 			r.retracted = append(r.retracted, outcome.declared.Retracted...)
@@ -210,10 +210,11 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 		instructions = charter.Rechecking()
 	}
 	var specialist kit.Specialist
+	id := reviewID(r.request.Change.Standing.Head, r.started)
 	if len(job.earlier) > 0 {
-		specialist = kit.NewRecheck(c.reader, r.request.Change, r.trees.Base, job.lens, job.earlier, c.logger)
+		specialist = kit.NewRecheck(c.reader, r.request.Change, r.trees.Base, job.lens, id, r.taken, job.earlier, c.logger)
 	} else {
-		specialist = kit.NewSpecialist(c.reader, r.request.Change, r.trees.Base, job.lens, job.partition.ID, reviewID(r.request.Change.Standing.Head, r.started), r.taken, r.rechecking, c.logger)
+		specialist = kit.NewSpecialist(c.reader, r.request.Change, r.trees.Base, job.lens, job.partition.ID, id, r.taken, r.rechecking, c.logger)
 	}
 	specialist.Reads.Mark(job.shown...)
 	started := c.now()

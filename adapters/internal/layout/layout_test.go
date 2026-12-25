@@ -152,19 +152,38 @@ func TestClosed_SaysWhatFixedTheFindingAsTextAndTheHeadItCountedAt(t *testing.T)
 	at, reason := surfacev1.Revision("9f2c0000"), "It rounds <!-- once."
 	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseFixed}
 
-	assert.Equal(t, "**Fixed**.", Closed(finding, CommonMark))
+	assert.Equal(t, "**Fixed**.", Closed(finding, nil, CommonMark))
 
 	finding.At, finding.Reason = &at, &reason
-	assert.Equal(t, "**Fixed** at `9f2c000`. "+CommonMark.inline(reason), Closed(finding, CommonMark))
+	assert.Equal(t, "**Fixed** at `9f2c000`. "+CommonMark.inline(reason), Closed(finding, nil, CommonMark))
+}
+
+func TestClosed_SaysWhatRemainsOfAWithdrawnFindingAsText(t *testing.T) {
+	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseWithdrawn, Reason: ptr("The caller rounds")}
+	remains := []surfacev1.Finding{{Substance: surfacev1.Substance{Problem: "Ask @ada", Impact: "x", Remedy: "y"}}}
+
+	assert.Equal(t, "**Withdrawn**. The caller rounds\n\n**What remains, as an advisory:** Ask @\u200bada", Closed(finding, remains, GitHub))
+}
+
+func TestMarkdown_WhatRemainsOfAWithdrawnFindingNamesItAndLinksItsThread(t *testing.T) {
+	p := publication()
+	left := advisory()
+	left.RemainsOf = ptr("e1")
+	p.Findings = []surfacev1.Finding{left}
+	p.Closed = []surfacev1.ClosedFinding{{ID: "e1", Cause: surfacev1.ClosedFindingCauseWithdrawn, Anchor: lines("a.py", 4, 6), Problem: "It drifts."}}
+
+	assert.Contains(t, Markdown(p, CommonMark, false), "**Remedy.** Test Y\\.\n\n*What remains of a withdrawn finding on* `a.py:4–6`\n")
+	host := Host{Threads: map[string]string{"e1": "https://host/thread"}}
+	assert.Contains(t, Markdown(p, GitHub.On(host), true), "*What remains of a withdrawn finding on* [`a.py:4–6`](https://host/thread)\n")
 }
 
 func TestClosed_AnAcceptedFindingSaysByWhomAndWhetherPanelAgrees(t *testing.T) {
 	at, by, reason := surfacev1.Revision("9f2c0000"), "@ann", "The author calls it rare."
 	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseAccepted, At: &at, By: &by, Reason: &reason}
 
-	assert.Equal(t, "**Accepted** at `9f2c000` by @\u200bann. The author calls it rare\\.", Closed(finding, GitHub), "an answer not given is not made up")
+	assert.Equal(t, "**Accepted** at `9f2c000` by @\u200bann. The author calls it rare\\.", Closed(finding, nil, GitHub), "an answer not given is not made up")
 	finding.Concurs = ptr(false)
-	assert.Equal(t, "**Accepted** at `9f2c000` by @\u200bann. Panel does not agree it is harmless. The author calls it rare\\.", Closed(finding, GitHub))
+	assert.Equal(t, "**Accepted** at `9f2c000` by @\u200bann. Panel does not agree it is harmless. The author calls it rare\\.", Closed(finding, nil, GitHub))
 	finding.Concurs = ptr(true)
-	assert.Contains(t, Closed(finding, GitHub), " Panel agrees it is harmless. ")
+	assert.Contains(t, Closed(finding, nil, GitHub), " Panel agrees it is harmless. ")
 }
