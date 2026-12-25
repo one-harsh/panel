@@ -14,6 +14,7 @@ import (
 	"github.com/muesli/termenv"
 
 	"github.com/one-harsh/panel/internal/convener"
+	"github.com/one-harsh/panel/internal/herald"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
@@ -135,6 +136,7 @@ type terminalSource struct {
 	options  options
 	display  display
 	trailer  string
+	retry    herald.Retry
 	logger   *logging.Logger
 	out      io.Writer
 	private  string
@@ -161,6 +163,7 @@ func (s *terminalSource) Read(ctx context.Context) (convener.Request, Publisher,
 		change:     string(obtained.Change.Standing.Head),
 		base:       obtained.BaseRevision,
 		trailer:    s.trailer,
+		retry:      s.retry,
 		logger:     s.logger,
 	}
 	request, relay, err := s.session.Read(ctx)

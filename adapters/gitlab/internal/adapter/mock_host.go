@@ -24,6 +24,56 @@ func (_m *MockHost) EXPECT() *MockHost_Expecter {
 	return &MockHost_Expecter{mock: &_m.Mock}
 }
 
+// AddDraft provides a mock function with given fields: ctx, project, iid, body, on
+func (_m *MockHost) AddDraft(ctx context.Context, project string, iid int, body string, on gitlab.File) error {
+	ret := _m.Called(ctx, project, iid, body, on)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AddDraft")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, string, gitlab.File) error); ok {
+		r0 = rf(ctx, project, iid, body, on)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_AddDraft_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AddDraft'
+type MockHost_AddDraft_Call struct {
+	*mock.Call
+}
+
+// AddDraft is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - body string
+//   - on gitlab.File
+func (_e *MockHost_Expecter) AddDraft(ctx interface{}, project interface{}, iid interface{}, body interface{}, on interface{}) *MockHost_AddDraft_Call {
+	return &MockHost_AddDraft_Call{Call: _e.mock.On("AddDraft", ctx, project, iid, body, on)}
+}
+
+func (_c *MockHost_AddDraft_Call) Run(run func(ctx context.Context, project string, iid int, body string, on gitlab.File)) *MockHost_AddDraft_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(string), args[4].(gitlab.File))
+	})
+	return _c
+}
+
+func (_c *MockHost_AddDraft_Call) Return(_a0 error) *MockHost_AddDraft_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_AddDraft_Call) RunAndReturn(run func(context.Context, string, int, string, gitlab.File) error) *MockHost_AddDraft_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ClosingIssues provides a mock function with given fields: ctx, project, iid
 func (_m *MockHost) ClosingIssues(ctx context.Context, project string, iid int) ([]gitlab.Issue, error) {
 	ret := _m.Called(ctx, project, iid)
@@ -133,6 +183,113 @@ func (_c *MockHost_Comment_Call) RunAndReturn(run func(context.Context, string, 
 	return _c
 }
 
+// DeleteDraft provides a mock function with given fields: ctx, project, iid, id
+func (_m *MockHost) DeleteDraft(ctx context.Context, project string, iid int, id int64) error {
+	ret := _m.Called(ctx, project, iid, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteDraft")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) error); ok {
+		r0 = rf(ctx, project, iid, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_DeleteDraft_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteDraft'
+type MockHost_DeleteDraft_Call struct {
+	*mock.Call
+}
+
+// DeleteDraft is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - id int64
+func (_e *MockHost_Expecter) DeleteDraft(ctx interface{}, project interface{}, iid interface{}, id interface{}) *MockHost_DeleteDraft_Call {
+	return &MockHost_DeleteDraft_Call{Call: _e.mock.On("DeleteDraft", ctx, project, iid, id)}
+}
+
+func (_c *MockHost_DeleteDraft_Call) Run(run func(ctx context.Context, project string, iid int, id int64)) *MockHost_DeleteDraft_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(int64))
+	})
+	return _c
+}
+
+func (_c *MockHost_DeleteDraft_Call) Return(_a0 error) *MockHost_DeleteDraft_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_DeleteDraft_Call) RunAndReturn(run func(context.Context, string, int, int64) error) *MockHost_DeleteDraft_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Diff provides a mock function with given fields: ctx, project, iid
+func (_m *MockHost) Diff(ctx context.Context, project string, iid int) (gitlab.Diff, error) {
+	ret := _m.Called(ctx, project, iid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Diff")
+	}
+
+	var r0 gitlab.Diff
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) (gitlab.Diff, error)); ok {
+		return rf(ctx, project, iid)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) gitlab.Diff); ok {
+		r0 = rf(ctx, project, iid)
+	} else {
+		r0 = ret.Get(0).(gitlab.Diff)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = rf(ctx, project, iid)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Diff_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Diff'
+type MockHost_Diff_Call struct {
+	*mock.Call
+}
+
+// Diff is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+func (_e *MockHost_Expecter) Diff(ctx interface{}, project interface{}, iid interface{}) *MockHost_Diff_Call {
+	return &MockHost_Diff_Call{Call: _e.mock.On("Diff", ctx, project, iid)}
+}
+
+func (_c *MockHost_Diff_Call) Run(run func(ctx context.Context, project string, iid int)) *MockHost_Diff_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_Diff_Call) Return(_a0 gitlab.Diff, _a1 error) *MockHost_Diff_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Diff_Call) RunAndReturn(run func(context.Context, string, int) (gitlab.Diff, error)) *MockHost_Diff_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DiscussionsBy provides a mock function with given fields: ctx, project, iid, author
 func (_m *MockHost) DiscussionsBy(ctx context.Context, project string, iid int, author int64) ([]gitlab.Discussion, error) {
 	ret := _m.Called(ctx, project, iid, author)
@@ -190,6 +347,116 @@ func (_c *MockHost_DiscussionsBy_Call) Return(_a0 []gitlab.Discussion, _a1 error
 }
 
 func (_c *MockHost_DiscussionsBy_Call) RunAndReturn(run func(context.Context, string, int, int64) ([]gitlab.Discussion, error)) *MockHost_DiscussionsBy_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Drafts provides a mock function with given fields: ctx, project, iid
+func (_m *MockHost) Drafts(ctx context.Context, project string, iid int) ([]gitlab.Draft, error) {
+	ret := _m.Called(ctx, project, iid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Drafts")
+	}
+
+	var r0 []gitlab.Draft
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) ([]gitlab.Draft, error)); ok {
+		return rf(ctx, project, iid)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) []gitlab.Draft); ok {
+		r0 = rf(ctx, project, iid)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]gitlab.Draft)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = rf(ctx, project, iid)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Drafts_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Drafts'
+type MockHost_Drafts_Call struct {
+	*mock.Call
+}
+
+// Drafts is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+func (_e *MockHost_Expecter) Drafts(ctx interface{}, project interface{}, iid interface{}) *MockHost_Drafts_Call {
+	return &MockHost_Drafts_Call{Call: _e.mock.On("Drafts", ctx, project, iid)}
+}
+
+func (_c *MockHost_Drafts_Call) Run(run func(ctx context.Context, project string, iid int)) *MockHost_Drafts_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_Drafts_Call) Return(_a0 []gitlab.Draft, _a1 error) *MockHost_Drafts_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Drafts_Call) RunAndReturn(run func(context.Context, string, int) ([]gitlab.Draft, error)) *MockHost_Drafts_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// EditComment provides a mock function with given fields: ctx, project, iid, note, body
+func (_m *MockHost) EditComment(ctx context.Context, project string, iid int, note int64, body string) error {
+	ret := _m.Called(ctx, project, iid, note, body)
+
+	if len(ret) == 0 {
+		panic("no return value specified for EditComment")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64, string) error); ok {
+		r0 = rf(ctx, project, iid, note, body)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_EditComment_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'EditComment'
+type MockHost_EditComment_Call struct {
+	*mock.Call
+}
+
+// EditComment is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - note int64
+//   - body string
+func (_e *MockHost_Expecter) EditComment(ctx interface{}, project interface{}, iid interface{}, note interface{}, body interface{}) *MockHost_EditComment_Call {
+	return &MockHost_EditComment_Call{Call: _e.mock.On("EditComment", ctx, project, iid, note, body)}
+}
+
+func (_c *MockHost_EditComment_Call) Run(run func(ctx context.Context, project string, iid int, note int64, body string)) *MockHost_EditComment_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(int64), args[4].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_EditComment_Call) Return(_a0 error) *MockHost_EditComment_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_EditComment_Call) RunAndReturn(run func(context.Context, string, int, int64, string) error) *MockHost_EditComment_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -364,6 +631,55 @@ func (_c *MockHost_MergeRequest_Call) Return(_a0 gitlab.MergeRequest, _a1 error)
 }
 
 func (_c *MockHost_MergeRequest_Call) RunAndReturn(run func(context.Context, string, int) (gitlab.MergeRequest, error)) *MockHost_MergeRequest_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PublishDrafts provides a mock function with given fields: ctx, project, iid, summary
+func (_m *MockHost) PublishDrafts(ctx context.Context, project string, iid int, summary string) error {
+	ret := _m.Called(ctx, project, iid, summary)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PublishDrafts")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, string) error); ok {
+		r0 = rf(ctx, project, iid, summary)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_PublishDrafts_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PublishDrafts'
+type MockHost_PublishDrafts_Call struct {
+	*mock.Call
+}
+
+// PublishDrafts is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - summary string
+func (_e *MockHost_Expecter) PublishDrafts(ctx interface{}, project interface{}, iid interface{}, summary interface{}) *MockHost_PublishDrafts_Call {
+	return &MockHost_PublishDrafts_Call{Call: _e.mock.On("PublishDrafts", ctx, project, iid, summary)}
+}
+
+func (_c *MockHost_PublishDrafts_Call) Run(run func(ctx context.Context, project string, iid int, summary string)) *MockHost_PublishDrafts_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_PublishDrafts_Call) Return(_a0 error) *MockHost_PublishDrafts_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_PublishDrafts_Call) RunAndReturn(run func(context.Context, string, int, string) error) *MockHost_PublishDrafts_Call {
 	_c.Call.Return(run)
 	return _c
 }

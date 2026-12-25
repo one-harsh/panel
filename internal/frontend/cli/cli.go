@@ -46,9 +46,10 @@ const exitStatus = "Exit status: 0 when a review was recorded, whatever its verd
 // such as a scenario with a mocked provider and adapter, passes it to
 // RunWith.
 type Wiring struct {
-	Provider inference.Provider
-	Terminal Launcher
-	Adapter  func(ctx context.Context, surface settings.Surface, logger *logging.Logger) (*client.Client, error)
+	Provider     inference.Provider
+	Terminal     Launcher
+	Adapter      func(ctx context.Context, surface settings.Surface, logger *logging.Logger) (*client.Client, error)
+	PublishRetry herald.Retry
 }
 
 type Wire func(operator settings.Settings, stderr io.Writer, logger *logging.Logger) Wiring
@@ -60,7 +61,12 @@ func Run(version string, args []string, stdout, stderr io.Writer) int {
 func wire(operator settings.Settings, stderr io.Writer, logger *logging.Logger) Wiring {
 	declared := operator.Providers[operator.Model.Provider]
 	provider := messages.New(messages.NewSender(messages.Config{BaseURL: declared.BaseURL, APIKey: declared.Credential.Reveal()}), logger)
-	return Wiring{Provider: provider, Terminal: besidePanel{executable: os.Executable, stderr: stderr}, Adapter: adapter.Start}
+	return Wiring{
+		Provider: provider, Terminal: besidePanel{executable: os.Executable, stderr: stderr}, Adapter: adapter.Start,
+		// Long enough to outlast a host's rate limit, which GitLab.com clears
+		// within a minute.
+		PublishRetry: herald.Retry{Attempts: 3, Backoff: 20 * time.Second},
+	}
 }
 
 func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire) int {

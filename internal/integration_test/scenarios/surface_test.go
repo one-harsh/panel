@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/frontend/cli"
+	"github.com/one-harsh/panel/internal/herald"
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/logging"
@@ -94,6 +95,7 @@ func wiredToHost(t *testing.T, provider inference.Provider, h *host) cli.Wire {
 				assert.Equal(t, []string{"/opt/panel/bin/panel-github", "--config", "/etc/panel/github.yaml"}, configured.Command)
 				return adapter.Connect(h.conn, configured, logger)
 			},
+			PublishRetry: herald.Retry{Attempts: 3, Backoff: time.Millisecond},
 		}
 	}
 }

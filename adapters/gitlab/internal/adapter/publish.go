@@ -3,9 +3,12 @@ package adapter
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -15,7 +18,7 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-// TODO: give each finding a thread, and keep Panel's record.
+// TODO: keep Panel's record.
 func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error) {
 	if params.Change.Repository != a.repository {
 		return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{
@@ -29,17 +32,32 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	// An attempt whose answer was lost may still have published the review.
 	if now.summary.Body != "" {
 		fmt.Fprintln(a.log, "panel-gitlab: an earlier attempt published this review, so it is not published again")
-	} else if now, err = a.send(ctx, params, now, marker); err != nil {
+	} else {
+		now, err = a.send(ctx, params, now, marker)
+	}
+	if err == nil {
+		err = a.correctSummary(ctx, params, now, marker)
+	}
+	if err != nil {
 		return surfacev1.PublishResult{}, now.failed(err)
 	}
-	return surfacev1.PublishResult{Threads: []surfacev1.Placement{}}, nil
+	placed := []surfacev1.Placement{}
+	for _, finding := range params.Review.Findings {
+		if thread, ok := now.threads[finding.ID]; ok {
+			placed = append(placed, surfacev1.Placement{Finding: finding.ID, Thread: thread.ID})
+		}
+	}
+	return surfacev1.PublishResult{Threads: placed}, nil
 }
 
 // What Panel has on the merge request.
 type visible struct {
 	// Of this review, and empty until it is published.
 	summary gitlab.Discussion
-	// Whether anything of this review is there.
+	// By finding, whichever review opened them.
+	threads map[string]gitlab.Discussion
+	// Whether any of this review is there: GitLab can publish its threads and
+	// then fail on the summary.
 	published bool
 }
 
@@ -48,10 +66,16 @@ func (a *Adapter) visible(ctx context.Context, marker string) (visible, error) {
 	if err != nil {
 		return visible{}, err
 	}
-	found := visible{}
+	found := visible{threads: map[string]gitlab.Discussion{}}
 	for _, each := range own {
-		if strings.Contains(each.Body, marker) {
-			found.summary, found.published = each, true
+		ofThis := strings.Contains(each.Body, marker)
+		found.published = found.published || ofThis
+		finding, threaded := layout.FindingOf(each.Body)
+		if _, kept := found.threads[finding]; threaded && !kept {
+			// A finding keeps its first thread, where any conversation about it started.
+			found.threads[finding] = each
+		} else if !threaded && ofThis {
+			found.summary = each
 		}
 	}
 	return found, nil
@@ -64,9 +88,14 @@ func (v visible) failed(err error) error {
 	return &surfacev1.CouldNotPublish{Published: true, Retryable: surfacev1.Retryable(err), Message: transport.Said(err)}
 }
 
-// Publishes the review, and returns what GitLab then shows, also when it fails.
+// Publishes what is missing of the review, and returns what GitLab then shows,
+// also when it fails.
 func (a *Adapter) send(ctx context.Context, params surfacev1.PublishParams, before visible, marker string) (visible, error) {
-	summary, err := a.summaryOf(params, marker)
+	staged, err := a.stage(ctx, params, before, marker)
+	if err != nil {
+		return before, err
+	}
+	summary, err := a.summaryOf(params, staged, marker)
 	if err != nil {
 		return before, err
 	}
@@ -78,9 +107,14 @@ func (a *Adapter) send(ctx context.Context, params surfacev1.PublishParams, befo
 	if mr.Head != params.Change.Head {
 		return before, &surfacev1.CouldNotPublish{Message: fmt.Sprintf("the review is of %s, and the merge request is now at %s", params.Change.Head, mr.Head)}
 	}
-	err = a.host.Comment(ctx, a.project, a.iid, summary)
-	// A failure does not say whether GitLab posted it, so the merge request is
-	// read again.
+	drafted := len(staged.threads) > len(before.threads)
+	if drafted {
+		err = a.host.PublishDrafts(ctx, a.project, a.iid, summary)
+	} else {
+		err = a.host.Comment(ctx, a.project, a.iid, summary)
+	}
+	// GitLab publishes the drafts, then the summary. Any of them can fail alone,
+	// and the answer does not say which did, so the merge request is read again.
 	after, unread := a.visible(ctx, marker)
 	switch {
 	case unread != nil && err != nil:
@@ -92,7 +126,104 @@ func (a *Adapter) send(ctx context.Context, params surfacev1.PublishParams, befo
 	case after.summary.Body == "":
 		return after, err
 	}
+	if err != nil {
+		fmt.Fprintf(a.log, "panel-gitlab: GitLab shows the review, though publishing it failed: %v\n", err)
+	}
+	for finding := range staged.threads {
+		if _, kept := after.threads[finding]; !kept {
+			fmt.Fprintf(a.log, "panel-gitlab: GitLab dropped the thread of finding %s, so the summary lays it out\n", finding)
+		}
+	}
 	return after, nil
+}
+
+// Nothing is silently lost: GitLab can drop a thread as it publishes it, and the
+// summary then lays out its finding instead.
+func (a *Adapter) correctSummary(ctx context.Context, params surfacev1.PublishParams, now visible, marker string) error {
+	summary, err := a.summaryOf(params, now, marker)
+	if err != nil || summary == now.summary.Body {
+		return err
+	}
+	return a.host.EditComment(ctx, a.project, a.iid, now.summary.Note, summary)
+}
+
+// Only Panel sees the drafts until they are published together. Returns what
+// will be visible then.
+func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, before visible, marker string) (visible, error) {
+	staged := visible{threads: maps.Clone(before.threads)}
+	missing := slices.DeleteFunc(slices.Clone(params.Review.Findings), func(finding surfacev1.Finding) bool {
+		_, threaded := before.threads[finding.ID]
+		return threaded
+	})
+	if len(missing) == 0 {
+		return staged, nil
+	}
+	drafted, err := a.keepDrafts(ctx, marker)
+	if err != nil {
+		return visible{}, err
+	}
+	diff, err := a.host.Diff(ctx, a.project, a.iid)
+	if err != nil {
+		return visible{}, err
+	}
+	if diff.Head != params.Change.Head {
+		return visible{}, &surfacev1.CouldNotPublish{Retryable: true,
+			Message: fmt.Sprintf("the review is of %s, and GitLab's latest diff of the merge request is of %s", params.Change.Head, diff.Head)}
+	}
+	host := a.hostOf(params.Change.Head, before, marker)
+	for _, finding := range missing {
+		if body, already := drafted[finding.ID]; already {
+			staged.threads[finding.ID] = gitlab.Discussion{Body: body}
+			continue
+		}
+		on, found := fileOf(finding, diff.Files)
+		if !found {
+			continue
+		}
+		body := threadOf(finding, params.Review.Closed, on, host) + "\n\n" + marker + "\n" + layout.ThreadMarker(finding.ID)
+		err := a.host.AddDraft(ctx, a.project, a.iid, body, on)
+		var refused *surfacev1.CouldNotRead
+		if errors.As(err, &refused) && !refused.Retryable {
+			// A review is worth more than where its findings sit.
+			fmt.Fprintf(a.log, "panel-gitlab: GitLab refused the thread of finding %s, so the summary lays it out: %s\n", finding.ID, refused.Message)
+			continue
+		}
+		if err != nil {
+			return visible{}, err
+		}
+		staged.threads[finding.ID] = gitlab.Discussion{Body: body}
+	}
+	return staged, nil
+}
+
+// Publishing sends every draft the token's user has on the merge request. An
+// earlier attempt at this review leaves some, and they are kept, by finding, so
+// that a retry after a rate limit gets further. Those of another review are
+// deleted. One Panel did not write is a person's, who uses the same account, so
+// nothing is published.
+func (a *Adapter) keepDrafts(ctx context.Context, marker string) (map[string]string, error) {
+	drafts, err := a.host.Drafts(ctx, a.project, a.iid)
+	if err != nil {
+		return nil, err
+	}
+	for _, draft := range drafts {
+		if _, panels := layout.FindingOf(draft.Body); !panels {
+			return nil, &surfacev1.CouldNotPublish{Message: "the token's user has a draft comment on the merge request that Panel did not write, " +
+				"and publishing the review would publish it too; publish or delete it, and give Panel an account that nobody else uses"}
+		}
+	}
+	kept := map[string]string{}
+	for _, draft := range drafts {
+		finding, _ := layout.FindingOf(draft.Body)
+		if _, twice := kept[finding]; !twice && strings.Contains(draft.Body, marker) {
+			kept[finding] = draft.Body
+			continue
+		}
+		if err := a.host.DeleteDraft(ctx, a.project, a.iid, draft.ID); err != nil {
+			return nil, err
+		}
+	}
+	return kept, nil
 }
 
 // The key is any text, so it is hashed: nothing in it can end the comment that
@@ -106,15 +237,30 @@ const maxBody = 1_000_000
 
 // Nothing is silently lost: a review too long for GitLab is refused, never cut
 // short.
-func (a *Adapter) summaryOf(params surfacev1.PublishParams, marker string) (string, error) {
-	head := params.Change.Head
-	host := layout.Host{LinkTo: a.linkAt(head), Reviewed: head, ReviewedAt: a.web + "/-/commit/" + url.PathEscape(string(head))}
+func (a *Adapter) summaryOf(params surfacev1.PublishParams, shown visible, marker string) (string, error) {
+	host := a.hostOf(params.Change.Head, shown, marker)
 	body := layout.Markdown(params.Review, layout.GitLab.On(host), true) + "\n" + marker
 	if length := utf8.RuneCountInString(body); length > maxBody {
 		return "", &surfacev1.CouldNotPublish{
 			Message: fmt.Sprintf("the review is %d characters long, and GitLab takes at most %d in one comment", length, maxBody)}
 	}
 	return body, nil
+}
+
+func (a *Adapter) hostOf(head surfacev1.Revision, shown visible, marker string) layout.Host {
+	host := layout.Host{
+		Threaded: map[string]bool{}, Threads: map[string]string{},
+		LinkTo: a.linkAt(head), Reviewed: head, ReviewedAt: a.web + "/-/commit/" + url.PathEscape(string(head)),
+	}
+	for finding, thread := range shown.threads {
+		host.Threaded[finding] = true
+		// A finding whose thread is linked reads as still open from an earlier
+		// review, so this review's own threads are not.
+		if !strings.Contains(thread.Body, marker) {
+			host.Threads[finding] = fmt.Sprintf("%s/-/merge_requests/%d#note_%d", a.web, a.iid, thread.Note)
+		}
+	}
+	return host
 }
 
 func (a *Adapter) linkAt(head surfacev1.Revision) func(surfacev1.Anchor) string {
