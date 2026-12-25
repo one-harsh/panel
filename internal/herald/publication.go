@@ -118,6 +118,7 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 	out := surfacev1.Finding{
 		ID: string(finding.ID), Lens: string(finding.Lens), Severity: surfacev1.FindingSeverity(finding.Severity),
 		Anchor: anchorOf(finding.Anchor), Substance: substanceOf(finding.Substance), RecursOf: optional(string(finding.RecursOf)), RaisedAt: optional(surfacev1.Revision(finding.RaisedAt)),
+		RemainsOf: optional(string(finding.RemainsOf)),
 	}
 	for _, citation := range finding.Citations {
 		out.Citations = append(out.Citations, surfacev1.CodeRef{

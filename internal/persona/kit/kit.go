@@ -73,10 +73,10 @@ func NewSpecialist(reader repository.Reader, change review.Change, base review.R
 	return specialistWith(reader, trees, reads, declare.New(reader, trees, reads, change, reviewID, taken, logger), lens, partition, rechecking)
 }
 
-func NewRecheck(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, earlier []declare.Earlier, logger *logging.Logger) Specialist {
+func NewRecheck(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, reviewID string, taken []review.FindingID, earlier []declare.Earlier, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
 	trees := tools.Trees{Standing: change.Standing, Base: base}
-	return specialistWith(reader, trees, reads, declare.NewRecheck(reader, trees, reads, change, earlier, logger), lens, "", true)
+	return specialistWith(reader, trees, reads, declare.NewRecheck(reader, trees, reads, change, reviewID, taken, earlier, logger), lens, "", true)
 }
 
 // Every lens on a partition shares one opening, a re-check shares its start,

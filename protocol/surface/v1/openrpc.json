@@ -1047,6 +1047,10 @@
           "raised_at": {
             "$ref": "#/components/schemas/Revision",
             "description": "The head at which the finding was first raised, whenever recorded. Another head than the one reviewed means an earlier review raised it."
+          },
+          "remains_of": {
+            "type": "string",
+            "description": "The id of a finding in closed, withdrawn when this one was raised in its place: a different, smaller issue. While it is advisory it needs no thread of its own."
           }
         },
         "anyOf": [

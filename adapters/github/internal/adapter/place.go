@@ -23,6 +23,9 @@ type spot struct {
 // A blocking finding with no line of its own goes on the diff's first line, so
 // that a person can still answer it. An advisory one stays in the summary.
 func spotOf(finding surfacev1.Finding, diff map[string][]github.Lines) (spot, bool) {
+	if advisoryRemains(finding) {
+		return spot{}, false
+	}
 	own := pathOf(finding.Anchor)
 	if blocks := diff[own]; len(blocks) > 0 {
 		switch finding.Anchor.Kind {
@@ -37,6 +40,12 @@ func spotOf(finding surfacev1.Finding, diff map[string][]github.Lines) (spot, bo
 	}
 	first := slices.Min(slices.Collect(maps.Keys(diff)))
 	return spot{path: first, lines: firstOf(diff[first])}, true
+}
+
+// What remains of a withdrawn finding is told on that finding's thread. Merged
+// into a blocking finding, it needs a thread that a person can resolve.
+func advisoryRemains(finding surfacev1.Finding) bool {
+	return finding.RemainsOf != nil && finding.Severity == surfacev1.FindingSeverityAdvisory
 }
 
 func firstOf(blocks []github.Lines) github.Lines {

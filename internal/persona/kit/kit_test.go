@@ -117,7 +117,7 @@ func TestSynthesizer_HasOnlyItsDeclarationAndSubmittingEndsIt(t *testing.T) {
 func TestRecheck_IsGivenTheToolsEveryLensOfItsReviewIs(t *testing.T) {
 	change := review.Change{Standing: review.Standing{Head: "head", MergeBase: "base", Target: "main"}}
 	beside := NewSpecialist(repository.NewMockReader(t), change, "tip", review.LensSecurity, "p1", "7c41e0a9d2b6", nil, true, logging.Nop())
-	recheck := NewRecheck(repository.NewMockReader(t), change, "tip", review.LensTests, []declare.Earlier{{Finding: review.Finding{ID: "e1"}}}, logging.Nop())
+	recheck := NewRecheck(repository.NewMockReader(t), change, "tip", review.LensTests, "7c41e0a9d2b6", nil, []declare.Earlier{{Finding: review.Finding{ID: "e1"}}}, logging.Nop())
 
 	assert.Equal(t, beside.Box.Definitions(), recheck.Box.Definitions())
 	kind, offered := recheck.Box.Kind("recheck_finding")

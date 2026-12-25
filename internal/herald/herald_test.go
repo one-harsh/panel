@@ -84,6 +84,7 @@ func onAHost() review.Artifact {
 	cited, quoted := merged, advisory
 	cited.Citations = []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 3}, {Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideBase}}
 	quoted.Quotes = []review.Quote{{Source: review.QuoteIssue, Reference: "#12", Text: "Totals must add up."}}
+	quoted.RemainsOf = "p0-tests-2"
 	a.Findings = []review.Finding{quoted, cited}
 	return a
 }
@@ -121,7 +122,7 @@ func TestPublicationOf_TheReviewInPanelsOwnTermsWithNothingLeftOut(t *testing.T)
 		"findings": [
 			{"id": "p2-tests-1", "lens": "tests", "severity": "advisory", "anchor": {"kind": "change"},
 			 "substance": {"problem": "Nothing tests Y.", "impact": "Y can break unseen.", "remedy": "Test Y."},
-			 "quotes": [{"source": "issue", "reference": "#12", "text": "Totals must add up."}]},
+			 "quotes": [{"source": "issue", "reference": "#12", "text": "Totals must add up."}], "remains_of": "p0-tests-2"},
 			{"id": "p1-correctness-1", "lens": "correctness", "severity": "blocking",
 			 "anchor": {"kind": "lines", "path": "app/orders.py", "start_line": 2, "end_line": 3},
 			 "substance": {"problem": "The amount is not rounded.", "impact": "Totals drift.", "remedy": "Round it.", "proposal": "amount = round(price * quantity, 2)\n"},

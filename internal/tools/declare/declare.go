@@ -44,7 +44,9 @@ type Declared struct {
 	Retracted   []review.Retracted
 	Unsupported []Unsupported
 	Rechecked   map[review.FindingID]review.Recheck
-	Finished    bool
+	// By the withdrawn finding each is what remains of.
+	Remains  map[review.FindingID]review.Finding
+	Finished bool
 }
 
 // Nothing is silently lost: a declaration is never deleted, only given a
@@ -84,6 +86,9 @@ type Toolset struct {
 	// Set for a re-check alone, which answers for these and raises nothing.
 	earlier []Earlier
 	answers map[review.FindingID]review.Recheck
+	remains map[review.FindingID]review.Finding
+	// What remains of a withdrawn finding, refused for citing unread code.
+	unsupported map[review.FindingID]Unsupported
 	// Finish has named the findings left unanswered, which it does once.
 	reminded bool
 }
@@ -99,7 +104,7 @@ func New(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change
 func (s *Toolset) Declared(ctx context.Context) Declared {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	declared := Declared{Finished: s.finished, Rechecked: maps.Clone(s.answers)}
+	declared := Declared{Finished: s.finished, Rechecked: maps.Clone(s.answers), Remains: maps.Clone(s.remains)}
 	for _, f := range s.findings {
 		switch {
 		case f.replacedBy != "":
@@ -123,6 +128,12 @@ func (s *Toolset) Declared(ctx context.Context) Declared {
 			continue
 		}
 		read++
+	}
+	for _, earlier := range s.earlier {
+		claim, refused := s.unsupported[earlier.Finding.ID]
+		if refused && slices.ContainsFunc(claim.Unread, func(ref review.CodeRef) bool { return !s.reads.Covers(ref) }) {
+			declared.Unsupported = append(declared.Unsupported, claim)
+		}
 	}
 	if read > 0 {
 		s.logger.WithContext(ctx).Info("refused claims no longer unsupported: their code was read after", logging.Claims(read))

@@ -187,7 +187,7 @@ func quoted(quote review.Quote, from review.Change) string {
 }
 
 // Answers from an unfinished re-check are ignored.
-func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[review.Lens]map[review.FindingID]review.Recheck) {
+func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[review.Lens]declare.Declared) {
 	log := c.logger.WithContext(ctx)
 	for i := range r.carried {
 		finding := &r.carried[i]
@@ -198,7 +198,7 @@ func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[rev
 		var answers []review.Recheck
 		rechecks := slices.Clone(finding.Rechecks)
 		for _, lens := range lenses {
-			answer, ok := answered[lens][finding.ID]
+			answer, ok := answered[lens].Rechecked[finding.ID]
 			if !ok {
 				if !slices.Contains(r.applied.Lenses, lens) {
 					log.Info("earlier finding stays open: a lens that raised it is turned off", logging.Finding(finding.ID), logging.Lens(lens))
@@ -213,6 +213,17 @@ func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[rev
 			closure.At = r.request.Change.Standing.Head
 			finding.Closure = closure
 			log.Info("earlier finding closed", logging.Finding(finding.ID), logging.Closure(closure.Cause), logging.Concurs(closure.Concurs))
+		}
+		for _, lens := range lenses {
+			remains, given := answered[lens].Remains[finding.ID]
+			switch {
+			case !given:
+			case finding.Closure != nil && finding.Closure.Cause == review.ClosureWithdrawn:
+				r.findings = append(r.findings, remains)
+				log.Info("what remains of a withdrawn finding is raised as an advisory", logging.Finding(remains.ID), logging.Lens(lens))
+			default:
+				log.Info("what remains of a finding is not raised: not every lens withdrew it", logging.Finding(finding.ID), logging.Lens(lens), logging.Reason(remains.Substance.Problem))
+			}
 		}
 	}
 }

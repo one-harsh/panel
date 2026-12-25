@@ -15,7 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/tools"
 )
 
-var errRaisesNothing = errors.New("not recorded: a re-check raises no findings; answer for the earlier ones with recheck_finding")
+var errRaisesNothing = errors.New("not recorded: a re-check raises no findings; answer for the earlier ones with recheck_finding, and give what remains of a blocking one you withdraw in its remains")
 
 type Earlier struct {
 	Finding   review.Finding
@@ -29,10 +29,18 @@ type Untouched struct {
 	Changed map[string]bool
 }
 
-func NewRecheck(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change review.Change, earlier []Earlier, logger *logging.Logger) *Toolset {
-	s := New(reader, trees, reads, change, "", nil, logger)
+func NewRecheck(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change review.Change, reviewID string, taken []review.FindingID, earlier []Earlier, logger *logging.Logger) *Toolset {
+	s := New(reader, trees, reads, change, reviewID, taken, logger)
 	s.earlier, s.answers = earlier, map[review.FindingID]review.Recheck{}
+	s.remains, s.unsupported = map[review.FindingID]review.Finding{}, map[review.FindingID]Unsupported{}
 	return s
+}
+
+type remaining struct {
+	Problem   string           `json:"problem"`
+	Impact    string           `json:"impact"`
+	Remedy    string           `json:"remedy"`
+	Citations []review.CodeRef `json:"citations"`
 }
 
 // Tool definitions are sent ahead of the opening every Specialist of a review
@@ -48,6 +56,8 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 				"change's head, of lines you have read that show it. When it is fixed because a file it rests on was removed, " +
 				"name that file in gone instead. Where people replied on it: withdrawn when a reply shows it was wrong, citing " +
 				"lines you have read that bear the reply out, or accepted when the change's author leaves the issue as it is. " +
+				"When you withdraw a blocking finding, remains may give one different, smaller issue you met while checking it, " +
+				"which becomes an advisory; never the same problem in milder words, since that finding holds. " +
 				"Answering again for a finding replaces your answer.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"id":{"type":"string","description":"The earlier finding's id, as the material gives it."},` +
@@ -55,7 +65,13 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 				`"reason":{"type":"string","description":"What makes it so, in a sentence or two; needed unless it holds."},` +
 				`"citations":{"type":"array","items":` + citationSchema + `},` +
 				`"gone":{"type":"string","description":"The path of a file the finding rests on that the change no longer has."},` +
-				`"concurs":{"type":"boolean","description":"Needed with accepted, and only then: true when the lines you cite show that the author's reason is true and makes the issue harmless as the code is used now, and otherwise false. An acceptance stands either way."}},` +
+				`"concurs":{"type":"boolean","description":"Needed with accepted, and only then: true when the lines you cite show that the author's reason is true and makes the issue harmless as the code is used now, and otherwise false. An acceptance stands either way."},` +
+				`"remains":{"type":"object","description":"Only with withdrawn on a blocking finding, and only when there is such an issue.","properties":{` +
+				`"problem":{"type":"string","description":"What is wrong and where, in one sentence."},` +
+				`"impact":{"type":"string","description":"Why it matters, in a sentence or two."},` +
+				`"remedy":{"type":"string","description":"How to fix it, in a sentence or two."},` +
+				`"citations":{"type":"array","description":"The lines it rests on, which you have read.","items":` + citationSchema + `}},` +
+				`"required":["problem","impact","remedy","citations"],"additionalProperties":false}},` +
 				`"required":["id","result"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -66,6 +82,7 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 				Citations []review.CodeRef     `json:"citations"`
 				Gone      string               `json:"gone"`
 				Concurs   *bool                `json:"concurs"`
+				Remains   *remaining           `json:"remains"`
 			}
 			if err := tools.Decode(input, &args); err != nil {
 				return "", fmt.Errorf("the input is not what recheck_finding takes: %w", err)
@@ -84,12 +101,25 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 			if err == nil && answer.Result == review.RecheckAccepted && args.Concurs == nil {
 				err = errors.New("say in concurs whether the lines you cite bear out the author's reason: true or false")
 			}
+			var remains review.Finding
+			if err == nil && args.Remains != nil {
+				remains, err = s.remaining(ctx, args.ID, answer, *args.Remains)
+			}
 			if err != nil {
 				s.logger.WithContext(ctx).Info("re-check answer refused", logging.Reason(err.Error()))
 				return "", fmt.Errorf("not recorded: %w", err)
 			}
 			s.answers[args.ID] = answer
 			s.logger.WithContext(ctx).Info("earlier finding re-checked", logging.Finding(args.ID), logging.Result(answer.Result))
+			delete(s.remains, args.ID)
+			if args.Remains != nil {
+				s.remains[args.ID] = remains
+			}
+			// A withdrawal repeated without the issue refused for unread code
+			// does not settle that issue.
+			if args.Remains != nil || answer.Result != review.RecheckWithdrawn {
+				delete(s.unsupported, args.ID)
+			}
 			return fmt.Sprintf("Recorded: %s, %s.", args.ID, answer.Result), nil
 		},
 	}
@@ -130,19 +160,64 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 				otherwise := "otherwise answer that it holds"
 				if len(s.earlier[given].Replies) > 0 {
 					otherwise += ", or that it is withdrawn if a reply shows it was wrong"
+					if s.earlier[given].Finding.Severity == review.SeverityBlocking {
+						otherwise += ", with any different, smaller issue you met in remains"
+					}
 				}
 				return fmt.Errorf("nothing %s rests on, and nothing you cite at the change's head, has changed since %s, where it was found. If something else that has changed fixes it, cite that; %s", id, head.Since, otherwise)
 			}
 		}
 	}
-	unread, slips := s.existing(ctx, s.unread(answer.Citations))
+	_, err := s.grounded(ctx, answer.Citations)
+	return err
+}
+
+func (s *Toolset) grounded(ctx context.Context, citations []review.CodeRef) (unread []review.CodeRef, err error) {
+	unread, slips := s.existing(ctx, s.unread(citations))
 	if len(slips) > 0 {
-		return fmt.Errorf("%s. Correct the citation, then answer again", strings.Join(slips, "; "))
+		return unread, fmt.Errorf("%s. Correct the citation, then answer again", strings.Join(slips, "; "))
 	}
 	if len(unread) > 0 {
-		return fmt.Errorf("you have not read %s. Read them, then answer again", describe(unread))
+		return unread, fmt.Errorf("you have not read %s. Read them, then answer again", describe(unread))
 	}
-	return nil
+	return nil, nil
+}
+
+// Whether the issue differs from the withdrawn one is the persona's judgement;
+// only its form and its evidence can be checked here.
+func (s *Toolset) remaining(ctx context.Context, id review.FindingID, answer review.Recheck, issue remaining) (review.Finding, error) {
+	given := slices.IndexFunc(s.earlier, func(e Earlier) bool { return e.Finding.ID == id })
+	withdrawn := s.earlier[given].Finding
+	if answer.Result != review.RecheckWithdrawn || withdrawn.Severity != review.SeverityBlocking {
+		return review.Finding{}, errors.New("remains goes only with withdrawn, and only for a blocking finding: leave it out")
+	}
+	if len(issue.Citations) == 0 {
+		return review.Finding{}, errors.New("cite the lines that what remains rests on")
+	}
+	finding := review.Finding{
+		ID: review.FindingID(s.mint(fmt.Sprintf("recheck-%s-%d", answer.Lens, given+1))), Lens: answer.Lens, Severity: review.SeverityAdvisory,
+		Anchor: withdrawn.Anchor, Substance: review.Substance{Problem: issue.Problem, Impact: issue.Impact, Remedy: issue.Remedy},
+		Citations: issue.Citations, RemainsOf: id, RaisedAt: answer.At,
+	}
+	if err := validFinding(finding.Severity, finding.Anchor, issue.Problem, issue.Impact, issue.Remedy, issue.Citations, nil); err != nil {
+		return review.Finding{}, err
+	}
+	if over := overLimits(prose{"problem", issue.Problem, findingWords}, prose{"impact", issue.Impact, findingWords}, prose{"remedy", issue.Remedy, findingWords}); len(over) > 0 {
+		return review.Finding{}, fmt.Errorf("%s. Say it more briefly, then answer again", strings.Join(over, "; "))
+	}
+	normalize(finding.Citations)
+	if at := slices.IndexFunc(finding.Citations, func(c review.CodeRef) bool { return c.At == "" }); at >= 0 {
+		cited := finding.Citations[at]
+		finding.Anchor = review.Anchor{Kind: review.AnchorLines, Path: cited.Path, StartLine: cited.StartLine, EndLine: cited.EndLine}
+	}
+	unread, err := s.grounded(ctx, finding.Citations)
+	if len(unread) > 0 {
+		s.unsupported[id] = Unsupported{ID: string(finding.ID), Anchor: finding.Anchor, Severity: finding.Severity, Substance: finding.Substance, Unread: unread}
+	}
+	if err != nil {
+		return review.Finding{}, err
+	}
+	return finding, nil
 }
 
 func answerable(answer review.Recheck, replies []review.Reply) error {

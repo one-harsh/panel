@@ -200,6 +200,38 @@ func TestClosureFrom_WhatRestsOnPanelsJudgementNeedsEveryLens(t *testing.T) {
 	}
 }
 
+func TestExamine_WhatRemainsIsRaisedOnlyWhenEveryLensWithdrawsTheFinding(t *testing.T) {
+	const withdraws = `{"id":"e1","result":"withdrawn","reason":"The caller rounds.","citations":[{"path":"app/orders.py","start_line":2,"end_line":3}]`
+	leaving := withdraws + `,"remains":{"problem":"p","impact":"i","remedy":"r","citations":[{"path":"app/orders.py","start_line":2,"end_line":2}]}}`
+	for name, tc := range map[string]struct {
+		tests []string
+		left  []review.Lens
+	}{
+		"both withdraw it, one leaving an issue":      {[]string{withdraws + "}"}, []review.Lens{review.LensCorrectness}},
+		"both withdraw it, each leaving an issue":     {[]string{leaving}, []review.Lens{review.LensCorrectness, review.LensTests}},
+		"the other lens says it holds":                {[]string{holdsAnswer("e1")}, nil},
+		"the other lens's re-check does not complete": {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: {leaving}, review.LensTests: tc.tests})
+			c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)
+			r := afterPlanCarrying(partitionPlan(), raised("e1", review.LensCorrectness, review.LensTests))
+			r.replies = map[review.FindingID][]review.Reply{"e1": {{By: "jo", Body: "The caller rounds."}}}
+
+			require.NoError(t, c.examine(t.Context(), r))
+
+			assert.Equal(t, tc.left != nil, r.carried[0].Closure != nil)
+			var left []review.Lens
+			for _, finding := range r.findings {
+				assert.Equal(t, review.FindingID("e1"), finding.RemainsOf)
+				assert.Equal(t, review.SeverityAdvisory, finding.Severity)
+				left = append(left, finding.Lens)
+			}
+			assert.Equal(t, tc.left, left)
+		})
+	}
+}
+
 func TestExamine_ARecheckThatDoesNotFinishLeavesAllItsFindingsOpen(t *testing.T) {
 	runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}})
 	c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)

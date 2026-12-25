@@ -325,6 +325,10 @@ type Finding struct {
 	// finding's thread through its own index.
 	RecursOf *string `json:"recurs_of,omitempty,omitzero"`
 
+	// The id of a finding in closed, withdrawn when this one was raised in its place:
+	// a different, smaller issue. While it is advisory it needs no thread of its own.
+	RemainsOf *string `json:"remains_of,omitempty,omitzero"`
+
 	// Severity corresponds to the JSON schema field "severity".
 	Severity FindingSeverity `json:"severity"`
 
