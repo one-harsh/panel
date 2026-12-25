@@ -153,6 +153,8 @@ type reviewing struct {
 
 	scoping   scoping
 	unchanged []review.Hunk
+	// Of every file at the head.
+	fingerprints map[string]string
 
 	carried []review.Finding
 	// Ids stay unique across the reviews of a change, so no new id meets one
@@ -245,6 +247,9 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	}
 	diff, err := c.reader.Diff(ctx, standing.MergeBase, standing.Head, nil, repository.DiffContext{Lines: tools.ContextLines})
 	if err != nil {
+		return nil, fmt.Errorf("convener: %w", err)
+	}
+	if r.fingerprints, err = c.reader.Fingerprints(ctx, standing.Head); err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
 	r.hunks = hunks
@@ -371,6 +376,7 @@ func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 		Summary:         r.summary,
 		Usage:           c.priced(r.used),
 		Currency:        c.currency(),
+		Fingerprints:    r.recordedFingerprints(),
 		StartedAt:       r.started,
 		FinishedAt:      finished,
 	}

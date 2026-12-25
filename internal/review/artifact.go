@@ -30,6 +30,24 @@ type EnabledActions struct {
 	RequestChanges bool `json:"request_changes"`
 }
 
+// A force-push can leave an earlier review's head out of the checkout, so files
+// are compared with it by these. Files holds one entry for each file, however
+// many reviews there were: those the change touches, those an open finding rests
+// on, and those an earlier record held while a finding from then is still open.
+type Fingerprints struct {
+	// The heads an open finding was found at, oldest first, then this review's.
+	Reviewed []Revision             `json:"reviewed"`
+	Files    map[string]Fingerprint `json:"files"`
+}
+
+type Fingerprint struct {
+	// Of the file's contents and mode; empty when the head lacks the file.
+	Value string `json:"fingerprint"`
+	// The index in Reviewed of the first head known to have it, unchanged at
+	// every one after.
+	Since int `json:"since"`
+}
+
 type Artifact struct {
 	Version int    `json:"version"`
 	Change  Change `json:"change"`
@@ -53,8 +71,10 @@ type Artifact struct {
 	Summary        string          `json:"summary"`
 	Usage          []PersonaUsage  `json:"usage"`
 	Currency       string          `json:"currency,omitempty"`
-	StartedAt      time.Time       `json:"started_at"`
-	FinishedAt     time.Time       `json:"finished_at"`
+	// An artifact recorded before these were holds none.
+	Fingerprints *Fingerprints `json:"fingerprints,omitempty"`
+	StartedAt    time.Time     `json:"started_at"`
+	FinishedAt   time.Time     `json:"finished_at"`
 }
 
 // One encoding, so what a caller keeps and what a surface keeps are the same.

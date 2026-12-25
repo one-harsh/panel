@@ -58,6 +58,8 @@ type Reader interface {
 	Search(ctx context.Context, at review.Revision, pattern string) ([]Match, error)
 	List(ctx context.Context, at review.Revision, dir string) ([]string, error)
 	Files(ctx context.Context, at review.Revision) ([]string, error)
+	// By path. Equal at two revisions only when the file's contents and mode are.
+	Fingerprints(ctx context.Context, at review.Revision) (map[string]string, error)
 	History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error)
 	Blame(ctx context.Context, at review.Revision, path string, start, end int) ([]BlamedLine, error)
 	IsAncestor(ctx context.Context, ancestor, of review.Revision) (bool, error)

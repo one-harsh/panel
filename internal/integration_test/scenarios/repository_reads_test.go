@@ -375,6 +375,8 @@ func TestRepositoryReads_ARevisionIsNeverReadAsAnOption(t *testing.T) {
 	assert.Error(t, err)
 	_, err = reader.Files(ctx, hostile)
 	assert.Error(t, err)
+	_, err = reader.Fingerprints(ctx, hostile)
+	assert.Error(t, err)
 	_, err = reader.Search(ctx, hostile, "main")
 	assert.Error(t, err)
 	_, err = reader.History(ctx, hostile, "main.go", 1)
