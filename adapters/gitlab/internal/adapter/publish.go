@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"net/url"
 	"path"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
 	"github.com/one-harsh/panel/adapters/internal/layout"
 	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
@@ -22,33 +22,77 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 			Message: fmt.Sprintf("the review is of %s, and this session is for %s", params.Change.Repository, a.repository)}
 	}
 	marker := markerOf(params.Key)
-	own, err := a.host.CommentsBy(ctx, a.project, a.iid, a.user)
+	now, err := a.visible(ctx, marker)
 	if err != nil {
 		return surfacev1.PublishResult{}, transport.NotPublished(err)
 	}
-	published := surfacev1.PublishResult{Threads: []surfacev1.Placement{}}
 	// An attempt whose answer was lost may still have published the review.
-	if slices.ContainsFunc(own, func(body string) bool { return strings.Contains(body, marker) }) {
+	if now.summary.Body != "" {
 		fmt.Fprintln(a.log, "panel-gitlab: an earlier attempt published this review, so it is not published again")
-		return published, nil
+	} else if now, err = a.send(ctx, params, now, marker); err != nil {
+		return surfacev1.PublishResult{}, now.failed(err)
 	}
-	// A comment belongs to no commit, so the head is checked just before posting.
+	return surfacev1.PublishResult{Threads: []surfacev1.Placement{}}, nil
+}
+
+// What Panel has on the merge request.
+type visible struct {
+	// Of this review, and empty until it is published.
+	summary gitlab.Discussion
+	// Whether anything of this review is there.
+	published bool
+}
+
+func (a *Adapter) visible(ctx context.Context, marker string) (visible, error) {
+	own, err := a.host.DiscussionsBy(ctx, a.project, a.iid, a.user)
+	if err != nil {
+		return visible{}, err
+	}
+	found := visible{}
+	for _, each := range own {
+		if strings.Contains(each.Body, marker) {
+			found.summary, found.published = each, true
+		}
+	}
+	return found, nil
+}
+
+func (v visible) failed(err error) error {
+	if !v.published {
+		return transport.NotPublished(err)
+	}
+	return &surfacev1.CouldNotPublish{Published: true, Retryable: surfacev1.Retryable(err), Message: transport.Said(err)}
+}
+
+// Publishes the review, and returns what GitLab then shows, also when it fails.
+func (a *Adapter) send(ctx context.Context, params surfacev1.PublishParams, before visible, marker string) (visible, error) {
+	summary, err := a.summaryOf(params, marker)
+	if err != nil {
+		return before, err
+	}
+	// Publishing names no commit, so the head is checked just before it.
 	mr, err := a.host.MergeRequest(ctx, a.project, a.iid)
 	if err != nil {
-		return surfacev1.PublishResult{}, transport.NotPublished(err)
+		return before, err
 	}
 	if mr.Head != params.Change.Head {
-		return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{
-			Message: fmt.Sprintf("the review is of %s, and the merge request is now at %s", params.Change.Head, mr.Head)}
+		return before, &surfacev1.CouldNotPublish{Message: fmt.Sprintf("the review is of %s, and the merge request is now at %s", params.Change.Head, mr.Head)}
 	}
-	body, err := bodyOf(params, mr.Web, marker)
-	if err != nil {
-		return surfacev1.PublishResult{}, err
+	err = a.host.Comment(ctx, a.project, a.iid, summary)
+	// A failure does not say whether GitLab posted it, so the merge request is
+	// read again.
+	after, unread := a.visible(ctx, marker)
+	switch {
+	case unread != nil && err != nil:
+		return before, err
+	case unread != nil:
+		return visible{published: true}, unread
+	case after.summary.Body == "" && err == nil:
+		return after, &surfacev1.CouldNotRead{Retryable: true, Message: "GitLab does not show the summary it was sent"}
+	case after.summary.Body == "":
+		return after, err
 	}
-	if err := a.host.Comment(ctx, a.project, a.iid, body); err != nil {
-		return surfacev1.PublishResult{}, transport.NotPublished(err)
-	}
-	return published, nil
+	return after, nil
 }
 
 // The key is any text, so it is hashed: nothing in it can end the comment that
@@ -62,18 +106,19 @@ const maxBody = 1_000_000
 
 // Nothing is silently lost: a review too long for GitLab is refused, never cut
 // short.
-func bodyOf(params surfacev1.PublishParams, web, marker string) (string, error) {
-	head := string(params.Change.Head)
-	host := layout.Host{
-		LinkTo:   func(anchor surfacev1.Anchor) string { return linkTo(web, head, anchor) },
-		Reviewed: params.Change.Head, ReviewedAt: web + "/-/commit/" + url.PathEscape(head),
-	}
+func (a *Adapter) summaryOf(params surfacev1.PublishParams, marker string) (string, error) {
+	head := params.Change.Head
+	host := layout.Host{LinkTo: a.linkAt(head), Reviewed: head, ReviewedAt: a.web + "/-/commit/" + url.PathEscape(string(head))}
 	body := layout.Markdown(params.Review, layout.GitLab.On(host), true) + "\n" + marker
 	if length := utf8.RuneCountInString(body); length > maxBody {
 		return "", &surfacev1.CouldNotPublish{
 			Message: fmt.Sprintf("the review is %d characters long, and GitLab takes at most %d in one comment", length, maxBody)}
 	}
 	return body, nil
+}
+
+func (a *Adapter) linkAt(head surfacev1.Revision) func(surfacev1.Anchor) string {
+	return func(anchor surfacev1.Anchor) string { return linkTo(a.web, string(head), anchor) }
 }
 
 func linkTo(web, head string, anchor surfacev1.Anchor) string {

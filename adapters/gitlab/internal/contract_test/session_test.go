@@ -102,7 +102,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOneComment(t *testing.T)
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(401, `{"message":"401 Unauthorized"}`)).Once()
 	base.EXPECT().RoundTrip(asking(project+"/merge_requests/42")).Return(nil, errors.New("connection reset by peer")).Once()
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("merged"))).Once()
-	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/notes")).RunAndReturn(answering(200, `[]`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/discussions")).RunAndReturn(answering(200, `[]`)).Once()
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
 	var posted string
 	base.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
@@ -113,15 +113,15 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOneComment(t *testing.T)
 		require.NoError(t, err)
 		return answering(201, `{"id":301}`)(r)
 	}).Once()
-	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/notes")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/discussions")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
 		var sent struct {
 			Body string `json:"body"`
 		}
 		require.NoError(t, json.Unmarshal([]byte(posted), &sent))
-		listed, err := json.Marshal([]any{map[string]any{"id": 301, "body": sent.Body, "author": map[string]int{"id": 900}}})
+		listed, err := json.Marshal([]any{map[string]any{"id": "d1", "notes": []any{map[string]any{"id": 301, "body": sent.Body, "author": map[string]int{"id": 900}}}}})
 		require.NoError(t, err)
 		return answering(200, string(listed))(r)
-	}).Once()
+	}).Twice()
 	var log strings.Builder
 	calling := serving(t, base, &log, adapter.Options{})
 
