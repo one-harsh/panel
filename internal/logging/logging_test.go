@@ -34,6 +34,16 @@ func TestReview_IdentityBoundOnceReachesEveryLine(t *testing.T) {
 	assert.Equal(t, "main", entry[KeyTarget])
 }
 
+func TestNew_ALineNamesTheCodeThatLoggedIt(t *testing.T) {
+	var out bytes.Buffer
+	logger, err := New(Config{Output: &out})
+	require.NoError(t, err)
+
+	logger.Background().With(Turn(1)).Warn("review refused")
+
+	assert.Contains(t, loggingtest.LastEntryFromBytes(t, out.Bytes())["caller"], "logging/logging_test.go:")
+}
+
 func TestFields_LandUnderPanelsKeys(t *testing.T) {
 	var out bytes.Buffer
 	logger, err := New(Config{Output: &out})

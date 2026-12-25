@@ -27,13 +27,19 @@ type Turn struct {
 // the blocks its assignment says are unchanged and reviewing any file the
 // change marks as generated, each lens finds nothing, each re-check finds that
 // every earlier finding still holds, and the Synthesizer merges nothing. Widen, when given, has the default Scout widen a narrowed
-// plan with it as the reason, placing every block.
+// plan with it as the reason, placing every block. Risks are those the default Scout raises.
 type Script struct {
 	Scout       func(Turn) inference.Response
 	Widen       string
+	Risks       []Risk
 	Lens        func(lens review.Lens, partition review.PartitionID, turn Turn) inference.Response
 	Recheck     func(lens review.Lens, turn Turn) inference.Response
 	Synthesizer func(Turn) inference.Response
+}
+
+type Risk struct {
+	Reason    string           `json:"reason"`
+	Citations []review.CodeRef `json:"citations"`
 }
 
 // A model for scenarios, behind the provider's mockery mock. It knows each
@@ -89,7 +95,7 @@ func NewModel(t *testing.T, script Script) *Model {
 		case scout && script.Scout != nil:
 			return script.Scout(turn), nil
 		case scout:
-			return Call("submit_plan", cleanPlan(request, script.Widen)), nil
+			return Call("submit_plan", cleanPlan(request, script.Widen, script.Risks)), nil
 		case task == SynthesizerTask && script.Synthesizer != nil:
 			return script.Synthesizer(turn), nil
 		case task == SynthesizerTask:
@@ -160,7 +166,7 @@ func Rechecked(turn Turn, fixed map[review.FindingID]review.CodeRef) inference.R
 
 // The plan the default Scout submits, read from its own opening, so it holds
 // for whatever change a scenario sets up.
-func cleanPlan(request inference.Request, widen string) string {
+func cleanPlan(request inference.Request, widen string, risks []Risk) string {
 	var shown strings.Builder
 	for _, segment := range request.Opening {
 		shown.WriteString(segment.Text)
@@ -199,6 +205,7 @@ func cleanPlan(request inference.Request, widen string) string {
 			"lenses":    []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests},
 		}},
 		"generated": generated,
+		"risks":     risks,
 	})
 	return string(plan)
 }

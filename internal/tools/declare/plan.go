@@ -46,6 +46,9 @@ type Scoping struct {
 	Since     review.Revision
 	Reason    string
 	Unchanged []string
+	// Where the earlier risks to be judged again were. Raised again, one is not
+	// new, so it may rest on a block unchanged since.
+	JudgedAgain []review.CodeRef
 	// Panel places every block itself, in one partition.
 	OnePartition bool
 }
@@ -111,9 +114,12 @@ type submittedPlan struct {
 	Partitions []submittedPartition `json:"partitions"`
 	Generated  []generatedDecision  `json:"generated"`
 	Widen      string               `json:"widen"`
-	Risks      []struct {
-		Reason string `json:"reason"`
-	} `json:"risks"`
+	Risks      []submittedRisk      `json:"risks"`
+}
+
+type submittedRisk struct {
+	Reason    string           `json:"reason"`
+	Citations []review.CodeRef `json:"citations"`
 }
 
 func (p *Planning) SubmitPlan() tools.Tool {
@@ -160,8 +166,9 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				`"required":["path","decision"],"additionalProperties":false}},` +
 				`"widen":{"type":"string","description":"Only when your assignment names blocks unchanged since an earlier review, and the rest changes what the change sets out to do or how its parts connect: how, in one sentence. Every block is then placed. Left out otherwise."},` +
 				`"risks":{"type":"array","items":{"type":"object","properties":{` +
-				`"reason":{"type":"string","description":"What the change does, and to what, that a person must decide even if it is written correctly, in one sentence."}},` +
-				`"required":["reason"],"additionalProperties":false}}},` +
+				`"reason":{"type":"string","description":"What the change does, and to what, that a person must decide even if it is written correctly, in one sentence."},` +
+				`"citations":{"type":"array","items":` + citationSchema + `,"description":"The changed lines it concerns, at least one: at the head, or at merge_base for what the change removes."}},` +
+				`"required":["reason","citations"],"additionalProperties":false}}},` +
 				`"required":["intent","partitions"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -172,7 +179,7 @@ func (p *Planning) SubmitPlan() tools.Tool {
 			if p.Finished() {
 				return "", errFinished
 			}
-			planned, problems := p.check(ctx, submitted)
+			planned, notTaken, problems := p.check(ctx, submitted)
 			if len(problems) > 0 {
 				// A Scout that cannot get a plan accepted spends its budget
 				// resubmitting, so each refusal is visible to an operator.
@@ -187,18 +194,22 @@ func (p *Planning) SubmitPlan() tools.Tool {
 			}
 			p.planned = planned
 			p.logger.WithContext(ctx).Info("plan accepted")
-			if p.scoping.OnePartition {
-				return "Accepted: the partition holds every block under review.", nil
+			accepted := "Accepted: the partition holds every block under review."
+			if !p.scoping.OnePartition {
+				accepted = "Accepted: " + describePartitions(planned.Plan, submitted) + "."
 			}
-			return "Accepted: " + describePartitions(planned.Plan, submitted) + ".", nil
+			for _, i := range notTaken {
+				p.logger.WithContext(ctx).Info("risk not taken: its lines are unchanged since the earlier review", logging.Reason(submitted.Risks[i].Reason))
+				accepted += fmt.Sprintf(" Risk %d is not taken: its lines are unchanged since the last complete review.", i+1)
+			}
+			return accepted, nil
 		},
 	}
 }
 
 // Every reason a plan cannot be accepted is answered at once, so the Scout
-// puts them all right in one turn.
-func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned, []string) {
-	var problems []string
+// puts them all right in one turn. The risks not taken are given by index.
+func (p *Planning) check(ctx context.Context, submitted submittedPlan) (planned Planned, notTaken []int, problems []string) {
 	fail := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
 	if strings.TrimSpace(submitted.Intent) == "" {
@@ -360,9 +371,45 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (Planned,
 			continue
 		}
 		problems = append(problems, overLimits(prose{fmt.Sprintf("risk %d's reason", i+1), risk.Reason, riskReasonWords})...)
-		risks = append(risks, review.RiskFlag{Source: review.RiskFromScout, Reason: risk.Reason})
+		if len(risk.Citations) == 0 {
+			fail("risk %d cites no lines", i+1)
+			continue
+		}
+		if err := validCitations(risk.Citations); err != nil {
+			fail("risk %d: %s", i+1, err)
+			continue
+		}
+		normalize(risk.Citations)
+		taken := false
+		for _, citation := range risk.Citations {
+			reached, anew := p.reaches(citation, unchanged)
+			if !reached {
+				fail("risk %d cites %s, which is not among the changed lines under review: cite lines the change adds or edits, or at merge_base, lines it removes",
+					i+1, describe([]review.CodeRef{citation}))
+			}
+			taken = taken || anew
+		}
+		if !taken {
+			notTaken = append(notTaken, i)
+			continue
+		}
+		risks = append(risks, review.RiskFlag{Source: review.RiskFromScout, Reason: risk.Reason, Citations: risk.Citations})
 	}
-	return Planned{Plan: plan, Risks: risks, LeftOut: leftOut, TooLarge: tooLarge, Finished: true}, problems
+	return Planned{Plan: plan, Risks: risks, LeftOut: leftOut, TooLarge: tooLarge, Finished: true}, notTaken, problems
+}
+
+// Whether a citation reaches a changed line of any block, and of one a risk
+// may be raised from.
+func (p *Planning) reaches(citation review.CodeRef, unchanged map[string]bool) (reached, anew bool) {
+	for number, within := range p.hunks {
+		if len(tools.Cited(citation, within)) == 0 {
+			continue
+		}
+		reached = true
+		anew = anew || !unchanged[number] ||
+			slices.ContainsFunc(p.scoping.JudgedAgain, func(again review.CodeRef) bool { return len(tools.Cited(again, within)) > 0 })
+	}
+	return reached, anew
 }
 
 // Excluding a file the change marked itself needs the source it is generated

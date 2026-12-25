@@ -441,3 +441,78 @@ func TestPrevious_TheScoutWidensASecondReviewToTheWholeChange(t *testing.T) {
 	require.NotEmpty(t, scout)
 	assert.Contains(t, scout[0].Messages[0].Content[0].Text, opening.UnchangedLine, "the plan the Scout widened was narrowed")
 }
+
+// A re-review raises a new risk only from what changed: the first review's
+// risk stands while its lines do, is judged again once they change, and is not
+// carried into a review that starts over.
+func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
+	risk := func(reason, path string, start, end int) integration_test.Risk {
+		return integration_test.Risk{Reason: reason, Citations: []review.CodeRef{{Path: path, StartLine: start, EndLine: end}}}
+	}
+	recorded := func(r integration_test.Risk) review.RiskFlag {
+		return review.RiskFlag{Source: review.RiskFromScout, Reason: r.Reason, Citations: r.Citations}
+	}
+	const (
+		standing = "These risks from the last review still stand; raise none of them again:"
+		again    = "The lines of these risks from the last review changed since; raise each again only if it is still a risk:"
+	)
+	onOldCode := risk("Adds a message others store.", "proto/x.proto", 2, 2)
+	first := risk("Names the amount for every caller.", "app/orders.py", 2, 2)
+	first.Citations = append(first.Citations, onOldCode.Citations...)
+	shifted := risk(first.Reason, "app/orders.py", 3, 3)
+	shifted.Citations = append(shifted.Citations, onOldCode.Citations...)
+	pushTo := func(path, content string) func(*integration_test.Repository) {
+		return func(fixture *integration_test.Repository) {
+			fixture.Write(path, content)
+			fixture.Commit("Move on")
+		}
+	}
+	elsewhere := pushTo("tests/test_orders.py", "def test_total():\n    assert total(2, 4) == 8\n")
+	toItsLines := pushTo("app/orders.py", "def total(price, quantity):\n    amount = quantity * price\n    return amount\n")
+	rewritten := risk("Names the amount for every caller, still.", "app/orders.py", 2, 2)
+	reworded := risk("Callers see the amount's name.", "tests/test_orders.py", 2, 2)
+	for name, tc := range map[string]struct {
+		move    func(*integration_test.Repository)
+		raised  []integration_test.Risk
+		want    []review.RiskFlag
+		told    string
+		notTold []string
+		outcome review.Outcome
+	}{
+		"a push elsewhere":                          {elsewhere, []integration_test.Risk{onOldCode}, []review.RiskFlag{recorded(first)}, standing, []string{again}, review.OutcomeNeedsPerson},
+		"a push elsewhere, raised again from there": {elsewhere, []integration_test.Risk{reworded}, []review.RiskFlag{recorded(first), recorded(reworded)}, standing, []string{again}, review.OutcomeNeedsPerson},
+		"a push above its lines": {pushTo("app/orders.py", "# Orders.\ndef total(price, quantity):\n    amount = price * quantity\n    return amount\n"),
+			nil, []review.RiskFlag{recorded(shifted)}, standing, []string{again}, review.OutcomeNeedsPerson},
+		"a push to its lines, raised again":                       {toItsLines, []integration_test.Risk{rewritten}, []review.RiskFlag{recorded(rewritten)}, again, []string{standing}, review.OutcomeNeedsPerson},
+		"a push to some of its lines, raised again from the rest": {toItsLines, []integration_test.Risk{onOldCode}, []review.RiskFlag{recorded(onOldCode)}, again, []string{standing}, review.OutcomeNeedsPerson},
+		"a push to its lines, not raised again":                   {toItsLines, nil, nil, again, []string{standing}, review.OutcomeApprovableClean},
+		"a rebase": {func(fixture *integration_test.Repository) {
+			fixture.Git("checkout", "--quiet", "main")
+			fixture.Write("AGENTS.md", "Keep pricing in app/, always.\n")
+			fixture.Commit("Move main on")
+			fixture.Git("checkout", "--quiet", "feature")
+			fixture.Git("rebase", "--quiet", "main")
+		}, []integration_test.Risk{onOldCode}, []review.RiskFlag{recorded(onOldCode)}, opening.OnePartitionLine, []string{standing, again}, review.OutcomeNeedsPerson},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := featureBranch(t)
+			t.Chdir(fixture.Dir)
+			firstPath, secondPath := filepath.Join(t.TempDir(), "first.json"), filepath.Join(t.TempDir(), "second.json")
+			reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Risks: []integration_test.Risk{first}}), "--artifact", firstPath)
+			require.Equal(t, []review.RiskFlag{recorded(first)}, writtenArtifact(t, firstPath).Risks)
+			tc.move(fixture)
+			m := integration_test.NewModel(t, integration_test.Script{Risks: tc.raised})
+
+			reviewAgain(t, m, "--previous", firstPath, "--artifact", secondPath)
+
+			second := writtenArtifact(t, secondPath)
+			assert.Equal(t, tc.want, second.Risks)
+			assert.Equal(t, tc.outcome, second.Verdict.Outcome)
+			task := m.ScoutRequests()[0].Messages[0].Content[0].Text
+			assert.Contains(t, task, tc.told)
+			for _, line := range tc.notTold {
+				assert.NotContains(t, task, line)
+			}
+		})
+	}
+}

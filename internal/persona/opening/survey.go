@@ -39,6 +39,8 @@ type Survey struct {
 	Unchanged        []review.Hunk
 	Rules            rules.Rules
 	Flagged          []string
+	CarriedRisks     []review.RiskFlag
+	RisksToJudge     []review.RiskFlag
 }
 
 type Surveyed struct {
@@ -118,7 +120,7 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 	parts, _, issuesNotWhole := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
 	return Surveyed{
 		opening:        []inference.Segment{{Text: strings.Join(append(parts, material), "\n\n")}},
-		assignment:     scoutAssignment(s.Rules, s.Flagged, unchanged, mapped, whole),
+		assignment:     scoutAssignment(s, unchanged, mapped, whole),
 		hunks:          hunks,
 		unchanged:      unchanged,
 		mapped:         mapped,
@@ -172,9 +174,11 @@ const UnchangedLine = "Unchanged since the last complete review, which examined 
 // evaluates, since it must follow them; a review under the default rules that
 // flag nothing is given exactly the assignment it always was. Which blocks
 // are unchanged, and how to plan from a map, are Panel's own word, never the
-// material's, so they stand there too.
-func scoutAssignment(applied rules.Rules, flagged, unchanged []string, mapped tools.Blocks, whole bool) string {
-	if applied.Default() && len(flagged) == 0 && len(unchanged) == 0 && len(mapped) == 0 && !whole {
+// material's, so they stand there too. An earlier risk's words and paths come
+// from the material, so they are quoted.
+func scoutAssignment(s Survey, unchanged []string, mapped tools.Blocks, whole bool) string {
+	applied, flagged := s.Rules, s.Flagged
+	if applied.Default() && len(flagged) == 0 && len(unchanged) == 0 && len(mapped) == 0 && !whole && len(s.CarriedRisks) == 0 && len(s.RisksToJudge) == 0 {
 		return `<assignment role="scout"/>`
 	}
 	var sections []string
@@ -190,16 +194,35 @@ func scoutAssignment(applied rules.Rules, flagged, unchanged []string, mapped to
 	if len(flagged) > 0 {
 		sections = append(sections, "The rules already flag this change for a person; raise none of these again:\n- "+strings.Join(flagged, "\n- "))
 	}
+	if len(s.CarriedRisks) > 0 {
+		sections = append(sections, "These risks from the last review still stand; raise none of them again:\n"+riskLines(s.CarriedRisks))
+	}
+	if len(s.RisksToJudge) > 0 {
+		sections = append(sections, "The lines of these risks from the last review changed since; raise each again only if it is still a risk:\n"+riskLines(s.RisksToJudge))
+	}
 	if len(unchanged) > 0 {
 		leaveOut, widened := "Leave these out of the partitions and plan the rest", "give widen and place every block"
 		if whole {
 			leaveOut, widened = "Panel leaves these out of the partition: plan the rest", "give widen, and Panel places every block"
 		}
 		sections = append(sections, UnchangedLine+mapped.Spans(unchanged)+".\n"+
-			leaveOut+", but work out risks over the whole change. "+
-			"Only if the rest changes what the change sets out to do, or how its parts connect, "+widened+".")
+			leaveOut+", and raise new risks only from the rest. "+
+			"Only if the rest changes what the change sets out to do, or how its parts connect, "+widened+"; risks may then come from any block.")
 	}
 	return `<assignment role="scout">` + "\n" + strings.Join(sections, "\n\n") + "\n</assignment>"
+}
+
+func riskLines(risks []review.RiskFlag) string {
+	lines := make([]string, len(risks))
+	for i, risk := range risks {
+		at := make([]string, len(risk.Citations))
+		for j, ref := range risk.Citations {
+			ref.Path = rules.Quote(ref.Path)
+			at[j] = describeRange(ref)
+		}
+		lines[i] = "- " + rules.Quote(risk.Reason) + " (" + strings.Join(at, "; ") + ")"
+	}
+	return strings.Join(lines, "\n")
 }
 
 func ruleLines(applied rules.Rules) string {

@@ -38,7 +38,7 @@ After the diff come files left out of it:
 
   None of these is a risk on its own: what the change costs to run, or which model it runs on, unless that sends data somewhere it did not go before; a name, an interface or wording used only within this repository; an addition that leaves what others rely on meaning what it did and lets no one do more than before, such as a new optional field, option or endpoint. What the change's description says neither raises a risk nor clears one: a decision stays a person's however openly the change declares it, and a choice that asks none is not made one by being explained. Your assignment may list what the rules already flag for a person; raise none of it again.
 
-  Say in one sentence what the change does and to what, such as "drops the column `orders.legacy_total`", not how risky it seems. Code that may be wrong is a question for the Specialists, not a risk: data deleted that nobody asked to delete, a permission granted with nobody granting it, a capability the change's purpose does not explain. Their findings decide those.
+  Say in one sentence what the change does and to what, such as "drops the column `orders.legacy_total`", not how risky it seems, and cite the changed lines it concerns. Code that may be wrong is a question for the Specialists, not a risk: data deleted that nobody asked to delete, a permission granted with nobody granting it, a capability the change's purpose does not explain. Their findings decide those.
 
 ## When you are done
 

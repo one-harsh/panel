@@ -197,9 +197,9 @@ When the author resolves a finding's thread, the finding stays open; the next re
 
 ## 4.5 Risk
 
-A risk flag marks a change as needing a person's approval whatever its findings. It carries its reason and its source: a category in the rules — built in, any change to repository rules (2.3) or to Panel's operator configuration where it lives in the repository, an accepted blocking finding Panel does not concur with (4.4), and a file the Scout left out as generated (4.2); operator and repository may add more — or the Scout. Every review works out its flags afresh over the whole change, whatever its scope (8.1): the rules mechanically, the Scout as it plans. A rule's flag goes only when its cause does.
+A risk flag marks a change as needing a person's approval whatever its findings. It carries its reason and its source: a category in the rules — built in, any change to repository rules (2.3) or to Panel's operator configuration where it lives in the repository, an accepted blocking finding Panel does not concur with (4.4), and a file the Scout left out as generated (4.2); operator and repository may add more — or the Scout. The rules work out their flags afresh over the whole change at every review, so a rule's flag goes only when its cause does. The Scout raises risks only from what a review examines anew (8.1).
 
-A risk the Scout raised stands while the Scout raises it, unless it is settled on its thread:
+A risk the Scout raised stands while what it concerns is unchanged, unless it is settled on its thread:
 
 - **withdrawn** — the Scout is persuaded by a reason that checks out against the code, or against the repository's documents at the base revision;
 - **resolved by a person** — a person other than the author resolves the thread.
