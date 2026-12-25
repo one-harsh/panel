@@ -112,7 +112,7 @@ func TestConformanceReuse_TwoLensesExamineAPartitionFromOneOpening(t *testing.T)
 	// One after the other, so the first has stored the opening before the
 	// second asks for it.
 	for _, lens := range partition.Lenses {
-		specialist := kit.NewSpecialist(reader, change, change.Standing.MergeBase, lens, partition.ID, nil, false, logging.Nop())
+		specialist := kit.NewSpecialist(reader, change, change.Standing.MergeBase, lens, partition.ID, "9c0d1e2f3a4b", nil, false, logging.Nop())
 		specialist.Reads.Mark(prepared.Shown()...)
 		task, err := prepared.Assignment(lens)
 		require.NoError(t, err)

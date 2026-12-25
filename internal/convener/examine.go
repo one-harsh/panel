@@ -213,7 +213,7 @@ func (c *Convener) runLens(ctx context.Context, r *reviewing, job lensJob, share
 	if len(job.earlier) > 0 {
 		specialist = kit.NewRecheck(c.reader, r.request.Change, r.trees.Base, job.lens, job.earlier, c.logger)
 	} else {
-		specialist = kit.NewSpecialist(c.reader, r.request.Change, r.trees.Base, job.lens, job.partition.ID, r.taken, r.rechecking, c.logger)
+		specialist = kit.NewSpecialist(c.reader, r.request.Change, r.trees.Base, job.lens, job.partition.ID, reviewID(r.request.Change.Standing.Head, r.started), r.taken, r.rechecking, c.logger)
 	}
 	specialist.Reads.Mark(job.shown...)
 	started := c.now()

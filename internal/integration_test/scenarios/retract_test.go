@@ -21,7 +21,6 @@ import (
 // finding neither stands nor blocks, and the artifact keeps it with why.
 func TestCommand_ARetractedFindingLeavesTheReview(t *testing.T) {
 	fixture := featureBranchOff(t, map[string]string{"app/pricing.py": "RATE = 10\nFLOOR = 1\n"})
-	head := strings.TrimSpace(fixture.Git("rev-parse", "--short=7", "HEAD"))
 	settingsPath, _ := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
 	s, terminal := publishedTo(t)
@@ -36,7 +35,7 @@ func TestCommand_ARetractedFindingLeavesTheReview(t *testing.T) {
 			case 2:
 				return integration_test.Call("record_finding", finding("blocking", "app/pricing.py", 1, 2))
 			case 3:
-				return integration_test.Call("retract_finding", `{"id":"`+head+"-"+string(partition)+`-correctness-1","reason":"the floor is applied by the caller"}`)
+				return integration_test.Call("retract_finding", `{"id":"`+minted(turn, string(partition)+"-correctness-1")+`","reason":"the floor is applied by the caller"}`)
 			}
 			return integration_test.Call("finish", `{}`)
 		},
@@ -64,7 +63,6 @@ func TestCommand_ARetractedFindingLeavesTheReview(t *testing.T) {
 // replaced, so a softened finding is never silently lost.
 func TestCommand_AFindingReplacedByItsSpecialistLeavesOnlyTheCorrectionStanding(t *testing.T) {
 	fixture := featureBranchOff(t, map[string]string{"app/pricing.py": "RATE = 10\nFLOOR = 1\n"})
-	head := strings.TrimSpace(fixture.Git("rev-parse", "--short=7", "HEAD"))
 	settingsPath, _ := operatorSettings(t)
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
 	s, terminal := publishedTo(t)
@@ -79,7 +77,7 @@ func TestCommand_AFindingReplacedByItsSpecialistLeavesOnlyTheCorrectionStanding(
 			case 2:
 				return integration_test.Call("record_finding", finding("blocking", "app/pricing.py", 1, 2))
 			case 3:
-				correction := strings.TrimSuffix(finding("advisory", "app/pricing.py", 1, 2), "}") + `,"replaces":"` + head + "-" + string(partition) + `-correctness-1"}`
+				correction := strings.TrimSuffix(finding("advisory", "app/pricing.py", 1, 2), "}") + `,"replaces":"` + minted(turn, string(partition)+"-correctness-1") + `"}`
 				return integration_test.Call("record_finding", correction)
 			}
 			return integration_test.Call("finish", `{}`)

@@ -72,8 +72,8 @@ func writtenArtifact(t *testing.T, path string) review.Artifact {
 // into it, so the review shows that issue once, under its earlier id.
 func TestPrevious_ASecondReviewCarriesEarlierFindingsAndFoldsARepeatIntoTheOpenOne(t *testing.T) {
 	var open, fixed review.Finding
-	fixture, earlier, previousPath := reviewedThenMoved(t, func(earlier string) []review.Finding {
-		open = unrounded(earlier[:7]+"-p1-correctness-1", review.SeverityAdvisory)
+	fixture, _, previousPath := reviewedThenMoved(t, func(earlier string) []review.Finding {
+		open = unrounded(earlier[:7]+"-p1-correctness-2", review.SeverityAdvisory)
 		fixed = review.Finding{
 			ID: review.FindingID(earlier[:7] + "-p1-tests-1"), Lens: review.LensTests, Severity: review.SeverityAdvisory,
 			Anchor:    review.Anchor{Kind: review.AnchorFile, Path: "tests/test_orders.py"},
@@ -83,8 +83,7 @@ func TestPrevious_ASecondReviewCarriesEarlierFindingsAndFoldsARepeatIntoTheOpenO
 		}
 		return []review.Finding{open, fixed}
 	})
-	now := fixture.Git("rev-parse", "HEAD")
-	repeat := review.FindingID(now[:7] + "-p1-correctness-1")
+	var repeat string
 	m := integration_test.NewModel(t, integration_test.Script{
 		Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
 			if lens == review.LensCorrectness {
@@ -92,8 +91,9 @@ func TestPrevious_ASecondReviewCarriesEarlierFindingsAndFoldsARepeatIntoTheOpenO
 			}
 			return integration_test.Call("finish", `{}`)
 		},
-		Synthesizer: func(integration_test.Turn) inference.Response {
-			return integration_test.Call("submit_review", `{"merges":[{"findings":["`+string(open.ID)+`","`+string(repeat)+`"],"lead":"`+string(open.ID)+`"}],`+
+		Synthesizer: func(turn integration_test.Turn) inference.Response {
+			repeat = minted(turn, "p1-correctness-1")
+			return integration_test.Call("submit_review", `{"merges":[{"findings":["`+string(open.ID)+`","`+repeat+`"],"lead":"`+string(open.ID)+`"}],`+
 				`"summary":"The amount is still not rounded."}`)
 		},
 	})
@@ -108,7 +108,6 @@ func TestPrevious_ASecondReviewCarriesEarlierFindingsAndFoldsARepeatIntoTheOpenO
 
 	require.Equal(t, 0, code, stderr.String())
 	artifact := writtenArtifact(t, artifactPath)
-	require.NotEqual(t, earlier[:7], now[:7])
 	require.Len(t, artifact.Findings, 2, "the repeat stands only inside the earlier finding")
 	folded := artifact.Findings[0]
 	assert.Equal(t, open.ID, folded.ID, "the earlier finding keeps its id")
@@ -117,7 +116,7 @@ func TestPrevious_ASecondReviewCarriesEarlierFindingsAndFoldsARepeatIntoTheOpenO
 	for _, origin := range folded.MergedFrom {
 		members = append(members, origin.ID)
 	}
-	assert.Equal(t, []review.FindingID{open.ID, repeat}, members, "the repeat is a member of the earlier finding")
+	assert.Equal(t, []review.FindingID{open.ID, review.FindingID(repeat)}, members, "the repeat is a member of the earlier finding")
 	assert.Equal(t, fixed, artifact.Findings[1], "a closed finding is carried with its closure intact")
 	assert.Equal(t, review.OutcomeApprovableWithAdvisories, artifact.Verdict.Outcome, "the open earlier finding counts; the fixed one does not")
 	assert.Empty(t, artifact.Coverage.Shortfalls)
@@ -133,7 +132,7 @@ func TestPrevious_ASecondReviewCarriesEarlierFindingsAndFoldsARepeatIntoTheOpenO
 
 	shown := 0
 	for _, finding := range terminal.publication().Findings {
-		assert.NotEqual(t, string(repeat), finding.ID, "the repeat is not published on its own")
+		assert.NotEqual(t, repeat, finding.ID, "the repeat is not published on its own")
 		if finding.ID == string(open.ID) {
 			shown++
 		}

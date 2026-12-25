@@ -29,7 +29,7 @@ type Untouched struct {
 }
 
 func NewRecheck(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change review.Change, earlier []Earlier, logger *logging.Logger) *Toolset {
-	s := New(reader, trees, reads, change, nil, logger)
+	s := New(reader, trees, reads, change, "", nil, logger)
 	s.earlier, s.answers = earlier, map[review.FindingID]review.Recheck{}
 	return s
 }

@@ -17,7 +17,7 @@ import (
 
 func specialist(t *testing.T, lens review.Lens) Specialist {
 	change := review.Change{Standing: review.Standing{Head: "head", MergeBase: "base", Target: "main"}}
-	return NewSpecialist(repository.NewMockReader(t), change, "tip", lens, "p1", nil, false, logging.Nop())
+	return NewSpecialist(repository.NewMockReader(t), change, "tip", lens, "p1", "7c41e0a9d2b6", nil, false, logging.Nop())
 }
 
 // Shared inputs, separate reasoning: lenses on one partition share an opening,
@@ -55,7 +55,7 @@ func TestSpecialist_WhatItWasGivenCountsAsReadAndFinishingEndsIt(t *testing.T) {
 		`{"severity":"advisory","anchor":{"kind":"change"},"problem":"p","impact":"i","remedy":"r",`+
 			`"citations":[{"path":"a.go","start_line":2,"end_line":3}]}`))
 	require.NoError(t, err)
-	assert.Equal(t, "Recorded as head-p1-security-1.", recorded)
+	assert.Equal(t, "Recorded as 7c41e0a-p1-security-1.", recorded)
 
 	assert.False(t, s.Box.Finished())
 	_, err = s.Box.Run(t.Context(), "finish", json.RawMessage(`{}`))
@@ -116,7 +116,7 @@ func TestSynthesizer_HasOnlyItsDeclarationAndSubmittingEndsIt(t *testing.T) {
 // partitions' lenses, so in a review that re-checks all are given the same.
 func TestRecheck_IsGivenTheToolsEveryLensOfItsReviewIs(t *testing.T) {
 	change := review.Change{Standing: review.Standing{Head: "head", MergeBase: "base", Target: "main"}}
-	beside := NewSpecialist(repository.NewMockReader(t), change, "tip", review.LensSecurity, "p1", nil, true, logging.Nop())
+	beside := NewSpecialist(repository.NewMockReader(t), change, "tip", review.LensSecurity, "p1", "7c41e0a9d2b6", nil, true, logging.Nop())
 	recheck := NewRecheck(repository.NewMockReader(t), change, "tip", review.LensTests, []declare.Earlier{{Finding: review.Finding{ID: "e1"}}}, logging.Nop())
 
 	assert.Equal(t, beside.Box.Definitions(), recheck.Box.Definitions())

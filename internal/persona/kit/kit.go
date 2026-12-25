@@ -67,10 +67,10 @@ func NewSynthesizer(earlier, findings []review.Finding, logger *logging.Logger) 
 }
 
 // Rechecking says whether the review also re-checks earlier findings.
-func NewSpecialist(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, partition review.PartitionID, taken []review.FindingID, rechecking bool, logger *logging.Logger) Specialist {
+func NewSpecialist(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, partition review.PartitionID, reviewID string, taken []review.FindingID, rechecking bool, logger *logging.Logger) Specialist {
 	reads := tools.NewReads()
 	trees := tools.Trees{Standing: change.Standing, Base: base}
-	return specialistWith(reader, trees, reads, declare.New(reader, trees, reads, change, taken, logger), lens, partition, rechecking)
+	return specialistWith(reader, trees, reads, declare.New(reader, trees, reads, change, reviewID, taken, logger), lens, partition, rechecking)
 }
 
 func NewRecheck(reader repository.Reader, change review.Change, base review.Revision, lens review.Lens, earlier []declare.Earlier, logger *logging.Logger) Specialist {
