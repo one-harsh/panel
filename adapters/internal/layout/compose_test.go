@@ -30,8 +30,8 @@ func merged() surfacev1.Finding {
 		Substance: surfacev1.Substance{Problem: "The amount is not rounded.", Impact: "Totals drift.", Remedy: "Round it.",
 			Proposal: ptr("amount = round(price * quantity, 2)\n")},
 		MergedFrom: []surfacev1.Origin{
-			{ID: "p1-correctness-1", Lens: "correctness", Severity: surfacev1.OriginSeverityAdvisory},
-			{ID: "p1-security-1", Lens: "security", Severity: surfacev1.OriginSeverityBlocking,
+			{ID: "p1-correctness-1", Lens: "correctness", Severity: surfacev1.OriginSeverityAdvisory, Anchor: lines("app/orders.py", 2, 3)},
+			{ID: "p1-security-1", Lens: "security", Severity: surfacev1.OriginSeverityBlocking, Anchor: lines("app/orders.py", 1, 3),
 				Substance: surfacev1.Substance{Problem: "A buyer can be credited.", Impact: "Money moves the wrong way."}},
 		},
 	}
@@ -168,7 +168,7 @@ func TestCompose_EachFindingHasItsThreadBlockingFirstNamingOnlySecurity(t *testi
 func TestCompose_AFindingSeveralSecurityLensesRaisedIsLabelledSecurityOnce(t *testing.T) {
 	p := publication()
 	p.Findings[1].Lens = "security"
-	p.Findings[1].MergedFrom = append(p.Findings[1].MergedFrom, surfacev1.Origin{ID: "p3-security-1", Lens: "security"})
+	p.Findings[1].MergedFrom = append(p.Findings[1].MergedFrom, surfacev1.Origin{ID: "p3-security-1", Lens: "security", Anchor: lines("app/orders.py", 2, 3)})
 
 	threads := compose(p, CommonMark).threads
 
@@ -214,6 +214,60 @@ func TestCompose_AFindingStillOpenOnAnEarlierThreadIsNamedAndLinkedNotCounted(t 
 	summary := compose(p, profile).summary
 
 	assert.Contains(t, summary, "- **Advisory** · Security · still open · ["+code(place(leak.Anchor))+"](https://host/thread): "+CommonMark.inline(leak.Substance.Problem)+"\n\n1 more advisory finding, set out below.")
+}
+
+func TestThreadOf_AMergedFindingNamesTheOtherPlacesItWasRaisedOn(t *testing.T) {
+	raisedOn := func(anchors ...surfacev1.Anchor) surfacev1.Finding {
+		f := merged()
+		f.MergedFrom = nil
+		for _, anchor := range append([]surfacev1.Anchor{f.Anchor}, anchors...) {
+			f.MergedFrom = append(f.MergedFrom, surfacev1.Origin{Lens: "correctness", Anchor: anchor})
+		}
+		return f
+	}
+	linking := CommonMark.On(Host{LinkTo: func(anchor surfacev1.Anchor) string {
+		if anchor.Kind != surfacev1.AnchorKindLines {
+			return ""
+		}
+		return "https://host/" + *anchor.Path
+	}})
+	for name, tc := range map[string]struct {
+		finding surfacev1.Finding
+		profile Profile
+		want    string
+	}{
+		"another file":  {raisedOn(lines("app/invoice.py", 7, 7)), linking, "**Also raised on** [`app/invoice.py:7`](https://host/app/invoice.py)."},
+		"with no links": {raisedOn(lines("app/invoice.py", 7, 7)), CommonMark, "**Also raised on** `app/invoice.py:7`."},
+		"several places": {raisedOn(lines("app/invoice.py", 7, 9), file("README.md"), wholeChange), linking,
+			"**Also raised on** [`app/invoice.py:7–9`](https://host/app/invoice.py), `README.md` and `the change as a whole`."},
+		"other lines of its file": {raisedOn(lines("app/orders.py", 40, 41)), CommonMark, "**Also raised on** `app/orders.py:40–41`."},
+		"one place twice":         {raisedOn(lines("app/invoice.py", 7, 9), lines("app/invoice.py", 9, 12)), CommonMark, "**Also raised on** `app/invoice.py:7–9`."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.True(t, strings.HasSuffix(threadOf(tc.finding, tc.profile), "\n\n"+tc.want), threadOf(tc.finding, tc.profile))
+		})
+	}
+	for name, finding := range map[string]surfacev1.Finding{
+		"not merged":               advisory(),
+		"merged over the lines":    raisedOn(lines("app/orders.py", 3, 9)),
+		"merged on the file":       raisedOn(file("app/orders.py")),
+		"merged at the same place": raisedOn(lines("app/orders.py", 2, 3)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.NotContains(t, threadOf(finding, linking), "Also raised on")
+		})
+	}
+}
+
+func TestCompose_AFindingStillOpenNamesThePlacesItsThreadMayNot(t *testing.T) {
+	p := publication()
+	p.Findings[1].MergedFrom = append(p.Findings[1].MergedFrom, surfacev1.Origin{ID: "p2-tests-9", Lens: "tests", Anchor: lines("app/invoice.py", 7, 7)})
+	id := p.Findings[1].ID
+	threaded := map[string]bool{id: true}
+
+	assert.Contains(t, compose(p, CommonMark.On(Host{Threaded: threaded, StillOpen: map[string]string{id: "https://host/thread"}})).summary,
+		"still open · [`app/orders.py:2–3`](https://host/thread): The amount is not rounded\\. **Also raised on** `app/invoice.py:7`.\n")
+	assert.NotContains(t, compose(p, CommonMark.On(Host{Threaded: threaded})).summary, "Also raised on", "a thread this review opens names them")
 }
 
 func TestCompose_AReviewWithOnlyOneSeverityStillReadsAsSections(t *testing.T) {

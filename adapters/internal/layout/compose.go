@@ -169,8 +169,15 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 			if finding.Severity == surfacev1.FindingSeverityAdvisory {
 				more = "more "
 			}
-			fmt.Fprintf(b, "- **%s**%s%s · %s: %s\n", severityOf(finding), tagged(labelsOf(finding)), since,
+			fmt.Fprintf(b, "- **%s**%s%s · %s: %s", severityOf(finding), tagged(labelsOf(finding)), since,
 				linked(Place(finding.Anchor), address), profile.inline(finding.Substance.Problem))
+			// An earlier review wrote its thread, which may not name a place
+			// that this review added.
+			if also := alsoRaisedOn(finding, profile); stillOpen && also != "" {
+				b.WriteString(" ")
+				b.WriteString(also)
+			}
+			b.WriteString("\n")
 			continue
 		}
 		advisories++
@@ -588,7 +595,38 @@ func threadOf(finding surfacev1.Finding, profile Profile) string {
 		fence := fenceFor(proposal)
 		fmt.Fprintf(&b, "\n%s\n%s\n%s\n", fence, proposal, fence)
 	}
+	if also := alsoRaisedOn(finding, profile); also != "" {
+		fmt.Fprintf(&b, "\n%s\n", also)
+	}
 	return strings.TrimSpace(b.String())
+}
+
+// A merged finding sits where its lead points, so the other places it was
+// raised on are named with it.
+func alsoRaisedOn(finding surfacev1.Finding, profile Profile) string {
+	named := []surfacev1.Anchor{finding.Anchor}
+	var places []string
+	for _, origin := range finding.MergedFrom {
+		if slices.ContainsFunc(named, func(anchor surfacev1.Anchor) bool { return overlap(anchor, origin.Anchor) }) {
+			continue
+		}
+		named = append(named, origin.Anchor)
+		places = append(places, profile.linkedPlace(origin.Anchor))
+	}
+	if len(places) == 0 {
+		return ""
+	}
+	return "**Also raised on** " + listed(places) + "."
+}
+
+func overlap(a, b surfacev1.Anchor) bool {
+	if valueOf(a.Path) != valueOf(b.Path) {
+		return false
+	}
+	if a.Kind != surfacev1.AnchorKindLines || b.Kind != surfacev1.AnchorKindLines {
+		return true
+	}
+	return valueOf(a.StartLine) <= valueOf(b.EndLine) && valueOf(b.StartLine) <= valueOf(a.EndLine)
 }
 
 // The fence is longer than any run of backticks inside the proposal, or the

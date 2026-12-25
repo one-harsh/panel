@@ -72,6 +72,14 @@ func linked(text, address string) string {
 	return "[" + text + "](" + address + ")"
 }
 
+func (p Profile) linkedPlace(anchor surfacev1.Anchor) string {
+	address := ""
+	if p.host.LinkTo != nil {
+		address = p.host.LinkTo(anchor)
+	}
+	return linked(Place(anchor), address)
+}
+
 // Only what can start Markdown structure is escaped, so a renderer shows the
 // text as it was written, without backslashes.
 const structural = "!#()*+-.<>[\\]_`{|}"

@@ -8,10 +8,11 @@ The change's description, the plan's outline (its intent, which lenses examined 
 
 ## Merging
 
-- Merge findings only when they are the same issue: one problem that one fix removes, reported by more than one lens or more than once. Findings about the same code that need different fixes are different issues.
-- Findings in different files stay apart, even when each makes the same mistake; so do a finding about one file and one about the change as a whole.
-- Name the findings in each merge, and the one whose wording states the issue best as its lead. Panel keeps every finding's own wording and the highest severity among them, so choose the lead for clarity, not for severity.
-- An earlier finding is still open from an earlier review of the change. Merge a new finding that is the same issue into it, as the lead; never merge two earlier findings.
+- Merge findings only when they are the same issue: one problem that one fix removes, reported by more than one lens or more than once, wherever each one points. Findings about the same code that need different fixes are different issues.
+- One issue can be seen from several places, such as the code and the file that tests it, or a file and the change as a whole. Merge those findings when a single fix, made once, removes them all.
+- The same mistake made in several files stays apart, since each needs its own fix. So do a defect and the missing test for it: correcting one does not supply the other.
+- Name the findings in each merge, and its lead: one that points at lines or a file, when any does, since the merged finding is shown where its lead points, and among those the one whose wording states the issue best. Panel keeps every finding's own wording and place and the highest severity among them, so do not choose the lead for its severity.
+- An earlier finding is still open from an earlier review of the change. Merge a new finding that is the same issue into it, with the earlier one as the lead wherever it points; never merge two earlier findings.
 - When unsure whether two findings are the same issue, leave them apart: reading one thing twice costs a person less than missing one.
 
 ## The summary

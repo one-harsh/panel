@@ -503,14 +503,18 @@ func takenIDs(carried []review.Finding) []review.FindingID {
 // its code changed since. A withdrawn finding's issue is also raised again
 // where the code its withdrawal rests on changed, or new code brings it about.
 // One closed as fixed is shown to none, since its issue found again is always
-// new.
+// new. A merged finding is shown wherever any of its members points, since its
+// issue can be found again from each of those places.
 func earlierIn(partition review.Partition, carried []review.Finding) []review.Finding {
 	var shown []review.Finding
 	for _, finding := range carried {
 		if finding.Closure != nil && finding.Closure.Cause == review.ClosureFixed {
 			continue
 		}
-		if finding.Anchor.Kind == review.AnchorChange || touches(partition, finding.Anchor.Path) || touchesWithdrawal(partition, finding) {
+		here := slices.ContainsFunc(anchorsOf(finding), func(anchor review.Anchor) bool {
+			return anchor.Kind == review.AnchorChange || touches(partition, anchor.Path)
+		})
+		if here || touchesWithdrawal(partition, finding) {
 			shown = append(shown, finding)
 		}
 	}

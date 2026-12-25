@@ -68,13 +68,12 @@ func (s *Synthesis) SubmitReview() tools.Tool {
 		Definition: inference.Tool{
 			Name: "submit_review",
 			Description: "Submit the review. Call it once, last: it ends your work, and a review that cannot be accepted is " +
-				"answered with every reason, for you to submit again. Merge findings only when they are the same issue in the " +
-				"same file, or all about the change as a whole, naming the one whose wording leads. Findings you do not merge " +
-				"stay as they are.",
+				"answered with every reason, for you to submit again. Merge findings only when they are the same issue, which a " +
+				"single fix removes, wherever each points, naming the one that leads. Findings you do not merge stay as they are.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"merges":{"type":"array","items":{"type":"object","properties":{` +
 				`"findings":{"type":"array","items":{"type":"string"},"description":"IDs of the findings that are one issue."},` +
-				`"lead":{"type":"string","description":"The one among them whose wording states the issue best."}},` +
+				`"lead":{"type":"string","description":"The one among them that leads: one that points at lines or a file, when any does, and whose wording states the issue best."}},` +
 				`"required":["findings","lead"],"additionalProperties":false}},` +
 				`"summary":{"type":"string","description":"What matters most among the findings, and how they relate, in three or four sentences; a finding is referred to by what it is about, never by its identifier."}},` +
 				`"required":["summary"],"additionalProperties":false}`),
@@ -129,6 +128,7 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 		byID[finding.ID] = finding
 	}
 
+	placed := func(id review.FindingID) bool { return byID[id].Anchor.Kind != review.AnchorChange }
 	heldBy := map[review.FindingID]int{}
 	leads := map[review.FindingID]int{}
 	for i, merge := range submitted.Merges {
@@ -153,18 +153,15 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 		if !slices.Contains(merge.Findings, merge.Lead) {
 			fail("%s's lead %q is not one of its findings", where, merge.Lead)
 		}
-		// A merged finding has one thread, at its lead's place, so a member in
-		// another file would lose its place on the surface.
-		if places := placesOf(members, byID); len(places) > 1 {
-			fail("%s joins findings in different places (%s); only findings in one file, or all about the change as a whole, merge",
-				where, strings.Join(places, ", "))
-		}
 		// A finding keeps one identity across the reviews of its change, so a
 		// new finding merged with an earlier one joins it, never the reverse.
 		if earlier := s.earlierAmong(members); len(earlier) > 1 {
 			fail("%s joins the earlier findings %s; an earlier finding never merges with another", where, strings.Join(earlier, ", "))
 		} else if len(earlier) == 1 && review.FindingID(earlier[0]) != merge.Lead {
 			fail("%s's lead must be %s, the earlier finding it joins", where, earlier[0])
+		} else if len(earlier) == 0 && slices.Contains(members, merge.Lead) && !placed(merge.Lead) && slices.ContainsFunc(members, placed) {
+			// A finding about the whole change may get no thread of its own.
+			fail("%s's lead %s is about the change as a whole: name one of its findings that points at lines or a file", where, merge.Lead)
 		}
 		if slices.Contains(members, merge.Lead) {
 			leads[merge.Lead] = i + 1
@@ -203,21 +200,6 @@ func (s *Synthesis) earlierAmong(members []review.FindingID) []string {
 		}
 	}
 	return earlier
-}
-
-// A change-wide anchor has no file, so it is a place of its own.
-func placesOf(members []review.FindingID, byID map[review.FindingID]review.Finding) []string {
-	var places []string
-	for _, id := range members {
-		place := "the change as a whole"
-		if anchor := byID[id].Anchor; anchor.Kind != review.AnchorChange {
-			place = anchor.Path
-		}
-		if !slices.Contains(places, place) {
-			places = append(places, place)
-		}
-	}
-	return places
 }
 
 // The merge takes the lead's identity, place and wording, the highest

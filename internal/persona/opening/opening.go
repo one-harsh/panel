@@ -347,12 +347,25 @@ func partitionMaterial(p Partition) (string, []review.CodeRef, error) {
 
 func describeEarlier(f review.Finding) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s (%s, %s)\nAt: %s\nStatus: %s\nProblem: %s\nImpact: %s\nRemedy: %s",
-		f.ID, f.Lens, f.Severity, describeAnchor(f.Anchor), describeStatus(f.Closure), f.Substance.Problem, f.Substance.Impact, f.Substance.Remedy)
+	fmt.Fprintf(&b, "%s (%s, %s)\nAt: %s%s\nStatus: %s\nProblem: %s\nImpact: %s\nRemedy: %s",
+		f.ID, f.Lens, f.Severity, describeAnchor(f.Anchor), alsoAt(f), describeStatus(f.Closure), f.Substance.Problem, f.Substance.Impact, f.Substance.Remedy)
 	if f.Substance.Proposal != "" {
 		fmt.Fprintf(&b, "\nProposal: %s", f.Substance.Proposal)
 	}
 	return b.String()
+}
+
+func alsoAt(f review.Finding) string {
+	places := []string{describeAnchor(f.Anchor)}
+	for _, origin := range f.MergedFrom {
+		if place := describeAnchor(origin.Anchor); !slices.Contains(places, place) {
+			places = append(places, place)
+		}
+	}
+	if len(places) == 1 {
+		return ""
+	}
+	return "\nAlso at: " + strings.Join(places[1:], "; ")
 }
 
 var closures = map[review.ClosureCause]string{

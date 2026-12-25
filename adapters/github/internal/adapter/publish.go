@@ -98,7 +98,7 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, earlier map[string]git
 		}
 		if on, ok := spotOf(finding, diff); ok {
 			threaded[finding.ID] = true
-			comments = append(comments, commentOn(finding, on, link(finding.Anchor)))
+			comments = append(comments, commentOn(finding, on, link))
 		}
 	}
 	body, err := bodyOf(params.Review, layout.Host{

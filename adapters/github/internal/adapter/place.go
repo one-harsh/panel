@@ -64,10 +64,11 @@ func nearest(anchor surfacev1.Anchor, blocks []github.Lines) github.Lines {
 	return github.Lines{Start: closest, End: closest}
 }
 
-func commentOn(finding surfacev1.Finding, on spot, link string) github.LineComment {
+func commentOn(finding surfacev1.Finding, on spot, link func(surfacev1.Anchor) string) github.LineComment {
+	thread := layout.Thread(finding, layout.GitHub.On(layout.Host{LinkTo: link}))
 	return github.LineComment{
 		Path: on.path, Lines: on.lines,
-		Body: whereabouts(finding.Anchor, on, link) + layout.Thread(finding, layout.GitHub) + "\n\n" + threadMarkerOf(finding.ID),
+		Body: whereabouts(finding.Anchor, on, link(finding.Anchor)) + thread + "\n\n" + threadMarkerOf(finding.ID),
 	}
 }
 
