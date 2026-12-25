@@ -32,10 +32,10 @@ budget:
   # GLM reasons at length even at medium effort, and its reasoning is charged
   # as output: at 400,000 a lens ran out in 3 of its first 11 reviews.
   token_cap: 800000
-  # The review job stops at 30 minutes; building Panel and posting the review
+  # The review job stops at 40 minutes; building Panel and posting the review
   # take about a minute and a half, so a review that runs long ends here
   # instead, incomplete but published.
-  time_limit: 25m
+  time_limit: 35m
 trailer: powered by GLM 5.3 on [GraphN](https://graphn.ai)
 rules:
   # Panel spots a change to this file itself, but not to the workflow that
