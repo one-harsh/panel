@@ -320,6 +320,11 @@ func TestEarlierIn_OpenOrPersonClosedFindingsInThePartitionOrOnTheWholeChange(t 
 	}
 	lines := review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 40, EndLine: 41}
 	closed := func(cause review.ClosureCause) *review.Closure { return &review.Closure{Cause: cause, At: closedAt} }
+	restingOn := func(id string, cause review.ClosureCause, result review.RecheckResult, path string) review.Finding {
+		f := at(id, review.Anchor{Kind: review.AnchorFile, Path: "proto/x.proto"}, closed(cause))
+		f.Rechecks = []review.Recheck{{Lens: review.LensCorrectness, Result: result, Citations: []review.CodeRef{{Path: path, StartLine: 1, EndLine: 2}}, At: closedAt}}
+		return f
+	}
 	carried := []review.Finding{
 		at("open-lines", lines, nil),
 		at("open-renamed-file", review.Anchor{Kind: review.AnchorFile, Path: "app/price.py"}, nil),
@@ -329,6 +334,11 @@ func TestEarlierIn_OpenOrPersonClosedFindingsInThePartitionOrOnTheWholeChange(t 
 		at("withdrawn", lines, closed(review.ClosureWithdrawn)),
 		at("accepted", lines, closed(review.ClosureAccepted)),
 		at("resolved", review.Anchor{Kind: review.AnchorChange}, closed(review.ClosureResolvedByPerson)),
+		restingOn("withdrawn-by-code-here", review.ClosureWithdrawn, review.RecheckWithdrawn, "app/orders.py"),
+		restingOn("withdrawn-by-a-renamed-file", review.ClosureWithdrawn, review.RecheckWithdrawn, "app/price.py"),
+		restingOn("withdrawn-by-code-elsewhere", review.ClosureWithdrawn, review.RecheckWithdrawn, "app/report.py"),
+		restingOn("held-by-code-here", review.ClosureWithdrawn, review.RecheckHolds, "app/orders.py"),
+		restingOn("accepted-by-code-here", review.ClosureAccepted, review.RecheckAccepted, "app/orders.py"),
 	}
 
 	var shown []review.FindingID
@@ -336,7 +346,7 @@ func TestEarlierIn_OpenOrPersonClosedFindingsInThePartitionOrOnTheWholeChange(t 
 		shown = append(shown, finding.ID)
 	}
 
-	assert.Equal(t, []review.FindingID{"open-lines", "open-renamed-file", "open-change", "withdrawn", "accepted", "resolved"}, shown)
+	assert.Equal(t, []review.FindingID{"open-lines", "open-renamed-file", "open-change", "withdrawn", "accepted", "resolved", "withdrawn-by-code-here", "withdrawn-by-a-renamed-file"}, shown)
 }
 
 // Carried findings stand as findings of this review: the open one with the

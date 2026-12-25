@@ -28,7 +28,7 @@ You need Go 1.25.8, [Task](https://taskfile.dev) 3, and git 2.40 or later. Every
 
 ## Panel reviews pull requests to itself
 
-A workflow reviews pull requests with the Panel on `main` and posts the review on the pull request. It runs on its own when a pull request by the repository's owner, a member or a collaborator opens, is pushed to, is reopened or is marked ready, unless it is a draft. Any other pull request is reviewed when one of them comments `/panel` alone on a comment's first line, which also asks again after a push. Each finding keeps one thread across reviews, and Panel replies there once it is fixed. Its findings are advice to weigh; a person decides what to change.
+A workflow reviews pull requests with the Panel on `main` and posts the review on the pull request. It runs on its own when a pull request by the repository's owner, a member or a collaborator opens, is pushed to, is reopened or is marked ready, unless it is a draft. Any other pull request is reviewed when one of them comments `/panel` alone on a comment's first line, which also asks again after a push. Each finding keeps one thread across reviews, and Panel replies there once it is fixed or withdrawn. Its findings are advice to weigh; a person decides what to change.
 
 ## What every change does
 

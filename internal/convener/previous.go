@@ -407,11 +407,21 @@ func earlierIn(partition review.Partition, carried []review.Finding) []review.Fi
 		if finding.Closure != nil && finding.Closure.Cause == review.ClosureFixed {
 			continue
 		}
-		if finding.Anchor.Kind == review.AnchorChange || touches(partition, finding.Anchor.Path) {
+		if finding.Anchor.Kind == review.AnchorChange || touches(partition, finding.Anchor.Path) || touchesWithdrawal(partition, finding) {
 			shown = append(shown, finding)
 		}
 	}
 	return shown
+}
+
+func touchesWithdrawal(partition review.Partition, finding review.Finding) bool {
+	if finding.Closure == nil || finding.Closure.Cause != review.ClosureWithdrawn {
+		return false
+	}
+	return slices.ContainsFunc(finding.Rechecks, func(recheck review.Recheck) bool {
+		return recheck.Result == review.RecheckWithdrawn &&
+			slices.ContainsFunc(recheck.Citations, func(cited review.CodeRef) bool { return touches(partition, cited.Path) })
+	})
 }
 
 // By file, not by lines: lines are where they stood at the earlier head, and
