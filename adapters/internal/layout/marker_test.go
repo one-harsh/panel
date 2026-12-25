@@ -6,6 +6,11 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// Threads already opened hold this text.
+func TestThreadMarker_KeepsItsText(t *testing.T) {
+	assert.Equal(t, "<!-- panel:finding:9f2c-p1-tests-1 -->", ThreadMarker("9f2c-p1-tests-1"))
+}
+
 func TestThreadMarker_GivesTheFindingBackWhateverItsIdHolds(t *testing.T) {
 	for _, id := range []string{"9f2c-p1-tests-1", "--> <b> a\nb%"} {
 		marker := ThreadMarker(id)

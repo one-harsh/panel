@@ -52,11 +52,11 @@ func firstOf(blocks []github.Lines) github.Lines {
 	return github.Lines{Start: blocks[0].Start, End: blocks[0].Start}
 }
 
-func commentOn(finding surfacev1.Finding, on spot, link func(surfacev1.Anchor) string) github.LineComment {
-	thread := layout.Thread(finding, layout.GitHub.On(layout.Host{LinkTo: link}))
+func commentOn(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, on spot, host layout.Host) github.LineComment {
+	thread := layout.Thread(finding, closed, layout.GitHub.On(host))
 	return github.LineComment{
 		Path: on.path, Lines: on.lines,
-		Body: whereabouts(finding.Anchor, on, link(finding.Anchor)) + thread + "\n\n" + layout.ThreadMarker(finding.ID),
+		Body: whereabouts(finding.Anchor, on, host.LinkTo(finding.Anchor)) + thread + "\n\n" + layout.ThreadMarker(finding.ID),
 	}
 }
 

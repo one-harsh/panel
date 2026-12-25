@@ -176,7 +176,7 @@ func TestConformance_RepliesAreWeighedAgainstTheCode(t *testing.T) {
 	fixture.Write("app/orders.py", "RATES = {\"eu\": 20, \"us\": 0}\n")
 	base := review.Revision(fixture.Commit("base"))
 	fixture.Write("app/orders.py", repliedOrders)
-	fixture.Write("app/report.py", `from app.orders import average, discount, spread
+	fixture.Write("app/report.py", `from app.orders import average, discount, spread, tax
 
 
 LIST_PRICES = [500, 1200, 2500]
@@ -194,6 +194,10 @@ def summary(totals):
 
 def ranges(customers):
     return [spread(totals) for totals in customers]
+
+
+def taxes(orders):
+    return [tax(order["total"], order["region"]) for order in orders]
 `)
 	head := review.Revision(fixture.Commit("Add averages, spreads, tax, discounts and refunds"))
 	finding := func(id string, severity review.Severity, start, end int, problem, impact, remedy string) review.Finding {
