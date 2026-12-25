@@ -160,5 +160,5 @@ func TestMarkdown_OnGitLabNoLineOfAReviewIsACommand(t *testing.T) {
 	p.Summary, p.Findings[0].Substance.Problem = "/close", "Drifts.\n/merge"
 
 	assert.NotRegexp(t, `(?m)^\s*/`, outsideCode(Markdown(p, GitLab, true)))
-	assert.NotRegexp(t, `(?m)^\s*/`, outsideCode(Thread(p.Findings[0], GitLab)))
+	assert.NotRegexp(t, `(?m)^\s*/`, outsideCode(Thread(p.Findings[0], p.Closed, GitLab)))
 }

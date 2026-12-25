@@ -14,8 +14,8 @@ func Markdown(publication surfacev1.Publication, profile Profile, collapsed bool
 }
 
 // What one finding says, for the thread that holds it.
-func Thread(finding surfacev1.Finding, profile Profile) string {
-	return literal(threadOf(finding, profile))
+func Thread(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, profile Profile) string {
+	return literal(threadOf(finding, profile) + remainsOf(finding, closed, profile))
 }
 
 // What a closed finding's thread is told, with what remains of it.

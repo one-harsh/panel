@@ -138,14 +138,14 @@ func TestThread_SaysAllOfAFindingAsItsReviewWould(t *testing.T) {
 	found := surfacev1.Finding{Severity: surfacev1.FindingSeverityBlocking, Anchor: wholeChange,
 		Substance: surfacev1.Substance{Problem: "Ask @ada" + bell, Impact: "x", Remedy: "y", Proposal: ptr("total = 1")}}
 
-	assert.Equal(t, "**Blocking**\n\n**Problem.** Ask @\u200bada"+replaced+"\n\n**Impact.** x\n\n**Remedy.** y\n\n**Proposal.** total = 1", Thread(found, GitHub))
+	assert.Equal(t, "**Blocking**\n\n**Problem.** Ask @\u200bada"+replaced+"\n\n**Impact.** x\n\n**Remedy.** y\n\n**Proposal.** total = 1", Thread(found, nil, GitHub))
 }
 
 func TestThread_AProposalOfSeveralLinesIsABlockOfCode(t *testing.T) {
 	found := surfacev1.Finding{Severity: surfacev1.FindingSeverityAdvisory, Anchor: wholeChange,
 		Substance: surfacev1.Substance{Problem: "x", Impact: "y", Remedy: "z", Proposal: ptr("if a {\n\treturn b_c\n}\n")}}
 
-	assert.True(t, strings.HasSuffix(Thread(found, GitHub), "**Remedy.** z\n\n```\nif a {\n\treturn b_c\n}\n```"))
+	assert.True(t, strings.HasSuffix(Thread(found, nil, GitHub), "**Remedy.** z\n\n```\nif a {\n\treturn b_c\n}\n```"))
 }
 
 func TestClosed_SaysWhatFixedTheFindingAsTextAndTheHeadItCountedAt(t *testing.T) {
@@ -174,7 +174,9 @@ func TestMarkdown_WhatRemainsOfAWithdrawnFindingNamesItAndLinksItsThread(t *test
 
 	assert.Contains(t, Markdown(p, CommonMark, false), "**Remedy.** Test Y\\.\n\n*What remains of a withdrawn finding on* `a.py:4–6`\n")
 	host := Host{Threads: map[string]string{"e1": "https://host/thread"}}
-	assert.Contains(t, Markdown(p, GitHub.On(host), true), "*What remains of a withdrawn finding on* [`a.py:4–6`](https://host/thread)\n")
+	linked := "*What remains of a withdrawn finding on* [`a.py:4–6`](https://host/thread)"
+	assert.Contains(t, Markdown(p, GitHub.On(host), true), linked+"\n")
+	assert.True(t, strings.HasSuffix(Thread(left, p.Closed, GitHub.On(host)), "\n\n"+linked), "a thread of its own says so too")
 }
 
 func TestClosed_AnAcceptedFindingSaysByWhomAndWhetherPanelAgrees(t *testing.T) {
