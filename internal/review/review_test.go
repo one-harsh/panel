@@ -119,6 +119,20 @@ func TestArtifact_TheActionsEnabledAreOnTheWireAndAbsentWhenNoneWereRecorded(t *
 	assert.NotContains(t, string(none), "enabled_actions", "an artifact that recorded none leaves the field out, so it stays additive")
 }
 
+func TestArtifact_FingerprintsAreOnTheWireAndAbsentWhenNoneWereRecorded(t *testing.T) {
+	recorded, err := json.Marshal(Artifact{Fingerprints: &Fingerprints{Reviewed: []Revision{"h1", "h2"}, Files: map[string]Fingerprint{"a.py": {Value: "100644 abc", Since: 1}}}})
+	require.NoError(t, err)
+	none, err := json.Marshal(Artifact{})
+	require.NoError(t, err)
+
+	var decoded struct {
+		Fingerprints json.RawMessage `json:"fingerprints"`
+	}
+	require.NoError(t, json.Unmarshal(recorded, &decoded))
+	assert.JSONEq(t, `{"reviewed":["h1","h2"],"files":{"a.py":{"fingerprint":"100644 abc","since":1}}}`, string(decoded.Fingerprints))
+	assert.NotContains(t, string(none), "fingerprints", "the field is additive")
+}
+
 func TestPersonaUsage_AnUnknownCostIsAbsentAndAFreeOneIsZero(t *testing.T) {
 	free := 0.0
 	unknown, err := json.Marshal(PersonaUsage{Persona: "scout"})
