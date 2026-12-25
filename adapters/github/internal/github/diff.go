@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+
+	"github.com/one-harsh/panel/adapters/internal/lines"
 )
 
-type Lines struct {
-	Start, End int
-}
+type Lines = lines.Range
 
 var blockHeader = regexp.MustCompile(`(?m)^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 
