@@ -127,7 +127,9 @@ func TestSession_ClosedFindingsAreLaidOutUnderTheirCount(t *testing.T) {
 	require.NoError(t, err)
 	closed := review
 	closed.Closed = []surfacev1.ClosedFinding{{ID: "41ab000-p1-tests-1", Anchor: surfacev1.Anchor{Kind: surfacev1.AnchorKindChange},
-		Problem: "Rounding is not tested.", Cause: surfacev1.ClosedFindingCauseFixed, At: &change.MergeBase}}
+		Problem: "Rounding is not tested.", Cause: surfacev1.ClosedFindingCauseFixed, At: &change.Head},
+		{ID: "41ab000-p1-tests-2", Anchor: surfacev1.Anchor{Kind: surfacev1.AnchorKindChange},
+			Problem: "Told by the review before.", Cause: surfacev1.ClosedFindingCauseFixed, At: &change.MergeBase}}
 
 	_, err = s.calling.Publish(ctx, surfacev1.PublishParams{Key: "k", Change: change, Review: closed,
 		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
@@ -137,6 +139,7 @@ func TestSession_ClosedFindingsAreLaidOutUnderTheirCount(t *testing.T) {
 	out, err := os.ReadFile(filepath.Join(dir, "out"))
 	require.NoError(t, err)
 	assert.Contains(t, string(out), "1 earlier finding closed")
+	assert.Contains(t, string(out), "Rounding is not tested.")
 }
 
 func TestSession_ASessionForAnotherChangeIsRefused(t *testing.T) {

@@ -57,14 +57,16 @@ func compose(publication surfacev1.Publication, profile Profile) composed {
 	if publication.Summary != "" {
 		fmt.Fprintf(&b, "%s\n\n", profile.inline(publication.Summary))
 	}
+	threaded, unthreaded := toldHere(publication, profile.host)
 	listFindings(&b, findings, profile)
+	countClosed(&b, threaded, profile)
 	listRisks(&b, publication.Risks, profile)
 	listShortfalls(&b, publication.Shortfalls, profile)
 	listExcluded(&b, publication.Excluded, profile)
 	listNotApplied(&b, publication.RulesNotApplied, profile)
 	listUsage(&b, publication, profile)
 
-	report := composed{summary: strings.TrimSpace(b.String()), closed: closedFindings(publication.Closed, profile),
+	report := composed{summary: strings.TrimSpace(b.String()), closed: closedFindings(unthreaded, len(threaded) > 0, profile),
 		details: usagePerPersona(publication.Usage, valueOf(publication.Currency), profile)}
 	for _, finding := range findings {
 		report.threads = append(report.threads, thread{finding: finding.ID, severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile)})
@@ -146,41 +148,54 @@ func tagged(label string) string {
 	return " · " + label
 }
 
-// A reader looking for what blocks is not made to read every place: an
-// advisory finding is counted, since its thread says the rest, and named only
-// when it is triaged apart, as security is.
+// What blocks is spelled out. An advisory finding is only counted, since its
+// thread says the rest, and a security one is also named by its file.
 func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Profile) {
 	b.WriteString("## Findings\n\n")
-	if len(findings) == 0 {
-		b.WriteString("No findings.\n\n")
-		return
-	}
-	advisories, threaded, named := 0, 0, 0
-	var files []string
-	wholeChange, more := false, ""
+	var advisories []surfacev1.Finding
 	for _, finding := range findings {
-		address, stillOpen := profile.host.StillOpen[finding.ID]
-		if stillOpen || finding.Severity == surfacev1.FindingSeverityBlocking {
-			named++
-			since := ""
-			if stillOpen {
-				since = " · still open"
-			}
-			if finding.Severity == surfacev1.FindingSeverityAdvisory {
-				more = "more "
-			}
-			fmt.Fprintf(b, "- **%s**%s%s · %s: %s", severityOf(finding), tagged(labelsOf(finding)), since,
-				linked(Place(finding.Anchor), address), profile.inline(finding.Substance.Problem))
-			// An earlier review wrote its thread, which may not name a place
-			// that this review added.
-			if also := alsoRaisedOn(finding, profile); stillOpen && also != "" {
-				b.WriteString(" ")
-				b.WriteString(also)
-			}
-			b.WriteString("\n")
+		if finding.Severity != surfacev1.FindingSeverityBlocking {
+			advisories = append(advisories, finding)
 			continue
 		}
-		advisories++
+		since := ""
+		if profile.host.raisedEarlier(finding) {
+			since = " · still open"
+		}
+		address, threaded := profile.host.Threads[finding.ID]
+		fmt.Fprintf(b, "- **%s**%s%s · %s: %s", severityOf(finding), tagged(labelsOf(finding)), since,
+			linked(Place(finding.Anchor), address), profile.inline(finding.Substance.Problem))
+		// An earlier review wrote its thread, which may not name a place
+		// that this review added.
+		if also := alsoRaisedOn(finding, profile); threaded && also != "" {
+			b.WriteString(" ")
+			b.WriteString(also)
+		}
+		b.WriteString("\n")
+	}
+	switch len(advisories) {
+	case 0:
+		if len(findings) == 0 {
+			b.WriteString("No findings.\n")
+		}
+	case len(findings):
+		b.WriteString("No blocking findings.\n")
+	}
+	b.WriteString("\n")
+	countAdvisories(b, advisories, profile)
+}
+
+func countAdvisories(b *strings.Builder, advisories []surfacev1.Finding, profile Profile) {
+	if len(advisories) == 0 {
+		return
+	}
+	earlier, threaded := 0, 0
+	var files []string
+	wholeChange := false
+	for _, finding := range advisories {
+		if profile.host.raisedEarlier(finding) {
+			earlier++
+		}
 		if profile.host.Threaded[finding.ID] {
 			threaded++
 		}
@@ -193,26 +208,17 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 			files = append(files, code(path))
 		}
 	}
-	if advisories == 0 {
-		b.WriteString("\n")
-		return
-	}
-	if named > 0 {
-		b.WriteString("\n")
-	}
-	told := "set out below"
+	told := "in its own thread or set out below"
 	switch threaded {
 	case 0:
-	case advisories:
-		told = "in a thread of its own"
-	default:
-		told = "in a thread of its own or set out below"
+		told = "set out below"
+	case len(advisories):
+		told = "in its own thread"
 	}
-	if advisories == 1 {
-		fmt.Fprintf(b, "1 %sadvisory finding, %s.", more, told)
-	} else {
-		fmt.Fprintf(b, "%d %sadvisory findings, each %s.", advisories, more, told)
+	if len(advisories) > 1 {
+		told = "each " + told
 	}
+	fmt.Fprintf(b, "%s, %s.", newAndEarlier(len(advisories)-earlier, earlier), told)
 	var where []string
 	if len(files) > 0 {
 		where = append(where, "in "+strings.Join(files, ", "))
@@ -224,6 +230,75 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 		fmt.Fprintf(b, " Security among them: %s.", strings.Join(where, ", and "))
 	}
 	b.WriteString("\n\n")
+}
+
+func newAndEarlier(fresh, earlier int) string {
+	advisories := func(count int) string {
+		if count == 1 {
+			return "advisory"
+		}
+		return "advisories"
+	}
+	from := "from earlier reviews"
+	if earlier == 1 {
+		from = "from an earlier review"
+	}
+	switch {
+	case earlier == 0:
+		return fmt.Sprintf("%d %s", fresh, advisories(fresh))
+	case fresh == 0:
+		return fmt.Sprintf("%d %s %s", earlier, advisories(earlier), from)
+	}
+	return fmt.Sprintf("%d new %s and %d %s", fresh, advisories(fresh), earlier, from)
+}
+
+// Closed lists every closure of the change, and each review tells only those
+// counted at its own head.
+func toldHere(publication surfacev1.Publication, host Host) (threaded, unthreaded []surfacev1.ClosedFinding) {
+	for _, finding := range publication.Closed {
+		at := valueOf(finding.At)
+		_, hasThread := host.Threads[finding.ID]
+		atRisk := slices.ContainsFunc(publication.Risks, func(risk surfacev1.Risk) bool { return valueOf(risk.Finding) == finding.ID })
+		switch {
+		// Nothing is silently lost: with no head recorded, an earlier review
+		// may not have told it.
+		case at == "":
+			unthreaded = append(unthreaded, finding)
+		// The risk names only the place, so with no thread the person asked to
+		// approve reads the problem here, at every review.
+		case atRisk && !hasThread:
+			unthreaded = append(unthreaded, finding)
+		case at != host.Reviewed:
+		case hasThread:
+			threaded = append(threaded, finding)
+		default:
+			unthreaded = append(unthreaded, finding)
+		}
+	}
+	return threaded, unthreaded
+}
+
+func countClosed(b *strings.Builder, closed []surfacev1.ClosedFinding, profile Profile) {
+	if len(closed) == 0 {
+		return
+	}
+	var causes []string
+	places := map[string][]string{}
+	for _, finding := range closed {
+		cause := strings.ToLower(causeOf(finding, profile))
+		if !slices.Contains(causes, cause) {
+			causes = append(causes, cause)
+		}
+		places[cause] = append(places[cause], linked(Place(finding.Anchor), profile.host.Threads[finding.ID]))
+	}
+	for i, cause := range causes {
+		causes[i] = fmt.Sprintf("%d %s (%s)", len(places[cause]), cause, strings.Join(places[cause], ", "))
+	}
+	more := "their threads"
+	if len(closed) == 1 {
+		more = "its thread"
+	}
+	fmt.Fprintf(b, "Closed at %s: %s. More on %s.\n\n", short(profile.host.Reviewed), strings.Join(causes, ", "), more)
 }
 
 func listRisks(b *strings.Builder, risks []surfacev1.Risk, profile Profile) {
@@ -240,7 +315,11 @@ func listRisks(b *strings.Builder, risks []surfacev1.Risk, profile Profile) {
 		if risk.Source == surfacev1.RiskSourceRules {
 			said = "left to a person by the rules"
 		}
-		fmt.Fprintf(b, "- %s *— %s*\n", profile.inline(risk.Reason), said)
+		thread := ""
+		if address := profile.host.Threads[valueOf(risk.Finding)]; address != "" {
+			thread = " (" + linked("its thread", address) + ")"
+		}
+		fmt.Fprintf(b, "- %s%s *— %s*\n", profile.inline(risk.Reason), thread, said)
 	}
 	b.WriteString("\n")
 }
@@ -415,9 +494,9 @@ func listUsage(b *strings.Builder, publication surfacev1.Publication, profile Pr
 	// Both times are optional on the wire: how long the review took is said
 	// only when both came and agree, never made up from what is missing.
 	b.WriteString("Reviewed")
-	if head := string(profile.host.Reviewed); head != "" {
+	if head := profile.host.Reviewed; head != "" {
 		b.WriteString(" ")
-		b.WriteString(linked(code(head[:min(len(head), 7)]), profile.host.ReviewedAt))
+		b.WriteString(linked(short(head), profile.host.ReviewedAt))
 	}
 	if started, finished := publication.StartedAt, publication.FinishedAt; started != nil && finished != nil && !finished.Before(*started) {
 		fmt.Fprintf(b, " in %s", duration(finished.Sub(*started)))
@@ -439,30 +518,38 @@ var closedAs = map[surfacev1.ClosedFindingCause]string{
 	surfacev1.ClosedFindingCauseResolvedByPerson: "Resolved by a person",
 }
 
+func causeOf(finding surfacev1.ClosedFinding, profile Profile) string {
+	if said, known := closedAs[finding.Cause]; known {
+		return said
+	}
+	return profile.inline(string(finding.Cause))
+}
+
 // Settled findings are counted and listed apart from the open ones, so none
 // reads as still open, each said where it points as an open one is. Who
 // closed one is text from the host, and its problem a model's, both shown as
 // text.
-func closedFindings(closed []surfacev1.ClosedFinding, profile Profile) section {
+func closedFindings(closed []surfacev1.ClosedFinding, othersTold bool, profile Profile) section {
 	if len(closed) == 0 {
 		return section{}
 	}
-	title := "1 earlier finding closed"
+	more := ""
+	if othersTold {
+		more = "more "
+	}
+	title := fmt.Sprintf("1 %searlier finding closed", more)
 	if len(closed) > 1 {
-		title = fmt.Sprintf("%d earlier findings closed", len(closed))
+		title = fmt.Sprintf("%d %searlier findings closed", len(closed), more)
 	}
 	var b strings.Builder
 	for _, finding := range closed {
-		said, known := closedAs[finding.Cause]
-		if !known {
-			said = profile.inline(string(finding.Cause))
-		}
+		said := causeOf(finding, profile)
 		by := profile.inline(valueOf(finding.By))
 		if by != "" && finding.Cause == surfacev1.ClosedFindingCauseResolvedByPerson {
 			said = "Resolved"
 		}
-		if at := string(valueOf(finding.At)); at != "" {
-			said += ", at " + code(at[:min(len(at), 7)])
+		if at := valueOf(finding.At); at != "" {
+			said += ", at " + short(at)
 		}
 		if by != "" {
 			said += ", by " + by

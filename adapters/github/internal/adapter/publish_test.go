@@ -158,14 +158,21 @@ func TestPublish_AFindingWithAThreadGetsNoSecondOneAndTheReviewLinksToIt(t *test
 			return 7, nil
 		}).Once()
 
-	got, err := a.Publish(ctx, drifting())
+	params, gone := drifting(), "gone"
+	params.Review.Closed = []surfacev1.ClosedFinding{{ID: gone, Anchor: onLines("ledger.py", 2, 3), Problem: "gone drifts", Cause: surfacev1.ClosedFindingCauseResolvedByPerson, At: &params.Change.Head}}
+	params.Review.Risks = []surfacev1.Risk{{Source: surfacev1.RiskSourceRules, Reason: "a person approves the change", Finding: &gone}}
+
+	got, err := a.Publish(ctx, params)
 
 	require.NoError(t, err)
 	assert.Equal(t, []surfacev1.Placement{{Finding: "shown", Thread: "T1"}}, got.Threads)
 	assert.Contains(t, body, "still open · [`orders.py:4–6`](https://github.com/acme/shop/pull/42#discussion_r1): shown drifts")
 	assert.NotContains(t, body, "**Problem.** shown drifts")
 	assert.Contains(t, body, "**Problem.** far drifts")
-	assert.NotContains(t, body, "discussion_r3")
+	assert.Contains(t, body, "Closed at `9f2c000`: 1 resolved by a person ([`ledger.py:2–3`](https://github.com/acme/shop/pull/42#discussion_r3)). More on its thread.")
+	assert.Contains(t, body, "a person approves the change ([its thread](https://github.com/acme/shop/pull/42#discussion_r3))")
+	assert.NotContains(t, body, "gone drifts")
+	assert.NotContains(t, body, "discussion_r4")
 }
 
 func TestPublish_ALineGitHubRefusesCostsItsPlaceAndNoFinding(t *testing.T) {

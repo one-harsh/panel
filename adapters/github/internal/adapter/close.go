@@ -13,9 +13,9 @@ import (
 
 const closedMarker = "<!-- panel:closed -->"
 
-// An accepted finding's thread stays open, so the accepted issue stays in view.
-func closesThread(finding surfacev1.ClosedFinding) bool {
-	return finding.Cause == surfacev1.ClosedFindingCauseFixed || finding.Cause == surfacev1.ClosedFindingCauseWithdrawn
+// A thread a person resolved needs no reply: GitHub shows who resolved it.
+func tellsThread(finding surfacev1.ClosedFinding) bool {
+	return finding.Cause != surfacev1.ClosedFindingCauseResolvedByPerson
 }
 
 func (a *Adapter) closeThreads(ctx context.Context, closed []surfacev1.ClosedFinding, threads map[string]github.Thread) []error {
@@ -24,7 +24,7 @@ func (a *Adapter) closeThreads(ctx context.Context, closed []surfacev1.ClosedFin
 		thread, found := threads[finding.ID]
 		// Every review lists all the findings its change has closed, so a thread
 		// that already has Panel's reply is skipped, even if a person reopened it.
-		if !found || !closesThread(finding) || slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, closedMarker) }) {
+		if !found || !tellsThread(finding) || slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, closedMarker) }) {
 			continue
 		}
 		if err := a.closeThread(ctx, finding, thread); err != nil {
@@ -36,9 +36,12 @@ func (a *Adapter) closeThreads(ctx context.Context, closed []surfacev1.ClosedFin
 
 func (a *Adapter) closeThread(ctx context.Context, finding surfacev1.ClosedFinding, thread github.Thread) error {
 	var err error
-	if a.access.Resolve {
+	switch {
+	// An accepted finding's thread stays open, so the accepted issue stays in view.
+	case finding.Cause == surfacev1.ClosedFindingCauseAccepted:
+	case a.access.Resolve:
 		err = a.host.Resolve(ctx, a.number, thread)
-	} else {
+	default:
 		err = a.host.Collapse(ctx, thread)
 	}
 	if err != nil {

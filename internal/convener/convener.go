@@ -601,10 +601,23 @@ func acceptedRisks(findings []review.Finding) []review.RiskFlag {
 		risks = append(risks, review.RiskFlag{
 			Source:   review.RiskFromRules,
 			Category: "accepted_without_concurrence",
-			Reason:   fmt.Sprintf("the blocking finding %q was accepted by %s without Panel concurring, so a person approves the change", finding.Substance.Problem, by),
+			Reason:   fmt.Sprintf("the blocking finding on %s was accepted by %s, and Panel does not agree it is harmless, so a person approves the change", placeOf(finding.Anchor), by),
+			Finding:  finding.ID,
 		})
 	}
 	return risks
+}
+
+func placeOf(anchor review.Anchor) string {
+	switch {
+	case anchor.Kind == review.AnchorChange:
+		return "the change as a whole"
+	case anchor.Kind == review.AnchorFile:
+		return anchor.Path
+	case anchor.StartLine == anchor.EndLine:
+		return fmt.Sprintf("%s:%d", anchor.Path, anchor.StartLine)
+	}
+	return fmt.Sprintf("%s:%d–%d", anchor.Path, anchor.StartLine, anchor.EndLine)
 }
 
 type spent struct {

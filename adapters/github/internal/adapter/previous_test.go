@@ -19,7 +19,7 @@ func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoResolvedIt(t *t
 	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{
 		{ID: "PRRC_1", Body: "Drifts." + threadMarkerOf("f1"), Answers: []github.Answer{{By: author, Body: "It rounds."}, {By: jo, Body: "Does it?"}}},
 		{ID: "PRRC_2", Body: "Untested." + threadMarkerOf("f2"), Answers: []github.Answer{{By: jo, Body: "Agreed."}}},
-		{ID: "PRRC_3", Body: "Slow." + threadMarkerOf("f3")},
+		{ID: "PRRC_3", Body: "Slow." + threadMarkerOf("f3"), Replies: []string{"**Accepted**." + closedMarker}},
 		{ID: "PRRC_4", Body: "A comment that holds no finding."},
 	}, nil).Once()
 	host.EXPECT().Resolutions(ctx, pr).Return(map[string]github.Resolution{

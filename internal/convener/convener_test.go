@@ -224,6 +224,7 @@ func TestLeftOutRisks_FlagsEachFileFromTheRules(t *testing.T) {
 // finding accepted without Panel concurring needs a person.
 func TestAcceptedRisks_FlagsOnlyABlockerAcceptedWithoutConcurrence(t *testing.T) {
 	accepted := blocking
+	accepted.Anchor = review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3}
 	accepted.Closure = &review.Closure{Cause: review.ClosureAccepted, By: "the author"}
 	agreed := blocking
 	agreed.Closure = &review.Closure{Cause: review.ClosureAccepted, By: "the author", Concurs: true}
@@ -236,8 +237,20 @@ func TestAcceptedRisks_FlagsOnlyABlockerAcceptedWithoutConcurrence(t *testing.T)
 
 	assert.Equal(t, []review.RiskFlag{{
 		Source: review.RiskFromRules, Category: "accepted_without_concurrence",
-		Reason: `the blocking finding "b" was accepted by the author without Panel concurring, so a person approves the change`,
+		Reason:  "the blocking finding on app/orders.py:2–3 was accepted by the author, and Panel does not agree it is harmless, so a person approves the change",
+		Finding: accepted.ID,
 	}}, risks)
+}
+
+func TestPlaceOf(t *testing.T) {
+	for want, anchor := range map[string]review.Anchor{
+		"app/orders.py:2–3":     {Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3},
+		"app/orders.py:2":       {Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 2},
+		"app/orders.py":         {Kind: review.AnchorFile, Path: "app/orders.py"},
+		"the change as a whole": {Kind: review.AnchorChange},
+	} {
+		assert.Equal(t, want, placeOf(anchor))
+	}
 }
 
 func TestPriced_RecordsEachPersonasUsageAtTheOperatorsPrices(t *testing.T) {

@@ -51,13 +51,21 @@ type Host struct {
 	// The findings, by id, that sit on threads of their own: the review counts
 	// them, and leaves what they say to their threads.
 	Threaded map[string]bool
-	// The address of the thread an earlier review opened, by finding id. This
-	// review adds no comment for these, so its summary names and links each.
-	StillOpen map[string]string
+	// The address of the thread an earlier review opened, by finding id, for
+	// open and closed findings alike.
+	Threads map[string]string
 	// The address of what a finding points at, or none.
 	LinkTo     func(surfacev1.Anchor) string
 	Reviewed   surfacev1.Revision
 	ReviewedAt string
+}
+
+// An earlier finding can have no thread, so the head it was raised at is
+// checked too.
+func (h Host) raisedEarlier(finding surfacev1.Finding) bool {
+	_, threaded := h.Threads[finding.ID]
+	raisedAt := valueOf(finding.RaisedAt)
+	return threaded || raisedAt != "" && raisedAt != h.Reviewed
 }
 
 func (p Profile) On(host Host) Profile {
@@ -235,6 +243,8 @@ func code(text string) string {
 	}
 	return ticks + text + ticks
 }
+
+func short(revision surfacev1.Revision) string { return code(string(revision[:min(len(revision), 7)])) }
 
 func longestRun(text string, of rune) int {
 	longest, run := 0, 0
