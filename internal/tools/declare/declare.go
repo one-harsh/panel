@@ -71,6 +71,8 @@ type Toolset struct {
 	trees  tools.Trees
 	reads  *tools.Reads
 	change review.Change
+	// The review's own id, as hexadecimal digits.
+	review string
 	taken  map[string]bool
 	logger *logging.Logger
 
@@ -86,8 +88,8 @@ type Toolset struct {
 	reminded bool
 }
 
-func New(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change review.Change, taken []review.FindingID, logger *logging.Logger) *Toolset {
-	s := &Toolset{reader: reader, trees: trees, reads: reads, change: change, taken: map[string]bool{}, logger: logger}
+func New(reader repository.Reader, trees tools.Trees, reads *tools.Reads, change review.Change, reviewID string, taken []review.FindingID, logger *logging.Logger) *Toolset {
+	s := &Toolset{reader: reader, trees: trees, reads: reads, change: change, review: reviewID, taken: map[string]bool{}, logger: logger}
 	for _, id := range taken {
 		s.taken[string(id)] = true
 	}
@@ -445,26 +447,19 @@ func (s *Toolset) carriedBy(finding int) int {
 	return counting
 }
 
-// The head this review examined keeps an id unique across the reviews of a
-// change, so a finding carried into a later review keeps its own. Two heads
-// can share their start, so an id that would meet a carried one takes more of
-// the head until it does not.
+// An id starts with its review's own, so no other review of the change, even of
+// the same head, uses it for another finding. One that would meet a carried id
+// takes more of the review's.
 func (s *Toolset) mint(rest string) string {
-	head := string(s.change.Standing.Head)
-	for n := min(len(head), shortHead); n <= len(head); n++ {
-		if id := head[:n] + "-" + rest; !s.taken[id] {
+	for n := shortReview; n < len(s.review); n++ {
+		if id := s.review[:n] + "-" + rest; !s.taken[id] {
 			return id
 		}
 	}
-	// Only a head reviewed again more times than it has characters gets here.
-	for again := 2; ; again++ {
-		if id := fmt.Sprintf("%s-%s-%d", head, rest, again); !s.taken[id] {
-			return id
-		}
-	}
+	return s.review + "-" + rest
 }
 
-const shortHead = 7
+const shortReview = 7
 
 func validFinding(severity review.Severity, anchor review.Anchor, problem, impact, remedy string, citations []review.CodeRef, quotes []review.Quote) error {
 	if severity != review.SeverityBlocking && severity != review.SeverityAdvisory {

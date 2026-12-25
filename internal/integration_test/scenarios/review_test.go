@@ -66,8 +66,8 @@ func TestCommand_APointerPastItsFilesEndReachesTheLensesWithinIt(t *testing.T) {
 	assert.Empty(t, artifact.Coverage.Shortfalls)
 }
 
-// A finding's id leads with the head its review examined, which only the
-// fixture's commit decides, so the Synthesizer's script names each as shown.
+// Every review starts its findings' ids with digits of its own, so a script
+// names each finding as its persona was shown it.
 func minted(turn integration_test.Turn, id string) string {
 	shown := regexp.MustCompile(`\b[0-9a-f]{7}-` + regexp.QuoteMeta(id) + `\b`)
 	for _, segment := range turn.Request.Opening {
@@ -75,11 +75,14 @@ func minted(turn integration_test.Turn, id string) string {
 			return found
 		}
 	}
+	for _, message := range turn.Request.Messages {
+		for _, block := range message.Content {
+			if found := shown.FindString(block.ToolResult.Content); found != "" {
+				return found
+			}
+		}
+	}
 	return id
-}
-
-func idAt(standing review.Standing, id string) review.FindingID {
-	return review.FindingID(string(standing.Head[:7]) + "-" + id)
 }
 
 func found(severity, path string, start, end int) inference.Response {
@@ -139,6 +142,19 @@ func runReview(t *testing.T, provider inference.Provider, fixture *integration_t
 	return artifact
 }
 
+// A thread is found again by its finding's id, so an id another review of the
+// same head used would settle the wrong finding.
+func TestReview_TwoReviewsOfOneHeadShareNoFindingID(t *testing.T) {
+	fixture, standing := ordersChange(t)
+	provider := integration_test.NewModel(t, ordersScript()).Provider
+
+	first, second := runReview(t, provider, fixture, standing), runReview(t, provider, fixture, standing)
+
+	require.Len(t, first.Findings, 1)
+	require.Len(t, second.Findings, 1)
+	assert.NotEqual(t, first.Findings[0].ID, second.Findings[0].ID)
+}
+
 func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 	fixture, standing := ordersChange(t)
 	m := integration_test.NewModel(t, ordersScript())
@@ -147,7 +163,7 @@ func TestReview_ASmallChangeIsPlannedExaminedComposedAndDecided(t *testing.T) {
 
 	require.Len(t, artifact.Findings, 1)
 	merged := artifact.Findings[0]
-	assert.Equal(t, idAt(standing, "p1-correctness-1"), merged.ID, "an id leads with the head its review examined")
+	assert.Regexp(t, `^[0-9a-f]{7}-p1-correctness-1$`, merged.ID)
 	assert.Equal(t, review.SeverityBlocking, merged.Severity, "the highest severity among those merged")
 	assert.Len(t, merged.MergedFrom, 2)
 	assert.Equal(t, "One unrounded amount.", artifact.Summary)
@@ -254,7 +270,7 @@ func TestReview_WhatFallsShortIsListedAndWhatWasFoundIsKept(t *testing.T) {
 	artifact := runReview(t, integration_test.NewModel(t, script).Provider, fixture, standing)
 
 	require.Len(t, artifact.Findings, 1)
-	assert.Equal(t, idAt(standing, "p1-correctness-1"), artifact.Findings[0].ID)
+	assert.Regexp(t, `^[0-9a-f]{7}-p1-correctness-1$`, artifact.Findings[0].ID)
 	assert.Empty(t, artifact.Summary)
 	shortfalls := artifact.Coverage.Shortfalls
 	require.Len(t, shortfalls, 3)

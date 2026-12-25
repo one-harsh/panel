@@ -3,6 +3,7 @@ package convener
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path"
@@ -117,6 +118,11 @@ type Config struct {
 func New(config Config) *Convener {
 	return &Convener{runner: config.Runner, gate: config.Gate, reader: config.Reader, model: config.Model, budget: config.Budget,
 		cacheLifetime: config.CacheLifetime, outputCeiling: config.OutputCeiling, operator: config.Operator, repositories: config.Repositories, settingsInRepository: config.SettingsInRepository, logger: config.Logger, now: time.Now}
+}
+
+// Two reviews can examine the same head, so when each started tells them apart.
+func reviewID(head review.Revision, started time.Time) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(string(head)+started.UTC().Format(time.RFC3339Nano))))
 }
 
 func closingReserve(tokenCap int) int {

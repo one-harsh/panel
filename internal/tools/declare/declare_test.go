@@ -37,7 +37,7 @@ func newToolsetOver(t *testing.T, expect func(*repository.MockReader)) *Toolset 
 		Standing:    standing,
 		Description: "Orders of ten or more items get\n10 percent off.",
 		Issues:      []review.Issue{{Reference: "#42", Title: "Bulk discount", Body: "Big orders should cost less."}},
-	}, nil, logging.Nop())
+	}, "3f9a2c1e5b7d", nil, logging.Nop())
 }
 
 func run(t *testing.T, tool tools.Tool, input string) (string, error) {
@@ -572,22 +572,6 @@ func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
 	}}, s.Declared(t.Context()).Findings)
 }
 
-// A finding carried into a later review of the change keeps its id, so the
-// same partition and lens at another head never mint one already taken.
-func TestRecordFinding_AnIDIsUniqueAcrossTheReviewsOfAChange(t *testing.T) {
-	first := newToolset(t)
-	later := newToolset(t)
-	later.change.Standing.Head = "9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d"
-
-	_, err := run(t, first.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
-	require.NoError(t, err)
-	recorded, err := run(t, later.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
-	require.NoError(t, err)
-
-	assert.Equal(t, "Recorded as 9c0d1e2-p1-correctness-1.", recorded)
-	assert.NotEqual(t, first.Declared(t.Context()).Findings[0].ID, later.Declared(t.Context()).Findings[0].ID)
-}
-
 // Code read on one side supports a citation there and nowhere else, and a
 // citation on the head is written without its side.
 func TestRecordFinding_ACitationIsCheckedOnTheSideItNames(t *testing.T) {
@@ -729,16 +713,14 @@ func TestFinish_EndsWhatThePersonaMayDeclare(t *testing.T) {
 	assert.Empty(t, s.Declared(t.Context()).Findings)
 }
 
-// Ids stay unique across a change's reviews: a head sharing its first seven
-// characters with an earlier one takes more of itself where an id would meet
-// a carried one, for findings and refused claims alike.
-func TestRecordFinding_AnIDMeetingACarriedOneTakesMoreOfTheHead(t *testing.T) {
+// For findings and refused claims alike.
+func TestRecordFinding_AnIDMeetingACarriedOneTakesMoreOfTheReviews(t *testing.T) {
 	reads := tools.NewReads()
 	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
 	reader := repository.NewMockReader(t)
 	reader.EXPECT().File(mock.Anything, mock.Anything, "b.go").Return([]byte("one\ntwo\n"), nil)
-	s := New(reader, tools.Trees{}, reads, review.Change{Standing: review.Standing{Head: "3f9a2c1bb0", MergeBase: "41ab", Target: "main"}},
-		[]review.FindingID{"3f9a2c1-p1-correctness-1", "3f9a2c1b-p1-correctness-1", "3f9a2c1-p1-correctness-refused-1"}, logging.Nop())
+	s := New(reader, tools.Trees{}, reads, review.Change{Standing: review.Standing{Head: "9c0d", MergeBase: "41ab", Target: "main"}},
+		"3f9a2c1bb0", []review.FindingID{"3f9a2c1-p1-correctness-1", "3f9a2c1b-p1-correctness-1", "3f9a2c1-p1-correctness-refused-1"}, logging.Nop())
 	record := s.RecordFinding(review.LensCorrectness, "p1")
 
 	first, err := run(t, record, finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
@@ -750,16 +732,4 @@ func TestRecordFinding_AnIDMeetingACarriedOneTakesMoreOfTheHead(t *testing.T) {
 	assert.Equal(t, "Recorded as 3f9a2c1bb-p1-correctness-1.", first, "the seventh and eighth characters both meet a carried id")
 	assert.Equal(t, "Recorded as 3f9a2c1-p1-correctness-2.", second, "an id no carried one meets stays short")
 	assert.ErrorContains(t, refused, "kept as the refused claim 3f9a2c1b-p1-correctness-refused-1")
-}
-
-func TestRecordFinding_AHeadReviewedMoreTimesThanItHasCharactersStillMintsANewID(t *testing.T) {
-	reads := tools.NewReads()
-	reads.Mark(review.CodeRef{Path: "a.go", StartLine: 1, EndLine: 10})
-	s := New(repository.NewMockReader(t), tools.Trees{}, reads, review.Change{Standing: review.Standing{Head: "3f9", MergeBase: "41ab", Target: "main"}},
-		[]review.FindingID{"3f9-p1-correctness-1", "3f9-p1-correctness-1-2"}, logging.Nop())
-
-	recorded, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"a.go","start_line":3,"end_line":4}]`))
-
-	require.NoError(t, err)
-	assert.Equal(t, "Recorded as 3f9-p1-correctness-1-3.", recorded)
 }
