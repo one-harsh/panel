@@ -120,6 +120,11 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 		"a fingerprint since no review it lists": {with(func(a *review.Artifact) {
 			a.Fingerprints = &review.Fingerprints{Reviewed: []review.Revision{earlierHead}, Files: map[string]review.Fingerprint{"app/orders.py": {Value: "o", Since: 1}}}
 		}), "its fingerprint of app/orders.py is since review 1, and it lists 1"},
+		"a Scout's risk citing nothing": {with(func(a *review.Artifact) { a.Risks = []review.RiskFlag{scoutRisk("It drops w.")} }),
+			`the risk "It drops w." in it does not cite the lines it concerns`},
+		"a Scout's risk citing no line": {with(func(a *review.Artifact) {
+			a.Risks = []review.RiskFlag{scoutRisk("It drops w.", review.CodeRef{Path: "app/orders.py"})}
+		}), "does not cite the lines it concerns"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
@@ -615,8 +620,8 @@ func TestReview_ANarrowedReviewRecordsTheHunksOutsideItsScopeAsExaminedEarlier(t
 This change is examined as one partition. Submit one, without its blocks: Panel places them.
 
 Unchanged since the last complete review, which examined them: h2, h3, h4.
-Panel leaves these out of the partition: plan the rest, but work out risks over the whole change. `+
-				`Only if the rest changes what the change sets out to do, or how its parts connect, give widen, and Panel places every block.
+Panel leaves these out of the partition: plan the rest, and raise new risks only from the rest. `+
+				`Only if the rest changes what the change sets out to do, or how its parts connect, give widen, and Panel places every block; risks may then come from any block.
 </assignment>`, scoutTask)
 			plan := artifact.Plan
 			assert.Equal(t, tc.scope, plan.Scope)
@@ -690,4 +695,72 @@ func TestWellFormedFinding_AClosureAtASHA256CommitIDIsCarried(t *testing.T) {
 	finding.Closure = &review.Closure{Cause: review.ClosureFixed, At: review.Revision(strings.Repeat("0a1b2c3d", 8))}
 
 	assert.NoError(t, wellFormedFinding(finding))
+}
+
+func scoutRisk(reason string, citations ...review.CodeRef) review.RiskFlag {
+	return review.RiskFlag{Source: review.RiskFromScout, Reason: reason, Citations: citations}
+}
+
+// A risk the Scout raised stands while the lines it concerns are unchanged, and
+// its citation follows them; any doubt has it judged again.
+func TestNarrow_AnEarlierRiskStandsOnlyWhileNothingTouchedItsLines(t *testing.T) {
+	cut := review.Hunk{Path: "app/util.py", OldStart: 30, OldLines: 5, NewStart: 29}
+	lines := func(path string, start, end int) review.CodeRef {
+		return review.CodeRef{Path: path, StartLine: start, EndLine: end}
+	}
+	removed := func(start, end int) review.CodeRef {
+		return review.CodeRef{Path: "app/util.py", StartLine: start, EndLine: end, At: review.SideMergeBase}
+	}
+	for name, tc := range map[string]struct {
+		cites, now review.CodeRef
+		moved      review.Hunk
+		stands     bool
+	}{
+		"another file moved":           {cites: lines("a.py", 10, 12), now: lines("a.py", 10, 12), moved: review.Hunk{Path: "b.py", OldStart: 10, OldLines: 1, NewStart: 10, NewLines: 1}, stands: true},
+		"lines added above it":         {cites: lines("a.py", 10, 12), now: lines("a.py", 14, 16), moved: review.Hunk{Path: "a.py", OldStart: 2, NewStart: 3, NewLines: 4}, stands: true},
+		"a line added atop its file":   {cites: lines("a.py", 10, 12), now: lines("a.py", 11, 13), moved: review.Hunk{Path: "a.py", NewStart: 1, NewLines: 1}, stands: true},
+		"lines removed above it":       {cites: lines("a.py", 10, 12), now: lines("a.py", 8, 10), moved: review.Hunk{Path: "a.py", OldStart: 2, OldLines: 2, NewStart: 1}, stands: true},
+		"lines edited below it":        {cites: lines("a.py", 10, 12), now: lines("a.py", 10, 12), moved: review.Hunk{Path: "a.py", OldStart: 13, OldLines: 1, NewStart: 13, NewLines: 9}, stands: true},
+		"one of its lines edited":      {cites: lines("a.py", 10, 12), now: lines("a.py", 10, 13), moved: review.Hunk{Path: "a.py", OldStart: 11, OldLines: 1, NewStart: 11, NewLines: 2}},
+		"lines added inside it":        {cites: lines("a.py", 10, 12), now: lines("a.py", 10, 13), moved: review.Hunk{Path: "a.py", OldStart: 10, NewStart: 11, NewLines: 1}},
+		"all of it removed":            {cites: lines("a.py", 10, 12), now: lines("a.py", 10, 12), moved: review.Hunk{Path: "a.py", OldStart: 9, OldLines: 5, NewStart: 8}},
+		"its file renamed":             {cites: lines("a.py", 10, 12), now: lines("c.py", 10, 12), moved: review.Hunk{Path: "c.py", OldPath: "a.py", OldStart: 90, OldLines: 1, NewStart: 90, NewLines: 1}},
+		"a binary changed again":       {cites: lines("logo.png", 1, 1), now: lines("logo.png", 1, 1), moved: review.Hunk{Path: "logo.png"}},
+		"what it removed, left alone":  {cites: removed(31, 32), now: removed(31, 32), moved: review.Hunk{Path: "app/util.py", OldStart: 2, NewStart: 3, NewLines: 4}, stands: true},
+		"what it removed, put back":    {cites: removed(31, 32), now: removed(31, 32), moved: review.Hunk{Path: "app/util.py", OldStart: 29, NewStart: 30, NewLines: 5}},
+		"what no earlier hunk removed": {cites: removed(90, 90), now: removed(90, 90), moved: review.Hunk{Path: "b.py", OldStart: 1, OldLines: 1, NewStart: 1, NewLines: 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := repository.NewMockReader(t)
+			reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return([]review.Hunk{tc.moved}, nil).Once()
+			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
+			r := narrowing([]review.Hunk{editOrders}, nil, review.Plan{Partitions: []review.Partition{{ID: "p1", Hunks: []review.Hunk{cut}}}})
+			r.scoping.risks = []review.RiskFlag{{Source: review.RiskFromRules, Category: "named_by_rules", Reason: "worked out afresh"}, scoutRisk("It drops w.", tc.cites)}
+
+			require.NoError(t, c.narrow(t.Context(), r))
+
+			want := []review.RiskFlag{scoutRisk("It drops w.", tc.now)}
+			if tc.stands {
+				assert.Equal(t, want, r.carriedRisks)
+				assert.Empty(t, r.risksToJudge)
+			} else {
+				assert.Empty(t, r.carriedRisks)
+				assert.Equal(t, want, r.risksToJudge)
+			}
+		})
+	}
+}
+
+func TestNarrow_AReviewThatStartsOverCarriesNoRisk(t *testing.T) {
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return(nil, nil).Once()
+	c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
+	r := narrowing([]review.Hunk{editOrders}, nil, review.Plan{Partitions: []review.Partition{{ID: "p1", Hunks: []review.Hunk{editOrders}}}})
+	r.scoping.risks = []review.RiskFlag{scoutRisk("It renames total.", review.CodeRef{Path: "app/orders.py", StartLine: 2, EndLine: 2})}
+
+	require.NoError(t, c.narrow(t.Context(), r))
+
+	assert.Empty(t, r.scoping.since)
+	assert.Empty(t, r.carriedRisks)
+	assert.Empty(t, r.risksToJudge)
 }

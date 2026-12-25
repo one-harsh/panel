@@ -151,8 +151,10 @@ type reviewing struct {
 	// of it is told of alike.
 	rechecking bool
 
-	scoping   scoping
-	unchanged []review.Hunk
+	scoping      scoping
+	unchanged    []review.Hunk
+	carriedRisks []review.RiskFlag
+	risksToJudge []review.RiskFlag
 	// Of every file at the head.
 	fingerprints map[string]string
 
@@ -283,6 +285,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	r.surveyed, err = opening.PrepareSurvey(opening.Survey{
 		OperatorGuidance: c.operator.Guidance, Guidance: r.gathered.guidance, Notes: r.gathered.notes, Listing: r.gathered.listing, Readme: r.gathered.readme, Change: change,
 		Diff: diff, Hunks: hunks, Excluded: r.found.Excluded, MarkedByChange: r.found.MarkedByChange, Unchanged: r.unchanged, Rules: r.applied, Flagged: r.changed.told(),
+		CarriedRisks: r.carriedRisks, RisksToJudge: r.risksToJudge,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
@@ -308,6 +311,9 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 		c.logger.WithContext(ctx).Info("change too large to read whole: planning from a map", logging.Bytes(r.surveyed.DiffBytes()))
 	}
 	scoped := declare.Scoping{Since: r.scoping.since, Reason: r.scoping.reason, Unchanged: r.surveyed.Unchanged(), OnePartition: r.surveyed.Whole()}
+	for _, risk := range r.risksToJudge {
+		scoped.JudgedAgain = append(scoped.JudgedAgain, risk.Citations...)
+	}
 	scout := kit.NewScout(c.reader, r.trees, r.surveyed.Hunks(), r.surveyed.Mapped(), r.found.Excluded, r.found.MarkedByChange, r.applied, scoped, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("scout"), logging.Model(c.model.Name)), persona.Assignment{
@@ -356,7 +362,7 @@ func (c *Convener) unplanned(ctx context.Context, r *reviewing, reason, whyWhole
 }
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
-	risks := slices.Concat(r.changed.risks(), r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied), acceptedRisks(r.findings))
+	risks := slices.Concat(r.changed.risks(), r.carriedRisks, r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied), acceptedRisks(r.findings))
 	coverage := review.Coverage{Shortfalls: r.shortfalls}
 	verdict := c.gate.Decide(r.findings, risks, coverage)
 	finished := c.now()

@@ -15,6 +15,9 @@ type RiskFlag struct {
 	Source   RiskSource `json:"source"`
 	Category string     `json:"category,omitempty"`
 	Reason   string     `json:"reason"`
+	// The changed lines a risk the Scout raised concerns: it stands at the next
+	// review while they are unchanged.
+	Citations []CodeRef `json:"citations,omitempty"`
 }
 
 type Shortfall struct {

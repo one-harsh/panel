@@ -1,6 +1,7 @@
 package convener
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools"
 )
 
 // The caller can put it right by handing in another artifact, or none.
@@ -20,6 +22,7 @@ type scoping struct {
 	reason string
 	// Only files the earlier review examined can have been examined there.
 	earlier review.Plan
+	risks   []review.RiskFlag
 }
 
 // What Panel cannot read is never taken as absent: a previous review that does
@@ -47,7 +50,7 @@ func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding
 		logging.Reason(reason), logging.Carried(len(previous.Findings)))
 	carried := slices.Clone(previous.Findings)
 	c.countResolved(ctx, carried, request.Threads, request.Change.Standing.Head)
-	return carried, scoping{since: since, reason: reason, earlier: previous.Plan}, nil
+	return carried, scoping{since: since, reason: reason, earlier: previous.Plan, risks: previous.Risks}, nil
 }
 
 type Resolver string
@@ -213,9 +216,96 @@ func (c *Convener) narrow(ctx context.Context, r *reviewing) error {
 		return nil
 	}
 	r.unchanged = unchanged
+	c.carryRisks(ctx, r, moved)
 	log.Info("plan narrowed to what changed since the earlier review", logging.Scope(review.ScopeDelta),
 		logging.PreviousHead(r.scoping.since), logging.Unchanged(len(unchanged)))
 	return nil
+}
+
+// A risk the Scout raised stands while what it concerns is unchanged; one whose
+// lines changed is judged again.
+func (c *Convener) carryRisks(ctx context.Context, r *reviewing, moved []review.Hunk) {
+	log := c.logger.WithContext(ctx)
+	examined, before := hunksOf(r.scoping.earlier), reversed(moved)
+	for _, risk := range r.scoping.risks {
+		if risk.Source != review.RiskFromScout {
+			continue
+		}
+		concerned := concernedBy(risk, examined)
+		risk.Citations = atHead(risk.Citations, moved)
+		changed := slices.ContainsFunc(concerned, func(h review.Hunk) bool { return touched(h, before) })
+		if len(concerned) > 0 && !changed {
+			log.Info("earlier risk stands: its lines are unchanged since", logging.Reason(risk.Reason))
+			r.carriedRisks = append(r.carriedRisks, risk)
+		} else {
+			log.Info("earlier risk is judged again: its lines changed since", logging.Reason(risk.Reason))
+			r.risksToJudge = append(r.risksToJudge, risk)
+		}
+	}
+}
+
+// The lines at the head that a risk concerns; for lines the change removed, the
+// hunks that removed them.
+func concernedBy(risk review.RiskFlag, hunks []review.Hunk) []review.Hunk {
+	var concerned []review.Hunk
+	for _, ref := range risk.Citations {
+		if ref.At == review.SideMergeBase {
+			concerned = append(concerned, tools.Cited(ref, hunks)...)
+			continue
+		}
+		concerned = append(concerned, review.Hunk{Path: ref.Path, NewStart: ref.StartLine, NewLines: ref.EndLine - ref.StartLine + 1})
+	}
+	return concerned
+}
+
+func hunksOf(plan review.Plan) []review.Hunk {
+	hunks := slices.Clone(plan.ExaminedEarlier)
+	for _, partition := range plan.Partitions {
+		hunks = append(hunks, partition.Hunks...)
+	}
+	for _, exclusion := range plan.Excluded {
+		hunks = append(hunks, exclusion.Hunk)
+	}
+	return hunks
+}
+
+// Earlier citations are at the earlier head, so they are compared with the old
+// side of what moved. A file renamed since counts as touched throughout.
+func reversed(moved []review.Hunk) []review.Hunk {
+	before := make([]review.Hunk, len(moved))
+	for i, m := range moved {
+		before[i] = review.Hunk{Path: m.Path, OldStart: m.NewStart, OldLines: m.NewLines, NewStart: m.OldStart, NewLines: m.OldLines}
+		if m.OldPath != "" {
+			before[i] = review.Hunk{Path: m.OldPath}
+		}
+	}
+	return before
+}
+
+// Lines added or removed above a citation shift it. The merge base is the same
+// in both reviews, so a citation there stays.
+func atHead(citations []review.CodeRef, moved []review.Hunk) []review.CodeRef {
+	now := slices.Clone(citations)
+	for i, ref := range citations {
+		if ref.At == review.SideMergeBase {
+			continue
+		}
+		for _, m := range moved {
+			if cmp.Or(m.OldPath, m.Path) != ref.Path {
+				continue
+			}
+			now[i].Path = m.Path
+			last, grown := m.OldStart+max(m.OldLines, 1)-1, m.NewLines-m.OldLines
+			if last < ref.StartLine {
+				now[i].StartLine += grown
+			}
+			if last <= ref.EndLine {
+				now[i].EndLine += grown
+			}
+		}
+		now[i].EndLine = max(now[i].StartLine, now[i].EndLine)
+	}
+	return now
 }
 
 func examinedIn(plan review.Plan) map[string]bool {
@@ -284,6 +374,11 @@ func wellFormed(previous review.Artifact) error {
 			}
 		}
 	}
+	for _, risk := range previous.Risks {
+		if risk.Source == review.RiskFromScout && !citesLines(risk) {
+			return fmt.Errorf("the risk %q in it does not cite the lines it concerns", risk.Reason)
+		}
+	}
 	seen := map[review.FindingID]bool{}
 	claim := func(id review.FindingID) error {
 		if id == "" {
@@ -312,6 +407,12 @@ func wellFormed(previous review.Artifact) error {
 		}
 	}
 	return nil
+}
+
+func citesLines(risk review.RiskFlag) bool {
+	return len(risk.Citations) > 0 && !slices.ContainsFunc(risk.Citations, func(ref review.CodeRef) bool {
+		return ref.Path == "" || ref.StartLine < 1 || ref.EndLine < ref.StartLine || ref.At != "" && ref.At != review.SideMergeBase
+	})
 }
 
 func wellFormedFinding(finding review.Finding) error {
