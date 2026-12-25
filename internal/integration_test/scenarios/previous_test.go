@@ -456,8 +456,11 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 		standing = "These risks from the last review still stand; raise none of them again:"
 		again    = "The lines of these risks from the last review changed since; raise each again only if it is still a risk:"
 	)
-	first := risk("Names the amount for every caller.", "app/orders.py", 2, 2)
 	onOldCode := risk("Adds a message others store.", "proto/x.proto", 2, 2)
+	first := risk("Names the amount for every caller.", "app/orders.py", 2, 2)
+	first.Citations = append(first.Citations, onOldCode.Citations...)
+	shifted := risk(first.Reason, "app/orders.py", 3, 3)
+	shifted.Citations = append(shifted.Citations, onOldCode.Citations...)
 	pushTo := func(path, content string) func(*integration_test.Repository) {
 		return func(fixture *integration_test.Repository) {
 			fixture.Write(path, content)
@@ -477,9 +480,10 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 	}{
 		"a push elsewhere": {elsewhere, []integration_test.Risk{onOldCode}, []review.RiskFlag{recorded(first)}, standing, []string{again}, review.OutcomeNeedsPerson},
 		"a push above its lines": {pushTo("app/orders.py", "# Orders.\ndef total(price, quantity):\n    amount = price * quantity\n    return amount\n"),
-			nil, []review.RiskFlag{recorded(risk(first.Reason, "app/orders.py", 3, 3))}, standing, []string{again}, review.OutcomeNeedsPerson},
-		"a push to its lines, raised again":     {toItsLines, []integration_test.Risk{rewritten}, []review.RiskFlag{recorded(rewritten)}, again, []string{standing}, review.OutcomeNeedsPerson},
-		"a push to its lines, not raised again": {toItsLines, nil, nil, again, []string{standing}, review.OutcomeApprovableClean},
+			nil, []review.RiskFlag{recorded(shifted)}, standing, []string{again}, review.OutcomeNeedsPerson},
+		"a push to its lines, raised again":                       {toItsLines, []integration_test.Risk{rewritten}, []review.RiskFlag{recorded(rewritten)}, again, []string{standing}, review.OutcomeNeedsPerson},
+		"a push to some of its lines, raised again from the rest": {toItsLines, []integration_test.Risk{onOldCode}, []review.RiskFlag{recorded(onOldCode)}, again, []string{standing}, review.OutcomeNeedsPerson},
+		"a push to its lines, not raised again":                   {toItsLines, nil, nil, again, []string{standing}, review.OutcomeApprovableClean},
 		"a rebase": {func(fixture *integration_test.Repository) {
 			fixture.Git("checkout", "--quiet", "main")
 			fixture.Write("AGENTS.md", "Keep pricing in app/, always.\n")

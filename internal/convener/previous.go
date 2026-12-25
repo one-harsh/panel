@@ -225,6 +225,7 @@ func (c *Convener) narrow(ctx context.Context, r *reviewing) error {
 // A risk the Scout raised stands while what it concerns is unchanged; one whose
 // lines changed is judged again.
 func (c *Convener) carryRisks(ctx context.Context, r *reviewing, moved []review.Hunk) {
+	// TODO: a risk settled on its thread does not stand; risks have no threads yet.
 	log := c.logger.WithContext(ctx)
 	examined, before := hunksOf(r.scoping.earlier), reversed(moved)
 	for _, risk := range r.scoping.risks {
