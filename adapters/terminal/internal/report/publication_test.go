@@ -35,8 +35,8 @@ func merged() surfacev1.Finding {
 		Substance: surfacev1.Substance{Problem: "The amount is not rounded.", Impact: "Totals drift.", Remedy: "Round it.",
 			Proposal: ptr("amount = round(price * quantity, 2)\n")},
 		MergedFrom: []surfacev1.Origin{
-			{ID: "p1-correctness-1", Lens: "correctness", Severity: surfacev1.OriginSeverityAdvisory},
-			{ID: "p1-security-1", Lens: "security", Severity: surfacev1.OriginSeverityBlocking,
+			{ID: "p1-correctness-1", Lens: "correctness", Severity: surfacev1.OriginSeverityAdvisory, Anchor: lines("app/orders.py", 2, 3)},
+			{ID: "p1-security-1", Lens: "security", Severity: surfacev1.OriginSeverityBlocking, Anchor: lines("app/orders.py", 1, 3),
 				Substance: surfacev1.Substance{Problem: "A buyer can be credited.", Impact: "Money moves the wrong way."}},
 		},
 	}

@@ -126,6 +126,16 @@ func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.
 	}
 }
 
+func TestCommentOn_AMergedFindingsThreadLinksToTheOtherPlacesItWasRaisedOn(t *testing.T) {
+	merged := finding("shown", onLines(orders, 4, 6))
+	merged.MergedFrom = []surfacev1.Origin{{ID: "shown", Anchor: merged.Anchor}, {ID: "other", Anchor: onLines("ledger.py", 2, 3)}}
+	link := func(anchor surfacev1.Anchor) string { return linkTo("https://github.com/acme/shop", "9f2c", anchor) }
+
+	comment := commentOn(merged, spot{path: orders, lines: github.Lines{Start: 4, End: 6}}, link)
+
+	assert.True(t, strings.HasSuffix(comment.Body, "\n\n**Also raised on** [`ledger.py:2–3`](https://github.com/acme/shop/blob/9f2c/ledger.py#L2-L3).\n\n"+threadMarkerOf("shown")), comment.Body)
+}
+
 func TestPublish_AFindingWithAThreadGetsNoSecondOneAndTheReviewLinksToIt(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 6, Body: "An earlier review." + markerOf("k0")}}, nil).Once()

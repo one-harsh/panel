@@ -330,6 +330,11 @@ func TestEarlierIn_OpenOrPersonClosedFindingsInThePartitionOrOnTheWholeChange(t 
 		f.Rechecks = []review.Recheck{{Lens: review.LensCorrectness, Result: result, Citations: []review.CodeRef{{Path: path, StartLine: 1, EndLine: 2}}, At: closedAt}}
 		return f
 	}
+	mergedWith := func(id string, member review.Anchor, closure *review.Closure) review.Finding {
+		f := at(id, review.Anchor{Kind: review.AnchorFile, Path: "proto/x.proto"}, closure)
+		f.MergedFrom = []review.Origin{origin(f), {ID: "0a1b2c3-p2-tests-1", Lens: review.LensTests, Anchor: member}}
+		return f
+	}
 	carried := []review.Finding{
 		at("open-lines", lines, nil),
 		at("open-renamed-file", review.Anchor{Kind: review.AnchorFile, Path: "app/price.py"}, nil),
@@ -344,6 +349,10 @@ func TestEarlierIn_OpenOrPersonClosedFindingsInThePartitionOrOnTheWholeChange(t 
 		restingOn("withdrawn-by-code-elsewhere", review.ClosureWithdrawn, review.RecheckWithdrawn, "app/report.py"),
 		restingOn("held-by-code-here", review.ClosureWithdrawn, review.RecheckHolds, "app/orders.py"),
 		restingOn("accepted-by-code-here", review.ClosureAccepted, review.RecheckAccepted, "app/orders.py"),
+		mergedWith("merged-with-one-here", lines, nil),
+		mergedWith("merged-with-one-on-the-change", review.Anchor{Kind: review.AnchorChange}, closed(review.ClosureAccepted)),
+		mergedWith("merged-with-one-elsewhere", review.Anchor{Kind: review.AnchorFile, Path: "app/report.py"}, nil),
+		mergedWith("merged-and-fixed", lines, closed(review.ClosureFixed)),
 	}
 
 	var shown []review.FindingID
@@ -351,7 +360,8 @@ func TestEarlierIn_OpenOrPersonClosedFindingsInThePartitionOrOnTheWholeChange(t 
 		shown = append(shown, finding.ID)
 	}
 
-	assert.Equal(t, []review.FindingID{"open-lines", "open-renamed-file", "open-change", "withdrawn", "accepted", "resolved", "withdrawn-by-code-here", "withdrawn-by-a-renamed-file"}, shown)
+	assert.Equal(t, []review.FindingID{"open-lines", "open-renamed-file", "open-change", "withdrawn", "accepted", "resolved", "withdrawn-by-code-here", "withdrawn-by-a-renamed-file",
+		"merged-with-one-here", "merged-with-one-on-the-change"}, shown)
 }
 
 // Carried findings stand as findings of this review: the open one with the

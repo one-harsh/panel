@@ -103,6 +103,25 @@ func TestSubmitReview_BuildsEachMergeFromItsLeadAndKeepsEveryMemberWhole(t *test
 	assert.Equal(t, undescribed.Quotes, reviewed.Findings[3].Quotes)
 }
 
+func TestSubmitReview_AMergeAcrossPlacesSitsAtItsLeadsAndKeepsEachMembers(t *testing.T) {
+	s := newSynthesis()
+
+	_, err := submitReview(t, s, submittedReview{
+		Merges:  []submittedMerge{{Findings: []review.FindingID{"p1-intent_and_scope-1", "p1-tests-1", "p1-correctness-2"}, Lead: "p1-correctness-2"}},
+		Summary: "One issue, seen from two files and the change as a whole.",
+	})
+
+	require.NoError(t, err)
+	reviewed := s.Reviewed().Findings
+	require.Len(t, reviewed, 4)
+	assert.Equal(t, truncates.Anchor, reviewed[1].Anchor)
+	var places []review.Anchor
+	for _, origin := range reviewed[1].MergedFrom {
+		places = append(places, origin.Anchor)
+	}
+	assert.Equal(t, []review.Anchor{truncates.Anchor, untested.Anchor, undescribed.Anchor}, places)
+}
+
 func TestSubmitReview_WithoutMergesKeepsEveryFindingAsItWas(t *testing.T) {
 	s := newSynthesis()
 
@@ -126,10 +145,10 @@ func TestSubmitReview_RefusesAReviewItCannotAcceptAndSaysWhy(t *testing.T) {
 			"merge 1 holds fewer than two findings"},
 		"a lead outside the merge": {submittedMerge{Findings: []review.FindingID{"p1-correctness-1", "p1-security-1"}, Lead: "p1-tests-1"},
 			`merge 1's lead "p1-tests-1" is not one of its findings`},
-		"two files": {submittedMerge{Findings: []review.FindingID{"p1-correctness-1", "p1-tests-1"}, Lead: "p1-correctness-1"},
-			"merge 1 joins findings in different places (app/orders.py, tests/test_orders.py)"},
-		"a file and the whole change": {submittedMerge{Findings: []review.FindingID{"p1-tests-1", "p1-intent_and_scope-1"}, Lead: "p1-tests-1"},
-			"merge 1 joins findings in different places (tests/test_orders.py, the change as a whole)"},
+		"a lead about the whole change over one at lines": {submittedMerge{Findings: []review.FindingID{"p1-intent_and_scope-1", "p1-correctness-1"}, Lead: "p1-intent_and_scope-1"},
+			"merge 1's lead p1-intent_and_scope-1 is about the change as a whole: name one of its findings that points at lines or a file"},
+		"a lead about the whole change over one at a file": {submittedMerge{Findings: []review.FindingID{"p1-intent_and_scope-1", "p1-tests-1"}, Lead: "p1-intent_and_scope-1"},
+			"merge 1's lead p1-intent_and_scope-1 is about the change as a whole: name one of its findings that points at lines or a file"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSynthesis()
@@ -242,6 +261,22 @@ func TestSubmitReview_ANewFindingJoinsTheEarlierOneItRepeats(t *testing.T) {
 		ID: "p1-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Anchor: negativeQuantity.Anchor, Substance: negativeQuantity.Substance, RaisedAt: "4d5e6f7",
 	}), reviewed[0].MergedFrom, "the members it held before stay, each as it was raised")
 	assert.Equal(t, truncates, reviewed[1])
+}
+
+func TestSubmitReview_AnEarlierFindingAboutTheWholeChangeStillLeads(t *testing.T) {
+	earlier := undescribed
+	earlier.ID = "0a1b2c3-p1-intent_and_scope-1"
+	s := NewSynthesis([]review.Finding{earlier}, []review.Finding{negativeQuantity}, logging.Nop())
+
+	_, err := submitReview(t, s, submittedReview{
+		Merges:  []submittedMerge{{Findings: []review.FindingID{"p1-correctness-1", earlier.ID}, Lead: earlier.ID}},
+		Summary: "The service is still not described.",
+	})
+
+	require.NoError(t, err)
+	require.Len(t, s.Reviewed().Findings, 1)
+	assert.Equal(t, earlier.ID, s.Reviewed().Findings[0].ID)
+	assert.Equal(t, earlier.Anchor, s.Reviewed().Findings[0].Anchor)
 }
 
 func TestSubmitReview_RefusesAMergeThatOutranksOrJoinsEarlierFindings(t *testing.T) {

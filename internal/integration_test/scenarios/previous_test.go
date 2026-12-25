@@ -140,6 +140,54 @@ func TestPrevious_ASecondReviewCarriesEarlierFindingsAndFoldsARepeatIntoTheOpenO
 	assert.Equal(t, 1, shown, "the merged finding is published once")
 }
 
+// An earlier finding whose lead points outside the partition is shown there
+// for its member's file, and a new finding in that file joins it with its own
+// place.
+func TestPrevious_AFindingMergedAcrossFilesIsShownForEachAndPublishedWithEveryPlace(t *testing.T) {
+	const invoice = "app/invoice.py"
+	var open review.Finding
+	fixture, _, previousPath := reviewedThenMoved(t, func(earlier string) []review.Finding {
+		open = unrounded(earlier[:7]+"-p1-correctness-1", review.SeverityAdvisory)
+		member := review.Origin{ID: review.FindingID(earlier[:7] + "-p1-tests-1"), Lens: review.LensTests, Severity: open.Severity, Anchor: open.Anchor, Substance: open.Substance}
+		open.Anchor = review.Anchor{Kind: review.AnchorFile, Path: invoice}
+		open.MergedFrom = []review.Origin{{ID: open.ID, Lens: open.Lens, Severity: open.Severity, Anchor: open.Anchor, Substance: open.Substance}, member}
+		return []review.Finding{open}
+	})
+	m := integration_test.NewModel(t, integration_test.Script{
+		Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
+			if lens == review.LensSecurity {
+				return found("blocking", "app/orders.py", 1, 3)
+			}
+			return integration_test.Call("finish", `{}`)
+		},
+		Synthesizer: func(turn integration_test.Turn) inference.Response {
+			return integration_test.Call("submit_review", `{"merges":[{"findings":["`+string(open.ID)+`","`+minted(turn, "p1-security-1")+`"],"lead":"`+string(open.ID)+`"}],`+
+				`"summary":"The amount is still not rounded."}`)
+		},
+	})
+	settingsPath, _ := operatorSettings(t)
+	launcher, terminal := publishedTo(t)
+	t.Chdir(fixture.Dir)
+	var stderr bytes.Buffer
+
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--previous", previousPath}, &bytes.Buffer{}, &stderr, wired(m.Provider, launcher))
+
+	require.Equal(t, 0, code, stderr.String())
+	requests := m.Requests(integration_test.LensTask(review.LensSecurity, "p1"))
+	require.NotEmpty(t, requests)
+	assert.Contains(t, openingOf(requests[0]), `<material kind="earlier_finding">`+"\n"+string(open.ID))
+	assert.Len(t, m.Requests(integration_test.SynthesizerTask), 1, "the merge is accepted the first time")
+	published := terminal.publication()
+	require.Len(t, published.Findings, 1)
+	assert.Equal(t, surfacev1.FindingSeverityBlocking, published.Findings[0].Severity)
+	assert.Equal(t, invoice, *published.Findings[0].Anchor.Path)
+	var places []string
+	for _, origin := range published.Findings[0].MergedFrom {
+		places = append(places, *origin.Anchor.Path)
+	}
+	assert.Equal(t, []string{invoice, "app/orders.py", "app/orders.py"}, places)
+}
+
 // A finding an earlier review closed as fixed is published apart from the
 // open ones, with its cause and the head its closure counted at.
 func TestPrevious_AFindingClosedAsFixedIsPublishedApartFromTheOpenOnes(t *testing.T) {

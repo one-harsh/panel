@@ -404,3 +404,11 @@ func TestPrepare_EachClosureAPersonMadeIsSaidAsItsStatus(t *testing.T) {
 		assert.Contains(t, text, "At: pricing/pricing.go\n"+want, cause)
 	}
 }
+
+func TestDescribeEarlier_AMergedFindingNamesEveryPlaceItWasRaisedOn(t *testing.T) {
+	invoice := review.Anchor{Kind: review.AnchorLines, Path: "app/invoice.py", StartLine: 11, EndLine: 11}
+	finding := review.Finding{ID: "p1-correctness-1", Anchor: review.Anchor{Kind: review.AnchorFile, Path: "app/orders.py"}}
+	finding.MergedFrom = []review.Origin{{Anchor: finding.Anchor}, {Anchor: invoice}, {Anchor: invoice}, {Anchor: review.Anchor{Kind: review.AnchorChange}}}
+
+	assert.Contains(t, describeEarlier(finding), "\nAt: app/orders.py\nAlso at: app/invoice.py, lines 11–11; the change as a whole\nStatus: open\n")
+}
