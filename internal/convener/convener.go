@@ -84,6 +84,8 @@ type Request struct {
 	Change       review.Change
 	BaseRevision review.Revision
 	Previous     *review.Artifact
+	// Panel's threads as the surface holds them now, oldest first.
+	Threads []Thread
 }
 
 type Convener struct {

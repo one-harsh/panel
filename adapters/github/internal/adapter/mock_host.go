@@ -800,6 +800,65 @@ func (_c *MockHost_Reply_Call) RunAndReturn(run func(context.Context, int, githu
 	return _c
 }
 
+// Resolutions provides a mock function with given fields: ctx, pr
+func (_m *MockHost) Resolutions(ctx context.Context, pr github.PullRequest) (map[string]github.Resolution, error) {
+	ret := _m.Called(ctx, pr)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Resolutions")
+	}
+
+	var r0 map[string]github.Resolution
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest) (map[string]github.Resolution, error)); ok {
+		return rf(ctx, pr)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest) map[string]github.Resolution); ok {
+		r0 = rf(ctx, pr)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[string]github.Resolution)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, github.PullRequest) error); ok {
+		r1 = rf(ctx, pr)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Resolutions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Resolutions'
+type MockHost_Resolutions_Call struct {
+	*mock.Call
+}
+
+// Resolutions is a helper method to define mock.On call
+//   - ctx context.Context
+//   - pr github.PullRequest
+func (_e *MockHost_Expecter) Resolutions(ctx interface{}, pr interface{}) *MockHost_Resolutions_Call {
+	return &MockHost_Resolutions_Call{Call: _e.mock.On("Resolutions", ctx, pr)}
+}
+
+func (_c *MockHost_Resolutions_Call) Run(run func(ctx context.Context, pr github.PullRequest)) *MockHost_Resolutions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(github.PullRequest))
+	})
+	return _c
+}
+
+func (_c *MockHost_Resolutions_Call) Return(_a0 map[string]github.Resolution, _a1 error) *MockHost_Resolutions_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Resolutions_Call) RunAndReturn(run func(context.Context, github.PullRequest) (map[string]github.Resolution, error)) *MockHost_Resolutions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Resolve provides a mock function with given fields: ctx, number, thread
 func (_m *MockHost) Resolve(ctx context.Context, number int, thread github.Thread) error {
 	ret := _m.Called(ctx, number, thread)

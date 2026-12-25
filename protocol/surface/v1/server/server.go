@@ -24,6 +24,11 @@ type RecordKeeper interface {
 	ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error)
 }
 
+// Required of an adapter that declares the previous_review capability.
+type ThreadKeeper interface {
+	ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResult, error)
+}
+
 // Required of an adapter that declares the acknowledge capability.
 type Acknowledger interface {
 	Acknowledge(ctx context.Context, params surfacev1.AcknowledgeParams) error
@@ -68,6 +73,10 @@ func dispatch(ctx context.Context, adapter Adapter, method string, raw json.RawM
 	case surfacev1.MethodReadRecord:
 		if keeper, ok := adapter.(RecordKeeper); ok {
 			return encode(keeper.ReadRecord(ctx))
+		}
+	case surfacev1.MethodReadPrevious:
+		if keeper, ok := adapter.(ThreadKeeper); ok {
+			return encode(keeper.ReadPrevious(ctx))
 		}
 	case surfacev1.MethodStillStands:
 		var params surfacev1.StillStandsParams

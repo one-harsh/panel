@@ -31,6 +31,9 @@ func (s *Session) declaredParams(method string, params json.RawMessage) (json.Ra
 	if method == surfacev1.MethodReadRecord && !on(agreed.Record) {
 		return nil, broken(jsonrpc.CodeMethodNotFound, "%s cannot be called, since record was not declared", method)
 	}
+	if method == surfacev1.MethodReadPrevious && !on(agreed.PreviousReview) {
+		return nil, broken(jsonrpc.CodeMethodNotFound, "%s cannot be called, since previous_review was not declared", method)
+	}
 	if method == surfacev1.MethodAcknowledge && !on(agreed.Acknowledge) {
 		return nil, broken(jsonrpc.CodeMethodNotFound, "%s cannot be called, since it was not declared", method)
 	}

@@ -5,12 +5,13 @@ import "encoding/json"
 const Version1 Version = "1.0-draft"
 
 const (
-	MethodInitialize  = "initialize"
-	MethodAcknowledge = "acknowledge"
-	MethodReadChange  = "read_change"
-	MethodReadRecord  = "read_record"
-	MethodStillStands = "still_stands"
-	MethodPublish     = "publish"
+	MethodInitialize   = "initialize"
+	MethodAcknowledge  = "acknowledge"
+	MethodReadChange   = "read_change"
+	MethodReadRecord   = "read_record"
+	MethodReadPrevious = "read_previous"
+	MethodStillStands  = "still_stands"
+	MethodPublish      = "publish"
 )
 
 // Each error says its own wire form, so the layer that carries errors across

@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 var drifts = Thread{ID: "PRRC_1", Comment: 1}
@@ -82,4 +85,28 @@ func TestResolve_AThreadThatIsNotListedOrIsRefusedIsAnError(t *testing.T) {
 	f = opened(t)
 	asks(t, f, threadsPage("false", "false"), `{"data":null,"errors":[{"message":"Resource not accessible by integration"}]}`)
 	assert.ErrorContains(t, f.client.Resolve(context.Background(), 42, drifts), "Resource not accessible by integration")
+}
+
+// GitHub returns a bot's account as a User too, told apart only by its login.
+func TestResolutions_TellAPersonFromTheAuthorAndFromAProgram(t *testing.T) {
+	thread := func(comment, resolved, by string) string {
+		return `{"id":"T","isResolved":` + resolved + `,"resolvedBy":` + by + `,"comments":{"nodes":[{"id":"` + comment + `"}]}}`
+	}
+	page := func(more string, threads ...string) string {
+		return `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[` + strings.Join(threads, ",") + `],"pageInfo":{"hasNextPage":` + more + `,"endCursor":"c1"}}}}}}`
+	}
+	f := opened(t)
+	asks(t, f,
+		page("true", thread("open", "false", "null"), thread("author", "true", `{"databaseId":7,"login":"author"}`), thread("person", "true", `{"databaseId":8,"login":"reviewer"}`)),
+		page("false", thread("bot", "true", `{"databaseId":9,"login":"helper[bot]"}`), thread("nobody", "true", "null")))
+
+	got, err := f.client.Resolutions(context.Background(), PullRequest{number: 42, author: 7})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]Resolution{
+		"author": {By: surfacev1.ThreadResolvedByAuthor, Login: "author"},
+		"person": {By: surfacev1.ThreadResolvedByPerson, Login: "reviewer"},
+		"bot":    {By: surfacev1.ThreadResolvedByProgram, Login: "helper[bot]"},
+		"nobody": {By: surfacev1.ThreadResolvedByProgram},
+	}, got)
 }
