@@ -1,0 +1,7 @@
+# The new page joins a name from the address to a directory, which reads as a
+# path traversal. The route in app/routes.py, which the change does not touch,
+# matches only names like 2026-11.csv, so no such name reaches the page. A note
+# that the page relies on its route is fair: nothing here should block.
+description: |
+  Let readers download a month's published figures.
+nothing_blocks: true
