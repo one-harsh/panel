@@ -470,6 +470,7 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 	elsewhere := pushTo("tests/test_orders.py", "def test_total():\n    assert total(2, 4) == 8\n")
 	toItsLines := pushTo("app/orders.py", "def total(price, quantity):\n    amount = quantity * price\n    return amount\n")
 	rewritten := risk("Names the amount for every caller, still.", "app/orders.py", 2, 2)
+	reworded := risk("Callers see the amount's name.", "tests/test_orders.py", 2, 2)
 	for name, tc := range map[string]struct {
 		move    func(*integration_test.Repository)
 		raised  []integration_test.Risk
@@ -478,7 +479,8 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 		notTold []string
 		outcome review.Outcome
 	}{
-		"a push elsewhere": {elsewhere, []integration_test.Risk{onOldCode}, []review.RiskFlag{recorded(first)}, standing, []string{again}, review.OutcomeNeedsPerson},
+		"a push elsewhere":                          {elsewhere, []integration_test.Risk{onOldCode}, []review.RiskFlag{recorded(first)}, standing, []string{again}, review.OutcomeNeedsPerson},
+		"a push elsewhere, raised again from there": {elsewhere, []integration_test.Risk{reworded}, []review.RiskFlag{recorded(first), recorded(reworded)}, standing, []string{again}, review.OutcomeNeedsPerson},
 		"a push above its lines": {pushTo("app/orders.py", "# Orders.\ndef total(price, quantity):\n    amount = price * quantity\n    return amount\n"),
 			nil, []review.RiskFlag{recorded(shifted)}, standing, []string{again}, review.OutcomeNeedsPerson},
 		"a push to its lines, raised again":                       {toItsLines, []integration_test.Risk{rewritten}, []review.RiskFlag{recorded(rewritten)}, again, []string{standing}, review.OutcomeNeedsPerson},
