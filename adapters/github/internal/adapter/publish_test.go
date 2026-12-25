@@ -113,7 +113,7 @@ func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.
 	assert.True(t, strings.HasPrefix(comments[0].Body, "**Blocking**\n\n**Problem.** shown drifts"), comments[0].Body)
 	assert.Equal(t, github.Lines{Start: 9, End: 9}, comments[1].Lines)
 	assert.Contains(t, comments[1].Body, "https://github.com/acme/shop/blob/"+string(head)+"/orders.py#L80-L81\n\n**Blocking**")
-	assert.True(t, strings.HasSuffix(comments[1].Body, "\n\n"+threadMarkerOf("far")), comments[1].Body)
+	assert.True(t, strings.HasSuffix(comments[1].Body, "\n\n"+layout.ThreadMarker("far")), comments[1].Body)
 	assert.Equal(t, orders, comments[2].Path, "a blocking finding outside the diff still gets a thread")
 	assert.Equal(t, github.Lines{Start: 1, End: 1}, comments[2].Lines)
 	assert.Contains(t, comments[2].Body, "**About** `ledger.py:2–3`")
@@ -133,16 +133,16 @@ func TestCommentOn_AMergedFindingsThreadLinksToTheOtherPlacesItWasRaisedOn(t *te
 
 	comment := commentOn(merged, spot{path: orders, lines: github.Lines{Start: 4, End: 6}}, link)
 
-	assert.True(t, strings.HasSuffix(comment.Body, "\n\n**Also raised on** [`ledger.py:2–3`](https://github.com/acme/shop/blob/9f2c/ledger.py#L2-L3).\n\n"+threadMarkerOf("shown")), comment.Body)
+	assert.True(t, strings.HasSuffix(comment.Body, "\n\n**Also raised on** [`ledger.py:2–3`](https://github.com/acme/shop/blob/9f2c/ledger.py#L2-L3).\n\n"+layout.ThreadMarker("shown")), comment.Body)
 }
 
 func TestPublish_AFindingWithAThreadGetsNoSecondOneAndTheReviewLinksToIt(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 6, Body: "An earlier review." + markerOf("k0")}}, nil).Once()
 	open := []github.Thread{
-		{ID: "T1", URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: "Drifts.\n\n" + threadMarkerOf("shown")},
-		{ID: "T2", URL: "https://github.com/acme/shop/pull/42#discussion_r2", Body: "Drifts.\n\n" + threadMarkerOf("shown")},
-		{ID: "T3", URL: "https://github.com/acme/shop/pull/42#discussion_r3", Body: "Closed.\n\n" + threadMarkerOf("gone")},
+		{ID: "T1", URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: "Drifts.\n\n" + layout.ThreadMarker("shown")},
+		{ID: "T2", URL: "https://github.com/acme/shop/pull/42#discussion_r2", Body: "Drifts.\n\n" + layout.ThreadMarker("shown")},
+		{ID: "T3", URL: "https://github.com/acme/shop/pull/42#discussion_r3", Body: "Closed.\n\n" + layout.ThreadMarker("gone")},
 		{ID: "T4", URL: "https://github.com/acme/shop/pull/42#discussion_r4", Body: "No marker."},
 	}
 	host.EXPECT().OwnThreads(ctx, 42).Return(open, nil).Twice()
@@ -150,7 +150,7 @@ func TestPublish_AFindingWithAThreadGetsNoSecondOneAndTheReviewLinksToIt(t *test
 	var body string
 	// The still-open finding keeps its link when GitHub refuses the new line.
 	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool {
-		return len(on) == 2 && strings.HasSuffix(on[0].Body, threadMarkerOf("far"))
+		return len(on) == 2 && strings.HasSuffix(on[0].Body, layout.ThreadMarker("far"))
 	})).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
 	host.EXPECT().Review(ctx, 42, head, mock.Anything, []github.LineComment(nil)).RunAndReturn(
 		func(_ context.Context, _ int, _ surfacev1.Revision, posted string, _ []github.LineComment) (int64, error) {
@@ -208,7 +208,7 @@ func TestPublish_ThreadsThatCannotBeNamedLeaveTheReviewPublished(t *testing.T) {
 func TestPublish_AReviewAlreadyOutUnderItsKeyIsNotPublishedAgain(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Body: "# Approvable\r\n\r\n" + markerOf("k1")}}, nil).Once()
-	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "T1", Body: "Drifts.\r\n\r\n" + threadMarkerOf("shown")}}, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "T1", Body: "Drifts.\r\n\r\n" + layout.ThreadMarker("shown")}}, nil).Once()
 
 	got, err := a.Publish(ctx, drifting())
 

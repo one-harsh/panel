@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
+	"github.com/one-harsh/panel/adapters/internal/layout"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -22,7 +23,7 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 	}
 	threads, roles := []surfacev1.Thread{}, map[github.Account]surfacev1.ReplyRole{}
 	for _, each := range own {
-		finding, marked := findingOf(each.Body)
+		finding, marked := layout.FindingOf(each.Body)
 		if !marked {
 			continue
 		}

@@ -49,7 +49,7 @@ func TestReview_IsSubmittedWithItsCommentsInOneRequestBoundToItsHead(t *testing.
 	}).Once()
 
 	id, err := f.client.Review(context.Background(), 42, head, "# Blocked", []LineComment{
-		{Path: "orders.py", Lines: Lines{4, 6}, Body: "Drifts."}, {Path: "orders.py", Lines: Lines{9, 9}, Body: "Untested."},
+		{Path: "orders.py", Lines: Lines{Start: 4, End: 6}, Body: "Drifts."}, {Path: "orders.py", Lines: Lines{Start: 9, End: 9}, Body: "Untested."},
 	})
 
 	require.NoError(t, err)

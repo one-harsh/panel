@@ -10,11 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
+	"github.com/one-harsh/panel/adapters/internal/layout"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 func threadOf(comment int64, finding string, replies ...string) github.Thread {
-	return github.Thread{ID: "PRRC", Comment: comment, Body: "Drifts.\n\n" + threadMarkerOf(finding), Replies: replies}
+	return github.Thread{ID: "PRRC", Comment: comment, Body: "Drifts.\n\n" + layout.ThreadMarker(finding), Replies: replies}
 }
 
 func closing() surfacev1.PublishParams {

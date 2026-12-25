@@ -5,12 +5,12 @@ import (
 	"maps"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
 	"github.com/one-harsh/panel/adapters/internal/layout"
+	"github.com/one-harsh/panel/adapters/internal/lines"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -30,7 +30,7 @@ func spotOf(finding surfacev1.Finding, diff map[string][]github.Lines) (spot, bo
 	if blocks := diff[own]; len(blocks) > 0 {
 		switch finding.Anchor.Kind {
 		case surfacev1.AnchorKindLines:
-			return spot{path: own, lines: nearest(finding.Anchor, blocks)}, true
+			return spot{path: own, lines: lines.Nearest(finding.Anchor, blocks)}, true
 		case surfacev1.AnchorKindFile:
 			return spot{path: own, lines: firstOf(blocks)}, true
 		}
@@ -52,32 +52,11 @@ func firstOf(blocks []github.Lines) github.Lines {
 	return github.Lines{Start: blocks[0].Start, End: blocks[0].Start}
 }
 
-// GitHub takes a comment only within one block of the diff, so a finding sits
-// on what the first block it touches holds of it, or else on the shown line
-// nearest to it.
-func nearest(anchor surfacev1.Anchor, blocks []github.Lines) github.Lines {
-	start, end := *anchor.StartLine, *anchor.EndLine
-	var closest, distance = 0, -1
-	for _, block := range blocks {
-		if start <= block.End && block.Start <= end {
-			return github.Lines{Start: max(start, block.Start), End: min(end, block.End)}
-		}
-		line, away := block.Start, block.Start-end
-		if block.End < start {
-			line, away = block.End, start-block.End
-		}
-		if distance < 0 || away < distance {
-			closest, distance = line, away
-		}
-	}
-	return github.Lines{Start: closest, End: closest}
-}
-
 func commentOn(finding surfacev1.Finding, on spot, link func(surfacev1.Anchor) string) github.LineComment {
 	thread := layout.Thread(finding, layout.GitHub.On(layout.Host{LinkTo: link}))
 	return github.LineComment{
 		Path: on.path, Lines: on.lines,
-		Body: whereabouts(finding.Anchor, on, link(finding.Anchor)) + thread + "\n\n" + threadMarkerOf(finding.ID),
+		Body: whereabouts(finding.Anchor, on, link(finding.Anchor)) + thread + "\n\n" + layout.ThreadMarker(finding.ID),
 	}
 }
 
@@ -131,22 +110,4 @@ func linkTo(web string, head surfacev1.Revision, anchor surfacev1.Anchor) string
 		lines += fmt.Sprintf("-L%d", *anchor.EndLine)
 	}
 	return web + "/blob/" + url.PathEscape(string(head)) + "/" + strings.Join(parts, "/") + plain + lines
-}
-
-// Escaped as a query, an id holds no character that could end the comment
-// that hides it.
-func threadMarkerOf(finding string) string {
-	return "<!-- panel:finding:" + url.QueryEscape(finding) + " -->"
-}
-
-// Only as a comment's last words, since a proposal above it can quote one.
-var threadMarker = regexp.MustCompile(`<!-- panel:finding:(\S+) -->\s*$`)
-
-func findingOf(body string) (string, bool) {
-	held := threadMarker.FindStringSubmatch(body)
-	if held == nil {
-		return "", false
-	}
-	finding, err := url.QueryUnescape(held[1])
-	return finding, err == nil
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
+	"github.com/one-harsh/panel/adapters/internal/layout"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -17,9 +18,9 @@ func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoResolvedIt(t *t
 	host.EXPECT().Role(ctx, pr, author).Return(surfacev1.ReplyRoleAuthor, nil).Once()
 	host.EXPECT().Role(ctx, pr, jo).Return(surfacev1.ReplyRoleWriter, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{
-		{ID: "PRRC_1", Body: "Drifts." + threadMarkerOf("f1"), Answers: []github.Answer{{By: author, Body: "It rounds."}, {By: jo, Body: "Does it?"}}},
-		{ID: "PRRC_2", Body: "Untested." + threadMarkerOf("f2"), Answers: []github.Answer{{By: jo, Body: "Agreed."}}},
-		{ID: "PRRC_3", Body: "Slow." + threadMarkerOf("f3"), Replies: []string{"**Accepted**." + closedMarker}},
+		{ID: "PRRC_1", Body: "Drifts." + layout.ThreadMarker("f1"), Answers: []github.Answer{{By: author, Body: "It rounds."}, {By: jo, Body: "Does it?"}}},
+		{ID: "PRRC_2", Body: "Untested." + layout.ThreadMarker("f2"), Answers: []github.Answer{{By: jo, Body: "Agreed."}}},
+		{ID: "PRRC_3", Body: "Slow." + layout.ThreadMarker("f3"), Replies: []string{"**Accepted**." + closedMarker}},
 		{ID: "PRRC_4", Body: "A comment that holds no finding."},
 	}, nil).Once()
 	host.EXPECT().Resolutions(ctx, pr).Return(map[string]github.Resolution{
@@ -43,7 +44,7 @@ func TestReadPrevious_WhatGitHubWillNotGiveIsAnErrorNeverAThreadLeftOut(t *testi
 	down := &surfacev1.CouldNotRead{Message: "502", Retryable: true}
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
-	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "PRRC_1", Body: threadMarkerOf("f1")}}, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "PRRC_1", Body: layout.ThreadMarker("f1")}}, nil).Once()
 	host.EXPECT().Resolutions(ctx, pr).Return(nil, down).Once()
 
 	_, err := a.ReadPrevious(ctx)
@@ -56,7 +57,7 @@ func TestReadPrevious_AWriterGitHubWillNotPlaceIsAnError(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	jo := github.Account{ID: 8, Login: "jo"}
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
-	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "PRRC_1", Body: threadMarkerOf("f1"), Answers: []github.Answer{{By: jo, Body: "No."}}}}, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "PRRC_1", Body: layout.ThreadMarker("f1"), Answers: []github.Answer{{By: jo, Body: "No."}}}}, nil).Once()
 	host.EXPECT().Resolutions(ctx, pr).Return(nil, nil).Once()
 	host.EXPECT().Role(ctx, pr, jo).Return("", down).Once()
 

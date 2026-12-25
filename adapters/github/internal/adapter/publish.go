@@ -122,7 +122,7 @@ func pathOf(anchor surfacev1.Anchor) string {
 func byFinding(own []github.Thread) map[string]github.Thread {
 	threads := map[string]github.Thread{}
 	for _, thread := range own {
-		id, marked := findingOf(thread.Body)
+		id, marked := layout.FindingOf(thread.Body)
 		if !marked {
 			continue
 		}

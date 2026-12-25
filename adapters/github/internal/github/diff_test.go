@@ -24,7 +24,7 @@ func TestDiff_IsTheLinesOfTheHeadEachBlockShows(t *testing.T) {
 	diff, err := f.client.Diff(context.Background(), 42)
 
 	require.NoError(t, err)
-	assert.Equal(t, map[string][]Lines{"orders.py": {{3, 9}, {22, 22}}}, diff)
+	assert.Equal(t, map[string][]Lines{"orders.py": {{Start: 3, End: 9}, {Start: 22, End: 22}}}, diff)
 }
 
 func TestDiff_AFailedPageFailsTheRead(t *testing.T) {
