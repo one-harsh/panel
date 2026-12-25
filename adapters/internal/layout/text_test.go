@@ -56,6 +56,28 @@ func TestInline_AnEmptyProfileStillEscapesMarkdown(t *testing.T) {
 	}
 }
 
+func TestInline_WhatTheTextMarksAsCodeIsShownAsCode(t *testing.T) {
+	for text, want := range map[string]string{
+		"`a_b(*c)` is <b>":        "`a_b(*c)` is \\<b\\>",
+		"use ``a`b`` or `c`":      "use ``a`b`` or `c`",
+		"`one\n\n# two` lines":    "`one # two` lines",
+		"an odd ` stays":          "an odd \\` stays",
+		"``two` and `x`":          "\\`\\`two`and`x\\`",
+		"a blank ` ` and `x`":     "a blank \\` \\` and `x`",
+		"`<!-- panel -->` or `x`": "\\`\\<\\!\\-\\- panel \\-\\-\\>\\` or `x`",
+		"`" + clearScreen + "`":   "`" + replaced + "[2J`",
+	} {
+		assert.Equal(t, want, CommonMark.inline(text), text)
+	}
+}
+
+// A host links nothing in code, so only what surrounds it is parted.
+func TestInline_CodeIsLeftWholeAndTheTextAroundItIsStillParted(t *testing.T) {
+	text := "@ada: `@bob #12 9f2c0ab` closes #12"
+	assert.Equal(t, `@|ada: `+"`@bob #12 9f2c0ab`"+` closes \#|12`, strings.ReplaceAll(GitHub.inline(text), apart, "|"))
+	assert.Equal(t, `@|ada: `+"`@bob #12 9f2c0ab`"+` closes \#|12`, strings.ReplaceAll(GitLab.inline(text), apart, "|"))
+}
+
 // GitHub links these once the Markdown is rendered, and a mention or an
 // issue's number acts on it: it notifies someone, or writes into the issue's
 // timeline. "|" stands for the zero-width space that parts each.

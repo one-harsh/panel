@@ -88,12 +88,13 @@ func TestTerminal_NothingInAPublicationDrivesTheTerminal(t *testing.T) {
 	}
 }
 
-// A proposal's code keeps a numeric reference as written, which a terminal
+// Code, in a line or a block, keeps a numeric reference as written, which a terminal
 // renderer would otherwise decode.
 func TestTerminal_NoNumericReferenceIsDecodedIntoAControlCharacter(t *testing.T) {
 	hostile := publication()
 	hostile.Summary = "x &#27;[2J &#x1b;]52;c;e30=&#7; y"
-	hostile.Findings[1].Substance.Proposal = ptr("x &#27;[2J &#x1b;]52;c;e30=&#7; y")
+	hostile.Findings[1].Substance.Remedy = "x `&#27;[2J &#x1b;]52;c;e30=&#7;` y"
+	hostile.Findings[1].Substance.Proposal = ptr("x\n&#27;[2J &#x1b;]52;c;e30=&#7; y")
 	for _, styled := range []bool{false, true} {
 		report, err := Layout{}.Terminal(hostile, styled, true, wrapAt)
 		require.NoError(t, err)
@@ -108,12 +109,12 @@ func TestTerminal_NoNumericReferenceIsDecodedIntoAControlCharacter(t *testing.T)
 // backslashes fails here rather than in a reader's report.
 func TestTerminal_EscapedStructureReadsWithoutBackslashes(t *testing.T) {
 	p := publication()
-	p.Summary = "Fine. # not a heading [x](y) <b> a_b *c* `d` {e} f|g !h +i -j"
+	p.Summary = "Fine. # not a heading [x](y) <b> a_b *c* d` {e} f|g !h +i -j"
 
 	report, err := Layout{}.Terminal(p, false, false, wrapAt)
 	require.NoError(t, err)
 
-	assert.Contains(t, report, "Fine. # not a heading [x](y) <b> a_b *c* `d` {e} f|g !h +i -j")
+	assert.Contains(t, report, "Fine. # not a heading [x](y) <b> a_b *c* d` {e} f|g !h +i -j")
 }
 
 func TestTerminal_LaysOutTheDetailsPlainly(t *testing.T) {

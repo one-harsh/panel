@@ -136,7 +136,48 @@ func unlinkCommon(text string) string {
 // a line, or drive a terminal. An ampersand becomes a reference to itself,
 // because a numeric character reference such as &#27; is decoded by every
 // renderer, into a terminal's escape character among others.
+func (p Profile) plain(text string) string { return strings.TrimSpace(p.escape(text)) }
+
+// The same, with what the text marks as code shown as code: no renderer reads
+// markup or links anything there. In a table or a line of HTML code could
+// still end the cell or the line, so those take plain text.
 func (p Profile) inline(text string) string {
+	var b strings.Builder
+	for text != "" {
+		before, marked, after := cutCode(text)
+		b.WriteString(p.escape(before))
+		if marked != "" {
+			b.WriteString(code(marked))
+		}
+		text = after
+	}
+	return strings.TrimSpace(b.String())
+}
+
+var backticks = regexp.MustCompile("`+")
+
+// A run of backticks marks code up to the next run of the same length, and one
+// with no match marks nothing. An adapter finds Panel's own comments by a
+// marker in an HTML comment, so code that opens one stays text.
+func cutCode(text string) (before, marked, after string) {
+	runs := backticks.FindAllStringIndex(text, -1)
+	for i := 0; i < len(runs); i++ {
+		for j := i + 1; j < len(runs); j++ {
+			if runs[j][1]-runs[j][0] != runs[i][1]-runs[i][0] {
+				continue
+			}
+			marked := text[runs[i][1]:runs[j][0]]
+			if strings.TrimSpace(marked) != "" && !strings.Contains(marked, "<!--") {
+				return text[:runs[i][0]], marked, text[runs[j][1]:]
+			}
+			i = j
+			break
+		}
+	}
+	return text, "", ""
+}
+
+func (p Profile) escape(text string) string {
 	if p.unlink != nil {
 		text = p.unlink(text)
 	}
@@ -162,7 +203,7 @@ func (p Profile) inline(text string) string {
 		}
 		spaced = false
 	}
-	return strings.TrimSpace(b.String())
+	return b.String()
 }
 
 // Code a review quotes keeps its lines and indentation, but nothing in it
