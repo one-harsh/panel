@@ -238,16 +238,16 @@ func listRisks(b *strings.Builder, risks []surfacev1.Risk, profile Profile) {
 	b.WriteString("\n")
 }
 
-// Said as what was not examined rather than which persona fell short: a
-// reader needs to know where problems could still be.
+// Names the files and the lenses that did not finish them, so a reader knows
+// where problems could still be, and of what kind.
 func listShortfalls(b *strings.Builder, shortfalls []surfacev1.Shortfall, profile Profile) {
 	b.WriteString("## Coverage\n\n")
 	if len(shortfalls) == 0 {
 		b.WriteString("Every planned examination finished.\n\n")
 		return
 	}
-	var reasons, others []string
-	files := map[string][]string{}
+	var gaps []gap
+	var others []string
 	for _, shortfall := range shortfalls {
 		// A shortfall can carry whatever a persona declared, nothing included,
 		// and a gap in coverage is never shown without saying why.
@@ -259,12 +259,15 @@ func listShortfalls(b *strings.Builder, shortfalls []surfacev1.Shortfall, profil
 			if reason == "" {
 				reason = "it did not finish"
 			}
-			if !slices.Contains(reasons, reason) {
-				reasons = append(reasons, reason)
+			lens := valueOf(shortfall.Lens)
+			at := slices.IndexFunc(gaps, func(g gap) bool { return g.reason == reason && g.lenses[0] == lens })
+			if at < 0 {
+				at = len(gaps)
+				gaps = append(gaps, gap{reason: reason, lenses: []string{lens}})
 			}
 			for _, hunk := range shortfall.Hunks {
-				if file := code(hunk.Path); !slices.Contains(files[reason], file) {
-					files[reason] = append(files[reason], file)
+				if file := code(hunk.Path); !slices.Contains(gaps[at].files, file) {
+					gaps[at].files = append(gaps[at].files, file)
 				}
 			}
 		case reason == "":
@@ -273,13 +276,55 @@ func listShortfalls(b *strings.Builder, shortfalls []surfacev1.Shortfall, profil
 			others = append(others, profile.inline(capitalized(reason)))
 		}
 	}
-	for _, reason := range reasons {
-		fmt.Fprintf(b, "- Not fully examined, as %s: %s\n", profile.inline(reason), strings.Join(files[reason], ", "))
+	for _, gap := range together(gaps) {
+		fmt.Fprintf(b, "- Not fully examined%s, as %s: %s\n", gap.kinds(profile), profile.inline(gap.reason), strings.Join(gap.files, ", "))
 	}
 	for _, other := range others {
 		fmt.Fprintf(b, "- %s\n", other)
 	}
 	b.WriteString("\n")
+}
+
+type gap struct {
+	reason string
+	// One empty name when the gap belongs to no lens, as when the Scout made no plan.
+	lenses []string
+	files  []string
+}
+
+// Lenses that missed the same files for the same reason share a line.
+func together(gaps []gap) []gap {
+	var joined []gap
+	for _, each := range gaps {
+		at := slices.IndexFunc(joined, func(g gap) bool {
+			return g.reason == each.reason && slices.Equal(g.files, each.files) && g.lenses[0] != "" && each.lenses[0] != ""
+		})
+		if at < 0 {
+			joined = append(joined, each)
+			continue
+		}
+		joined[at].lenses = append(joined[at].lenses, each.lenses...)
+	}
+	return joined
+}
+
+func (g gap) kinds(profile Profile) string {
+	if g.lenses[0] == "" {
+		return ""
+	}
+	var names []string
+	for _, lens := range g.lenses {
+		names = append(names, profile.inline(strings.ReplaceAll(lens, "_", " ")))
+	}
+	return " for " + listed(names)
+}
+
+func listed(names []string) string {
+	last := len(names) - 1
+	if last < 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 func capitalized(text string) string {

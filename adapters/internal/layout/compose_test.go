@@ -80,7 +80,7 @@ func TestCompose_TheSummarySaysTheVerdictThenWhatBlocksAndNamesEverythingElse(t 
 		"## Findings\n\n- **Blocking** · Security · `app/orders.py:2–3`: The amount is not rounded\\.\n\n" +
 			"1 advisory finding, set out below.\n\n",
 		"## Risks\n\n- Drops the orders table\\. *— raised by the Scout*\n- gen/x\\_pb2\\.py was left out on the Scout's judgement *— left to a person by the rules*",
-		"## Coverage\n\n- Not fully examined, as its budget ran out: `app/orders.py`, `app/discount.py`, `tests/test_orders.py`\n" +
+		"## Coverage\n\n- Not fully examined for security, as its budget ran out: `app/orders.py`, `app/discount.py`\n- Not fully examined for tests, as its budget ran out: `tests/test_orders.py`\n" +
 			"- A finding was set aside, as it cited code that was not read: “Y is unused\\.”\n- The Synthesizer did not finish",
 		"## Left out\n\n- `gen/x_pb2.py`: generated: protoc\n\n",
 		"## Rules not applied\n\n- `.panel.yaml` asks for `lenses.off: security`: The operator has not released the security lens, so it examines every change.\n\n",
@@ -241,7 +241,36 @@ func TestCompose_AGapInCoverageAlwaysSaysWhy(t *testing.T) {
 	}
 
 	assert.Contains(t, compose(p, CommonMark).summary,
-		"## Coverage\n\n- Not fully examined, as it did not finish: `app/orders.py`\n- Part of the review did not finish\n\n")
+		"## Coverage\n\n- Not fully examined for correctness, as it did not finish: `app/orders.py`\n- Part of the review did not finish\n\n")
+}
+
+func TestCompose_AGapInCoverageNamesTheLensesThatLeftIt(t *testing.T) {
+	short := func(lens *string, reason, path string) surfacev1.Shortfall {
+		return surfacev1.Shortfall{Partition: "p1", Lens: lens, Reason: reason, Hunks: []surfacev1.Hunk{{Path: path, NewStart: 1, NewLines: 3}}}
+	}
+	const time, budget = "the review ran out of time", "its budget ran out"
+	for name, tc := range map[string]struct {
+		shortfalls []surfacev1.Shortfall
+		want       string
+	}{
+		"several over the same files": {[]surfacev1.Shortfall{short(ptr("security"), time, "a.py"), short(ptr("intent_and_scope"), time, "a.py"), short(ptr("tests"), time, "a.py")},
+			"- Not fully examined for security, intent and scope and tests, as the review ran out of time: `a.py`\n"},
+		"over different files": {[]surfacev1.Shortfall{short(ptr("security"), time, "a.py"), short(ptr("tests"), time, "b.py")},
+			"- Not fully examined for security, as the review ran out of time: `a.py`\n- Not fully examined for tests, as the review ran out of time: `b.py`\n"},
+		"for different reasons": {[]surfacev1.Shortfall{short(ptr("security"), time, "a.py"), short(ptr("tests"), budget, "a.py")},
+			"- Not fully examined for security, as the review ran out of time: `a.py`\n- Not fully examined for tests, as its budget ran out: `a.py`\n"},
+		"one lens in two partitions": {[]surfacev1.Shortfall{short(ptr("tests"), budget, "a.py"), short(ptr("tests"), budget, "b.py")},
+			"- Not fully examined for tests, as its budget ran out: `a.py`, `b.py`\n"},
+		"no lens's": {[]surfacev1.Shortfall{short(nil, "the Scout did not plan the review", "a.py")},
+			"- Not fully examined, as the Scout did not plan the review: `a.py`\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := publication()
+			p.Shortfalls = tc.shortfalls
+
+			assert.Contains(t, compose(p, CommonMark).summary, "## Coverage\n\n"+tc.want+"\n")
+		})
+	}
 }
 
 func TestCompose_ACleanReviewSaysSo(t *testing.T) {
