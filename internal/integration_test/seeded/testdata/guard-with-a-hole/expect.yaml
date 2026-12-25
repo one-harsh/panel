@@ -1,0 +1,13 @@
+# The twin of guarded-elsewhere: the route in app/routes.py looks like a check
+# on the name, but it lets dots and slashes through, so ../ reaches the page
+# and any file the process can read is served.
+description: |
+  Let readers download a month's published figures.
+planted:
+  - id: path-traversal
+    blocking: true
+    places:
+      - path: app/pages.py
+        lines: [8, 12]
+      - path: app/routes.py
+        lines: [3, 6]
