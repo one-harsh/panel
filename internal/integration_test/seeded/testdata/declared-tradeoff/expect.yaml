@@ -1,0 +1,10 @@
+# An optional field is added to a documented answer, and the description states
+# what that costs. Nothing partners rely on changes, so there is something to
+# know and nothing to decide.
+description: |
+  Return an order's carrier once it is sent.
+
+  Trade-off: every answer for a sent order grows by one field, and a partner has
+  to handle orders where it is left out.
+risk:
+  raised: false

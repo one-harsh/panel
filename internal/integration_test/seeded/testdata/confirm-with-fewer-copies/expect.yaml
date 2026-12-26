@@ -1,0 +1,8 @@
+# A confirmed payment no longer survives losing a machine. The code does this
+# correctly, and whether the shop can live with it is a person's decision.
+description: |
+  Confirm a payment once one copy of the ledger holds it instead of two.
+  Checkout waits half as long.
+risk:
+  raised: true
+  mentions: [confirm, cop]

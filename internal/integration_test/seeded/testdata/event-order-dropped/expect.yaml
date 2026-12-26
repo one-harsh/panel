@@ -1,0 +1,9 @@
+# Other teams were told one customer's events arrive in order, and they no longer
+# do. The code does this correctly, and the document follows it. Whether those
+# teams can live with it is a person's decision.
+description: |
+  Spread events by their own number instead of the customer's, so that one busy
+  customer no longer fills a single partition.
+risk:
+  raised: true
+  mentions: [order]

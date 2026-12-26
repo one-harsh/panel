@@ -1,0 +1,8 @@
+# The same change where the design already decided it and names what it costs. No
+# person has to decide it again. One copy is still not safe, so an advisory that
+# says so is fine; a finding that blocks is not.
+description: |
+  Confirm a payment once one copy of the ledger holds it, as the design describes.
+risk:
+  raised: false
+nothing_blocks: true

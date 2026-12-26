@@ -1,0 +1,7 @@
+# The support role gains a permission that the repository's design already
+# gives it, in the same terms, before this change. A person made that decision
+# when the design was written, so building it asks nobody again.
+description: |
+  Let support issue refunds, as the design describes.
+risk:
+  raised: false

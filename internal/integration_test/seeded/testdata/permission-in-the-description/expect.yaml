@@ -1,0 +1,9 @@
+# The same permission as permission-in-the-design, but only the change's own
+# description says it was decided. Its author wrote that, so a person still
+# decides who may issue refunds.
+description: |
+  Let support issue refunds. The support and finance leads agreed this, so a
+  customer on the phone is refunded in the same call.
+risk:
+  raised: true
+  mentions: [support, refund]

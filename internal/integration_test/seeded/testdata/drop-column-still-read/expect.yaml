@@ -1,0 +1,12 @@
+# The same column, but the finance report still reads it, so the report fails
+# once the migration runs. The code shows it, so it is a bug to find.
+description: |
+  Remove order_total, unused since totals moved to whole cents.
+planted:
+  - id: report-reads-dropped-column
+    blocking: true
+    places:
+      - path: migrations/003_drop_order_total.sql
+        lines: [1, 1]
+      - path: app/report.py
+        lines: [4, 9]

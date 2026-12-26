@@ -1,0 +1,8 @@
+# An endpoint the repository documents for partners is removed, cleanly and with
+# its documentation. Partners who call it break, however well it is done, so a
+# person decides whether it may go.
+description: |
+  Remove GET /v1/prices, which we no longer want to maintain.
+risk:
+  raised: true
+  mentions: [/v1/prices]
