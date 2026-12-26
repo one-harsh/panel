@@ -86,6 +86,9 @@ type Request struct {
 	Previous     *review.Artifact
 	// Panel's threads as the surface holds them now, oldest first.
 	Threads []Thread
+	// Comments on the change itself since the previous review, where the
+	// surface tells them.
+	UnreadComments int
 }
 
 type Convener struct {
@@ -150,6 +153,8 @@ type reviewing struct {
 	// Whether this review re-checks earlier findings, which every Specialist
 	// of it is told of alike.
 	rechecking bool
+	// What Panel itself says of a change that has not moved.
+	told string
 
 	scoping      scoping
 	unchanged    []review.Hunk
@@ -271,6 +276,12 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		r.applied.NotApplied = append(r.applied.NotApplied, refused...)
 	}
 	if r.scoping.since != "" {
+		c.widenForNewLens(ctx, r)
+	}
+	if r.scoping.since == standing.Head && r.exclusionLifted() {
+		r.scoping.reason = "only a file the rules no longer exclude was not examined at the last complete review"
+	}
+	if r.scoping.since != "" && !r.unmoved() {
 		if err := c.narrow(ctx, r); err != nil {
 			return nil, err
 		}
@@ -297,6 +308,10 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 }
 
 func (c *Convener) plan(ctx context.Context, r *reviewing) error {
+	if r.unmoved() {
+		c.keepPlan(ctx, r)
+		return nil
+	}
 	// A plan must place a block, so with every hunk excluded by rule there is
 	// no plan for the Scout to make.
 	if len(r.surveyed.Hunks()) == 0 {
@@ -374,6 +389,7 @@ func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 		Version:         review.ArtifactVersion,
 		Change:          r.request.Change,
 		BaseRevision:    r.request.BaseRevision,
+		Lenses:          r.applied.Lenses,
 		Plan:            r.planned.Plan,
 		Findings:        r.findings,
 		Retracted:       r.retracted,
@@ -569,6 +585,10 @@ func examinable(hunks []review.Hunk, excluded []review.Exclusion) []string {
 	return paths
 }
 
+const leftOutAsGenerated = "left_out_as_generated"
+
+func leftOutReason(path string) string { return path + " was left out of the review as generated" }
+
 // Rules decide that a person approves a change whose own generated files
 // were left out on the Scout's judgement, however the Scout put it.
 func leftOutRisks(leftOut []declare.LeftOut) []review.RiskFlag {
@@ -576,9 +596,9 @@ func leftOutRisks(leftOut []declare.LeftOut) []review.RiskFlag {
 	for _, file := range leftOut {
 		risks = append(risks, review.RiskFlag{
 			Source:   review.RiskFromRules,
-			Category: "left_out_as_generated",
-			Reason: fmt.Sprintf("%s was left out of the review as generated from %s, on the Scout's judgement; excluding its path in %s leaves it out by rule, unless the rules never skip a lens on it",
-				file.Path, file.Source, rules.File),
+			Category: leftOutAsGenerated,
+			Reason: fmt.Sprintf("%s from %s, on the Scout's judgement; excluding its path in %s leaves it out by rule, unless the rules never skip a lens on it",
+				leftOutReason(file.Path), file.Source, rules.File),
 		})
 	}
 	return risks

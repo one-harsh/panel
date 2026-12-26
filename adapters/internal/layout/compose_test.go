@@ -124,6 +124,13 @@ func TestCompose_SaysWhatTheReviewCostWhenEveryPersonaIsPriced(t *testing.T) {
 	assert.True(t, strings.HasSuffix(compose(p, CommonMark).summary, "Reviewed in 7.2 minutes, reading 60 tokens (50% from the cache) and writing 40, at an estimated cost of $0.01."))
 }
 
+func TestCompose_SaysThatNoModelWasRun(t *testing.T) {
+	p := publication()
+	p.Usage = nil
+
+	assert.True(t, strings.HasSuffix(compose(p, CommonMark).summary, "Reviewed in 28 seconds, with no model run."))
+}
+
 func TestCompose_GivesEachPersonasUsageForAReaderWhoWantsIt(t *testing.T) {
 	details := compose(publication(), CommonMark).details
 

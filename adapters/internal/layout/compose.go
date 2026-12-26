@@ -512,9 +512,12 @@ func listUsage(b *strings.Builder, publication surfacev1.Publication, profile Pr
 	if read > 0 {
 		fmt.Fprintf(b, ", reading %s tokens (%d%% from the cache) and writing %s", compact(read), cached*100/read, compact(written))
 	}
-	if priced {
+	switch {
+	case len(publication.Usage) == 0:
+		b.WriteString(", with no model run.\n")
+	case priced:
 		fmt.Fprintf(b, ", at an estimated cost of %s.\n", money(cost, 2, valueOf(publication.Currency), profile))
-	} else {
+	default:
 		b.WriteString(", at a cost not known.\n")
 	}
 }

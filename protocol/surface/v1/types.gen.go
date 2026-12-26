@@ -501,7 +501,8 @@ type Publication struct {
 	// When the review started.
 	StartedAt *time.Time `json:"started_at,omitempty,omitzero"`
 
-	// The Synthesizer's summary.
+	// The review's summary: the Synthesizer's, after what Panel itself says of a
+	// change that has not moved.
 	Summary string `json:"summary"`
 
 	// The operator's line to end the review with: one line of Markdown, at most 200

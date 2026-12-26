@@ -59,6 +59,9 @@ type Artifact struct {
 	Retracted    []Retracted `json:"retracted,omitempty"`
 	Lost         []FindingID `json:"lost,omitempty"`
 	Risks        []RiskFlag  `json:"risks,omitempty"`
+	// Those turned on, whether or not one examined anything, so the next review
+	// sees one turned on since. An artifact recorded before these were holds none.
+	Lenses []Lens `json:"lenses,omitempty"`
 	// A repository never loosens a mandatory rule, and what it asked for and
 	// did not get is said rather than dropped in silence.
 	RulesNotApplied []RuleNotApplied `json:"rules_not_applied,omitempty"`

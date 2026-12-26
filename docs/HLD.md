@@ -224,7 +224,7 @@ The verdict is computed whether or not approval is enabled. Which actions follow
 
 ## 4.8 The artifact
 
-The record of one review: the change and revisions reviewed, the plan, findings and risks with their status, coverage, the verdict and its reasons, the Synthesizer's summary, and usage — tokens, estimated cost and time per persona. It is a versioned public contract: publication, merge policies and other harnesses build against its version, and a change that would break one of them is a new version. The Convener returns it to the caller that started the review; what the caller does with it — print it, keep it, hand it to a merge policy — is the caller's. A conversational reply has no artifact: it is published as itself, and the thread it lands on is its record.
+The record of one review: the change and revisions reviewed, the plan, findings and risks with their status, coverage, the verdict and its reasons, its summary, and usage — tokens, estimated cost and time per persona. It is a versioned public contract: publication, merge policies and other harnesses build against its version, and a change that would break one of them is a new version. The Convener returns it to the caller that started the review; what the caller does with it — print it, keep it, hand it to a merge policy — is the caller's. A conversational reply has no artifact: it is published as itself, and the thread it lands on is its record.
 
 ---
 
@@ -234,7 +234,7 @@ The record of one review: the change and revisions reviewed, the plan, findings 
 
 1. The Convener gathers the change, its repository rules (7.3) and the previous review's index and record (3.4).
 2. The Scout plans (5.2).
-3. Specialists examine their partitions in parallel (5.3); on a re-review, every open finding is also re-checked by its lens (8.1).
+3. Specialists examine their partitions in parallel (5.3); on a re-review, open findings are also re-checked by their lenses (8.1).
 4. Partitions with findings get a cross-check round (5.4).
 5. The Synthesizer composes the review (5.5).
 6. The Gate computes the verdict, the Convener records the artifact, and the Herald publishes it.
@@ -243,7 +243,7 @@ Partitions advance independently: a partition's cross-check starts when its own 
 
 ## 5.2 Scout
 
-The Scout plans every review. For a small change it reads the whole diff; above a size threshold it plans from a map — files, change sizes, description, linked issues, repository rules — and reads hunks only where the plan needs them. It assigns Specialists, may add risk flags (4.5), and never decides a verdict. Its plan is how its exploration reaches the Specialists (4.2), so they start oriented instead of rebuilding what it found. It also routes conversation (8.2).
+The Scout plans every review, except one of an unmoved change (8.1). For a small change it reads the whole diff; above a size threshold it plans from a map — files, change sizes, description, linked issues, repository rules — and reads hunks only where the plan needs them. It assigns Specialists, may add risk flags (4.5), and never decides a verdict. Its plan is how its exploration reaches the Specialists (4.2), so they start oriented instead of rebuilding what it found. It also routes conversation (8.2).
 
 ## 5.3 Specialists
 
@@ -316,7 +316,9 @@ A repository its operator has not configured is a **guest**. There, by default, 
 
 When a change moves, or someone asks for another review, its next review reconciles the previous one, from what 3.4 says it may trust. The Convener locates earlier findings through both the index on the surface and Panel's own threads there: a thread Panel opened is a finding, or a risk the Scout raised (4.5), whether or not the index names it, and a finding's status is read only from its own thread (4.4). A finding the index names whose thread is gone is lost to reconciliation, and the artifact lists it as lost. Where a surface keeps no threads or index, the caller may hand Panel the previous artifact, which stands in for the surface's record and is trusted as far as its caller is. With no record Panel can trust, there is nothing to reconcile, and the review examines the whole change afresh.
 
-Every open finding is re-checked against the change as it now stands by a Specialist of its lens — whether or not that lens has new work in this review — which receives the finding, its thread and the code, never the reasoning that raised it. Withdrawing a blocking finding may leave a smaller issue in its place, as an advisory linked to it. A finding whose lens has since been turned off stays open for a person to resolve. The plan's scope (4.2) — what is examined anew — is the change since the last reviewed revision: the head the surface itself records Panel's last complete review against, never one read from the index. It is the whole change when the surface records none, when the index is missing or names a finding whose thread is gone, when the merge base or the target moved, when the change's history was rewritten, or when the Scout judges that the new commits changed its shape. An issue lost to reconciliation that still holds is thereby raised again.
+Every open finding is re-checked against the change as it now stands by a Specialist of its lens — whether or not that lens has new work in this review — which receives the finding, its thread and the code, never the reasoning that raised it. Withdrawing a blocking finding may leave a smaller issue in its place, as an advisory linked to it. A finding whose lens has since been turned off stays open for a person to resolve. The plan's scope (4.2) — what is examined anew — is the change since the last reviewed revision, and any file no longer excluded: that revision is the head the surface itself records Panel's last complete review against, never one read from the index. It is the whole change when the surface records none, when the index is missing or names a finding whose thread is gone, when the merge base or the target moved, when the change's history was rewritten, when a lens was turned on since, or when the Scout judges that the new commits changed its shape. An issue lost to reconciliation that still holds is thereby raised again.
+
+An unmoved change — one standing as Panel's last complete review left it, with no lens turned on or exclusion lifted since — is the exception: nothing in it is examined anew, and that review's plan and the Scout's risks stand. An open finding is re-checked only when its thread has a reply Panel weighs, or the change's description or a linked issue was edited. With nothing to re-check, no persona runs. The review says that nothing was examined afresh, and why.
 
 Specialists examining anew receive the earlier findings anchored in their partition, and those about the change as a whole, from every lens — with their status, never their reasoning — and raise none of them again except as 4.4 allows. The Scout receives the risks it raised earlier in the same way, and raises none that is settled except as 4.5 allows. The Synthesizer merges a new finding that is the same issue as an earlier open one into it, on its thread.
 

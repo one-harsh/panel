@@ -1231,7 +1231,7 @@
           },
           "summary": {
             "type": "string",
-            "description": "The Synthesizer's summary."
+            "description": "The review's summary: the Synthesizer's, after what Panel itself says of a change that has not moved."
           },
           "risks": {
             "type": "array",

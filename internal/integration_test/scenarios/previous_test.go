@@ -423,29 +423,19 @@ func TestPrevious_ASecondReviewExaminesOnlyWhatChangedSinceTheFirst(t *testing.T
 }
 
 // Nothing is silently lost: an earlier review that fell short examined too
-// little to stand for any part of the next one, and a re-review requested on
-// a change that has not moved examines the whole change; either way the
-// earlier findings are still carried.
+// little to stand for any part of the next one, whether or not the change has
+// moved since; the earlier findings are still carried.
 func TestPrevious_ASecondReviewWidensToTheWholeChange(t *testing.T) {
-	for name, tc := range map[string]struct {
-		moved  bool
-		edit   func(*review.Artifact)
-		reason string
-	}{
-		"after an incomplete review": {moved: true, edit: func(a *review.Artifact) {
-			a.Verdict = review.Verdict{Outcome: review.OutcomeIncomplete, Holds: []review.Outcome{review.OutcomeIncomplete}}
-			a.Coverage.Shortfalls = []review.Shortfall{{Partition: "p1", Lens: review.LensTests, Reason: "its budget ran out"}}
-		}, reason: "the earlier review was not complete"},
-		"on a change that has not moved": {edit: func(*review.Artifact) {}, reason: "the change has not moved since the earlier review"},
-	} {
+	for name, moved := range map[string]bool{"after an incomplete review": true, "after an incomplete review of the same head": false} {
 		t.Run(name, func(t *testing.T) {
 			fixture, firstPath := reviewedOnce(t)
 			first := writtenArtifact(t, firstPath)
-			tc.edit(&first)
+			first.Verdict = review.Verdict{Outcome: review.OutcomeIncomplete, Holds: []review.Outcome{review.OutcomeIncomplete}}
+			first.Coverage.Shortfalls = []review.Shortfall{{Partition: "p1", Lens: review.LensTests, Reason: "its budget ran out"}}
 			encoded, err := json.Marshal(first)
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(firstPath, encoded, 0o600))
-			if tc.moved {
+			if moved {
 				fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = price * quantity\n    return amount  # named\n")
 				fixture.Commit("Say the amount is named")
 			}
@@ -456,7 +446,7 @@ func TestPrevious_ASecondReviewWidensToTheWholeChange(t *testing.T) {
 
 			second := writtenArtifact(t, secondPath)
 			assert.Equal(t, review.ScopeWhole, second.Plan.Scope)
-			assert.Equal(t, tc.reason, second.Plan.ScopeReason)
+			assert.Equal(t, "the earlier review was not complete", second.Plan.ScopeReason)
 			assert.Empty(t, second.Plan.Since)
 			assert.Empty(t, second.Plan.ExaminedEarlier)
 			require.Len(t, second.Plan.Partitions, 1)
