@@ -247,6 +247,23 @@ func TestPublish_ARetryKeepsTheDraftsAnEarlierAttemptLeft(t *testing.T) {
 	assert.Contains(t, added, layout.ThreadMarker("file"))
 }
 
+// GitLab deletes the drafts only once it has published them all.
+func TestPublish_ARetryDoesNotPublishADraftThatIsAlreadyOut(t *testing.T) {
+	a, host := initialized(t)
+	out, left := threadBy("k1", "total"), threadBy("k1", "file")
+	showing(host, out)
+	host.EXPECT().Drafts(ctx, "7", 42).Return([]gitlab.Draft{{ID: 5, Body: out}, {ID: 6, Body: left}}, nil).Once()
+	host.EXPECT().DeleteDraft(ctx, "7", 42, int64(5)).Return(nil).Once()
+	host.EXPECT().Diff(ctx, "7", 42).Return(diff, nil).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).Return(down).Once()
+	showing(host, out, left)
+
+	_, err := a.Publish(ctx, publishing("Fine.", total, finding("file", advisory, onFile("orders.py"))))
+
+	assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: true, Message: "down"}, err)
+}
+
 func TestPublish_DraftsOfAnotherReviewAreDeletedAndAPersonsAreNeitherPublishedNorDeleted(t *testing.T) {
 	a, host := initialized(t)
 	showing(host)

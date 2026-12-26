@@ -101,7 +101,7 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 	}
 	own, err := a.host.OwnThreads(ctx, a.number)
 	if err != nil {
-		if slices.ContainsFunc(params.Review.Closed, tellsThread) {
+		if slices.ContainsFunc(params.Review.Closed, layout.NeedsReply) {
 			return surfacev1.PublishResult{}, notClosed(err)
 		}
 		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)

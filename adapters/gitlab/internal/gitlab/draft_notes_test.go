@@ -45,6 +45,8 @@ func TestAddDraft_IsPlacedByTheLinesNumbersBeforeAndAfterTheChange(t *testing.T)
 		"an added line":         {Spot{File: files["orders.py"], Lines: lines.Range{Start: 4, End: 4}}, on + `"position_type":"text","new_line":4}`},
 		"an unchanged line":     {Spot{File: files["orders.py"], Lines: lines.Range{Start: 6, End: 6}}, on + `"position_type":"text","old_line":5,"new_line":6}`},
 		"lines, the first kept": {Spot{File: files["orders.py"], Lines: lines.Range{Start: 3, End: 5}}, on + `"position_type":"text","new_line":5,"line_range":{"start":{"line_code":"` + name + `_3_3","old_line":3,"new_line":3},"end":{"line_code":"` + name + `_5_5","type":"new","new_line":5}}}`},
+		"added lines":           {Spot{File: files["orders.py"], Lines: lines.Range{Start: 4, End: 5}}, on + `"position_type":"text","new_line":5,"line_range":{"start":{"line_code":"` + name + `_5_4","type":"new","new_line":4},"end":{"line_code":"` + name + `_5_5","type":"new","new_line":5}}}`},
+		"a later block's line":  {Spot{File: files["orders.py"], Lines: lines.Range{Start: 22, End: 22}}, on + `"position_type":"text","old_line":21,"new_line":22}`},
 		"a file":                {Spot{File: files["huge.py"]}, refs + `"old_path":"huge.py","new_path":"huge.py","position_type":"file"}`},
 	} {
 		t.Run(what, func(t *testing.T) {
