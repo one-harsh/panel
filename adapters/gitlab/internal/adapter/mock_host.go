@@ -25,7 +25,7 @@ func (_m *MockHost) EXPECT() *MockHost_Expecter {
 }
 
 // AddDraft provides a mock function with given fields: ctx, project, iid, body, on
-func (_m *MockHost) AddDraft(ctx context.Context, project string, iid int, body string, on gitlab.File) error {
+func (_m *MockHost) AddDraft(ctx context.Context, project string, iid int, body string, on gitlab.Spot) error {
 	ret := _m.Called(ctx, project, iid, body, on)
 
 	if len(ret) == 0 {
@@ -33,7 +33,7 @@ func (_m *MockHost) AddDraft(ctx context.Context, project string, iid int, body 
 	}
 
 	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, int, string, gitlab.File) error); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, string, gitlab.Spot) error); ok {
 		r0 = rf(ctx, project, iid, body, on)
 	} else {
 		r0 = ret.Error(0)
@@ -52,14 +52,14 @@ type MockHost_AddDraft_Call struct {
 //   - project string
 //   - iid int
 //   - body string
-//   - on gitlab.File
+//   - on gitlab.Spot
 func (_e *MockHost_Expecter) AddDraft(ctx interface{}, project interface{}, iid interface{}, body interface{}, on interface{}) *MockHost_AddDraft_Call {
 	return &MockHost_AddDraft_Call{Call: _e.mock.On("AddDraft", ctx, project, iid, body, on)}
 }
 
-func (_c *MockHost_AddDraft_Call) Run(run func(ctx context.Context, project string, iid int, body string, on gitlab.File)) *MockHost_AddDraft_Call {
+func (_c *MockHost_AddDraft_Call) Run(run func(ctx context.Context, project string, iid int, body string, on gitlab.Spot)) *MockHost_AddDraft_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(string), args[4].(gitlab.File))
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(string), args[4].(gitlab.Spot))
 	})
 	return _c
 }
@@ -69,7 +69,7 @@ func (_c *MockHost_AddDraft_Call) Return(_a0 error) *MockHost_AddDraft_Call {
 	return _c
 }
 
-func (_c *MockHost_AddDraft_Call) RunAndReturn(run func(context.Context, string, int, string, gitlab.File) error) *MockHost_AddDraft_Call {
+func (_c *MockHost_AddDraft_Call) RunAndReturn(run func(context.Context, string, int, string, gitlab.Spot) error) *MockHost_AddDraft_Call {
 	_c.Call.Return(run)
 	return _c
 }

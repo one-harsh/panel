@@ -176,7 +176,7 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 			staged.threads[finding.ID] = gitlab.Discussion{Body: body}
 			continue
 		}
-		on, found := fileOf(finding, diff.Files)
+		on, found := spotOf(finding, diff.Files)
 		if !found {
 			continue
 		}

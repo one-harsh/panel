@@ -111,7 +111,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	require.NoError(t, err)
 	yes := true
 	assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
-		Threads: &surfacev1.CapabilitiesThreads{Files: &yes}}}, initialized)
+		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes}}}, initialized)
 
 	read, err := calling.ReadChange(ctx)
 	require.NoError(t, err)
@@ -136,13 +136,13 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	for range 2 {
 		published, err := calling.Publish(ctx, publishing)
 		require.NoError(t, err, "the second finds the first, and posts nothing")
-		assert.Equal(t, []surfacev1.Placement{{Finding: "f1", Thread: "d1"}, {Finding: "f2", Thread: "d2"}}, published.Threads)
+		assert.Equal(t, []surfacev1.Placement{{Finding: "f1", Thread: "d1"}, {Finding: "f2", Thread: "d2"}, {Finding: "f3", Thread: "d3"}}, published.Threads)
 	}
-	require.Len(t, *posted, 3)
-	for _, thread := range (*posted)[:2] {
-		assert.Contains(t, thread, `"new_path":"orders.py","position_type":"file"`)
-	}
-	assert.Contains(t, (*posted)[2], "# Blocked")
+	require.Len(t, *posted, 4)
+	assert.Contains(t, (*posted)[0], `"new_line":2`)
+	assert.Contains(t, (*posted)[1], `"position_type":"file"`)
+	assert.Contains(t, (*posted)[2], `"new_line":1`)
+	assert.Contains(t, (*posted)[3], "# Blocked")
 
 	answered, err := json.Marshal([]any{initialized, read, stands, merged, refused.Error(), unread.Error(), *posted})
 	require.NoError(t, err)
@@ -156,6 +156,7 @@ func threaded() surfacev1.Publication {
 	said.Verdict = surfacev1.Verdict{Outcome: surfacev1.OutcomeBlocked, Holds: []surfacev1.Outcome{surfacev1.OutcomeBlocked}}
 	for i, anchor := range []surfacev1.Anchor{
 		{Kind: surfacev1.AnchorKindLines, Path: &path, StartLine: &line, EndLine: &line},
+		{Kind: surfacev1.AnchorKindFile, Path: &path},
 		{Kind: surfacev1.AnchorKindChange},
 	} {
 		said.Findings = append(said.Findings, surfacev1.Finding{ID: fmt.Sprintf("f%d", i+1), Lens: "correctness", Severity: surfacev1.FindingSeverityBlocking, Anchor: anchor,
@@ -188,8 +189,8 @@ func publishingTo(t *testing.T, base *MockRoundTripper) *[]string {
 	base.EXPECT().RoundTrip(asking(mr + "/draft_notes")).RunAndReturn(answering(200, `[]`)).Once()
 	base.EXPECT().RoundTrip(asking(mr + "/versions")).RunAndReturn(answering(200, `[{"id":110}]`)).Once()
 	base.EXPECT().RoundTrip(asking(mr + "/versions/110")).RunAndReturn(answering(200, `{"base_commit_sha":"`+string(mergeBase)+`","start_commit_sha":"`+tip+`","head_commit_sha":"`+string(head)+
-		`","diffs":[{"old_path":"orders.py","new_path":"orders.py"}]}`)).Once()
-	base.EXPECT().RoundTrip(posting(mr + "/draft_notes")).RunAndReturn(keeping(201, `{"id":5}`)).Times(2)
+		`","diffs":[{"old_path":"orders.py","new_path":"orders.py","diff":"@@ -1 +1,2 @@\n total\n+tax\n"}]}`)).Once()
+	base.EXPECT().RoundTrip(posting(mr + "/draft_notes")).RunAndReturn(keeping(201, `{"id":5}`)).Times(3)
 	base.EXPECT().RoundTrip(asking(mr)).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
 	base.EXPECT().RoundTrip(posting(mr + "/draft_notes/bulk_publish")).RunAndReturn(keeping(204, ``)).Once()
 	base.EXPECT().RoundTrip(asking(mr + "/discussions")).RunAndReturn(func(r *http.Request) (*http.Response, error) {

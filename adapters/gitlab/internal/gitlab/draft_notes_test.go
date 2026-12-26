@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/adapters/internal/lines"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -29,12 +30,30 @@ func sending(t *testing.T, method, target, body string) any {
 	})
 }
 
-func TestAddDraft_IsPlacedOnTheFileAsTheDiffHasIt(t *testing.T) {
-	client, rt := reaching(t)
-	rt.EXPECT().RoundTrip(sending(t, http.MethodPost, drafts, `{"note":"Drifts.","position":{"base_sha":"ba5e","start_sha":"57a7","head_sha":"4ead",`+
-		`"old_path":"order.py","new_path":"orders.py","position_type":"file"}}`)).RunAndReturn(replying(201, `{"id":5}`, nil)).Once()
+func TestAddDraft_IsPlacedByTheLinesNumbersBeforeAndAfterTheChange(t *testing.T) {
+	const (
+		refs = `"position":{"base_sha":"ba5e","start_sha":"57a7","head_sha":"4ead",`
+		on   = refs + `"old_path":"order.py","new_path":"orders.py",`
+		// The SHA-1 of orders.py.
+		name = "a3d84ab9cd8c8c8b0cc0d28adddb49110f9138c3"
+	)
+	files := diffOf(t).Files
+	for what, tc := range map[string]struct {
+		spot Spot
+		want string
+	}{
+		"an added line":         {Spot{File: files["orders.py"], Lines: lines.Range{Start: 4, End: 4}}, on + `"position_type":"text","new_line":4}`},
+		"an unchanged line":     {Spot{File: files["orders.py"], Lines: lines.Range{Start: 6, End: 6}}, on + `"position_type":"text","old_line":5,"new_line":6}`},
+		"lines, the first kept": {Spot{File: files["orders.py"], Lines: lines.Range{Start: 3, End: 5}}, on + `"position_type":"text","new_line":5,"line_range":{"start":{"line_code":"` + name + `_3_3","old_line":3,"new_line":3},"end":{"line_code":"` + name + `_5_5","type":"new","new_line":5}}}`},
+		"a file":                {Spot{File: files["huge.py"]}, refs + `"old_path":"huge.py","new_path":"huge.py","position_type":"file"}`},
+	} {
+		t.Run(what, func(t *testing.T) {
+			client, rt := reaching(t)
+			rt.EXPECT().RoundTrip(sending(t, http.MethodPost, drafts, `{"note":"Drifts.",`+tc.want+`}`)).RunAndReturn(replying(201, `{"id":5}`, nil)).Once()
 
-	assert.NoError(t, client.AddDraft(context.Background(), "7", 42, "Drifts.", diffOf(t).Files["orders.py"]))
+			assert.NoError(t, client.AddDraft(context.Background(), "7", 42, "Drifts.", tc.spot))
+		})
+	}
 }
 
 func TestDrafts_AreListedDeletedAndPublished(t *testing.T) {

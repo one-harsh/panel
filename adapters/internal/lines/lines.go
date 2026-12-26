@@ -7,9 +7,9 @@ type Range struct {
 	Start, End int
 }
 
-// GitHub takes a comment only within one block of the diff, so a finding sits
-// on what the first block it touches holds of it, or else on the shown line
-// nearest to it.
+// GitHub takes a comment only within one block of the diff, and GitLab does not
+// say, so both keep to one. A finding sits on what the first block it touches
+// holds of it, or else on the shown line nearest to it.
 func Nearest(anchor surfacev1.Anchor, blocks []Range) Range {
 	start, end := *anchor.StartLine, *anchor.EndLine
 	var closest, distance = 0, -1
