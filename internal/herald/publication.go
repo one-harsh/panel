@@ -108,9 +108,6 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 		}
 		publication.Usage = append(publication.Usage, usage)
 	}
-	for _, lost := range artifact.Lost {
-		publication.Lost = append(publication.Lost, string(lost))
-	}
 	return publication
 }
 

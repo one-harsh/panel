@@ -57,7 +57,6 @@ type Artifact struct {
 	Plan         Plan        `json:"plan"`
 	Findings     []Finding   `json:"findings"`
 	Retracted    []Retracted `json:"retracted,omitempty"`
-	Lost         []FindingID `json:"lost,omitempty"`
 	Risks        []RiskFlag  `json:"risks,omitempty"`
 	// Those turned on, whether or not one examined anything, so the next review
 	// sees one turned on since. An artifact recorded before these were holds none.

@@ -592,6 +592,19 @@ func TestSurface_AFindingWhoseThreadAnotherPersonResolvedIsClosedAtTheNextReview
 		assert.Equal(t, []review.Finding{stillHolding(first.Findings[0], string(second.Change.Standing.Head))}, second.Findings, "it is re-checked, and still open")
 	})
 
+	t.Run("nobody, and its thread is gone", func(t *testing.T) {
+		h, first, code, stderr, artifactPath := review2(t, func(review.FindingID) answer { return result(`{"threads":[]}`) })
+
+		require.Equal(t, 0, code, stderr)
+		second := writtenArtifact(t, artifactPath)
+		assert.Equal(t, review.OutcomeApprovableWithAdvisories, second.Verdict.Outcome)
+		assert.Equal(t, review.ScopeDelta, second.Plan.Scope, "a deleted thread does not widen the review")
+		assert.Equal(t, []review.Finding{stillHolding(first.Findings[0], string(second.Change.Standing.Head))}, second.Findings, "it is re-checked, and still open")
+		published := h.sent("publish")[0]["review"].(map[string]any)["findings"].([]any)
+		require.Len(t, published, 1)
+		assert.Equal(t, string(first.Findings[0].ID), published[0].(map[string]any)["id"], "under its own id, so the adapter opens a new thread for it")
+	})
+
 	t.Run("the threads cannot be read", func(t *testing.T) {
 		h, _, code, stderr, _ := review2(t, func(review.FindingID) answer {
 			return func(int) (string, error) {

@@ -477,10 +477,6 @@ type Publication struct {
 	// When the review finished.
 	FinishedAt *time.Time `json:"finished_at,omitempty,omitzero"`
 
-	// Earlier findings whose threads are gone, so a re-review could not reconcile
-	// them.
-	Lost []string `json:"lost,omitempty,omitzero"`
-
 	// Risks corresponds to the JSON schema field "risks".
 	Risks []Risk `json:"risks"`
 
