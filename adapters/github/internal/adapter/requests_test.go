@@ -106,6 +106,20 @@ func TestPublish_AReviewSaysWhatPanelCannotDoWhereItMayNotDismiss(t *testing.T) 
 	}
 }
 
+func TestInitialize_ARefusalToTellTheRulesetsIsLogged(t *testing.T) {
+	host := NewMockHost(t)
+	host.EXPECT().Open(ctx, "acme", "shop").Return(github.Access{Request: true}, nil).Once()
+	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
+	host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{RequirePullRequest: true, AllowDismissing: true, RulesetsRefused: "403 Forbidden"}, nil).Once()
+	var log strings.Builder
+
+	got, err := New(host, &log).Initialize(ctx, asked)
+
+	require.NoError(t, err)
+	assert.Equal(t, &surfacev1.CapabilitiesActions{RequestChanges: yes()}, got.Capabilities.Actions)
+	assert.Contains(t, log.String(), "only its classic protection counts: 403 Forbidden\n")
+}
+
 func TestInitialize_RulesThatCannotBeReadAreAnErrorNeverTakenAsNone(t *testing.T) {
 	down := &surfacev1.CouldNotRead{Message: "502", Retryable: true}
 	host := NewMockHost(t)

@@ -78,5 +78,7 @@ func TestTargetRules_ARepositoryWhosePlanHasNoRulesetsIsReadAllTheSame(t *testin
 	got, err := f.client.TargetRules(context.Background(), toRelease)
 
 	require.NoError(t, err)
+	assert.Contains(t, got.RulesetsRefused, "403 Forbidden: Upgrade to GitHub Pro")
+	got.RulesetsRefused = ""
 	assert.Equal(t, TargetRules{AllowDismissing: true}, got)
 }

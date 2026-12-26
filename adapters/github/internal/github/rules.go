@@ -16,6 +16,9 @@ type TargetRules struct {
 	RequirePullRequest bool
 	// Taken to cover the App's own reviews: GitHub names no exception for them.
 	AllowDismissing bool
+	// What GitHub answered where it does not tell the rulesets, as for a private
+	// repository on a free plan. Only classic protection counts then.
+	RulesetsRefused string
 }
 
 type branchRule struct {
@@ -41,9 +44,8 @@ const classicProtection = `query($owner:String!,$name:String!,$number:Int!){repo
 func (c *Client) TargetRules(ctx context.Context, pr PullRequest) (TargetRules, error) {
 	var rules []branchRule
 	err := c.pages(ctx, c.repository()+"/rules/branches/"+escapedBranch(pr.Target), collect(&rules))
-	// Any App may read these, so a refusal means that the repository's plan has
-	// no rulesets, as for a private repository on a free plan.
-	if err != nil && !errors.As(err, new(*surfacev1.NotPermitted)) {
+	var refused *surfacev1.NotPermitted
+	if err != nil && !errors.As(err, &refused) {
 		return TargetRules{}, err
 	}
 	var data struct {
@@ -65,6 +67,9 @@ func (c *Client) TargetRules(ctx context.Context, pr PullRequest) (TargetRules, 
 	// The count is 0 also when classic protection requires no pull request, and
 	// GitHub tells only administrators which it is.
 	target := TargetRules{RequirePullRequest: classic.Approvals != nil, AllowDismissing: classic.Approvals == nil || classic.AllowDismissing}
+	if refused != nil {
+		target.RulesetsRefused = refused.Message
+	}
 	for _, rule := range rules {
 		if rule.Type == "pull_request" {
 			target.RequirePullRequest = true

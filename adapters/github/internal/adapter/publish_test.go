@@ -175,16 +175,22 @@ func TestPublish_AFindingWithAThreadGetsNoSecondOneAndTheReviewLinksToIt(t *test
 	assert.NotContains(t, body, "discussion_r4")
 }
 
-func TestPublish_ALineGitHubRefusesCostsItsPlaceAndNoFinding(t *testing.T) {
+func TestPublish_ALineGitHubRefusesCostsItsPlaceAndNothingElse(t *testing.T) {
 	a, host := initialized(t, github.Access{})
+	a.cannotWithdraw = true
 	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
 	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 3 })).Return(0, &github.Refused{Failure: errors.New("422")}).Once()
-	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(body string) bool { return strings.Count(body, "**Problem.**") == 4 }), []github.LineComment(nil)).Return(7, nil).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(body string) bool {
+		return strings.Count(body, "**Problem.**") == 4 && strings.Contains(body, cannotRequest)
+	}), []github.LineComment(nil)).Return(7, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Once()
 
-	got, err := a.Publish(ctx, drifting())
+	params := drifting()
+	params.Review.Verdict.Outcome = surfacev1.OutcomeBlocked
+
+	got, err := a.Publish(ctx, params)
 
 	require.NoError(t, err)
 	assert.Empty(t, got.Threads)

@@ -50,6 +50,9 @@ func (a *Adapter) requestsTakeEffect(ctx context.Context, pr github.PullRequest)
 	if err != nil {
 		return false, err
 	}
+	if rules.RulesetsRefused != "" {
+		fmt.Fprintf(a.log, "panel-github: GitHub does not say which rulesets cover the target branch, so only its classic protection counts: %s\n", rules.RulesetsRefused)
+	}
 	if !rules.RequirePullRequest {
 		fmt.Fprintln(a.log, "panel-github: the target branch does not require a pull request, so a request for changes would not hold up merging, and Panel makes none")
 	}
