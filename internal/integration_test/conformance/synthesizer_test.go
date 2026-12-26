@@ -176,7 +176,7 @@ func composedBy(t *testing.T, given opening.Synthesis) []review.Finding {
 	t.Cleanup(func() { _ = transcript.Close() })
 	t.Logf("transcript: %s", transcriptPath)
 
-	synthesizer := kit.NewSynthesizer(nil, given.Findings, logging.Nop())
+	synthesizer := kit.NewSynthesizer(nil, given.Findings, given.Closed, logging.Nop())
 	result, err := persona.NewRunner(provider, transcript, logging.Nop()).Run(t.Context(), persona.Assignment{
 		Persona:       "synthesizer",
 		Model:         model.Name,

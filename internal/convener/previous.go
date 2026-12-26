@@ -562,6 +562,10 @@ func stillOpen(carried []review.Finding) []review.Finding {
 	return open
 }
 
+func alreadyClosed(carried []review.Finding) []review.Finding {
+	return slices.DeleteFunc(slices.Clone(carried), func(finding review.Finding) bool { return finding.Closure == nil })
+}
+
 // Carried findings keep their place, each open one as the Synthesizer left
 // it, then this review's own. Intact holds every open carried finding to be
 // in composed, whole or leading a merge; one missing all the same is kept as

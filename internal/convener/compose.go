@@ -24,7 +24,7 @@ import (
 // approved on a merge Panel cannot vouch for.
 func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 	findings := r.findings
-	earlier := stillOpen(r.carried)
+	earlier, closed := stillOpen(r.carried), alreadyClosed(r.carried)
 	r.findings = inOrder(r.carried, slices.Concat(earlier, findings))
 	r.summary = r.told
 	if len(findings) == 0 && len(earlier) == 0 || r.unmoved() && !r.rechecking {
@@ -35,11 +35,11 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		r.shortfalls = append(r.shortfalls, review.Shortfall{Reason: reason})
 	}
 
-	synthesized, err := opening.PrepareSynthesis(opening.Synthesis{Change: r.request.Change, Plan: r.planned.Plan, Mapped: len(r.surveyed.Mapped()) > 0, Findings: findings, Earlier: earlier})
+	synthesized, err := opening.PrepareSynthesis(opening.Synthesis{Change: r.request.Change, Plan: r.planned.Plan, Mapped: len(r.surveyed.Mapped()) > 0, Findings: findings, Earlier: earlier, Closed: closed})
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
 	}
-	synthesizer := kit.NewSynthesizer(earlier, findings, c.logger)
+	synthesizer := kit.NewSynthesizer(earlier, findings, closed, c.logger)
 	started := c.now()
 	result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("synthesizer"), logging.Model(c.model.Name)), persona.Assignment{
 		Persona:       "synthesizer",
@@ -62,7 +62,7 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		unmerged("the Synthesizer did not finish, so the findings are not merged: " + result.Shortfall)
 		return nil
 	}
-	if err := intact(earlier, findings, reviewed.Findings); err != nil {
+	if err := intact(earlier, findings, closed, reviewed.Findings); err != nil {
 		c.logger.WithContext(ctx).Error("merged findings do not match those recorded", logging.Error(err))
 		unmerged("the merged findings did not match those recorded, so they are not merged")
 		return nil
@@ -76,8 +76,9 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 // exactly once, as itself or as a merge's members with their own severity and
 // wording, and no merge is less severe than a member. A finding keeps one
 // identity across the reviews of its change, so a merge holding an earlier
-// finding is led by it, and holds no other.
-func intact(earlier, recorded, reviewed []review.Finding) error {
+// finding is led by it, and holds no other. The one change a finding may have is
+// the closed finding whose issue a new one raises again.
+func intact(earlier, recorded, closed, reviewed []review.Finding) error {
 	byID := map[review.FindingID]review.Finding{}
 	// Each finding as the origins it brings to a merge: itself, or, for an
 	// earlier finding merged before, every member it already holds.
@@ -105,6 +106,13 @@ func intact(earlier, recorded, reviewed []review.Finding) error {
 		return nil
 	}
 	for _, finding := range reviewed {
+		if before, known := byID[finding.ID]; known && finding.RecursOf != before.RecursOf {
+			if isEarlier[finding.ID] || !slices.ContainsFunc(closed, func(f review.Finding) bool { return f.ID == finding.RecursOf }) {
+				return fmt.Errorf("%s cannot raise %q again", finding.ID, finding.RecursOf)
+			}
+			before.RecursOf = finding.RecursOf
+			byID[finding.ID] = before
+		}
 		if before, known := byID[finding.ID]; known && reflect.DeepEqual(finding, before) {
 			if err := see(finding.ID); err != nil {
 				return err

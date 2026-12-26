@@ -128,7 +128,7 @@ func TestPrevious_ASecondReviewCarriesEarlierFindingsAndFoldsARepeatIntoTheOpenO
 		opening.WriteString(segment.Text)
 	}
 	assert.Contains(t, opening.String(), `<material kind="earlier_finding">`+"\n"+string(open.ID)+" (correctness, advisory)\nAt: app/orders.py, lines 2–3\nStatus: open\n")
-	assert.NotContains(t, opening.String(), string(fixed.ID), "a finding closed as fixed reaches no persona")
+	assert.NotContains(t, opening.String(), string(fixed.ID), "a finding closed as fixed reaches no lens")
 
 	shown := 0
 	for _, finding := range terminal.publication().Findings {
@@ -222,6 +222,43 @@ func TestPrevious_AFindingClosedAsFixedIsPublishedApartFromTheOpenOnes(t *testin
 	assert.Equal(t, []surfacev1.ClosedFinding{{ID: string(fixed.ID),
 		Anchor:  surfacev1.Anchor{Kind: surfacev1.AnchorKindLines, Path: &fixed.Anchor.Path, StartLine: &start, EndLine: &end},
 		Problem: fixed.Substance.Problem, Cause: surfacev1.ClosedFindingCauseFixed, At: &at}}, published.Closed)
+}
+
+func TestPrevious_AnIssueFoundAgainAfterItsFixIsLinkedToTheEarlierFinding(t *testing.T) {
+	var fixed review.Finding
+	fixture, _, previousPath := reviewedThenMoved(t, func(earlier string) []review.Finding {
+		fixed = unrounded(earlier[:7]+"-p1-correctness-9", review.SeverityBlocking)
+		fixed.Closure = &review.Closure{Cause: review.ClosureFixed, At: review.Revision(earlier)}
+		return []review.Finding{fixed}
+	})
+	m := raisesAgain(t, fixed.ID)
+
+	artifact, published := reviewLarge(t, fixture, m, "--previous", previousPath)
+
+	assert.Contains(t, openingOf(m.Requests(integration_test.SynthesizerTask)[0]), `<material kind="closed_finding">`+"\n"+string(fixed.ID)+" (correctness, blocking)\n")
+	require.Len(t, artifact.Findings, 2)
+	assert.Equal(t, fixed, artifact.Findings[0])
+	assert.Equal(t, fixed.ID, artifact.Findings[1].RecursOf)
+	assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
+	require.Len(t, published.Findings, 1)
+	assert.Equal(t, string(fixed.ID), *published.Findings[0].RecursOf)
+	assert.Len(t, published.Closed, 1)
+}
+
+// A review whose correctness lens finds the issue of the closed finding given.
+func raisesAgain(t *testing.T, closed review.FindingID) *integration_test.Model {
+	return integration_test.NewModel(t, integration_test.Script{
+		Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
+			if lens == review.LensCorrectness {
+				return found("blocking", "app/orders.py", 1, 3)
+			}
+			return integration_test.Call("finish", `{}`)
+		},
+		Synthesizer: func(turn integration_test.Turn) inference.Response {
+			return integration_test.Call("submit_review", `{"raised_again":[{"finding":"`+minted(turn, "p1-correctness-1")+`","closed":"`+string(closed)+`"}],`+
+				`"summary":"The amount is not rounded."}`)
+		},
+	})
 }
 
 // Carried open findings stand as findings of this review: with nothing new

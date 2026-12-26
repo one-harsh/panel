@@ -97,7 +97,7 @@ func TestScout_ReadsBlocksOnlyOfAChangePlannedFromAMap(t *testing.T) {
 }
 
 func TestSynthesizer_HasOnlyItsDeclarationAndSubmittingEndsIt(t *testing.T) {
-	synthesizer := NewSynthesizer(nil, []review.Finding{{ID: "p1-tests-1", Lens: review.LensTests, Anchor: review.Anchor{Kind: review.AnchorChange}}}, logging.Nop())
+	synthesizer := NewSynthesizer(nil, []review.Finding{{ID: "p1-tests-1", Lens: review.LensTests, Anchor: review.Anchor{Kind: review.AnchorChange}}}, nil, logging.Nop())
 
 	var names []string
 	for _, definition := range synthesizer.Box.Definitions() {

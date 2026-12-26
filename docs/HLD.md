@@ -257,7 +257,7 @@ When a partition's Specialists finish and any of them raised a finding, each con
 
 ## 5.5 Synthesizer
 
-The Synthesizer receives the plan, the change's description and every finding, with the earlier open ones on a re-review (8.1) — no code and no tools. It alone merges findings that are the same issue, and it writes the review's summary; it raises no findings of its own. A merged finding takes the highest severity among those merged and keeps each one's identity and lens. The Convener checks that no finding was dropped or softened before recording.
+The Synthesizer receives the plan, the change's description and every finding, with the earlier ones on a re-review (8.1) — no code and no tools. It alone merges findings that are the same issue, and it writes the review's summary; it raises no findings of its own. A merged finding takes the highest severity among those merged and keeps each one's identity and lens. The Convener checks that no finding was dropped or softened before recording.
 
 ---
 

@@ -69,17 +69,23 @@ func compose(publication surfacev1.Publication, profile Profile) composed {
 	report := composed{summary: strings.TrimSpace(b.String()), closed: closedFindings(unthreaded, len(threaded) > 0, profile),
 		details: usagePerPersona(publication.Usage, valueOf(publication.Currency), profile)}
 	for _, finding := range findings {
-		report.threads = append(report.threads, thread{finding: finding.ID, severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile) + remainsOf(finding, publication.Closed, profile)})
+		report.threads = append(report.threads, thread{finding: finding.ID, severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile) + linkBack(finding, publication.Closed, profile)})
 	}
 	return report
 }
 
-func remainsOf(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, profile Profile) string {
-	at := slices.IndexFunc(closed, func(c surfacev1.ClosedFinding) bool { return c.ID == valueOf(finding.RemainsOf) })
-	if at < 0 {
-		return ""
+func linkBack(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, profile Profile) string {
+	said := ""
+	for _, earlier := range closed {
+		place := linked(Place(earlier.Anchor), profile.host.Threads[earlier.ID])
+		if earlier.ID == valueOf(finding.RemainsOf) {
+			said += "\n\n*What remains of a withdrawn finding on* " + place
+		}
+		if earlier.ID == valueOf(finding.RecursOf) {
+			said += "\n\n*Raised again: an earlier finding on* " + place + " *was " + strings.ToLower(causeOf(earlier, profile)) + "*"
+		}
 	}
-	return "\n\n*What remains of a withdrawn finding on* " + linked(Place(closed[at].Anchor), profile.host.Threads[closed[at].ID])
+	return said
 }
 
 func rank(severity surfacev1.FindingSeverity) int {

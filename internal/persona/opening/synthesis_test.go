@@ -138,3 +138,20 @@ func TestPrepareSynthesis_GivesTheEarlierOpenFindingsAheadOfTheNewOnes(t *testin
 	assert.Greater(t, earlier, strings.Index(text, `<material kind="plan">`))
 	assert.Greater(t, first, earlier)
 }
+
+func TestPrepareSynthesis_GivesTheClosedFindingsShortlyAndOnlyBesideANewOne(t *testing.T) {
+	s := synthesis()
+	closed := s.Findings[0]
+	closed.ID, closed.Closure = "0a1b2c3-p1-correctness-4", &review.Closure{Cause: review.ClosureResolvedByPerson, At: "0a1b2c3"}
+	s.Closed = []review.Finding{closed}
+
+	prepared, err := PrepareSynthesis(s)
+	require.NoError(t, err)
+	assert.Contains(t, prepared.Opening()[0].Text, `<material kind="closed_finding">`+"\n0a1b2c3-p1-correctness-4 (correctness, advisory)\n"+
+		"At: app/orders.py, lines 5–7\nClosed as: resolved by a person\nProblem: A negative quantity is priced.\n</material>")
+
+	s.Earlier, s.Findings = s.Findings, nil
+	prepared, err = PrepareSynthesis(s)
+	require.NoError(t, err)
+	assert.NotContains(t, prepared.Opening()[0].Text, "closed_finding")
+}

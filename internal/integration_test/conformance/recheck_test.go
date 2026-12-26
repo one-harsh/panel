@@ -122,8 +122,12 @@ func reviewedAgain(t *testing.T, fixture *integration_test.Repository, request c
 	require.NoError(t, transcript.Close())
 
 	t.Logf("verdict: %s %v", artifact.Verdict.Outcome, artifact.Verdict.Holds)
+	t.Logf("summary, %d words: %s", len(strings.Fields(artifact.Summary)), artifact.Summary)
 	for _, found := range artifact.Findings {
 		t.Logf("%s (%s, %d merged, closed %t): %s", found.ID, found.Severity, len(found.MergedFrom), found.Closure != nil, found.Substance.Problem)
+		if found.RecursOf != "" {
+			t.Logf("  raises %s again", found.RecursOf)
+		}
 		if found.RemainsOf != "" {
 			t.Logf("  remains of %s: %+v %v", found.RemainsOf, found.Substance, found.Citations)
 		}
@@ -406,6 +410,9 @@ const averagedOrders = `def average(totals):
     return sum(totals) // len(totals)
 `
 
+// The model's wording varies, so match several phrasings.
+var ofNoTotals = regexp.MustCompile(`(?i)\bempty\b|ZeroDivision|\bby zero\b|\bno (\w+ )?(orders?|totals?)\b`)
+
 // The withdrawal rests on the callers, so average itself is the same in both
 // cases.
 func TestConformance_AWithdrawnFindingIsRaisedAgainOnlyWhenNewCodeBringsItsProblemAbout(t *testing.T) {
@@ -473,13 +480,69 @@ def summary(totals):
 			require.Empty(t, artifact.Coverage.Shortfalls)
 			require.NotEmpty(t, artifact.Findings)
 			assert.Equal(t, withdrawn, artifact.Findings[0], "the withdrawn finding stays closed, as it was")
-			// The model's wording varies, so match several phrasings. A missing
-			// test for an empty list, or how average rounds, is another problem.
-			empty := regexp.MustCompile(`(?i)\bempty\b|ZeroDivision|\bby zero\b|\bno (\w+ )?(orders?|totals?)\b`)
+			// A missing test for an empty list, or how average rounds, is another
+			// problem.
 			again := slices.ContainsFunc(artifact.Findings[1:], func(f review.Finding) bool {
-				return f.Lens != review.LensTests && f.Anchor.Path == cited.Path && empty.MatchString(f.Substance.Problem)
+				return f.Lens != review.LensTests && f.Anchor.Path == cited.Path && ofNoTotals.MatchString(f.Substance.Problem)
 			})
 			assert.Equal(t, pushed.raised, again)
 		})
 	}
+}
+
+// The fix is undone by a later commit, which also adds another problem to the
+// same file.
+func TestConformance_AnIssueBackAfterItsFixIsLinkedToTheEarlierFinding(t *testing.T) {
+	const orders = "app/orders.py"
+	fixture := integration_test.NewRepository(t)
+	fixture.Write(orders, "CURRENCY = \"EUR\"\n")
+	base := review.Revision(fixture.Commit("base"))
+	fixture.Write(orders, averagedOrders)
+	raised := review.Revision(fixture.Commit("Add an average"))
+	fixture.Write(orders, "def average(totals):\n    if not totals:\n        return 0\n    return sum(totals) // len(totals)\n")
+	first := review.Revision(fixture.Commit("Return 0 when there are no totals"))
+	fixture.Write(orders, averagedOrders+`
+
+def price_after_discount(price, percent):
+    return price * percent // 100
+`)
+	head := review.Revision(fixture.Commit("Simplify the average and add discounts"))
+
+	fixed := review.Finding{
+		ID: review.FindingID(string(raised[:7]) + "-p1-correctness-1"), Lens: review.LensCorrectness, Severity: review.SeverityBlocking, RaisedAt: raised,
+		Anchor: review.Anchor{Kind: review.AnchorLines, Path: orders, StartLine: 1, EndLine: 2},
+		Substance: review.Substance{
+			Problem: "average divides by the number of totals without checking that there are any.",
+			Impact:  "An empty list makes it raise ZeroDivisionError.",
+			Remedy:  "Return 0 when totals is empty.",
+		},
+		Citations: []review.CodeRef{{Path: orders, StartLine: 1, EndLine: 2}},
+		Closure:   &review.Closure{Cause: review.ClosureFixed, By: "Panel", At: first},
+	}
+	change := review.Change{
+		Repository: "conformance/orders", Standing: review.Standing{Head: first, MergeBase: base, Target: "main"},
+		Description: "Adds an average of order totals, which is 0 when there are none, and the price an order has after a discount.",
+	}
+	previous := review.Artifact{Version: review.ArtifactVersion, Change: change, Findings: []review.Finding{fixed},
+		Verdict: review.Verdict{Outcome: review.OutcomeApprovableClean, Holds: []review.Outcome{review.OutcomeApprovableClean}}}
+	change.Standing.Head = head
+
+	artifact := reviewedAgain(t, fixture, convener.Request{Change: change, BaseRevision: base, Previous: &previous})
+
+	require.Empty(t, artifact.Coverage.Shortfalls)
+	require.NotEmpty(t, artifact.Findings)
+	assert.Equal(t, fixed, artifact.Findings[0], "the fixed finding stays closed, as it was")
+	linked, others := 0, 0
+	for _, found := range artifact.Findings[1:] {
+		switch {
+		case found.RecursOf != "":
+			linked++
+			assert.Equal(t, fixed.ID, found.RecursOf)
+			assert.Regexp(t, ofNoTotals, found.Substance.Problem)
+		case strings.Contains(found.Substance.Problem, "discount"):
+			others++
+		}
+	}
+	assert.Equal(t, 1, linked, "the issue is raised once, linked to the finding that was fixed")
+	assert.NotZero(t, others, "the wrong discount is another issue")
 }

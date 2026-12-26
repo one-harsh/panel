@@ -58,8 +58,8 @@ type Synthesizer struct {
 
 // The Synthesizer reads no code: it works from the findings alone, so it can
 // only compose what the Specialists found, never add to it.
-func NewSynthesizer(earlier, findings []review.Finding, logger *logging.Logger) Synthesizer {
-	synthesis := declare.NewSynthesis(earlier, findings, logger)
+func NewSynthesizer(earlier, findings, closed []review.Finding, logger *logging.Logger) Synthesizer {
+	synthesis := declare.NewSynthesis(earlier, findings, closed, logger)
 	return Synthesizer{
 		Box:       tools.NewBox([]tools.Tool{synthesis.SubmitReview()}, synthesis.Finished),
 		Synthesis: synthesis,
