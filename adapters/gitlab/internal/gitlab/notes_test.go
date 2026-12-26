@@ -30,7 +30,7 @@ func TestDiscussionsBy_AreThoseTheAuthorBeganFromEveryPage(t *testing.T) {
 	got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Discussion{{Body: "Mine."}, {Body: "Mine alone."}}, got)
+	assert.Equal(t, []Discussion{{ID: "d1", Note: 3, Body: "Mine."}, {ID: "d3", Note: 7, Body: "Mine alone."}}, got)
 }
 
 func commenting(t *testing.T, answer responder) error {
@@ -54,4 +54,13 @@ func TestComment_IsPostedAsGivenAndAFailureIsNeverSuccess(t *testing.T) {
 
 	var failed *surfacev1.CouldNotPublish
 	assert.ErrorAs(t, commenting(t, replying(202, `{"commands_changes":{}}`, nil)), &failed, "GitLab ran it as commands")
+}
+
+func TestEditComment_ReplacesWhatThatCommentSays(t *testing.T) {
+	client, rt := reaching(t)
+	rt.EXPECT().RoundTrip(sending(t, http.MethodPut, notes+"/301", `{"body":"# Needs a person"}`)).RunAndReturn(replying(200, `{"id":301}`, nil)).Once()
+	rt.EXPECT().RoundTrip(mock.Anything).RunAndReturn(replying(500, "", nil)).Once()
+
+	require.NoError(t, client.EditComment(context.Background(), "7", 42, 301, "# Needs a person"))
+	assert.True(t, surfacev1.Retryable(client.EditComment(context.Background(), "7", 42, 301, "# Blocked")))
 }

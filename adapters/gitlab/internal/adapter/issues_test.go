@@ -61,7 +61,8 @@ func TestInitialize_DeclaresIssuesOnlyWhereTheTokensUserSeesThemAll(t *testing.T
 		got, log, err := withRole(t, role, nil)
 
 		require.NoError(t, err)
-		assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{Reads: reads}}, got, role)
+		assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
+			Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Files: &yes}}}, got, role)
 		assert.Equal(t, reads == nil, strings.Contains(log, "less than the Planner role"), "a read not offered is never dropped in silence: %d", role)
 	}
 }

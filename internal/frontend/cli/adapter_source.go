@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/one-harsh/panel/internal/convener"
 	"github.com/one-harsh/panel/internal/herald"
@@ -14,8 +13,6 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 	"github.com/one-harsh/panel/protocol/surface/v1/client"
 )
-
-var publishRetry = herald.Retry{Attempts: 3, Backoff: time.Second}
 
 type adapterSource struct {
 	client     *client.Client
@@ -28,6 +25,7 @@ type adapterSource struct {
 	// from; empty where a host names the target, which is then read as a branch.
 	base    review.Revision
 	trailer string
+	retry   herald.Retry
 	logger  *logging.Logger
 }
 
@@ -41,7 +39,7 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	if err != nil {
 		return convener.Request{}, nil, err
 	}
-	relay := herald.NewRelay(s.client, initialized.Capabilities, s.trailer, publishRetry, s.logger)
+	relay := herald.NewRelay(s.client, initialized.Capabilities, s.trailer, s.retry, s.logger)
 	if s.request != "" {
 		relay.Acknowledge(ctx, s.request)
 	}

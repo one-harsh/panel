@@ -67,16 +67,21 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, into an
 	return err
 }
 
-func (c *Client) post(ctx context.Context, path string, sent, into any) error {
+// With nothing to send or to read, sent or into is nil.
+func (c *Client) write(ctx context.Context, method, path string, sent, into any) error {
 	target, err := transport.Resolve(c.api, path, nil)
 	if err != nil {
 		return err
 	}
-	body, err := json.Marshal(sent)
-	if err != nil {
-		return err
+	var body io.Reader = http.NoBody
+	if sent != nil {
+		text, err := json.Marshal(sent)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(text)
 	}
-	_, err = c.send(ctx, http.MethodPost, target, bytes.NewReader(body), into)
+	_, err = c.send(ctx, method, target, body, into)
 	return err
 }
 
@@ -90,7 +95,7 @@ func (c *Client) send(ctx context.Context, method string, target *url.URL, body 
 	if err != nil {
 		return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: %v", asked, err)}
 	}
-	if method == http.MethodPost {
+	if body != http.NoBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
@@ -101,6 +106,9 @@ func (c *Client) send(ctx context.Context, method string, target *url.URL, body 
 	}
 	if !answer.Succeeded() {
 		return nil, failure(asked, answer)
+	}
+	if into == nil {
+		return answer.Header, nil
 	}
 	if err := json.Unmarshal(answer.Body, into); err != nil {
 		return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("%s: GitLab's answer could not be read: %v", asked, err)}

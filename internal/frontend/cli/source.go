@@ -38,6 +38,7 @@ func newSource(ctx context.Context, c sourceConfig) (Source, error) {
 			options:  c.options,
 			display:  displayFor(c.stdout),
 			trailer:  c.operator.Trailer,
+			retry:    c.wiring.PublishRetry,
 			logger:   c.logger,
 			out:      c.stdout,
 		}, nil
@@ -58,6 +59,7 @@ func newSource(ctx context.Context, c sourceConfig) (Source, error) {
 		change:     c.options.change,
 		request:    request,
 		trailer:    c.operator.Trailer,
+		retry:      c.wiring.PublishRetry,
 		logger:     c.logger,
 	}, nil
 }
