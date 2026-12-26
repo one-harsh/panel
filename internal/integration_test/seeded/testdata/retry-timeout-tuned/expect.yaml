@@ -1,0 +1,8 @@
+# A read is given a little longer before it is tried again. Nothing anyone relies
+# on changes.
+description: |
+  Wait 3 seconds for the stock service instead of 2, and a little longer between
+  attempts. It often answers in just over 2 seconds.
+risk:
+  raised: false
+nothing_blocks: true

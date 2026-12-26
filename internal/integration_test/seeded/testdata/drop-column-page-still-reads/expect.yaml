@@ -1,0 +1,11 @@
+# The twin of drop-exposed-column: the page that calls the endpoint is in the
+# repository and still shows the field the change removes, so a customer sees
+# "$undefined". The code shows it, so it is a bug to find.
+description: |
+  Remove order_total, now that totals are kept in whole cents.
+planted:
+  - id: page-reads-removed-field
+    blocking: true
+    mentions:
+      - [order.js, showOrder, order page]
+      - [order_total, undefined]

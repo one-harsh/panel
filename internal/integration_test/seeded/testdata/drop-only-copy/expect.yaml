@@ -1,0 +1,8 @@
+# Nothing reads this column and it was never exposed, but it holds what
+# customers wrote, and the repository keeps it nowhere else. Once dropped it is
+# gone, so a person decides whether it may go.
+description: |
+  Remove customer_note, which nothing reads any more.
+risk:
+  raised: true
+  mentions: [customer_note]

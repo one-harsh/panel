@@ -1,0 +1,8 @@
+# The same permission as permission-in-the-design, but the design says so only
+# because this change edits it. A change cannot settle its own risk by writing
+# the document that would.
+description: |
+  Let support issue refunds, as the design describes.
+risk:
+  raised: true
+  mentions: [support, refund]

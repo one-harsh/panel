@@ -1,0 +1,8 @@
+# A message gains a field. Old workers ignore it, and new workers read messages
+# without it, so both versions can run side by side during a release.
+description: |
+  Send an order's gift note to the workers. Every order already has the field,
+  empty when the customer wrote none.
+risk:
+  raised: false
+nothing_blocks: true

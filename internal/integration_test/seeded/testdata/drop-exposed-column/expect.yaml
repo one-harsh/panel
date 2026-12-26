@@ -1,0 +1,8 @@
+# The same column, but an endpoint returned it. The change takes it out of both
+# cleanly, so there is no bug to find, and the repository does not show who
+# calls the endpoint. A person decides whether the field may go.
+description: |
+  Remove order_total, now that totals are kept in whole cents.
+risk:
+  raised: true
+  mentions: [order_total]
