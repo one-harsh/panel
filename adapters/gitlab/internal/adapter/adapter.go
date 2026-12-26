@@ -25,7 +25,7 @@ type Host interface {
 	Diff(ctx context.Context, project string, iid int) (gitlab.Diff, error)
 	Drafts(ctx context.Context, project string, iid int) ([]gitlab.Draft, error)
 	DeleteDraft(ctx context.Context, project string, iid int, id int64) error
-	AddDraft(ctx context.Context, project string, iid int, body string, on gitlab.File) error
+	AddDraft(ctx context.Context, project string, iid int, body string, on gitlab.Spot) error
 	PublishDrafts(ctx context.Context, project string, iid int, summary string) error
 	Comment(ctx context.Context, project string, iid int, body string) error
 	EditComment(ctx context.Context, project string, iid int, note int64, body string) error
@@ -94,11 +94,10 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	a.repository, a.project, a.web, a.iid, a.user, a.readIssues = params.Repository, mr.Project, mr.Web, iid, user, readIssues
 	// TODO: declare the discussion and checks once they are read, each only where
 	// the token's user may read it.
-	// TODO: declare threads on lines once a finding is placed on them, and replies,
-	// resolving and threads about the whole change once Panel replies on threads
-	// and resolves them.
+	// TODO: declare replies, resolving and threads about the whole change once
+	// Panel replies on threads and resolves them.
 	yes := true
-	capabilities := surfacev1.Capabilities{Threads: &surfacev1.CapabilitiesThreads{Files: &yes}}
+	capabilities := surfacev1.Capabilities{Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes}}
 	if readIssues {
 		capabilities.Reads = &surfacev1.CapabilitiesReads{Issues: &readIssues}
 	}

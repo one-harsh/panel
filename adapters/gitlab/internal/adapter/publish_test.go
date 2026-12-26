@@ -13,6 +13,7 @@ import (
 
 	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
 	"github.com/one-harsh/panel/adapters/internal/layout"
+	"github.com/one-harsh/panel/adapters/internal/lines"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -36,11 +37,10 @@ func publishing(summary string, findings ...surfacev1.Finding) surfacev1.Publish
 }
 
 var (
-	orders = gitlab.File{Path: "orders.py"}
-	diff   = gitlab.Diff{Head: head, Files: map[string]gitlab.File{"orders.py": orders}}
-	total  = finding("total", blocking, onLines("orders.py", 4, 6))
-	stays  = finding("stays", advisory, wholeChange)
-	down   = &surfacev1.CouldNotRead{Message: "down", Retryable: true}
+	diff  = gitlab.Diff{Head: head, Files: map[string]gitlab.File{"orders.py": {Path: "orders.py", Blocks: []lines.Range{{Start: 3, End: 9}}}}}
+	total = finding("total", blocking, onLines("orders.py", 4, 6))
+	stays = finding("stays", advisory, wholeChange)
+	down  = &surfacev1.CouldNotRead{Message: "down", Retryable: true}
 )
 
 // What GitLab lists of Panel's own, in the order given.
@@ -62,7 +62,7 @@ func showing(host *MockHost, bodies ...string) {
 
 type sent struct {
 	threads   []string
-	on        []string
+	on        []lines.Range
 	summary   string
 	corrected string
 }
@@ -72,8 +72,8 @@ func expecting(host *MockHost, threads int) *sent {
 	kept := &sent{}
 	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, "7", 42).Return(diff, nil).Once()
-	host.EXPECT().AddDraft(ctx, "7", 42, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, body string, on gitlab.File) error {
-		kept.threads, kept.on = append(kept.threads, body), append(kept.on, on.Path)
+	host.EXPECT().AddDraft(ctx, "7", 42, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, body string, on gitlab.Spot) error {
+		kept.threads, kept.on = append(kept.threads, body), append(kept.on, on.Lines)
 		return nil
 	}).Times(threads)
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
@@ -84,7 +84,7 @@ func expecting(host *MockHost, threads int) *sent {
 	return kept
 }
 
-func TestPublish_EachFindingGetsAThreadOnAFileAndTheSummaryGoesOutWithThem(t *testing.T) {
+func TestPublish_EachFindingGetsAThreadInTheDiffAndTheSummaryGoesOutWithThem(t *testing.T) {
 	a, host := initialized(t)
 	showing(host, "An earlier review.\n"+markerOf("k0"))
 	kept := expecting(host, 3)
@@ -99,8 +99,8 @@ func TestPublish_EachFindingGetsAThreadOnAFileAndTheSummaryGoesOutWithThem(t *te
 	require.NoError(t, err)
 	assert.Equal(t, []surfacev1.Placement{{Finding: "total", Thread: "d1"}, {Finding: "file", Thread: "d2"}, {Finding: "whole", Thread: "d3"}}, got.Threads,
 		"one with no thread has no place")
-	assert.Equal(t, []string{"orders.py", "orders.py", "orders.py"}, kept.on)
-	assert.True(t, strings.HasPrefix(kept.threads[0], "**About** [`orders.py:4–6`]("+mr.Web+"/-/blob/"+string(head)+"/orders.py#L4-6).\n\n**Blocking**\n\n**Problem.** \\/close"), kept.threads[0])
+	assert.Equal(t, []lines.Range{{Start: 4, End: 6}, {}, {Start: 3, End: 3}}, kept.on)
+	assert.True(t, strings.HasPrefix(kept.threads[0], "**Blocking**\n\n**Problem.** \\/close"), kept.threads[0])
 	assert.True(t, strings.HasPrefix(kept.threads[1], "**Advisory**\n\n**Problem.** file drifts"), kept.threads[1])
 	assert.True(t, strings.HasPrefix(kept.threads[2], "**About the change as a whole.**\n\n**Blocking**"), kept.threads[2])
 	assert.True(t, strings.HasSuffix(kept.threads[0], "\n\n"+markerOf("k1")+"\n"+layout.ThreadMarker("total")), kept.threads[0])
@@ -227,7 +227,7 @@ func TestPublish_ARetryKeepsTheDraftsAnEarlierAttemptLeft(t *testing.T) {
 	host.EXPECT().DeleteDraft(ctx, "7", 42, int64(6)).Return(nil).Once()
 	host.EXPECT().Diff(ctx, "7", 42).Return(diff, nil).Once()
 	var added, summary string
-	host.EXPECT().AddDraft(ctx, "7", 42, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, body string, _ gitlab.File) error {
+	host.EXPECT().AddDraft(ctx, "7", 42, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, body string, _ gitlab.Spot) error {
 		added = body
 		return nil
 	}).Once()
@@ -365,6 +365,28 @@ func TestPublish_AFailureSaysWhetherAnythingIsVisibleAndWhetherToTryAgain(t *tes
 			assert.Equal(t, tc.want, err)
 		})
 	}
+}
+
+func TestPublish_AReviewGitLabShowsWholeIsPublishedThoughGitLabAnsweredWithAnError(t *testing.T) {
+	a, host := initialized(t)
+	showing(host)
+	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+	host.EXPECT().Diff(ctx, "7", 42).Return(diff, nil).Once()
+	host.EXPECT().AddDraft(ctx, "7", 42, mock.Anything, mock.Anything).Return(nil).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	var summary string
+	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, posted string) error {
+		summary = posted
+		return down
+	}).Once()
+	host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).RunAndReturn(func(context.Context, string, int, int64) ([]gitlab.Discussion, error) {
+		return listed(threadBy("k1", "total"), summary), nil
+	}).Once()
+
+	got, err := a.Publish(ctx, publishing("Fine.", total))
+
+	require.NoError(t, err)
+	assert.Equal(t, []surfacev1.Placement{{Finding: "total", Thread: "d1"}}, got.Threads)
 }
 
 func TestSummaryOf_AReviewOverGitLabsLimitIsRefusedNeverCut(t *testing.T) {

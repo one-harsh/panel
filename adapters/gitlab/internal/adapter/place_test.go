@@ -4,8 +4,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
+	"github.com/one-harsh/panel/adapters/internal/lines"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -15,42 +17,58 @@ func onFile(path string) surfacev1.Anchor {
 
 var wholeChange = surfacev1.Anchor{Kind: surfacev1.AnchorKindChange}
 
-func TestFileOf_IsTheFindingsOwnOrElseTheFirstForABlockingOne(t *testing.T) {
-	files := map[string]gitlab.File{"orders.py": {Path: "orders.py"}, "cart.py": {Path: "cart.py"}}
+func TestSpotOf_IsTheFindingsLinesOrItsFileOrElseAnotherLineForABlockingOne(t *testing.T) {
+	orders, logo := gitlab.File{Path: "orders.py", Blocks: []lines.Range{{Start: 3, End: 9}}}, gitlab.File{Path: "logo.png"}
+	files := map[string]gitlab.File{"orders.py": orders, "logo.png": logo}
+	on := func(file gitlab.File, start, end int) *gitlab.Spot {
+		return &gitlab.Spot{File: file, Lines: lines.Range{Start: start, End: end}}
+	}
 	for name, tc := range map[string]struct {
 		severity surfacev1.FindingSeverity
 		anchor   surfacev1.Anchor
-		want     string
+		want     *gitlab.Spot
 	}{
-		"lines":                              {advisory, onLines("orders.py", 80, 81), "orders.py"},
-		"a file":                             {blocking, onFile("orders.py"), "orders.py"},
-		"blocking, on an unchanged file":     {blocking, onLines("ledger.py", 2, 3), "cart.py"},
-		"blocking, on the change as a whole": {blocking, wholeChange, "cart.py"},
-		"advisory, on an unchanged file":     {advisory, onFile("ledger.py"), ""},
-		"advisory, on the change as a whole": {advisory, wholeChange, ""},
+		"lines the diff shows":               {advisory, onLines("orders.py", 4, 6), on(orders, 4, 6)},
+		"lines it does not":                  {advisory, onLines("orders.py", 80, 81), on(orders, 9, 9)},
+		"lines of a file shown without any":  {blocking, onLines("logo.png", 1, 1), on(logo, 0, 0)},
+		"a file":                             {blocking, onFile("orders.py"), on(orders, 0, 0)},
+		"blocking, on an unchanged file":     {blocking, onLines("ledger.py", 2, 3), on(orders, 3, 3)},
+		"blocking, on the change as a whole": {blocking, wholeChange, on(orders, 3, 3)},
+		"advisory, on an unchanged file":     {advisory, onFile("ledger.py"), nil},
+		"advisory, on the change as a whole": {advisory, wholeChange, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, found := fileOf(finding("f", tc.severity, tc.anchor), files)
-			assert.Equal(t, tc.want, got.Path)
-			assert.Equal(t, tc.want != "", found)
+			got, found := spotOf(finding("f", tc.severity, tc.anchor), files)
+			require.Equal(t, tc.want != nil, found)
+			if found {
+				assert.Equal(t, *tc.want, got)
+			}
 		})
 	}
-	_, found := fileOf(finding("f", blocking, wholeChange), nil)
+	got, found := spotOf(finding("f", blocking, wholeChange), map[string]gitlab.File{"logo.png": logo})
+	assert.True(t, found)
+	assert.Equal(t, gitlab.Spot{File: logo}, got, "a diff that shows no line still has a file")
+	_, found = spotOf(finding("f", blocking, wholeChange), nil)
 	assert.False(t, found, "a diff with no file has no place")
 
 	withdrawn := "gone"
 	for severity, threaded := range map[surfacev1.FindingSeverity]bool{blocking: true, advisory: false} {
 		remains := finding("f", severity, onFile("orders.py"))
 		remains.RemainsOf = &withdrawn
-		_, found := fileOf(remains, files)
+		_, found := spotOf(remains, files)
 		assert.Equal(t, threaded, found, severity)
 	}
 }
 
-func TestWhereabouts_AreSaidUnlessTheThreadIsOnTheFileItIsAbout(t *testing.T) {
-	orders := gitlab.File{Path: "orders.py"}
-	assert.Empty(t, whereabouts(onFile("orders.py"), orders, ""))
-	assert.Equal(t, "**About** [`orders.py:4–6`](https://x).\n\n", whereabouts(onLines("orders.py", 4, 6), orders, "https://x"))
-	assert.Equal(t, "**About** ``a`.py``.\n\n", whereabouts(onFile("a`.py"), orders, ""))
-	assert.Equal(t, "**About the change as a whole.**\n\n", whereabouts(wholeChange, orders, ""))
+func TestWhereabouts_AreSaidUnlessTheThreadIsOnExactlyWhatItIsAbout(t *testing.T) {
+	on := func(start, end int) gitlab.Spot {
+		return gitlab.Spot{File: gitlab.File{Path: "orders.py"}, Lines: lines.Range{Start: start, End: end}}
+	}
+	assert.Empty(t, whereabouts(onLines("orders.py", 4, 6), on(4, 6), "https://x"))
+	assert.Empty(t, whereabouts(onFile("orders.py"), on(0, 0), ""))
+	assert.Equal(t, "**About** [`orders.py:4–60`](https://x).\n\n", whereabouts(onLines("orders.py", 4, 60), on(4, 9), "https://x"))
+	assert.Equal(t, "**About** [`orders.py:4`](https://x).\n\n", whereabouts(onLines("orders.py", 4, 4), on(0, 0), "https://x"))
+	assert.Equal(t, "**About** [`ledger.py:4`](https://x).\n\n", whereabouts(onLines("ledger.py", 4, 4), on(4, 4), "https://x"))
+	assert.Equal(t, "**About** ``a`.py``.\n\n", whereabouts(onFile("a`.py"), on(3, 3), ""))
+	assert.Equal(t, "**About the change as a whole.**\n\n", whereabouts(wholeChange, on(3, 3), ""))
 }

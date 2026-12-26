@@ -4,12 +4,20 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+
+	"github.com/one-harsh/panel/adapters/internal/lines"
 )
 
 // A comment that only its author sees until it is published.
 type Draft struct {
 	ID   int64  `json:"id"`
 	Body string `json:"note"`
+}
+
+// Where a thread goes in the diff. With no lines, it goes on the file.
+type Spot struct {
+	File  File
+	Lines lines.Range
 }
 
 // Only the drafts of the token's user, the one user GitLab shows them to.
@@ -23,12 +31,25 @@ func (c *Client) DeleteDraft(ctx context.Context, project string, iid int, id in
 }
 
 // https://docs.gitlab.com/api/draft_notes/#create-a-draft-note
-func (c *Client) AddDraft(ctx context.Context, project string, iid int, body string, on File) error {
+func (c *Client) AddDraft(ctx context.Context, project string, iid int, body string, on Spot) error {
 	sent := struct {
 		Note     string   `json:"note"`
 		Position position `json:"position"`
-	}{body, on.on}
+	}{body, on.position()}
 	return c.write(ctx, http.MethodPost, draftsOf(project, iid), sent, nil)
+}
+
+func (s Spot) position() position {
+	at := s.File.on
+	if s.Lines == (lines.Range{}) {
+		return at
+	}
+	start, end := s.File.shown[s.Lines.Start], s.File.shown[s.Lines.End]
+	at.Type, at.OldLine, at.NewLine = "text", end.Old, end.New
+	if start != end {
+		at.Range = &lineRange{Start: start, End: end}
+	}
+	return at
 }
 
 // Publishes every draft of the token's user, then the summary.
