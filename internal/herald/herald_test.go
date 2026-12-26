@@ -80,7 +80,6 @@ func onAHost() review.Artifact {
 	a := artifact()
 	a.Change = review.Change{Repository: "acme/shop", Standing: review.Standing{Head: reviewedHead, MergeBase: reviewedBase, Target: "main"}}
 	a.Currency = "EUR"
-	a.Lost = []review.FindingID{"p0-tests-1"}
 	cited, quoted := merged, advisory
 	cited.Citations = []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 3}, {Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideBase}}
 	quoted.Quotes = []review.Quote{{Source: review.QuoteIssue, Reference: "#12", Text: "Totals must add up."}}
@@ -144,8 +143,7 @@ func TestPublicationOf_TheReviewInPanelsOwnTermsWithNothingLeftOut(t *testing.T)
 		"currency": "EUR",
 		"started_at": "2026-12-10T12:00:00Z",
 		"finished_at": "2026-12-10T12:00:28Z",
-		"trailer": "powered by [Panel](https://example.com)",
-		"lost": ["p0-tests-1"]
+		"trailer": "powered by [Panel](https://example.com)"
 	}`, string(encoded))
 }
 

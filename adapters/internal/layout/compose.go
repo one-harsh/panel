@@ -680,8 +680,8 @@ func duration(d time.Duration) string {
 	return fmt.Sprintf("%.1f minutes", d.Minutes())
 }
 
-// TODO: lay out each finding's citations and quotes, and the findings lost to
-// reconciliation, which the surface protocol's guide asks of an adapter.
+// TODO: lay out each finding's citations and quotes, which the surface
+// protocol's guide asks of an adapter.
 func threadOf(finding surfacev1.Finding, profile Profile) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s**%s\n\n", severityOf(finding), tagged(labelsOf(finding)))

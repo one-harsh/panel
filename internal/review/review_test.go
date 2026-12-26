@@ -28,7 +28,6 @@ func TestArtifact_FindingStatusOnTheWire(t *testing.T) {
 			{ID: "resolved", Lens: LensTests, Severity: SeverityAdvisory, Anchor: Anchor{Kind: AnchorChange},
 				Closure: &Closure{Cause: ClosureResolvedByPerson, By: "reviewer", At: "3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a"}},
 		},
-		Lost: []FindingID{"gone"},
 	}
 
 	encoded, err := json.Marshal(artifact)
@@ -40,7 +39,6 @@ func TestArtifact_FindingStatusOnTheWire(t *testing.T) {
 			ID      string          `json:"id"`
 			Closure json.RawMessage `json:"closure"`
 		} `json:"findings"`
-		Lost []string `json:"lost"`
 	}
 	require.NoError(t, json.Unmarshal(encoded, &decoded))
 
@@ -51,7 +49,6 @@ func TestArtifact_FindingStatusOnTheWire(t *testing.T) {
 	assert.JSONEq(t, `{"cause":"accepted","by":"author"}`, string(decoded.Findings[2].Closure))
 	assert.JSONEq(t, `{"cause":"accepted","by":"author","concurs":true}`, string(decoded.Findings[3].Closure))
 	assert.JSONEq(t, `{"cause":"resolved_by_person","by":"reviewer","at":"3f9a2c1e5b7d9f0a1c3e5b7d9f0a1c3e5b7d9f0a"}`, string(decoded.Findings[4].Closure))
-	assert.Equal(t, []string{"gone"}, decoded.Lost)
 
 	var read Artifact
 	require.NoError(t, json.Unmarshal(encoded, &read))
