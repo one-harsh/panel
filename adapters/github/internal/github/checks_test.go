@@ -58,8 +58,8 @@ func TestCreateCheckRun_IsCompletedAndNeutralOnItsHead(t *testing.T) {
 		return answer(201, `{"id":1}`, nil), nil
 	}).Once()
 
-	require.NoError(t, f.client.CreateCheckRun(context.Background(), CheckRun{Head: head, Name: "Panel", Reference: "r1", Title: "Blocked", Summary: "s", Text: "<!-- t -->"}))
+	require.NoError(t, f.client.CreateCheckRun(context.Background(), CheckRun{Head: head, Name: "Panel", Reference: "r1", Conclusion: "failure", Title: "Blocked", Summary: "s", Text: "<!-- t -->"}))
 
-	assert.Equal(t, map[string]any{"name": "Panel", "head_sha": string(head), "external_id": "r1", "status": "completed", "conclusion": "neutral",
+	assert.Equal(t, map[string]any{"name": "Panel", "head_sha": string(head), "external_id": "r1", "status": "completed", "conclusion": "failure",
 		"output": map[string]any{"title": "Blocked", "summary": "s", "text": "<!-- t -->"}}, sent)
 }

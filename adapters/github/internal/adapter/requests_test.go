@@ -45,12 +45,11 @@ func TestInitialize_DeclaresRequestingChangesOnlyWhereItHoldsUpMergingAndCanBeWi
 			got, err := New(host, &log).Initialize(ctx, asked)
 
 			require.NoError(t, err)
+			assert.Equal(t, tc.log == "", *got.Capabilities.Actions.RequestChanges)
 			if tc.log == "" {
-				assert.Equal(t, &surfacev1.CapabilitiesActions{RequestChanges: yes()}, got.Capabilities.Actions)
 				assert.Empty(t, log.String())
 				return
 			}
-			assert.Nil(t, got.Capabilities.Actions)
 			assert.Contains(t, log.String(), tc.log)
 			assert.Equal(t, 1, strings.Count(log.String(), "\n"))
 		})
@@ -116,7 +115,7 @@ func TestInitialize_ARefusalToTellTheRulesetsIsLogged(t *testing.T) {
 	got, err := New(host, &log).Initialize(ctx, asked)
 
 	require.NoError(t, err)
-	assert.Equal(t, &surfacev1.CapabilitiesActions{RequestChanges: yes()}, got.Capabilities.Actions)
+	assert.True(t, *got.Capabilities.Actions.RequestChanges)
 	assert.Contains(t, log.String(), "only its classic protection counts: 403 Forbidden\n")
 }
 

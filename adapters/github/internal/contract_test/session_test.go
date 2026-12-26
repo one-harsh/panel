@@ -55,7 +55,8 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	assert.True(t, *initialized.Capabilities.Record)
 	assert.True(t, *initialized.Capabilities.Threads.Lines)
 	assert.Nil(t, initialized.Capabilities.Threads.Files, "what is about a whole file is told in the review")
-	assert.Nil(t, initialized.Capabilities.Actions, "nothing holds up merging here")
+	assert.False(t, *initialized.Capabilities.Actions.RequestChanges, "nothing holds up merging here")
+	assert.True(t, *initialized.Capabilities.Actions.Check)
 
 	read, err := calling.ReadChange(ctx)
 	require.NoError(t, err)
@@ -80,7 +81,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 		return 0, &surfacev1.CouldNotRead{Message: "connection reset", Retryable: true}
 	}).Once()
 	publish := surfacev1.PublishParams{Key: "k", Change: change, Review: review, Record: &record,
-		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckFailure}}
 	_, err = calling.Publish(ctx, publish)
 	var failed *surfacev1.CouldNotPublish
 	require.ErrorAs(t, err, &failed)
@@ -97,7 +98,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	host.EXPECT().OwnCheckRuns(mock.Anything, head).Return(nil, nil).Once()
 	var kept github.CheckRun
 	host.EXPECT().CreateCheckRun(mock.Anything, mock.MatchedBy(func(run github.CheckRun) bool {
-		return run.Head == head && run.Title == "Blocked" && strings.Contains(run.Summary, record)
+		return run.Head == head && run.Title == "Blocked" && run.Conclusion == "failure" && strings.Contains(run.Summary, record)
 	})).RunAndReturn(func(_ context.Context, run github.CheckRun) error {
 		kept = run
 		return nil

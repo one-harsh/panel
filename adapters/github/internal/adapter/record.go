@@ -38,21 +38,32 @@ func (a *Adapter) keepRecord(ctx context.Context, params surfacev1.PublishParams
 			return nil
 		}
 	}
-	visible := fmt.Sprintf("Panel's review is [on the pull request](%s%s. This check keeps Panel's own record of it, and is no judgement on merging.",
-		a.web, a.linkEnd(review))
+	conclusion, judgement := concluded(params.Actions.Check)
+	visible := fmt.Sprintf("Panel's review is [on the pull request](%s%s. This check keeps Panel's own record of it, and %s.",
+		a.web, a.linkEnd(review), judgement)
 	summary, text, fits := spread(visible, *params.Record)
 	if !fits {
 		fmt.Fprintf(a.log, "panel-github: Panel's record of this review, %d characters long, is more than a check run holds, so it is not kept, and the next review covers the whole change\n", len(*params.Record))
 		summary = visible + "\n\nThe record was too long for GitHub to hold, so the next review covers the whole change."
 	}
 	run := github.CheckRun{
-		Head: params.Change.Head, Name: checkName, Reference: reference,
+		Head: params.Change.Head, Name: checkName, Reference: reference, Conclusion: conclusion,
 		Title: layout.Verdict(params.Review.Verdict.Outcome), Summary: summary, Text: text,
 	}
 	if err := a.host.CreateCheckRun(ctx, run); err != nil {
 		return recordNotKept(err)
 	}
 	return nil
+}
+
+func concluded(check surfacev1.ActionsCheck) (conclusion, judgement string) {
+	switch check {
+	case surfacev1.ActionsCheckFailure:
+		return "failure", "fails because the change is blocked"
+	case surfacev1.ActionsCheckSuccess:
+		return "success", "passes because the change is approvable"
+	}
+	return "neutral", "is no judgement on merging"
 }
 
 // A record grows with every finding its change has had, so it takes the
