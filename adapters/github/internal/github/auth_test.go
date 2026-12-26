@@ -302,6 +302,7 @@ func TestOpen_MintsATokenForThisRepositoryAloneThatWritesOnlyTheReview(t *testin
 	assert.Equal(t, installationToken{value: token, expires: expires}, f.client.auth.held)
 	assert.NotNil(t, f.client.auth.key.Load(), "kept to make the token again")
 	assert.Equal(t, bot, f.client.bot)
+	assert.Equal(t, int64(7), f.client.installation)
 }
 
 func TestOpen_AsksOnlyForWhatTheInstallationGrantsAndItsWorkNeeds(t *testing.T) {

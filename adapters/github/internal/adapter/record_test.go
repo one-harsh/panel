@@ -49,8 +49,30 @@ func TestPublish_TheRecordIsKeptUnreadInACheckRunOnceTheReviewIsOut(t *testing.T
 	require.NoError(t, err)
 	assert.Regexp(t, `^pull/42/[0-9a-f]{64}$`, run.Reference)
 	run.Reference = ""
-	assert.Equal(t, github.CheckRun{Head: head, Name: "Panel", Title: "Approvable",
+	assert.Equal(t, github.CheckRun{Head: head, Name: "Panel", Conclusion: "neutral", Title: "Approvable",
 		Summary: "Panel's review is [on the pull request](https://github.com/acme/shop/pull/42#pullrequestreview-7). This check keeps Panel's own record of it, and is no judgement on merging.\n\n<!-- panel:record:1/1:1.H4sI+/8= -->"}, run)
+}
+
+func TestPublish_TheCheckPassesOrFailsOnlyAsPanelIsAskedTo(t *testing.T) {
+	for check, want := range map[surfacev1.ActionsCheck]struct{ conclusion, says string }{
+		surfacev1.ActionsCheckFailure: {"failure", "and fails because the change is blocked."},
+		surfacev1.ActionsCheckSuccess: {"success", "and passes because the change is approvable."},
+		surfacev1.ActionsCheckNone:    {"neutral", "and is no judgement on merging."},
+	} {
+		t.Run(string(check), func(t *testing.T) {
+			a, host, _ := published(t)
+			posting(host)
+			host.EXPECT().CreateCheckRun(ctx, mock.MatchedBy(func(run github.CheckRun) bool {
+				return run.Conclusion == want.conclusion && strings.Contains(run.Summary, want.says)
+			})).Return(nil).Once()
+			params := recorded("1.H4sI+/8=")
+			params.Actions.Check = check
+
+			_, err := a.Publish(ctx, params)
+
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestRecordReference_TellsApartPullRequestsAndReviewsOnOneHead(t *testing.T) {

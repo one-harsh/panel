@@ -60,9 +60,7 @@ func TestInitialize_DeclaresWhatTheInstallationAllowsAndNothingItCannotPublish(t
 			host := NewMockHost(t)
 			host.EXPECT().Open(ctx, "acme", "shop").Return(tc.access, nil).Once()
 			host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
-			var actions *surfacev1.CapabilitiesActions
 			if tc.access.Request {
-				actions = &surfacev1.CapabilitiesActions{RequestChanges: yes()}
 				host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{RequirePullRequest: true, AllowDismissing: true}, nil).Once()
 			}
 
@@ -71,7 +69,8 @@ func TestInitialize_DeclaresWhatTheInstallationAllowsAndNothingItCannotPublish(t
 
 			require.NoError(t, err)
 			assert.Equal(t, surfacev1.Version1, got.Version)
-			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes(), Resolving: tc.resolve}, Actions: actions, PreviousReview: tc.record, Acknowledge: tc.react, Record: tc.record}, got.Capabilities)
+			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes(), Resolving: tc.resolve},
+				Actions: &surfacev1.CapabilitiesActions{RequestChanges: &tc.access.Request, Check: &tc.access.Record}, PreviousReview: tc.record, Acknowledge: tc.react, Record: tc.record}, got.Capabilities)
 			assert.Equal(t, len(tc.missing), strings.Count(log.String(), "\n"), "one line for each thing the review goes without")
 			for _, missing := range tc.missing {
 				assert.Contains(t, log.String(), missing)

@@ -100,6 +100,7 @@ type CheckRun struct {
 	Name string
 	// Panel's own name for the run, which GitHub keeps and does not show.
 	Reference            string
+	Conclusion           string
 	Title, Summary, Text string
 }
 
@@ -134,8 +135,6 @@ func (c *Client) OwnCheckRuns(ctx context.Context, head surfacev1.Revision) ([]C
 	return own, err
 }
 
-// Neutral whatever the verdict: acting on one is off until it is enabled for a
-// repository.
 func (c *Client) CreateCheckRun(ctx context.Context, run CheckRun) error {
 	type output struct {
 		Title   string `json:"title"`
@@ -149,7 +148,7 @@ func (c *Client) CreateCheckRun(ctx context.Context, run CheckRun) error {
 		Status     string             `json:"status"`
 		Conclusion string             `json:"conclusion"`
 		Output     output             `json:"output"`
-	}{run.Name, run.Head, run.Reference, "completed", "neutral", output{run.Title, run.Summary, run.Text}})
+	}{run.Name, run.Head, run.Reference, "completed", run.Conclusion, output{run.Title, run.Summary, run.Text}})
 	if err != nil {
 		return err
 	}

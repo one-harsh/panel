@@ -139,12 +139,16 @@ guests:
 
 A change that needs a person, or whose review is incomplete, is neither approved nor failed.
 
-On GitHub, Panel cannot approve or fail a check yet. It can request changes, and withdraws its request at the first review that does not block:
+On GitHub, Panel cannot approve yet. With `acting` on, its check named "Panel" fails on a blocked change and passes on an approvable one. On any other verdict, and always with `acting` off, the check is neutral, which GitHub accepts as passing. So where you make it a required check, require an approval too, for the changes that need a person.
+
+It can also request changes, and withdraws its request at the first review that does not block:
 
 - **Only where the target branch requires a pull request before merging,** by a ruleset or by branch protection. Anywhere else, GitHub lets the change merge regardless, so Panel only comments. GitHub does not tell Panel whether branch protection requires one, so there Panel requests changes either way.
 - **Only where its App can write contents.** GitHub does not count reviews from anyone who cannot push.
 - **Never on a pull request its own App opened.**
 - **Never where the branch's rules do not let the App dismiss reviews,** since Panel could not take its request back. A blocked review says so. If the rules name who may dismiss reviews, add the App.
+
+If GitHub fails to answer which rules the target branch has, the review stops with an error before it starts.
 
 ### Everything else
 
@@ -209,7 +213,7 @@ Panel publishes to a code host through an adapter, a separate program. `panel-gi
 | Issues: read | Optional | Read the issues the change says it resolves |
 | Issues: write | Optional | React with 👀 to the comment that asked for a review. GitHub has no smaller permission for it, and this one also allows editing and closing issues |
 | Checks and commit statuses: read | Optional | Read the results of other checks |
-| Checks: write | Optional | Keep Panel's record of each review, so the next one starts from it |
+| Checks: write | Optional | Keep Panel's record of each review, so the next one starts from it, and fail the check of a blocked change where `acting` is on |
 | Contents: write | Optional | Resolve the thread of a finding that is fixed or withdrawn. Without it, Panel replies and collapses its comment. It is also what makes a request for changes hold up merging; without it, Panel does not request them. It also lets anyone who steals the App's key push to unprotected branches, so leave it off unless you need it |
 
 **2. Add the adapter to the settings:**
@@ -232,7 +236,7 @@ panel review --settings panel.yaml --surface github \
 
 Panel posts one review, with each finding on its lines where GitHub allows. A finding keeps one thread across reviews, and Panel replies there once it is fixed or withdrawn.
 
-**Panel's record** of a review is a neutral check named "Panel". Anyone who can read the repository's checks can read it, and GitHub deletes it with other checks, after 90 days by default. Do not make it a required check: it is neutral whatever the verdict, and GitHub accepts neutral as passing.
+**Panel's record** of a review is in the check named "Panel". Anyone who can read the repository's checks can read it, and GitHub deletes it with other checks, after 90 days by default. With `acting` off, do not make it a required check: it is then neutral whatever the verdict.
 
 ### In GitHub Actions
 

@@ -110,16 +110,14 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if access.Record {
 		capabilities.Record, capabilities.PreviousReview = &yes, &yes
 	} else {
-		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write checks, so Panel's record of the review is not kept, and the next review covers the whole change")
+		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write checks, so Panel's record of the review is not kept, the next review covers the whole change, and no check says whether the change is blocked")
 	}
 	requests, err := a.requestsTakeEffect(ctx, pr)
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	// TODO: declare approving and the check once the adapter can take them.
-	if requests {
-		capabilities.Actions = &surfacev1.CapabilitiesActions{RequestChanges: &yes}
-	}
+	// TODO: declare approving once the adapter can take an approval back.
+	capabilities.Actions = &surfacev1.CapabilitiesActions{RequestChanges: &requests, Check: &access.Record}
 	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: capabilities}, nil
 }
 
