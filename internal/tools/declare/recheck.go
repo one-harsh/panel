@@ -54,7 +54,7 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 			Description: "In a re-check, answer for one earlier finding you were given: holds when its issue is still there, or " +
 				"fixed when the change as it now stands removes it, with what makes it so and at least one citation, at the " +
 				"change's head, of lines you have read that show it. When it is fixed because a file it rests on was removed, " +
-				"name that file in gone instead. Where people replied on it: withdrawn when a reply shows it was wrong, citing " +
+				"name that file in gone instead. Where people replied on it, or commented on the change: withdrawn when what they say shows it was wrong, citing " +
 				"lines you have read that bear the reply out, or accepted when the change's author leaves the issue as it is. " +
 				"When you withdraw a blocking finding, remains may give one different, smaller issue you met while checking it, " +
 				"which becomes an advisory; never the same problem in milder words, since that finding holds. " +
@@ -159,7 +159,7 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 			if !slices.ContainsFunc(answer.Citations, func(c review.CodeRef) bool { return c.At == "" && head.Changed[c.Path] }) {
 				otherwise := "otherwise answer that it holds"
 				if len(s.earlier[given].Replies) > 0 {
-					otherwise += ", or that it is withdrawn if a reply shows it was wrong"
+					otherwise += ", or that it is withdrawn if a reply or comment shows it was wrong"
 					if s.earlier[given].Finding.Severity == review.SeverityBlocking {
 						otherwise += ", with any different, smaller issue you met in remains"
 					}
@@ -231,14 +231,14 @@ func answerable(answer review.Recheck, replies []review.Reply) error {
 		// A finding is withdrawn only when someone's correction checks out, so
 		// a lens never takes one back on its own.
 		if len(replies) == 0 {
-			return errors.New("you were shown no reply on it, and only a reply can show it was wrong: answer that it holds")
+			return errors.New("you were shown no reply or comment that can withdraw it: answer that it holds")
 		}
 		if answer.Reason == "" || len(answer.Citations) == 0 {
 			return errors.New("say in reason what shows the finding was wrong, and cite the lines that show it")
 		}
 	case review.RecheckAccepted:
 		if !slices.ContainsFunc(replies, func(r review.Reply) bool { return r.ByAuthor }) {
-			return errors.New("only the change's author can accept it, and you were shown no reply of theirs: answer that it holds")
+			return errors.New("only the change's author can accept it, and you were shown no reply or comment of theirs that can: answer that it holds")
 		}
 		if answer.Reason == "" {
 			return errors.New("say in reason why the author leaves it, and whether that checks out")

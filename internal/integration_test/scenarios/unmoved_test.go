@@ -61,26 +61,34 @@ func TestUnmoved_WithNothingOpenNoModelRunsAndALaterPushNarrowsFromThatRecord(t 
 func TestUnmoved_OnlyOpenFindingsWithSomethingNewAreReChecked(t *testing.T) {
 	const plainly = "Totals must read plainly."
 	const same, edited = "Name the amount\\n\\nSo the total reads plainly.", "Name the amount, rounded by the caller."
+	const nothingNew = "No open finding was re-checked (0 of 2): the description and linked issues are the same, there is no new comment to weigh, and none has a reply for Panel to weigh."
+	comment := func(role string) string {
+		return `{"id":"4","author":"jo","role":"` + role + `","body":"The caller rounds.","at":"2100-01-01T00:00:00Z"},`
+	}
 	reply := func(role string) string {
 		return `,"replies":[{"by":"jo","role":"` + role + `","body":"The caller rounds."}]`
 	}
 	for name, tc := range map[string]struct {
-		description, issue, replies string
-		withdrawn                   []review.Lens
-		rechecked                   []review.Lens
-		outcome                     review.Outcome
-		told                        string
+		description, issue, replies, comment string
+		withdrawn                            []review.Lens
+		rechecked                            []review.Lens
+		outcome                              review.Outcome
+		told                                 string
 	}{
-		"nothing new": {same, plainly, "", nil, nil, review.OutcomeBlocked,
-			"No open finding was re-checked (0 of 2): the description and linked issues are the same, and none has a reply for Panel to weigh."},
-		"a stranger's reply": {same, plainly, reply("other"), nil, nil, review.OutcomeBlocked,
-			"No open finding was re-checked (0 of 2): the description and linked issues are the same, and none has a reply for Panel to weigh."},
-		"a right reply on one": {same, plainly, reply("writer"), []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness}, review.OutcomeApprovableWithAdvisories,
+		"only /panel": {same, plainly, "", "", nil, nil, review.OutcomeBlocked,
+			nothingNew},
+		"a stranger's reply": {same, plainly, reply("other"), "", nil, nil, review.OutcomeBlocked,
+			nothingNew},
+		"a right reply on one": {same, plainly, reply("writer"), "", []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness}, review.OutcomeApprovableWithAdvisories,
 			"Open findings with a reply were sent to a re-check: 1 of 2."},
-		"the description edited": {edited, plainly, reply("writer"), []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
-			"Its description changed, so open findings were sent to a re-check: 2 of 2."},
-		"a linked issue edited": {same, "Totals must be rounded.", "", nil, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeBlocked,
-			"Its linked issues changed, so open findings were sent to a re-check: 2 of 2."},
+		"the description edited": {edited, plainly, reply("writer"), "", []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
+			"Since then its description changed, so open findings were sent to a re-check: 2 of 2."},
+		"a linked issue edited": {same, "Totals must be rounded.", "", "", nil, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeBlocked,
+			"Since then its linked issues changed, so open findings were sent to a re-check: 2 of 2."},
+		"a comment on the change": {same, plainly, "", comment("writer"), []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
+			"Since then it has new comments, so open findings were sent to a re-check: 2 of 2. New comments on the change put to a re-check: 1 of 1."},
+		"a stranger's comment": {same, plainly, "", comment("other"), nil, nil, review.OutcomeBlocked,
+			nothingNew + " New comments left out, their writers being neither the change's author nor able to write to the repository: 1."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture, _, record, first := raisedOnHost(t, func(lens review.Lens) inference.Response {
@@ -97,10 +105,10 @@ func TestUnmoved_OnlyOpenFindingsWithSomethingNewAreReChecked(t *testing.T) {
 			change := changeOn(fixture)
 			h := hostAnswering(t, map[string]answer{
 				surfacev1.MethodInitialize: result(`{"version":"1.0-draft","capabilities":{"reads":{"issues":true,"discussion":true},"record":true,"threads":{"lines":true,"replies":true},"previous_review":true}}`),
-				surfacev1.MethodReadChange: result(`{"change":` + change + `,"description":"` + tc.description + `","issues":[{"reference":"#12","title":"Totals","body":"` + tc.issue + `"}],"discussion":[` +
-					`{"id":"1","author":"jo","role":"member","body":"Long before.","at":"2020-01-01T00:00:00Z"},` +
-					`{"id":"2","author":"jo","role":"member","body":"/panel","at":"2100-01-01T00:00:00Z"},` +
-					`{"id":"3","author":"jo","role":"member","body":"On a line.","at":"2100-01-01T00:00:00Z","thread":"T9","anchor":{"kind":"file","path":"app/orders.py"}}]}`),
+				surfacev1.MethodReadChange: result(`{"change":` + change + `,"description":"` + tc.description + `","issues":[{"reference":"#12","title":"Totals","body":"` + tc.issue + `"}],"discussion":[` + tc.comment +
+					`{"id":"1","author":"jo","role":"writer","body":"Long before.","at":"2020-01-01T00:00:00Z"},` +
+					`{"id":"2","author":"jo","role":"writer","body":"/panel","at":"2100-01-01T00:00:00Z"},` +
+					`{"id":"3","author":"jo","role":"writer","body":"On a line.","at":"2100-01-01T00:00:00Z","thread":"T9","anchor":{"kind":"file","path":"app/orders.py"}}]}`),
 				surfacev1.MethodReadRecord:   kept(record),
 				surfacev1.MethodReadPrevious: result(`{"threads":[{"thread":"T1","finding":"` + string(replied.ID) + `"` + tc.replies + `}]}`),
 				surfacev1.MethodStillStands:  stands(change),
@@ -142,8 +150,17 @@ func TestUnmoved_OnlyOpenFindingsWithSomethingNewAreReChecked(t *testing.T) {
 					assert.Equal(t, first.Findings[i], finding, "it stays open as it was")
 				}
 			}
-			summary := h.sent("publish")[0]["review"].(map[string]any)["summary"]
-			told := notMoved + tc.told + " Comments on the change itself are not read: 1 since the last review, counting any that asked for this one."
+			for _, lens := range tc.rechecked {
+				opening := m.Requests(integration_test.RecheckTask(lens))[0].Opening
+				said := `<material kind="comment">` + "\nOn the change, from jo, someone who can write to the repository:\nThe caller rounds.\n</material>"
+				assert.Equal(t, tc.comment != "", slices.Contains(opening, inference.Segment{Text: said, Shared: true}), "every lens is given the comment, alone")
+			}
+			published := h.sent("publish")[0]["review"].(map[string]any)
+			if tc.withdrawn != nil {
+				closed := published["closed"].([]any)[0].(map[string]any)
+				assert.Equal(t, []any{string(replied.ID), "withdrawn", "The caller rounds."}, []any{closed["id"], closed["cause"], closed["reason"]}, "answered on its thread")
+			}
+			summary, told := published["summary"], notMoved+tc.told
 			if len(tc.rechecked) == 0 {
 				assert.Empty(t, second.Usage, "not even the Synthesizer runs")
 				assert.Equal(t, told, summary)
@@ -151,6 +168,35 @@ func TestUnmoved_OnlyOpenFindingsWithSomethingNewAreReChecked(t *testing.T) {
 				assert.Equal(t, told+" Nothing to merge.", summary, "the Synthesizer's summary follows")
 			}
 		})
+	}
+}
+
+// On a change that moved, a comment reaches the re-checks and nobody else.
+func TestRecheck_AfterAPushOnlyReChecksAreGivenACommentOnTheChange(t *testing.T) {
+	settingsPath, record, change, first := recordedThenMoved(t)
+	h := hostAnswering(t, map[string]answer{
+		surfacev1.MethodInitialize: result(`{"version":"1.0-draft","capabilities":{"reads":{"discussion":true},"record":true}}`),
+		surfacev1.MethodReadChange: result(`{"change":` + change + `,"description":"Name the amount","discussion":[` +
+			`{"id":"4","author":"ann","role":"author","body":"The caller rounds.","at":"2100-01-01T00:00:00Z"}]}`),
+		surfacev1.MethodReadRecord:  kept(record),
+		surfacev1.MethodStillStands: stands(change),
+		surfacev1.MethodPublish:     result(`{"threads":[]}`),
+	})
+	m := integration_test.NewModel(t, integration_test.Script{})
+
+	code, _, stderr := reviewOnHost(t, settingsPath, m.Provider, h)
+
+	require.Equal(t, 0, code, stderr)
+	recheck := m.Requests(integration_test.RecheckTask(review.LensCorrectness))[0].Opening
+	require.Len(t, recheck, 3)
+	assert.Contains(t, recheck[1].Text, "On the change, from ann, the change's author:\nThe caller rounds.")
+	assert.Contains(t, recheck[2].Text, string(first.Findings[0].ID))
+	specialist := m.Requests(integration_test.LensTask(review.LensCorrectness, "p1"))[0].Opening
+	assert.Equal(t, specialist[0], recheck[0])
+	for _, opening := range [][]inference.Segment{specialist, m.ScoutRequests()[0].Opening} {
+		for _, segment := range opening {
+			assert.NotContains(t, segment.Text, "The caller rounds.")
+		}
 	}
 }
 

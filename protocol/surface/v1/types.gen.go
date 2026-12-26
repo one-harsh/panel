@@ -142,7 +142,7 @@ type CapabilitiesThreads struct {
 	// A thread about the change as a whole can be resolved and replied to. Without
 	// it, a blocking finding about the whole change gets a thread on a line of the
 	// diff, and an advisory one is laid out in the summary alone and closes only as
-	// fixed.
+	// fixed, or on a comment on the change.
 	WholeChange *bool `json:"whole_change,omitempty,omitzero"`
 }
 
@@ -260,20 +260,12 @@ type Comment struct {
 	// The host's identifier, stable across reads.
 	ID string `json:"id"`
 
-	// The author's relation to the change: its author, a requested reviewer, a member
-	// of the repository, or anyone else.
-	Role CommentRole `json:"role"`
+	// Role corresponds to the JSON schema field "role".
+	Role Role `json:"role"`
 
 	// The thread it sits on, when it sits on one.
 	Thread *string `json:"thread,omitempty,omitzero"`
 }
-
-type CommentRole string
-
-const CommentRoleAuthor CommentRole = "author"
-const CommentRoleMember CommentRole = "member"
-const CommentRoleOther CommentRole = "other"
-const CommentRoleReviewer CommentRole = "reviewer"
 
 type Exclusion struct {
 	// Hunk corresponds to the JSON schema field "hunk".
@@ -567,8 +559,8 @@ type ReadChangeResult struct {
 	// none.
 	Description string `json:"description"`
 
-	// People's comments on the change. Never Panel's own. Present only when
-	// reads.discussion is declared.
+	// People's comments on the change, oldest first. Never Panel's own. Present only
+	// when reads.discussion is declared.
 	Discussion []Comment `json:"discussion,omitempty,omitzero"`
 
 	// Issues the host links to the change, in its own sense of linked. Present only
@@ -594,17 +586,9 @@ type Reply struct {
 	// The name on the host of whoever wrote it, empty when the host gives none.
 	By string `json:"by"`
 
-	// The change's author; someone else who can write to the repository, as the host
-	// itself says; or anyone else, a program included. One the adapter cannot place
-	// is other.
-	Role ReplyRole `json:"role"`
+	// Role corresponds to the JSON schema field "role".
+	Role Role `json:"role"`
 }
-
-type ReplyRole string
-
-const ReplyRoleAuthor ReplyRole = "author"
-const ReplyRoleOther ReplyRole = "other"
-const ReplyRoleWriter ReplyRole = "writer"
 
 // A full commit identifier.
 type Revision string
@@ -633,6 +617,12 @@ type RiskSource string
 
 const RiskSourceRules RiskSource = "rules"
 const RiskSourceScout RiskSource = "scout"
+
+type Role string
+
+const RoleAuthor Role = "author"
+const RoleOther Role = "other"
+const RoleWriter Role = "writer"
 
 type RuleNotApplied struct {
 	// File corresponds to the JSON schema field "file".

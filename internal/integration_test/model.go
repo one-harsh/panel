@@ -153,7 +153,7 @@ func ToolCall(id, tool, input string) inference.Block {
 // named, holds for every other it was given, and finishes.
 func Rechecked(turn Turn, fixed map[review.FindingID]review.CodeRef) inference.Response {
 	var calls []inference.Block
-	for _, given := range earlierFinding.FindAllStringSubmatch(turn.Request.Opening[1].Text, -1) {
+	for _, given := range earlierFinding.FindAllStringSubmatch(turn.Request.Opening[len(turn.Request.Opening)-1].Text, -1) {
 		answer := map[string]any{"id": given[1], "result": review.RecheckHolds}
 		if cited, ok := fixed[review.FindingID(given[1])]; ok {
 			answer["result"], answer["reason"], answer["citations"] = review.RecheckFixed, "The code no longer does it.", []review.CodeRef{cited}

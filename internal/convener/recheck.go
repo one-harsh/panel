@@ -42,12 +42,12 @@ func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error
 				return nil, err
 			}
 			findings = append(findings, finding)
-			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched, Replies: opening.ShownReplies(r.replies[finding.ID])})
+			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched, Replies: r.said(finding.ID)})
 		}
 		if len(findings) == 0 {
 			continue
 		}
-		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings, r.replies)
+		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings, r.comments, r.replies)
 		if err != nil {
 			return nil, fmt.Errorf("convener: %w", err)
 		}
@@ -56,6 +56,11 @@ func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error
 	}
 	c.logger.WithContext(ctx).Info("earlier findings to re-check", logging.Carried(len(open)), logging.Rechecks(len(jobs)))
 	return jobs, nil
+}
+
+// What a re-check was shown that can withdraw or accept a finding.
+func (r *reviewing) said(on review.FindingID) []review.Reply {
+	return slices.Concat(opening.ShownReplies(r.comments), opening.ShownReplies(r.replies[on]))
 }
 
 func raisedBy(finding review.Finding) []review.Lens {
@@ -212,7 +217,7 @@ func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[rev
 			answers = append(answers, answer)
 		}
 		finding.Rechecks = rechecks
-		if closure := closureFrom(answers, len(lenses), r.replies[finding.ID]); closure != nil {
+		if closure := closureFrom(answers, len(lenses), r.said(finding.ID)); closure != nil {
 			closure.At = r.request.Change.Standing.Head
 			finding.Closure = closure
 			log.Info("earlier finding closed", logging.Finding(finding.ID), logging.Closure(closure.Cause), logging.Concurs(closure.Concurs))

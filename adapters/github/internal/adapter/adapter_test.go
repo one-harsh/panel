@@ -150,7 +150,7 @@ func TestInitialize_APullRequestGitHubDoesNotHoldIsNotThisAdapters(t *testing.T)
 
 func TestReadChange_IsTheHeadAsReadWithEverythingDeclared(t *testing.T) {
 	a, host := initialized(t, github.Access{Issues: true, Checks: true})
-	discussion := []surfacev1.Comment{{ID: "IC_1", Author: "ada", Role: surfacev1.CommentRoleAuthor, Body: "Ready.", At: time.Unix(0, 0)}}
+	discussion := []surfacev1.Comment{{ID: "IC_1", Author: "ada", Role: surfacev1.RoleAuthor, Body: "Ready.", At: time.Unix(0, 0)}}
 	issues := []surfacev1.Issue{{Reference: "#12", Title: "Rounding", Body: "Amounts drift."}}
 	checks := []surfacev1.Check{{Name: "build", State: surfacev1.CheckStateSuccess, Summary: "Built"}}
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()

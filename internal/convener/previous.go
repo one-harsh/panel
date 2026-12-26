@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/repository"
@@ -91,19 +92,39 @@ func (c *Convener) countedReplies(ctx context.Context, threads []Thread) map[rev
 		if _, known := counted[thread.Finding]; known {
 			continue
 		}
-		counted[thread.Finding] = nil
-		for _, reply := range thread.Replies {
-			if reply.Role != ReplyRoleAuthor && reply.Role != ReplyRoleWriter {
-				left++
-				continue
-			}
-			counted[thread.Finding] = append(counted[thread.Finding], review.Reply{By: reply.By, ByAuthor: reply.Role == ReplyRoleAuthor, Body: reply.Body})
-		}
+		kept, others := ofAuthorAndWriters(thread.Replies)
+		counted[thread.Finding] = kept
+		left += others
 	}
 	if left > 0 {
 		c.logger.WithContext(ctx).Info("replies on findings' threads not read: their writers are neither the change's author nor able to write to the repository", logging.Problems(left))
 	}
 	return counted
+}
+
+func (c *Convener) countedComments(ctx context.Context, comments []Reply) ([]review.Reply, int) {
+	kept, left := ofAuthorAndWriters(slices.DeleteFunc(slices.Clone(comments), onlyCommand))
+	if left > 0 {
+		c.logger.WithContext(ctx).Info("comments on the change not read: their writers are neither the change's author nor able to write to the repository", logging.Problems(left))
+	}
+	return kept, left
+}
+
+// Asking for a review, as /panel does, gives a re-check nothing to weigh.
+func onlyCommand(comment Reply) bool {
+	words := strings.Fields(comment.Body)
+	return len(words) == 1 && strings.HasPrefix(words[0], "/")
+}
+
+func ofAuthorAndWriters(replies []Reply) (kept []review.Reply, left int) {
+	for _, reply := range replies {
+		if reply.Role != ReplyRoleAuthor && reply.Role != ReplyRoleWriter {
+			left++
+			continue
+		}
+		kept = append(kept, review.Reply{By: reply.By, ByAuthor: reply.Role == ReplyRoleAuthor, Body: reply.Body})
+	}
+	return kept, left
 }
 
 // The author's word does not vouch for the author's change, so only another

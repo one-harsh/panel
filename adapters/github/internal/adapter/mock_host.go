@@ -968,22 +968,22 @@ func (_c *MockHost_Review_Call) RunAndReturn(run func(context.Context, int, surf
 }
 
 // Role provides a mock function with given fields: ctx, pr, by
-func (_m *MockHost) Role(ctx context.Context, pr github.PullRequest, by github.Account) (surfacev1.ReplyRole, error) {
+func (_m *MockHost) Role(ctx context.Context, pr github.PullRequest, by github.Account) (surfacev1.Role, error) {
 	ret := _m.Called(ctx, pr, by)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Role")
 	}
 
-	var r0 surfacev1.ReplyRole
+	var r0 surfacev1.Role
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, github.Account) (surfacev1.ReplyRole, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, github.Account) (surfacev1.Role, error)); ok {
 		return rf(ctx, pr, by)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, github.Account) surfacev1.ReplyRole); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, github.Account) surfacev1.Role); ok {
 		r0 = rf(ctx, pr, by)
 	} else {
-		r0 = ret.Get(0).(surfacev1.ReplyRole)
+		r0 = ret.Get(0).(surfacev1.Role)
 	}
 
 	if rf, ok := ret.Get(1).(func(context.Context, github.PullRequest, github.Account) error); ok {
@@ -1015,12 +1015,12 @@ func (_c *MockHost_Role_Call) Run(run func(ctx context.Context, pr github.PullRe
 	return _c
 }
 
-func (_c *MockHost_Role_Call) Return(_a0 surfacev1.ReplyRole, _a1 error) *MockHost_Role_Call {
+func (_c *MockHost_Role_Call) Return(_a0 surfacev1.Role, _a1 error) *MockHost_Role_Call {
 	_c.Call.Return(_a0, _a1)
 	return _c
 }
 
-func (_c *MockHost_Role_Call) RunAndReturn(run func(context.Context, github.PullRequest, github.Account) (surfacev1.ReplyRole, error)) *MockHost_Role_Call {
+func (_c *MockHost_Role_Call) RunAndReturn(run func(context.Context, github.PullRequest, github.Account) (surfacev1.Role, error)) *MockHost_Role_Call {
 	_c.Call.Return(run)
 	return _c
 }

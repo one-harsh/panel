@@ -118,15 +118,15 @@ func TestRole_OnlySomeoneGitHubSaysCanWriteIsAWriter(t *testing.T) {
 		by     Account
 		status int
 		says   string
-		want   surfacev1.ReplyRole
+		want   surfacev1.Role
 	}{
-		"the author":          {by: Account{ID: 7, Login: "ann"}, want: surfacev1.ReplyRoleAuthor},
-		"an admin":            {Account{ID: 8, Login: "jo"}, 200, `{"permission":"admin"}`, surfacev1.ReplyRoleWriter},
-		"a writer":            {Account{ID: 8, Login: "jo"}, 200, `{"permission":"write"}`, surfacev1.ReplyRoleWriter},
-		"a reader":            {Account{ID: 8, Login: "jo"}, 200, `{"permission":"read"}`, surfacev1.ReplyRoleOther},
-		"nobody GitHub knows": {Account{ID: 8, Login: "jo"}, 404, `{"message":"Not Found"}`, surfacev1.ReplyRoleOther},
-		"a bot":               {by: Account{ID: 9, Login: "helper[bot]"}, want: surfacev1.ReplyRoleOther},
-		"an account now gone": {want: surfacev1.ReplyRoleOther},
+		"the author":          {by: Account{ID: 7, Login: "ann"}, want: surfacev1.RoleAuthor},
+		"an admin":            {Account{ID: 8, Login: "jo"}, 200, `{"permission":"admin"}`, surfacev1.RoleWriter},
+		"a writer":            {Account{ID: 8, Login: "jo"}, 200, `{"permission":"write"}`, surfacev1.RoleWriter},
+		"a reader":            {Account{ID: 8, Login: "jo"}, 200, `{"permission":"read"}`, surfacev1.RoleOther},
+		"nobody GitHub knows": {Account{ID: 8, Login: "jo"}, 404, `{"message":"Not Found"}`, surfacev1.RoleOther},
+		"a bot":               {by: Account{ID: 9, Login: "helper[bot]"}, want: surfacev1.RoleOther},
+		"an account now gone": {want: surfacev1.RoleOther},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := opened(t)
@@ -143,7 +143,7 @@ func TestRole_OnlySomeoneGitHubSaysCanWriteIsAWriter(t *testing.T) {
 
 	gone, err := opened(t).client.Role(context.Background(), PullRequest{number: 42}, Account{})
 	require.NoError(t, err)
-	assert.Equal(t, surfacev1.ReplyRoleOther, gone, "an author and a writer whose accounts are both gone are not the same person")
+	assert.Equal(t, surfacev1.RoleOther, gone, "an author and a writer whose accounts are both gone are not the same person")
 
 	f := opened(t)
 	f.on(http.MethodGet, "/repos/acme/shop/collaborators/jo/permission", 403, `{"message":"Resource not accessible by integration"}`, nil)

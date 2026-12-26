@@ -86,9 +86,10 @@ type Request struct {
 	Previous     *review.Artifact
 	// Panel's threads as the surface holds them now, oldest first.
 	Threads []Thread
-	// Comments on the change itself since the previous review, where the
-	// surface tells them.
-	UnreadComments int
+	// Written on the change itself since the previous review started, oldest
+	// first; none when the surface does not read them.
+	Comments     []Reply
+	CommentsRead bool
 }
 
 type Convener struct {
@@ -166,6 +167,9 @@ type reviewing struct {
 	carried []review.Finding
 	// By finding, those that count, oldest first.
 	replies map[review.FindingID][]review.Reply
+	// Shown to every re-check, and how many were left out for who wrote them.
+	comments     []review.Reply
+	commentsLeft int
 	// Ids stay unique across the reviews of a change, so no new id meets one
 	// of these.
 	taken []review.FindingID
@@ -240,6 +244,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		return nil, err
 	}
 	r.replies = c.countedReplies(ctx, request.Threads)
+	r.comments, r.commentsLeft = c.countedComments(ctx, request.Comments)
 	r.taken = takenIDs(r.carried)
 	if r.applied, r.enabled, err = c.rules(ctx, request); err != nil {
 		return nil, err

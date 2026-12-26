@@ -29,7 +29,7 @@ type Host interface {
 	Collapse(ctx context.Context, thread github.Thread) error
 	Resolve(ctx context.Context, number int, thread github.Thread) error
 	Resolutions(ctx context.Context, pr github.PullRequest) (map[string]github.Resolution, error)
-	Role(ctx context.Context, pr github.PullRequest, by github.Account) (surfacev1.ReplyRole, error)
+	Role(ctx context.Context, pr github.PullRequest, by github.Account) (surfacev1.Role, error)
 	OwnCheckRuns(ctx context.Context, head surfacev1.Revision) ([]github.CheckRun, error)
 	CreateCheckRun(ctx context.Context, run github.CheckRun) error
 }

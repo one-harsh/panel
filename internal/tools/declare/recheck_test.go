@@ -61,7 +61,7 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 			`{"path":"b.go","start_line":1,"end_line":2,"at":"merge_base"}]}`, "has changed since 0a1b2c3, where it was found"},
 		"holds citing lines that do not exist": {`{"id":"e1","result":"holds","citations":[{"path":"b.go","start_line":4,"end_line":9}]}`,
 			"so there is no line 9. Correct the citation, then answer again"},
-		"withdrawn when nobody replied":               {`{"id":"e1","result":"withdrawn","reason":"It rounds.",` + cited + `}`, "you were shown no reply on it"},
+		"withdrawn when nobody replied":               {`{"id":"e1","result":"withdrawn","reason":"It rounds.",` + cited + `}`, "you were shown no reply or comment that can withdraw it"},
 		"withdrawn with no reason":                    {`{"id":"answered","result":"withdrawn",` + cited + `}`, "say in reason what shows the finding was wrong"},
 		"withdrawn with no citation":                  {`{"id":"answered","result":"withdrawn","reason":"It rounds."}`, "cite the lines that show it"},
 		"withdrawn citing what it has not read":       {`{"id":"answered","result":"withdrawn","reason":"It rounds.","citations":[{"path":"b.go","start_line":1,"end_line":2}]}`, "you have not read b.go lines 1–2"},
@@ -70,7 +70,7 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 		"accepted without saying whether it concurs":  {`{"id":"authors","result":"accepted","reason":"Rare."}`, "say in concurs whether"},
 		"concurring with nothing cited":               {`{"id":"authors","result":"accepted","reason":"Rare.","concurs":true}`, "cite the lines where the author's reason checks out"},
 		"concurring with something else":              {`{"id":"authors","result":"holds","concurs":true}`, "concurs goes only with accepted"},
-		"fixed over what did not change but answered": {`{"id":"answered","result":"fixed","reason":"It rounds.",` + cited + `}`, "or that it is withdrawn if a reply shows it was wrong, with any different, smaller issue you met in remains"},
+		"fixed over what did not change but answered": {`{"id":"answered","result":"fixed","reason":"It rounds.",` + cited + `}`, "or that it is withdrawn if a reply or comment shows it was wrong, with any different, smaller issue you met in remains"},
 		"a reason too long":                           {`{"id":"e1","result":"holds","reason":"` + words(findingWords+1) + `"}`, "reason has 81 words, and the most is 80"},
 	} {
 		t.Run(name, func(t *testing.T) {

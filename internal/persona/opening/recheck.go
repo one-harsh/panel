@@ -12,8 +12,8 @@ import (
 
 var errNothingToRecheck = errors.New("opening: there are no earlier findings to re-check")
 
-// What a finding's replies may take of an opening, newest first: the last word
-// on a finding is what a re-check has to weigh.
+// What a finding's replies, or the comments on the change, may take of an
+// opening, newest first: the last word is what a re-check has to weigh.
 const maxRepliesBytes = 8 << 10
 
 type Recheck struct {
@@ -24,7 +24,7 @@ type Recheck struct {
 
 // Starts with the bytes every partition's opening starts with, so the
 // provider reuses what the partitions' Specialists stored.
-func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding, replies map[review.FindingID][]review.Reply) (Recheck, error) {
+func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding, comments []review.Reply, replies map[review.FindingID][]review.Reply) (Recheck, error) {
 	if !slices.Contains(lenses, lens) {
 		return Recheck{}, fmt.Errorf("opening: lens %q is not one Panel examines through", lens)
 	}
@@ -32,13 +32,17 @@ func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding, replie
 		return Recheck{}, errNothingToRecheck
 	}
 	shared, shown := reviewMaterial(r)
+	opening := []inference.Segment{{Text: shared, Shared: true}}
+	if len(comments) > 0 {
+		opening = append(opening, inference.Segment{Text: strings.Join(describeSaid(kindComment, "comments", "the change", comments), "\n\n"), Shared: true})
+	}
 	var parts []string
 	for _, finding := range earlier {
 		parts = append(parts, wrap(kindEarlierFinding, describeForRecheck(finding)))
-		parts = append(parts, describeReplies(finding.ID, replies[finding.ID])...)
+		parts = append(parts, describeSaid(kindReply, "replies", string(finding.ID), replies[finding.ID])...)
 	}
 	return Recheck{
-		opening: []inference.Segment{{Text: shared, Shared: true}, {Text: strings.Join(parts, "\n\n")}},
+		opening: append(opening, inference.Segment{Text: strings.Join(parts, "\n\n")}),
 		lens:    lens,
 		shown:   shown,
 	}, nil
@@ -67,11 +71,11 @@ func ShownReplies(replies []review.Reply) []review.Reply {
 	return replies[first:]
 }
 
-func describeReplies(on review.FindingID, replies []review.Reply) []string {
+func describeSaid(of kind, plural, on string, replies []review.Reply) []string {
 	shown := ShownReplies(replies)
 	var parts []string
 	if left := len(replies) - len(shown); left > 0 {
-		parts = append(parts, fmt.Sprintf("%d earlier or longer replies on %s are not shown.", left, on))
+		parts = append(parts, fmt.Sprintf("%d earlier or longer %s on %s are not shown.", left, plural, on))
 	}
 	for _, reply := range shown {
 		by := "someone who can write to the repository"
@@ -81,7 +85,7 @@ func describeReplies(on review.FindingID, replies []review.Reply) []string {
 		if reply.By != "" {
 			by = reply.By + ", " + by
 		}
-		parts = append(parts, wrap(kindReply, fmt.Sprintf("On %s, from %s:\n%s", on, by, reply.Body)))
+		parts = append(parts, wrap(of, fmt.Sprintf("On %s, from %s:\n%s", on, by, reply.Body)))
 	}
 	return parts
 }

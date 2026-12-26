@@ -107,7 +107,7 @@
             },
             "discussion": {
               "type": "array",
-              "description": "People's comments on the change. Never Panel's own. Present only when reads.discussion is declared.",
+              "description": "People's comments on the change, oldest first. Never Panel's own. Present only when reads.discussion is declared.",
               "items": {
                 "$ref": "#/components/schemas/Comment"
               }
@@ -431,7 +431,7 @@
               },
               "whole_change": {
                 "type": "boolean",
-                "description": "A thread about the change as a whole can be resolved and replied to. Without it, a blocking finding about the whole change gets a thread on a line of the diff, and an advisory one is laid out in the summary alone and closes only as fixed."
+                "description": "A thread about the change as a whole can be resolved and replied to. Without it, a blocking finding about the whole change gets a thread on a line of the diff, and an advisory one is laid out in the summary alone and closes only as fixed, or on a comment on the change."
               },
               "replies": {
                 "type": "boolean",
@@ -721,14 +721,7 @@
             "type": "string"
           },
           "role": {
-            "type": "string",
-            "enum": [
-              "author",
-              "reviewer",
-              "member",
-              "other"
-            ],
-            "description": "The author's relation to the change: its author, a requested reviewer, a member of the repository, or anyone else."
+            "$ref": "#/components/schemas/Role"
           },
           "body": {
             "type": "string"
@@ -1388,6 +1381,15 @@
           }
         }
       },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "author",
+          "writer",
+          "other"
+        ],
+        "description": "Whose a comment or a reply is: the change's author; someone else who can write to the repository, as the host itself says; or anyone else, a program included. One the adapter cannot place is other."
+      },
       "Reply": {
         "type": "object",
         "description": "What someone replied on a finding's thread. Material.",
@@ -1402,13 +1404,7 @@
             "description": "The name on the host of whoever wrote it, empty when the host gives none."
           },
           "role": {
-            "type": "string",
-            "enum": [
-              "author",
-              "writer",
-              "other"
-            ],
-            "description": "The change's author; someone else who can write to the repository, as the host itself says; or anyone else, a program included. One the adapter cannot place is other."
+            "$ref": "#/components/schemas/Role"
           },
           "body": {
             "type": "string"

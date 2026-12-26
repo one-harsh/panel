@@ -128,15 +128,15 @@ func (c *Client) Resolutions(ctx context.Context, pr PullRequest) (map[string]Re
 
 // GitHub says whether an account is a member or a collaborator beside each
 // comment, but either may be able only to read, so it is asked for each.
-func (c *Client) Role(ctx context.Context, pr PullRequest, by Account) (surfacev1.ReplyRole, error) {
+func (c *Client) Role(ctx context.Context, pr PullRequest, by Account) (surfacev1.Role, error) {
 	switch {
 	// First: a pull request whose author's account is gone names nobody either.
 	case by.ID == 0:
-		return surfacev1.ReplyRoleOther, nil
+		return surfacev1.RoleOther, nil
 	case by.ID == pr.author:
-		return surfacev1.ReplyRoleAuthor, nil
+		return surfacev1.RoleAuthor, nil
 	case isBot(by.Login):
-		return surfacev1.ReplyRoleOther, nil
+		return surfacev1.RoleOther, nil
 	}
 	var granted struct {
 		// GitHub gives maintain as write, and triage as read.
@@ -146,13 +146,13 @@ func (c *Client) Role(ctx context.Context, pr PullRequest, by Account) (surfacev
 	var unknown *surfacev1.NotThisAdapters
 	switch {
 	case errors.As(err, &unknown):
-		return surfacev1.ReplyRoleOther, nil
+		return surfacev1.RoleOther, nil
 	case err != nil:
 		return "", err
 	case granted.Permission == "admin" || granted.Permission == "write":
-		return surfacev1.ReplyRoleWriter, nil
+		return surfacev1.RoleWriter, nil
 	}
-	return surfacev1.ReplyRoleOther, nil
+	return surfacev1.RoleOther, nil
 }
 
 // Only a bot's login can hold brackets.
