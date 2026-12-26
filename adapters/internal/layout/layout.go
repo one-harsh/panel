@@ -15,7 +15,7 @@ func Markdown(publication surfacev1.Publication, profile Profile, collapsed bool
 
 // What one finding says, for the thread that holds it.
 func Thread(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, profile Profile) string {
-	return literal(threadOf(finding, profile) + remainsOf(finding, closed, profile))
+	return literal(threadOf(finding, profile) + linkBack(finding, closed, profile))
 }
 
 // A thread a person resolved needs no reply: the host shows who resolved it.

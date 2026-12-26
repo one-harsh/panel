@@ -20,6 +20,7 @@ type Synthesis struct {
 	// The earlier findings the Convener carries open, so a new finding of
 	// the same issue joins one rather than standing beside it.
 	Earlier []review.Finding
+	Closed  []review.Finding
 }
 
 type Synthesized struct {
@@ -41,6 +42,12 @@ func PrepareSynthesis(s Synthesis) (Synthesized, error) {
 		parts = append(parts, wrap(kindDescription, s.Change.Description))
 	}
 	parts = append(parts, wrap(kindPlan, describePlan(s.Plan, s.Mapped)))
+	// Only a new finding can raise a closed one's issue again.
+	if len(s.Findings) > 0 {
+		for _, finding := range s.Closed {
+			parts = append(parts, wrap(kindClosedFinding, describeClosed(finding)))
+		}
+	}
 	for _, finding := range s.Earlier {
 		parts = append(parts, wrap(kindEarlierFinding, describeFinding(finding)))
 	}
@@ -76,6 +83,11 @@ func describeFinding(f review.Finding) string {
 		fmt.Fprintf(&b, "\nQuotes the %s: %q", from, quote.Text)
 	}
 	return b.String()
+}
+
+func describeClosed(f review.Finding) string {
+	return fmt.Sprintf("%s (%s, %s)\nAt: %s%s\nClosed as: %s\nProblem: %s",
+		f.ID, f.Lens, f.Severity, describeAnchor(f.Anchor), alsoAt(f), closures[f.Closure.Cause], f.Substance.Problem)
 }
 
 func describeAnchor(a review.Anchor) string {

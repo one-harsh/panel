@@ -1035,7 +1035,7 @@
           },
           "recurs_of": {
             "type": "string",
-            "description": "The id of an earlier finding this one raises again. The adapter finds that finding's thread through its own index."
+            "description": "The id of a finding in closed whose issue this one raises again. The adapter finds that finding's thread through its own index."
           },
           "raised_at": {
             "$ref": "#/components/schemas/Revision",

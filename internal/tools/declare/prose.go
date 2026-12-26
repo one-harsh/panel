@@ -13,7 +13,7 @@ import (
 const (
 	oneSentenceWords    = 35
 	sentenceOrTwoWords  = 80
-	shortParagraphWords = 150
+	shortParagraphWords = 250
 	// Only a sanity cap: on prose no person reads, a refusal costs a whole
 	// rewrite to save a few cheap input tokens.
 	forPersonasWords = 300

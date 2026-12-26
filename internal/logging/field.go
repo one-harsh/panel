@@ -18,6 +18,7 @@ const (
 	KeyLens             = "lens"
 	KeyPartition        = "partition"
 	KeyFinding          = "finding"
+	KeyRecursOf         = "recurs_of"
 	KeyResolvedBy       = "resolved_by"
 	KeySeverity         = "severity"
 	KeyOutcome          = "outcome"
@@ -91,6 +92,10 @@ func ResolvedBy(resolver string) Field {
 
 func Finding(id review.FindingID) Field {
 	return contextlogging.StringField(KeyFinding, string(id))
+}
+
+func RecursOf(id review.FindingID) Field {
+	return contextlogging.StringField(KeyRecursOf, string(id))
 }
 
 func Severity(severity review.Severity) Field {

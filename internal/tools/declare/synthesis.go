@@ -23,6 +23,7 @@ type Reviewed struct {
 type Synthesis struct {
 	findings []review.Finding
 	earlier  map[review.FindingID]bool
+	closed   map[review.FindingID]bool
 	logger   *logging.Logger
 
 	mu       sync.Mutex
@@ -30,10 +31,13 @@ type Synthesis struct {
 }
 
 // Earlier findings come first, so a merged one keeps its place in the review.
-func NewSynthesis(earlier, findings []review.Finding, logger *logging.Logger) *Synthesis {
-	s := &Synthesis{findings: slices.Concat(earlier, findings), earlier: map[review.FindingID]bool{}, logger: logger}
+func NewSynthesis(earlier, findings, closed []review.Finding, logger *logging.Logger) *Synthesis {
+	s := &Synthesis{findings: slices.Concat(earlier, findings), earlier: map[review.FindingID]bool{}, closed: map[review.FindingID]bool{}, logger: logger}
 	for _, finding := range earlier {
 		s.earlier[finding.ID] = true
+	}
+	for _, finding := range closed {
+		s.closed[finding.ID] = true
 	}
 	return s
 }
@@ -57,9 +61,15 @@ type submittedMerge struct {
 	Lead     review.FindingID   `json:"lead"`
 }
 
+type submittedAgain struct {
+	Finding review.FindingID `json:"finding"`
+	Closed  review.FindingID `json:"closed"`
+}
+
 type submittedReview struct {
-	Merges  []submittedMerge `json:"merges"`
-	Summary string           `json:"summary"`
+	Merges      []submittedMerge `json:"merges"`
+	RaisedAgain []submittedAgain `json:"raised_again"`
+	Summary     string           `json:"summary"`
 }
 
 func (s *Synthesis) SubmitReview() tools.Tool {
@@ -69,12 +79,17 @@ func (s *Synthesis) SubmitReview() tools.Tool {
 			Name: "submit_review",
 			Description: "Submit the review. Call it once, last: it ends your work, and a review that cannot be accepted is " +
 				"answered with every reason, for you to submit again. Merge findings only when they are the same issue, which a " +
-				"single fix removes, wherever each points, naming the one that leads. Findings you do not merge stay as they are.",
+				"single fix removes, wherever each points, naming the one that leads. Findings you do not merge stay as they are. " +
+				"A new finding that is the same issue as a closed one is named with it in raised_again, never merged with it.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"merges":{"type":"array","items":{"type":"object","properties":{` +
 				`"findings":{"type":"array","items":{"type":"string"},"description":"IDs of the findings that are one issue."},` +
 				`"lead":{"type":"string","description":"The one among them that leads: one that points at lines or a file, when any does, and whose wording states the issue best."}},` +
 				`"required":["findings","lead"],"additionalProperties":false}},` +
+				`"raised_again":{"type":"array","items":{"type":"object","properties":{` +
+				`"finding":{"type":"string","description":"The new finding, or the lead of a merge of new ones."},` +
+				`"closed":{"type":"string","description":"The closed finding whose issue it is."}},` +
+				`"required":["finding","closed"],"additionalProperties":false}},` +
 				`"summary":{"type":"string","description":"What matters most among the findings, and how they relate, in three or four sentences; a finding is referred to by what it is about, never by its identifier."}},` +
 				`"required":["summary"],"additionalProperties":false}`),
 		},
@@ -106,7 +121,11 @@ func (s *Synthesis) SubmitReview() tools.Tool {
 				return "", errFinished
 			}
 			s.reviewed = Reviewed{Findings: findings, Summary: submitted.Summary, Finished: true}
-			s.logger.WithContext(ctx).Info("review accepted")
+			log := s.logger.WithContext(ctx)
+			log.Info("review accepted")
+			for _, again := range submitted.RaisedAgain {
+				log.Info("finding linked to the closed one whose issue it raises again", logging.Finding(again.Finding), logging.RecursOf(again.Closed))
+			}
 			return "Accepted: " + describeMerges(findings) + ".", nil
 		},
 	}
@@ -136,6 +155,8 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 		var members []review.FindingID
 		for _, id := range merge.Findings {
 			switch _, known := byID[id]; {
+			case s.closed[id]:
+				fail("%s names %s, which is closed: name it in raised_again instead", where, id)
 			case !known:
 				fail("%s names %q, which is not a finding", where, id)
 			case heldBy[id] == i+1:
@@ -167,6 +188,30 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 			leads[merge.Lead] = i + 1
 		}
 	}
+	raisedAgain := map[review.FindingID]review.FindingID{}
+	for i, again := range submitted.RaisedAgain {
+		where := fmt.Sprintf("raised_again %d", i+1)
+		switch _, known := byID[again.Finding]; {
+		case !known:
+			fail("%s names %q, which is not a finding of this review", where, again.Finding)
+		case s.earlier[again.Finding]:
+			fail("%s names %s, an earlier finding still open: only a new finding raises an issue again", where, again.Finding)
+		case heldBy[again.Finding] != 0 && leads[again.Finding] == 0:
+			fail("%s names %s, which merge %d holds: name that merge's lead", where, again.Finding, heldBy[again.Finding])
+		case raisedAgain[again.Finding] != "":
+			fail("%s names %s, which raised_again already names", where, again.Finding)
+		case !s.closed[again.Closed]:
+			fail("%s names %q as closed, which is not a closed finding", where, again.Closed)
+		case slices.ContainsFunc(s.findings, func(f review.Finding) bool {
+			held := f.ID == again.Finding || heldBy[f.ID] != 0 && heldBy[f.ID] == leads[again.Finding]
+			return held && f.RemainsOf == again.Closed
+		}):
+			// What remains of a withdrawn finding is a different, smaller issue.
+			fail("%s names %s, which holds what remains of %s, a different issue", where, again.Finding, again.Closed)
+		default:
+			raisedAgain[again.Finding] = again.Closed
+		}
+	}
 	if len(problems) > 0 {
 		return nil, problems
 	}
@@ -182,6 +227,9 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 	}
 	var findings []review.Finding
 	for _, finding := range s.findings {
+		if closed, again := raisedAgain[finding.ID]; again {
+			finding.RecursOf = closed
+		}
 		switch merge, lead := leads[finding.ID]; {
 		case lead:
 			findings = append(findings, merged(finding, membersOf(merge)))

@@ -313,8 +313,8 @@ type Finding struct {
 	// than the one reviewed means an earlier review raised it.
 	RaisedAt *Revision `json:"raised_at,omitempty,omitzero"`
 
-	// The id of an earlier finding this one raises again. The adapter finds that
-	// finding's thread through its own index.
+	// The id of a finding in closed whose issue this one raises again. The adapter
+	// finds that finding's thread through its own index.
 	RecursOf *string `json:"recurs_of,omitempty,omitzero"`
 
 	// The id of a finding in closed, withdrawn when this one was raised in its place:

@@ -379,7 +379,7 @@ func TestEarlierIn_OpenOrPersonClosedFindingsInThePartitionOrOnTheWholeChange(t 
 
 // Carried findings stand as findings of this review: the open one with the
 // repeat the Synthesizer merged into it, keeping its id and place, and the
-// closed one as it was, which no persona is shown.
+// closed one as it was.
 func TestCompose_ARepeatOfAnEarlierOpenFindingJoinsIt(t *testing.T) {
 	runner := NewMockRunner(t)
 	var given persona.Assignment
@@ -399,7 +399,7 @@ func TestCompose_ARepeatOfAnEarlierOpenFindingJoinsIt(t *testing.T) {
 	require.NoError(t, err)
 	text := given.Opening[0].Text
 	assert.Contains(t, text, `<material kind="earlier_finding">`+"\n"+string(earlierOpen.ID))
-	assert.NotContains(t, text, string(earlierFixed.ID))
+	assert.Contains(t, text, `<material kind="closed_finding">`+"\n"+string(earlierFixed.ID))
 	assert.Equal(t, synthesizerTokens+3*synthesizerTokensPerFinding, given.Budget.Tokens, "the earlier open finding counts toward the budget")
 	joined := earlierOpen
 	joined.Severity = review.SeverityBlocking
@@ -443,8 +443,8 @@ func TestIntact_AcceptsARepeatJoiningAnEarlierFinding(t *testing.T) {
 	joined := earlierOpen
 	joined.Severity = review.SeverityBlocking
 	joined.MergedFrom = []review.Origin{origin(earlierOpen), origin(blocking)}
-	assert.NoError(t, intact([]review.Finding{earlierOpen}, []review.Finding{blocking}, []review.Finding{joined}))
-	assert.NoError(t, intact([]review.Finding{earlierOpen}, []review.Finding{blocking}, []review.Finding{earlierOpen, blocking}))
+	assert.NoError(t, intact([]review.Finding{earlierOpen}, []review.Finding{blocking}, nil, []review.Finding{joined}))
+	assert.NoError(t, intact([]review.Finding{earlierOpen}, []review.Finding{blocking}, nil, []review.Finding{earlierOpen, blocking}))
 
 	// An earlier finding merged before keeps the members it already holds.
 	before := review.Origin{ID: "0a1b2c3-p1-security-1", Lens: review.LensSecurity, Severity: review.SeverityAdvisory,
@@ -453,8 +453,22 @@ func TestIntact_AcceptsARepeatJoiningAnEarlierFinding(t *testing.T) {
 	mergedBefore.MergedFrom = []review.Origin{origin(earlierOpen), before}
 	again := mergedBefore
 	again.MergedFrom = []review.Origin{origin(earlierOpen), before, origin(advisory)}
-	assert.NoError(t, intact([]review.Finding{mergedBefore}, []review.Finding{advisory}, []review.Finding{again}))
-	assert.NoError(t, intact([]review.Finding{mergedBefore}, []review.Finding{advisory}, []review.Finding{mergedBefore, advisory}))
+	assert.NoError(t, intact([]review.Finding{mergedBefore}, []review.Finding{advisory}, nil, []review.Finding{again}))
+	assert.NoError(t, intact([]review.Finding{mergedBefore}, []review.Finding{advisory}, nil, []review.Finding{mergedBefore, advisory}))
+}
+
+func linked(finding review.Finding, closed review.FindingID) review.Finding {
+	finding.RecursOf = closed
+	return finding
+}
+
+func TestIntact_AcceptsANewFindingLinkedToAClosedOne(t *testing.T) {
+	merged := linked(blocking, earlierFixed.ID)
+	merged.MergedFrom = []review.Origin{origin(advisory), origin(blocking)}
+	closed := []review.Finding{earlierFixed}
+
+	assert.NoError(t, intact(nil, []review.Finding{advisory, blocking}, closed, []review.Finding{advisory, linked(blocking, earlierFixed.ID)}))
+	assert.NoError(t, intact(nil, []review.Finding{advisory, blocking}, closed, []review.Finding{merged}))
 }
 
 func TestIntact_RefusesAnEarlierFindingLostOrOutranked(t *testing.T) {
@@ -506,9 +520,13 @@ func TestIntact_RefusesAnEarlierFindingLostOrOutranked(t *testing.T) {
 		"a member's head changed": {[]review.Finding{earlierOpen}, []review.Finding{joined(earlierOpen, func(f *review.Finding) {
 			f.MergedFrom[1].RaisedAt = closedAt
 		}, earlierOpen, blocking)}, "does not carry p1-security-1 as it was recorded"},
+		"an earlier finding linked to a closed one": {[]review.Finding{earlierOpen}, []review.Finding{linked(earlierOpen, earlierFixed.ID), blocking},
+			`0a1b2c3-p1-correctness-1 cannot raise "0a1b2c3-p1-tests-1" again`},
+		"a new finding linked to one still open": {[]review.Finding{earlierOpen}, []review.Finding{earlierOpen, linked(blocking, earlierOpen.ID)},
+			`p1-security-1 cannot raise "0a1b2c3-p1-correctness-1" again`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.ErrorContains(t, intact(tc.earlier, []review.Finding{blocking}, tc.reviewed), tc.want)
+			assert.ErrorContains(t, intact(tc.earlier, []review.Finding{blocking}, []review.Finding{earlierFixed}, tc.reviewed), tc.want)
 		})
 	}
 }

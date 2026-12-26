@@ -192,6 +192,16 @@ func TestMarkdown_WhatRemainsOfAWithdrawnFindingNamesItAndLinksItsThread(t *test
 	assert.True(t, strings.HasSuffix(Thread(left, p.Closed, GitHub.On(host)), "\n\n"+linked), "a thread of its own says so too")
 }
 
+func TestThread_AnIssueRaisedAgainNamesTheEarlierFindingAndHowItClosed(t *testing.T) {
+	again := advisory()
+	again.RecursOf = ptr("e1")
+	closed := []surfacev1.ClosedFinding{{ID: "e0", Anchor: wholeChange}, {ID: "e1", Cause: surfacev1.ClosedFindingCauseResolvedByPerson, Anchor: lines("a.py", 4, 6)}}
+	host := Host{Threads: map[string]string{"e1": "https://host/thread"}}
+
+	assert.True(t, strings.HasSuffix(Thread(again, closed, CommonMark), "\n\n*Raised again: an earlier finding on* `a.py:4–6` *was resolved by a person*"))
+	assert.True(t, strings.HasSuffix(Thread(again, closed, GitHub.On(host)), "\n\n*Raised again: an earlier finding on* [`a.py:4–6`](https://host/thread) *was resolved by a person*"))
+}
+
 func TestClosed_AnAcceptedFindingSaysByWhomAndWhetherPanelAgrees(t *testing.T) {
 	at, by, reason := surfacev1.Revision("9f2c0000"), "@ann", "The author calls it rare."
 	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseAccepted, At: &at, By: &by, Reason: &reason}

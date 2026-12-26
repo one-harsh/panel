@@ -97,7 +97,7 @@ func TestConformance_ALensAndTheSynthesizerAreGivenAnEarlierFinding(t *testing.T
 
 	synthesized, err := opening.PrepareSynthesis(opening.Synthesis{Change: change, Plan: plan, Earlier: []review.Finding{earlier}, Findings: declared.Findings})
 	require.NoError(t, err)
-	synthesizer := kit.NewSynthesizer([]review.Finding{earlier}, declared.Findings, logging.Nop())
+	synthesizer := kit.NewSynthesizer([]review.Finding{earlier}, declared.Findings, nil, logging.Nop())
 	composed, err := runner.Run(ctx, persona.Assignment{
 		Persona: "synthesizer", Model: model.Name, Effort: model.Effort, Charter: charter.Synthesizer(),
 		Opening: synthesized.Opening(), Task: synthesized.Assignment(), OutputCeiling: ceiling,

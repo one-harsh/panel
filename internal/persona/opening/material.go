@@ -26,6 +26,7 @@ const (
 	kindAssessment     kind = "assessment"
 	kindFinding        kind = "finding"
 	kindEarlierFinding kind = "earlier_finding"
+	kindClosedFinding  kind = "closed_finding"
 	kindReply          kind = "reply"
 	kindComment        kind = "comment"
 )

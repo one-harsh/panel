@@ -55,7 +55,7 @@ var (
 )
 
 func newSynthesis() *Synthesis {
-	return NewSynthesis(nil, []review.Finding{negativeQuantity, truncates, credit, untested, undescribed, alsoUndescribed}, logging.Nop())
+	return NewSynthesis(nil, []review.Finding{negativeQuantity, truncates, credit, untested, undescribed, alsoUndescribed}, nil, logging.Nop())
 }
 
 func submitReview(t *testing.T, s *Synthesis, submitted submittedReview) (string, error) {
@@ -162,12 +162,64 @@ func TestSubmitReview_RefusesAReviewItCannotAcceptAndSaysWhy(t *testing.T) {
 	}
 }
 
+func TestSubmitReview_LinksANewFindingToTheClosedOneWhoseIssueItRaisesAgain(t *testing.T) {
+	closed := negativeQuantity
+	closed.ID, closed.Closure = "0a1b2c3-p1-correctness-1", &review.Closure{Cause: review.ClosureFixed}
+	s := NewSynthesis(nil, []review.Finding{negativeQuantity, truncates, credit, untested}, []review.Finding{closed}, logging.Nop())
+
+	_, err := submitReview(t, s, submittedReview{
+		Merges:      []submittedMerge{{Findings: []review.FindingID{"p1-correctness-1", "p1-security-1"}, Lead: "p1-security-1"}},
+		RaisedAgain: []submittedAgain{{Finding: "p1-security-1", Closed: closed.ID}, {Finding: "p1-tests-1", Closed: closed.ID}},
+		Summary:     "A buyer can order minus ten again.",
+	})
+
+	require.NoError(t, err)
+	links := map[review.FindingID]review.FindingID{}
+	for _, finding := range s.Reviewed().Findings {
+		links[finding.ID] = finding.RecursOf
+	}
+	assert.Equal(t, map[review.FindingID]review.FindingID{"p1-security-1": closed.ID, "p1-tests-1": closed.ID, "p1-correctness-2": ""}, links)
+}
+
+func TestSubmitReview_RefusesALinkItCannotAcceptAndSaysWhy(t *testing.T) {
+	const open, closed = review.FindingID("0a1b2c3-p1-correctness-1"), review.FindingID("0a1b2c3-p1-security-1")
+	earlier, withdrawn, remains := negativeQuantity, credit, undescribed
+	earlier.ID, withdrawn.ID, remains.RemainsOf = open, closed, closed
+	merges := []submittedMerge{{Findings: []review.FindingID{"p1-correctness-2", "p1-tests-1"}, Lead: "p1-correctness-2"}}
+	mergedWithRemains := []submittedMerge{{Findings: []review.FindingID{"p1-correctness-2", remains.ID}, Lead: "p1-correctness-2"}}
+	for name, tc := range map[string]struct {
+		merges []submittedMerge
+		again  []submittedAgain
+		reason string
+	}{
+		"an unknown finding": {nil, []submittedAgain{{"p9-tests-1", closed}}, `raised_again 1 names "p9-tests-1", which is not a finding of this review`},
+		"a finding still open from an earlier review": {nil, []submittedAgain{{open, closed}},
+			"raised_again 1 names 0a1b2c3-p1-correctness-1, an earlier finding still open: only a new finding raises an issue again"},
+		"a finding that does not lead its merge": {merges, []submittedAgain{{"p1-tests-1", closed}}, "raised_again 1 names p1-tests-1, which merge 1 holds: name that merge's lead"},
+		"a finding named twice":                  {nil, []submittedAgain{{"p1-tests-1", closed}, {"p1-tests-1", closed}}, "raised_again 2 names p1-tests-1, which raised_again already names"},
+		"a finding that is not closed":           {nil, []submittedAgain{{"p1-tests-1", open}}, `raised_again 1 names "0a1b2c3-p1-correctness-1" as closed, which is not a closed finding`},
+		"what remains of the closed one":         {nil, []submittedAgain{{remains.ID, closed}}, "holds what remains of 0a1b2c3-p1-security-1, a different issue"},
+		"a merge holding what remains of it":     {mergedWithRemains, []submittedAgain{{"p1-correctness-2", closed}}, "holds what remains of 0a1b2c3-p1-security-1, a different issue"},
+		"a closed finding merged": {[]submittedMerge{{Findings: []review.FindingID{closed, "p1-tests-1"}, Lead: "p1-tests-1"}}, nil,
+			"merge 1 names 0a1b2c3-p1-security-1, which is closed: name it in raised_again instead"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewSynthesis([]review.Finding{earlier}, []review.Finding{truncates, untested, remains}, []review.Finding{withdrawn}, logging.Nop())
+
+			_, err := submitReview(t, s, submittedReview{Merges: tc.merges, RaisedAgain: tc.again, Summary: "s"})
+
+			assert.ErrorContains(t, err, tc.reason)
+			assert.False(t, s.Finished())
+		})
+	}
+}
+
 func TestSubmitReview_RefusesALongSummary(t *testing.T) {
 	s := newSynthesis()
 
-	_, err := submitReview(t, s, submittedReview{Summary: words(151)})
+	_, err := submitReview(t, s, submittedReview{Summary: words(251)})
 
-	require.ErrorContains(t, err, "- summary has 151 words, and the most is 150")
+	require.ErrorContains(t, err, "- summary has 251 words, and the most is 250")
 	assert.False(t, s.Finished())
 }
 
@@ -191,7 +243,7 @@ func TestSubmitReview_LogsEachRefusalWithItsProblems(t *testing.T) {
 	var out bytes.Buffer
 	logger, err := logging.New(logging.Config{Output: &out})
 	require.NoError(t, err)
-	s := NewSynthesis(nil, []review.Finding{negativeQuantity}, logger)
+	s := NewSynthesis(nil, []review.Finding{negativeQuantity}, nil, logger)
 
 	_, err = submitReview(t, s, submittedReview{Merges: []submittedMerge{{Findings: []review.FindingID{"x"}, Lead: "y"}}})
 
@@ -245,7 +297,7 @@ func TestSubmitReview_ANewFindingJoinsTheEarlierOneItRepeats(t *testing.T) {
 	}
 	joining := negativeQuantity
 	joining.RaisedAt = "4d5e6f7"
-	s := NewSynthesis([]review.Finding{earlier}, []review.Finding{joining, truncates}, logging.Nop())
+	s := NewSynthesis([]review.Finding{earlier}, []review.Finding{joining, truncates}, nil, logging.Nop())
 
 	_, err := submitReview(t, s, submittedReview{
 		Merges:  []submittedMerge{{Findings: []review.FindingID{"p1-correctness-1", earlier.ID}, Lead: earlier.ID}},
@@ -266,7 +318,7 @@ func TestSubmitReview_ANewFindingJoinsTheEarlierOneItRepeats(t *testing.T) {
 func TestSubmitReview_AnEarlierFindingAboutTheWholeChangeStillLeads(t *testing.T) {
 	earlier := undescribed
 	earlier.ID = "0a1b2c3-p1-intent_and_scope-1"
-	s := NewSynthesis([]review.Finding{earlier}, []review.Finding{negativeQuantity}, logging.Nop())
+	s := NewSynthesis([]review.Finding{earlier}, []review.Finding{negativeQuantity}, nil, logging.Nop())
 
 	_, err := submitReview(t, s, submittedReview{
 		Merges:  []submittedMerge{{Findings: []review.FindingID{"p1-correctness-1", earlier.ID}, Lead: earlier.ID}},
@@ -294,7 +346,7 @@ func TestSubmitReview_RefusesAMergeThatOutranksOrJoinsEarlierFindings(t *testing
 			"merge 1 joins the earlier findings 0a1b2c3-p1-correctness-1, 0a1b2c3-p1-correctness-2; an earlier finding never merges with another"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := NewSynthesis([]review.Finding{earlier, alsoEarlier}, []review.Finding{credit}, logging.Nop())
+			s := NewSynthesis([]review.Finding{earlier, alsoEarlier}, []review.Finding{credit}, nil, logging.Nop())
 
 			_, err := submitReview(t, s, submittedReview{Merges: []submittedMerge{tc.merge}, Summary: "s"})
 

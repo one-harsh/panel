@@ -290,9 +290,6 @@ func (s *Toolset) RecordFinding(lens review.Lens, partition review.PartitionID) 
 
 			id := review.FindingID(s.mint(fmt.Sprintf("%s-%s-%d", partition, lens, len(s.findings)+1)))
 			normalize(args.Citations)
-			// TODO: an issue raised again after its earlier finding closed is
-			// linked to it in recurs_of; until a lens can name that finding, it
-			// is recorded unlinked.
 			s.findings = append(s.findings, recorded{finding: review.Finding{
 				ID: id, Lens: lens, Severity: args.Severity, Anchor: args.Anchor, Substance: substance,
 				Citations: args.Citations, Quotes: args.Quotes, RaisedAt: s.change.Standing.Head,
