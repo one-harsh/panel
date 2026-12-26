@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/tools/declare"
 )
@@ -93,10 +94,16 @@ func (c *Convener) keepPlan(ctx context.Context, r *reviewing) {
 // Which open findings have something new to weigh, and what the review says of
 // it. Replies carry no time, so one weighed before is weighed again.
 func (r *reviewing) toWeigh(open []review.Finding) (weighed []review.Finding, told string) {
-	edited := changedAround(r.request.Previous.Change, r.request.Change)
+	var news []string
+	if edited := changedAround(r.request.Previous.Change, r.request.Change); edited != "" {
+		news = append(news, "its "+edited+" changed")
+	}
+	if len(r.comments) > 0 {
+		news = append(news, "it has new comments")
+	}
 	for _, finding := range open {
 		lensOn := slices.ContainsFunc(raisedBy(finding), func(lens review.Lens) bool { return slices.Contains(r.applied.Lenses, lens) })
-		if lensOn && (edited != "" || len(r.replies[finding.ID]) > 0) {
+		if lensOn && (len(news) > 0 || len(r.replies[finding.ID]) > 0) {
 			weighed = append(weighed, finding)
 		}
 	}
@@ -104,22 +111,42 @@ func (r *reviewing) toWeigh(open []review.Finding) (weighed []review.Finding, to
 	switch {
 	case len(open) == 0:
 		said = append(said, "No finding was open to re-check.")
-	case edited != "":
-		said = append(said, fmt.Sprintf("Its %s changed, so open findings were sent to a re-check: %d of %d.", edited, len(weighed), len(open)))
+	case len(news) > 0:
+		said = append(said, fmt.Sprintf("Since then %s, so open findings were sent to a re-check: %d of %d.", strings.Join(news, " and "), len(weighed), len(open)))
 	case len(weighed) == 0:
-		said = append(said, fmt.Sprintf("No open finding was re-checked (0 of %d): the description and linked issues are the same, and none has a reply for Panel to weigh.", len(open)))
+		same := "the description and linked issues are the same"
+		if r.request.CommentsRead {
+			same += ", there is no new comment to weigh"
+		}
+		said = append(said, fmt.Sprintf("No open finding was re-checked (0 of %d): %s, and none has a reply for Panel to weigh.", len(open), same))
 	default:
 		said = append(said, fmt.Sprintf("Open findings with a reply were sent to a re-check: %d of %d.", len(weighed), len(open)))
 	}
 	if slices.ContainsFunc(r.carried, func(f review.Finding) bool { return f.Closure != nil && len(r.replies[f.ID]) > 0 }) {
 		said = append(said, "Replies on closed findings were not weighed.")
 	}
-	if unread := r.request.UnreadComments; unread > 0 {
-		said = append(said, fmt.Sprintf("Comments on the change itself are not read: %d since the last review, counting any that asked for this one.", unread))
-	} else {
-		said = append(said, "Comments on the change itself are not read.")
+	return weighed, strings.Join(append(said, r.commentsTold(len(weighed) > 0)...), " ")
+}
+
+func (r *reviewing) commentsTold(rechecking bool) []string {
+	if !r.request.CommentsRead {
+		return []string{"Comments on the change itself are not read."}
 	}
-	return weighed, strings.Join(said, " ")
+	var said []string
+	if all := len(r.comments); all > 0 {
+		shown := 0
+		if rechecking {
+			shown = len(opening.ShownReplies(r.comments))
+		}
+		said = append(said, fmt.Sprintf("New comments on the change put to a re-check: %d of %d.", shown, all))
+		if rechecking && shown < all {
+			said = append(said, "The others were older or too long.")
+		}
+	}
+	if r.commentsLeft > 0 {
+		said = append(said, fmt.Sprintf("New comments left out, their writers being neither the change's author nor able to write to the repository: %d.", r.commentsLeft))
+	}
+	return said
 }
 
 func changedAround(earlier, now review.Change) string {

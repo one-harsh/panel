@@ -37,7 +37,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 Three rules make it work:
 
 - **A capability left out is false.** A minimal adapter declares `{}` and is complete.
-- **Panel uses only what was declared.** It never calls an undeclared method, never sends an undeclared action (one always arrives as `leave`, `false` or `none`), and never expects an undeclared field. Where a capability is missing, Panel's behaviour says so: a finding with no thread is laid out in the review and closes only as fixed; without `previous_review`, what a person resolved is not counted, and each review reconciles only against the record `read_record` returns, or what its caller hands in; without `record`, no record of a review is sent or asked for.
+- **Panel uses only what was declared.** It never calls an undeclared method, never sends an undeclared action (one always arrives as `leave`, `false` or `none`), and never expects an undeclared field. Where a capability is missing, Panel's behaviour says so: a finding with no thread is laid out in the review and closes only as fixed, or on a comment on the change; without `previous_review`, what a person resolved is not counted, and each review reconciles only against the record `read_record` returns, or what its caller hands in; without `record`, no record of a review is sent or asked for.
 - **A capability means it takes effect.** `actions.approve` says an approval would count toward what merging requires on this repository, not merely that the call exists, since a host's plan and settings change what takes effect.
 
 Some capabilities need others. A declaration that breaks one of these is an adapter's mistake, and Panel refuses the adapter at `initialize`, naming what is missing, rather than quietly using less. These are checked for every declared capability, so one Panel does not use yet must still be coherent:
@@ -83,7 +83,9 @@ Marks the message that asked for the review, so whoever wrote it sees that the r
 
 ### `read_change`
 
-The change as it stands and its description, plus what the adapter declared in `reads`: linked issues in the host's own sense of linked, people's comments (never Panel's own), and checks on the head. All of it is material, returned whole: Panel bounds what it takes into a review itself. An error fails the review before any persona runs.
+The change as it stands and its description, plus what the adapter declared in `reads`: linked issues in the host's own sense of linked, people's comments (never Panel's own), oldest first, and checks on the head. All of it is material, returned whole: Panel bounds what it takes into a review itself. An error fails the review before any persona runs.
+
+A comment's `role` means what a reply's does in [`read_previous`](#read_previous). A re-check weighs what the change's `author` or a `writer` said on the change itself, with no thread or anchor, since the previous review started. A comment that is only a command, such as `/panel`, gives it nothing to weigh.
 
 ### `read_record`
 

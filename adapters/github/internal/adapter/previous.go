@@ -21,7 +21,7 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 	if err != nil {
 		return surfacev1.ReadPreviousResult{}, asRead(err)
 	}
-	threads, roles := []surfacev1.Thread{}, map[github.Account]surfacev1.ReplyRole{}
+	threads, roles := []surfacev1.Thread{}, map[github.Account]surfacev1.Role{}
 	for _, each := range own {
 		finding, marked := layout.FindingOf(each.Body)
 		if !marked {

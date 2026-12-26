@@ -66,9 +66,9 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 		}
 	}
 	if len(read.Discussion) > 0 || len(read.Checks) > 0 {
-		// TODO: people's comments and the checks on the head join a review's
-		// material with the reads that use them.
-		s.logger.WithContext(ctx).Info("the surface's discussion and checks are not yet read into a review")
+		// TODO: people's comments on files and lines, and the checks on the
+		// head, join a review's material with the reads that use them.
+		s.logger.WithContext(ctx).Info("the surface's checks are not yet read into a review, nor its discussion beyond new comments on the change itself")
 	}
 	var issues []review.Issue
 	for _, issue := range read.Issues {
@@ -92,17 +92,21 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 			return convener.Request{}, nil, err
 		}
 	}
-	return convener.Request{Change: change, BaseRevision: base, Previous: previous, Threads: threads, UnreadComments: commentsSince(previous, read.Discussion)}, relay, nil
+	reads := initialized.Capabilities.Reads
+	return convener.Request{
+		Change: change, BaseRevision: base, Previous: previous, Threads: threads,
+		Comments: commentsSince(previous, read.Discussion), CommentsRead: reads != nil && reads.Discussion != nil && *reads.Discussion,
+	}, relay, nil
 }
 
-func commentsSince(previous *review.Artifact, discussion []surfacev1.Comment) int {
-	count := 0
+func commentsSince(previous *review.Artifact, discussion []surfacev1.Comment) []convener.Reply {
+	var since []convener.Reply
 	for _, comment := range discussion {
 		if previous != nil && comment.Thread == nil && comment.Anchor == nil && comment.At.After(previous.StartedAt) {
-			count++
+			since = append(since, convener.Reply{By: comment.Author, Role: convener.ReplyRole(comment.Role), Body: comment.Body})
 		}
 	}
-	return count
+	return since
 }
 
 func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) {

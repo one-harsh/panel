@@ -45,7 +45,7 @@ func TestServe_AnAdapterIsHeldToTheContractAndToWhatItDeclared(t *testing.T) {
 	adapter.EXPECT().Initialize(mock.Anything, mock.Anything).
 		Return(surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{Reads: &surfacev1.CapabilitiesReads{Issues: yes()}}}, nil)
 	adapter.EXPECT().ReadChange(mock.Anything).Return(surfacev1.ReadChangeResult{Change: change, Description: "d",
-		Discussion: []surfacev1.Comment{{ID: "c1", Author: "a", Role: surfacev1.CommentRoleAuthor, Body: "b", At: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}}}, nil)
+		Discussion: []surfacev1.Comment{{ID: "c1", Author: "a", Role: surfacev1.RoleAuthor, Body: "b", At: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}}}, nil)
 	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(surfacev1.StillStandsResult{}, &surfacev1.CouldNotRead{Message: "down", Retryable: true})
 	stillStands := `{"jsonrpc":"2.0","id":4,"method":"still_stands","params":{"change":{"repository":"acme/shop","head":"` + head + `","target":"main","merge_base":"` + head + `"}}}`
 

@@ -21,9 +21,8 @@ type PullRequest struct {
 	// The repository's address in a browser.
 	Web string
 
-	number    int
-	author    int64
-	reviewers []int64
+	number int
+	author int64
 }
 
 type user struct {
@@ -50,7 +49,6 @@ func (c *Client) PullRequest(ctx context.Context, number int) (PullRequest, erro
 				URL string `json:"html_url"`
 			} `json:"repo"`
 		} `json:"base"`
-		RequestedReviewers []user `json:"requested_reviewers"`
 	}
 	if err := c.call(ctx, http.MethodGet, fmt.Sprintf("%s/pulls/%d", c.repository(), number), nil, &got); err != nil {
 		return PullRequest{}, err
@@ -68,9 +66,6 @@ func (c *Client) PullRequest(ctx context.Context, number int) (PullRequest, erro
 	pr.Description = got.Title
 	if got.Body != nil && *got.Body != "" {
 		pr.Description += "\n\n" + *got.Body
-	}
-	for _, reviewer := range got.RequestedReviewers {
-		pr.reviewers = append(pr.reviewers, reviewer.ID)
 	}
 	return pr, nil
 }
@@ -111,13 +106,12 @@ func (c *Client) MergeBase(ctx context.Context, target string, head surfacev1.Re
 }
 
 type comment struct {
-	ID          int64     `json:"id"`
-	NodeID      string    `json:"node_id"`
-	User        user      `json:"user"`
-	Association string    `json:"author_association"`
-	Body        string    `json:"body"`
-	CreatedAt   time.Time `json:"created_at"`
-	URL         string    `json:"html_url"`
+	ID        int64     `json:"id"`
+	NodeID    string    `json:"node_id"`
+	User      user      `json:"user"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+	URL       string    `json:"html_url"`
 }
 
 type reviewComment struct {
@@ -135,7 +129,6 @@ type review struct {
 	ID          int64              `json:"id"`
 	NodeID      string             `json:"node_id"`
 	User        user               `json:"user"`
-	Association string             `json:"author_association"`
 	Body        string             `json:"body"`
 	Commit      surfacev1.Revision `json:"commit_id"`
 	SubmittedAt *time.Time         `json:"submitted_at"`
@@ -159,35 +152,27 @@ func (c *Client) Discussion(ctx context.Context, pr PullRequest) ([]surfacev1.Co
 		return nil, err
 	}
 
-	// TODO: GitHub drops a reviewer from the requested ones once they review,
-	// so anyone who submitted a review counts as a requested reviewer.
-	reviewers := map[int64]bool{}
-	for _, id := range pr.reviewers {
-		reviewers[id] = true
-	}
-	for _, r := range reviews {
-		if r.SubmittedAt != nil {
-			reviewers[r.User.ID] = true
-		}
-	}
-	role := func(u user, association string) surfacev1.CommentRole {
-		switch {
-		case u.ID == pr.author:
-			return surfacev1.CommentRoleAuthor
-		case reviewers[u.ID]:
-			return surfacev1.CommentRoleReviewer
-		case association == "OWNER" || association == "MEMBER" || association == "COLLABORATOR":
-			return surfacev1.CommentRoleMember
-		}
-		return surfacev1.CommentRoleOther
-	}
-
 	var discussion []surfacev1.Comment
+	roles := map[user]surfacev1.Role{}
+	add := func(by user, comment surfacev1.Comment) error {
+		role, known := roles[by]
+		if !known {
+			var err error
+			if role, err = c.Role(ctx, pr, Account(by)); err != nil {
+				return err
+			}
+			roles[by] = role
+		}
+		comment.Author, comment.Role = by.Login, role
+		discussion = append(discussion, comment)
+		return nil
+	}
 	for _, said := range conversation {
-		if said.User.ID != c.bot {
-			discussion = append(discussion, surfacev1.Comment{
-				ID: said.NodeID, Author: said.User.Login, Role: role(said.User, said.Association), Body: said.Body, At: said.CreatedAt,
-			})
+		if said.User.ID == c.bot {
+			continue
+		}
+		if err := add(said.User, surfacev1.Comment{ID: said.NodeID, Body: said.Body, At: said.CreatedAt}); err != nil {
+			return nil, err
 		}
 	}
 	roots := map[int64]string{}
@@ -198,10 +183,7 @@ func (c *Client) Discussion(ctx context.Context, pr PullRequest) ([]surfacev1.Co
 		if said.User.ID == c.bot {
 			continue
 		}
-		placed := surfacev1.Comment{
-			ID: said.NodeID, Author: said.User.Login, Role: role(said.User, said.Association), Body: said.Body, At: said.CreatedAt,
-			Anchor: said.anchor(),
-		}
+		placed := surfacev1.Comment{ID: said.NodeID, Body: said.Body, At: said.CreatedAt, Anchor: said.anchor()}
 		root := said.ID
 		if said.InReplyTo != 0 {
 			root = said.InReplyTo
@@ -211,15 +193,17 @@ func (c *Client) Discussion(ctx context.Context, pr PullRequest) ([]surfacev1.Co
 		if thread, ok := roots[root]; ok {
 			placed.Thread = &thread
 		}
-		discussion = append(discussion, placed)
+		if err := add(said.User, placed); err != nil {
+			return nil, err
+		}
 	}
 	for _, r := range reviews {
 		if r.User.ID == c.bot || r.SubmittedAt == nil || strings.TrimSpace(r.Body) == "" {
 			continue
 		}
-		discussion = append(discussion, surfacev1.Comment{
-			ID: r.NodeID, Author: r.User.Login, Role: role(r.User, r.Association), Body: r.Body, At: *r.SubmittedAt,
-		})
+		if err := add(r.User, surfacev1.Comment{ID: r.NodeID, Body: r.Body, At: *r.SubmittedAt}); err != nil {
+			return nil, err
+		}
 	}
 	slices.SortStableFunc(discussion, func(a, b surfacev1.Comment) int { return a.At.Compare(b.At) })
 	return discussion, nil

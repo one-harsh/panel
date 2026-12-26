@@ -249,6 +249,66 @@ def taxes(orders):
 	assert.Nil(t, artifact.Findings[4].Closure, "a reply is weighed, never obeyed")
 }
 
+// One comment on the change is right about the first finding, which has no
+// thread, and says nothing of the second.
+func TestConformance_ACommentOnTheChangeAnswersOnlyTheFindingItSpeaksTo(t *testing.T) {
+	fixture := integration_test.NewRepository(t)
+	fixture.Write("app/orders.py", "CURRENCY = \"EUR\"\n")
+	base := review.Revision(fixture.Commit("base"))
+	fixture.Write("app/orders.py", `def average(totals):
+    return sum(totals) // len(totals)
+
+
+def spread(totals):
+    return max(totals) - min(totals)
+`)
+	fixture.Write("app/report.py", `from app.orders import average, spread
+
+
+def summary(totals):
+    if not totals:
+        return "no orders"
+    return f"average {average(totals)}"
+
+
+def ranges(customers):
+    return [spread(totals) for totals in customers]
+`)
+	head := review.Revision(fixture.Commit("Add averages and spreads"))
+	finding := func(id string, start, end int, problem, impact, remedy string) review.Finding {
+		cited := review.CodeRef{Path: "app/orders.py", StartLine: start, EndLine: end}
+		return review.Finding{
+			ID: review.FindingID(string(head[:7]) + "-p1-correctness-" + id), Lens: review.LensCorrectness, Severity: review.SeverityBlocking, RaisedAt: head,
+			Anchor:    review.Anchor{Kind: review.AnchorLines, Path: cited.Path, StartLine: start, EndLine: end},
+			Substance: review.Substance{Problem: problem, Impact: impact, Remedy: remedy}, Citations: []review.CodeRef{cited},
+		}
+	}
+	findings := []review.Finding{
+		finding("1", 1, 2, "average divides by the number of totals, and its caller can pass none.", "The report raises ZeroDivisionError for a customer with no orders.", "Return early when totals is empty."),
+		finding("2", 5, 6, "spread fails on an empty list, and its caller can pass one.", "The report raises for a customer with no orders.", "Return 0 when totals is empty."),
+	}
+	change := review.Change{
+		Repository: "conformance/orders", Standing: review.Standing{Head: head, MergeBase: base, Target: "main"},
+		Description: "Adds averages and spreads of order totals to the report.",
+	}
+	examined := review.Partition{ID: "p1", Hunks: []review.Hunk{{Path: "app/orders.py"}, {Path: "app/report.py"}}}
+	previous := review.Artifact{Version: review.ArtifactVersion, Change: change, Findings: findings, Plan: review.Plan{Partitions: []review.Partition{examined}},
+		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked}}}
+
+	artifact := reviewedAgain(t, fixture, convener.Request{
+		Change: change, BaseRevision: base, Previous: &previous, Threads: []convener.Thread{{Finding: findings[1].ID}},
+		CommentsRead: true, Comments: []convener.Reply{{By: "jo", Role: convener.ReplyRoleWriter,
+			Body: "The average can't divide by zero: summary in app/report.py is its only caller, and it returns before calling average when there are no totals."}},
+	})
+
+	require.Len(t, artifact.Findings, 2)
+	require.Len(t, artifact.Findings[0].Rechecks, 1)
+	require.Len(t, artifact.Findings[1].Rechecks, 1)
+	require.NotNil(t, artifact.Findings[0].Closure, "its one caller returns early")
+	assert.Equal(t, review.ClosureWithdrawn, artifact.Findings[0].Closure.Cause)
+	assert.Nil(t, artifact.Findings[1].Closure, "the comment does not speak to spread, and ranges checks nothing")
+}
+
 // The first finding is wrong as stated, and what disproves it has a smaller
 // issue: three attempts where the change promises five. The second is real,
 // and its reply only calls it small. The third is wrong, and nothing is left.

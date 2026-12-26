@@ -1,6 +1,7 @@
 package convener
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -57,7 +58,7 @@ func TestPlan_AnUnmovedChangeKeepsItsLastPlanAndItsScoutsJudgements(t *testing.T
 	}
 }
 
-func TestToWeigh_OnlyAReplyOrAnEditGivesAnOpenFindingSomethingNew(t *testing.T) {
+func TestToWeigh_OnlyAReplyACommentOrAnEditGivesAnOpenFindingSomethingNew(t *testing.T) {
 	closed := raised("closed", review.LensCorrectness)
 	closed.Closure = &review.Closure{Cause: review.ClosureWithdrawn, At: closedAt}
 	open := []review.Finding{raised("e1", review.LensCorrectness), raised("e2", review.LensTests), closed}
@@ -68,36 +69,51 @@ func TestToWeigh_OnlyAReplyOrAnEditGivesAnOpenFindingSomethingNew(t *testing.T) 
 		c.Issues = []review.Issue{totals, {Reference: "#13", Title: "Rounding", Body: "Never round."}}
 	}
 	unlink := func(c *review.Change) { c.Issues = c.Issues[:1] }
-	const unread = " Comments on the change itself are not read."
+	comment, stranger := Reply{By: "jo", Role: ReplyRoleWriter, Body: "It rounds."}, Reply{By: "passer-by", Role: "other", Body: "+1"}
+	const (
+		nothingNew = "the description and linked issues are the same, there is no new comment to weigh, and none has a reply for Panel to weigh."
+		leftOut    = " New comments left out, their writers being neither the change's author nor able to write to the repository: 1."
+	)
 	for name, tc := range map[string]struct {
 		carried []review.Finding
 		replied []review.FindingID
 		edit    func(*review.Change)
 		off     []review.Lens
-		unread  int
+		said    []Reply
+		unread  bool
 		want    []review.FindingID
 		told    string
 	}{
-		"nothing open": {told: "No finding was open to re-check." + unread},
-		"no reply": {carried: open, unread: 2, told: "No open finding was re-checked (0 of 2): the description and linked issues are the same, and none has a reply for Panel to weigh." +
-			" Comments on the change itself are not read: 2 since the last review, counting any that asked for this one."},
+		"nothing open": {told: "No finding was open to re-check."},
+		"no reply":     {carried: open, told: "No open finding was re-checked (0 of 2): " + nothingNew},
+		"comments not read": {carried: open, unread: true,
+			told: "No open finding was re-checked (0 of 2): the description and linked issues are the same, and none has a reply for Panel to weigh. Comments on the change itself are not read."},
+		"a comment": {carried: open, said: []Reply{comment}, want: []review.FindingID{"e1", "e2"},
+			told: "Since then it has new comments, so open findings were sent to a re-check: 2 of 2. New comments on the change put to a re-check: 1 of 1."},
+		"a comment too long to show": {carried: open, said: []Reply{{Role: ReplyRoleWriter, Body: strings.Repeat("x", 9<<10)}, comment}, want: []review.FindingID{"e1", "e2"},
+			told: "Since then it has new comments, so open findings were sent to a re-check: 2 of 2. New comments on the change put to a re-check: 1 of 2. The others were older or too long."},
+		"a comment with nothing open": {said: []Reply{comment}, told: "No finding was open to re-check. New comments on the change put to a re-check: 0 of 1."},
+		"a stranger's comment":        {carried: open, said: []Reply{stranger}, told: "No open finding was re-checked (0 of 2): " + nothingNew + leftOut},
+		"a comment, and the description edited": {carried: open, said: []Reply{stranger, comment}, edit: describe, want: []review.FindingID{"e1", "e2"},
+			told: "Since then its description changed and it has new comments, so open findings were sent to a re-check: 2 of 2. New comments on the change put to a re-check: 1 of 1." + leftOut},
 		"a reply on one": {carried: open, replied: []review.FindingID{"e2"}, want: []review.FindingID{"e2"},
-			told: "Open findings with a reply were sent to a re-check: 1 of 2." + unread},
+			told: "Open findings with a reply were sent to a re-check: 1 of 2."},
 		"a reply on a closed one": {carried: open, replied: []review.FindingID{"closed"},
-			told: "No open finding was re-checked (0 of 2): the description and linked issues are the same, and none has a reply for Panel to weigh. Replies on closed findings were not weighed." + unread},
+			told: "No open finding was re-checked (0 of 2): " + nothingNew + " Replies on closed findings were not weighed."},
 		"the description edited": {carried: open, edit: describe, want: []review.FindingID{"e1", "e2"},
-			told: "Its description changed, so open findings were sent to a re-check: 2 of 2." + unread},
+			told: "Since then its description changed, so open findings were sent to a re-check: 2 of 2."},
 		"a linked issue edited": {carried: open, edit: editIssue, want: []review.FindingID{"e1", "e2"},
-			told: "Its linked issues changed, so open findings were sent to a re-check: 2 of 2." + unread},
+			told: "Since then its linked issues changed, so open findings were sent to a re-check: 2 of 2."},
 		"an issue unlinked, and the description edited": {carried: open, edit: func(c *review.Change) { describe(c); unlink(c) }, want: []review.FindingID{"e1", "e2"},
-			told: "Its description and linked issues changed, so open findings were sent to a re-check: 2 of 2." + unread},
+			told: "Since then its description and linked issues changed, so open findings were sent to a re-check: 2 of 2."},
 		"the description edited, one lens off": {carried: open, edit: describe, off: []review.Lens{review.LensTests}, want: []review.FindingID{"e1"},
-			told: "Its description changed, so open findings were sent to a re-check: 1 of 2." + unread},
+			told: "Since then its description changed, so open findings were sent to a re-check: 1 of 2."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := afterUnmoved(tc.carried...)
 			r.applied = rules.Merge(rules.Operator{Lenses: rules.OperatorLenses{Off: tc.off}}, rules.Repository{})
-			r.request.UnreadComments = tc.unread
+			r.request.CommentsRead = !tc.unread
+			r.comments, r.commentsLeft = newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000).countedComments(t.Context(), tc.said)
 			r.replies = map[review.FindingID][]review.Reply{}
 			for _, id := range tc.replied {
 				r.replies[id] = reply

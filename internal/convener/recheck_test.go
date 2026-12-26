@@ -232,6 +232,32 @@ func TestExamine_WhatRemainsIsRaisedOnlyWhenEveryLensWithdrawsTheFinding(t *test
 	}
 }
 
+func TestExamine_ACommentOnTheChangeClosesAFindingWithNoThread(t *testing.T) {
+	const cited = `"citations":[{"path":"app/orders.py","start_line":2,"end_line":3}]`
+	for name, tc := range map[string]struct {
+		answer string
+		said   review.Reply
+		want   *review.Closure
+	}{
+		"withdrawn": {`{"id":"e1","result":"withdrawn","reason":"The caller rounds.",` + cited + `}`, review.Reply{By: "jo", Body: "The caller rounds."},
+			&review.Closure{Cause: review.ClosureWithdrawn, By: "Panel", At: head}},
+		"accepted": {`{"id":"e1","result":"accepted","reason":"It is rare.","concurs":false}`, review.Reply{By: "ann", ByAuthor: true, Body: "Leaving it."},
+			&review.Closure{Cause: review.ClosureAccepted, By: "ann", At: head}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: {tc.answer}})
+			c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)
+			r := afterPlanCarrying(partitionPlan(), raised("e1", review.LensCorrectness))
+			r.comments = []review.Reply{tc.said}
+
+			err := c.examine(t.Context(), r)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, r.carried[0].Closure)
+		})
+	}
+}
+
 func TestExamine_ARecheckThatDoesNotFinishLeavesAllItsFindingsOpen(t *testing.T) {
 	runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: {fixedAnswer("e1")}})
 	c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)

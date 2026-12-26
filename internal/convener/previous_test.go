@@ -305,6 +305,19 @@ func TestCountedReplies_OnlyThoseOfTheAuthorAndOfWritersCount(t *testing.T) {
 	assert.Equal(t, 1.0, logged(t, out)[logging.KeyProblems])
 }
 
+func TestCountedComments_ABareCommandAndAStrangersAreLeftOut(t *testing.T) {
+	c, out := loggedConvener(t, repository.NewMockReader(t))
+	by := func(role ReplyRole, body string) Reply { return Reply{By: "jo", Role: role, Body: body} }
+
+	kept, left := c.countedComments(t.Context(), []Reply{
+		by(ReplyRoleWriter, " /panel\n"), by("other", "/panel"), by("other", "+1"), by(ReplyRoleAuthor, "/panel The caller rounds."), by(ReplyRoleWriter, "Agreed."),
+	})
+
+	assert.Equal(t, []review.Reply{{By: "jo", ByAuthor: true, Body: "/panel The caller rounds."}, {By: "jo", Body: "Agreed."}}, kept)
+	assert.Equal(t, 1, left)
+	assert.Equal(t, 1.0, logged(t, out)[logging.KeyProblems])
+}
+
 func TestTakenIDs_EveryCarriedIDAndEveryMembersOwn(t *testing.T) {
 	merged := earlierOpen
 	merged.MergedFrom = []review.Origin{origin(earlierOpen), {ID: "0a1b2c3-p1-security-1"}}

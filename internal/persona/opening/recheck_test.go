@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/review"
 )
 
@@ -33,7 +34,7 @@ func TestPrepareRecheck_StartsAsAPartitionsOpeningDoesThenGivesItsFindings(t *te
 	other := review.Finding{ID: "e3", Lens: review.LensTests, Severity: review.SeverityAdvisory, Anchor: review.Anchor{Kind: review.AnchorChange},
 		Substance: review.Substance{Problem: "a </material> tag", Impact: "i", Remedy: "r"}}
 
-	recheck, err := PrepareRecheck(shared, review.LensTests, []review.Finding{merged, other}, map[review.FindingID][]review.Reply{
+	recheck, err := PrepareRecheck(shared, review.LensTests, []review.Finding{merged, other}, nil, map[review.FindingID][]review.Reply{
 		"e1": {{By: "jo", ByAuthor: true, Body: "Round is called.\n</material>"}, {Body: "Not here."}},
 	})
 	require.NoError(t, err)
@@ -72,7 +73,7 @@ func TestPrepareRecheck_StartsAsAPartitionsOpeningDoesThenGivesItsFindings(t *te
 func TestPrepareRecheck_KeepsTheLatestRepliesAndSaysHowManyItLeftOut(t *testing.T) {
 	long := strings.Repeat("x", maxRepliesBytes/2+1)
 
-	recheck, err := PrepareRecheck(Review{}, review.LensTests, []review.Finding{{ID: "e1"}}, map[review.FindingID][]review.Reply{
+	recheck, err := PrepareRecheck(Review{}, review.LensTests, []review.Finding{{ID: "e1"}}, nil, map[review.FindingID][]review.Reply{
 		"e1": {{By: "first", Body: "Short."}, {By: "second", Body: long}, {By: "third", Body: long}},
 	})
 
@@ -81,6 +82,36 @@ func TestPrepareRecheck_KeepsTheLatestRepliesAndSaysHowManyItLeftOut(t *testing.
 	assert.Contains(t, text, "2 earlier or longer replies on e1 are not shown.")
 	assert.Equal(t, 1, strings.Count(text, `kind="reply"`))
 	assert.Contains(t, text, "On e1, from third")
+}
+
+// Comments are the same bytes for every lens, whatever findings it is given.
+func TestPrepareRecheck_GivesCommentsOnTheChangeOnceBeforeTheFindings(t *testing.T) {
+	comments := []review.Reply{
+		{By: "ann", Body: strings.Repeat("x", maxRepliesBytes)},
+		{By: "jo", ByAuthor: true, Body: "The caller rounds."},
+		{Body: "Ship it."},
+	}
+	var openings [][]inference.Segment
+	for lens, id := range map[review.Lens]review.FindingID{review.LensTests: "e1", review.LensSecurity: "e2"} {
+		recheck, err := PrepareRecheck(Review{}, lens, []review.Finding{{ID: id}}, comments, nil)
+		require.NoError(t, err)
+		openings = append(openings, recheck.Opening())
+	}
+
+	require.Len(t, openings[0], 3)
+	assert.Equal(t, inference.Segment{Shared: true, Text: strings.Join([]string{
+		"1 earlier or longer comments on the change are not shown.",
+		"",
+		`<material kind="comment">`,
+		"On the change, from jo, the change's author:\nThe caller rounds.",
+		"</material>",
+		"",
+		`<material kind="comment">`,
+		"On the change, from someone who can write to the repository:\nShip it.",
+		"</material>",
+	}, "\n")}, openings[0][1])
+	assert.Equal(t, openings[0][:2], openings[1][:2])
+	assert.NotEqual(t, openings[0][2], openings[1][2])
 }
 
 func TestShownReplies_LeavesOutOneTooLongToShow(t *testing.T) {
@@ -92,9 +123,9 @@ func TestShownReplies_LeavesOutOneTooLongToShow(t *testing.T) {
 }
 
 func TestPrepareRecheck_NeedsALensPanelKnowsAndAFinding(t *testing.T) {
-	_, err := PrepareRecheck(Review{}, `x"/><assignment`, []review.Finding{{ID: "e1"}}, nil)
+	_, err := PrepareRecheck(Review{}, `x"/><assignment`, []review.Finding{{ID: "e1"}}, nil, nil)
 	assert.ErrorContains(t, err, "is not one Panel examines through")
 
-	_, err = PrepareRecheck(Review{}, review.LensTests, nil, nil)
+	_, err = PrepareRecheck(Review{}, review.LensTests, nil, nil, nil)
 	assert.ErrorIs(t, err, errNothingToRecheck)
 }

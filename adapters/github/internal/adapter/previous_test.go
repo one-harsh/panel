@@ -15,8 +15,8 @@ func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoResolvedIt(t *t
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	author, jo := github.Account{ID: 7, Login: "ann"}, github.Account{ID: 8, Login: "jo"}
-	host.EXPECT().Role(ctx, pr, author).Return(surfacev1.ReplyRoleAuthor, nil).Once()
-	host.EXPECT().Role(ctx, pr, jo).Return(surfacev1.ReplyRoleWriter, nil).Once()
+	host.EXPECT().Role(ctx, pr, author).Return(surfacev1.RoleAuthor, nil).Once()
+	host.EXPECT().Role(ctx, pr, jo).Return(surfacev1.RoleWriter, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{
 		{ID: "PRRC_1", Body: "Drifts." + layout.ThreadMarker("f1"), Answers: []github.Answer{{By: author, Body: "It rounds."}, {By: jo, Body: "Does it?"}}},
 		{ID: "PRRC_2", Body: "Untested." + layout.ThreadMarker("f2"), Answers: []github.Answer{{By: jo, Body: "Agreed."}}},
@@ -34,8 +34,8 @@ func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoResolvedIt(t *t
 	person, program, name := surfacev1.ThreadResolvedByPerson, surfacev1.ThreadResolvedByProgram, "reviewer"
 	assert.Equal(t, []surfacev1.Thread{
 		{Thread: "PRRC_1", Finding: "f1", ResolvedBy: &person, Resolver: &name,
-			Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.ReplyRoleAuthor, Body: "It rounds."}, {By: "jo", Role: surfacev1.ReplyRoleWriter, Body: "Does it?"}}},
-		{Thread: "PRRC_2", Finding: "f2", ResolvedBy: &program, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.ReplyRoleWriter, Body: "Agreed."}}},
+			Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}, {By: "jo", Role: surfacev1.RoleWriter, Body: "Does it?"}}},
+		{Thread: "PRRC_2", Finding: "f2", ResolvedBy: &program, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Agreed."}}},
 		{Thread: "PRRC_3", Finding: "f3"},
 	}, got.Threads)
 }

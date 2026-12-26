@@ -621,9 +621,9 @@ func TestSurface_ARepliedFindingIsWeighedAtTheNextReview(t *testing.T) {
 		"an argument that does not stand leaves it open": {"writer", "It is fine.", `"result":"holds","reason":"Nothing rounds it."`,
 			"", "", review.OutcomeBlocked, ""},
 		"a stranger's reply is not read": {"other", "The caller rounds.", `"result":"withdrawn","reason":"The caller rounds."` + cited,
-			"", "", review.OutcomeBlocked, "you were shown no reply on it"},
+			"", "", review.OutcomeBlocked, "you were shown no reply or comment that can withdraw it"},
 		"a reply too long to show counts for nothing": {"writer", strings.Repeat("The caller rounds. ", 500), `"result":"withdrawn","reason":"The caller rounds."` + cited,
-			"", "", review.OutcomeBlocked, "you were shown no reply on it"},
+			"", "", review.OutcomeBlocked, "you were shown no reply or comment that can withdraw it"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settingsPath, record, change, first := raisedThenMoved(t, review.SeverityBlocking)

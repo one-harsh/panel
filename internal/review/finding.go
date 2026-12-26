@@ -85,7 +85,7 @@ type Recheck struct {
 	At      Revision `json:"at"`
 }
 
-// What a person replied on a finding's thread.
+// What a person replied on a finding's thread, or said on the change itself.
 type Reply struct {
 	By       string
 	ByAuthor bool
