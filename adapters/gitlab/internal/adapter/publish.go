@@ -158,7 +158,11 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 	if len(missing) == 0 {
 		return staged, nil
 	}
-	drafted, err := a.keepDrafts(ctx, marker)
+	wanted := map[string]bool{}
+	for _, finding := range missing {
+		wanted[finding.ID] = true
+	}
+	drafted, err := a.keepDrafts(ctx, wanted, marker)
 	if err != nil {
 		return visible{}, err
 	}
@@ -197,11 +201,12 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 }
 
 // Publishing sends every draft the token's user has on the merge request. An
-// earlier attempt at this review leaves some, and they are kept, by finding, so
-// that a retry after a rate limit gets further. Those of another review are
-// deleted. One Panel did not write is a person's, who uses the same account, so
-// nothing is published.
-func (a *Adapter) keepDrafts(ctx context.Context, marker string) (map[string]string, error) {
+// earlier attempt at this review leaves some, and those still wanted are kept, by
+// finding, so that a retry after a rate limit gets further. Those of another
+// review are deleted, and those GitLab published before it failed, which it keeps
+// as drafts too. One Panel did not write is a person's, who uses the same
+// account, so nothing is published.
+func (a *Adapter) keepDrafts(ctx context.Context, wanted map[string]bool, marker string) (map[string]string, error) {
 	drafts, err := a.host.Drafts(ctx, a.project, a.iid)
 	if err != nil {
 		return nil, err
@@ -215,7 +220,7 @@ func (a *Adapter) keepDrafts(ctx context.Context, marker string) (map[string]str
 	kept := map[string]string{}
 	for _, draft := range drafts {
 		finding, _ := layout.FindingOf(draft.Body)
-		if _, twice := kept[finding]; !twice && strings.Contains(draft.Body, marker) {
+		if _, twice := kept[finding]; wanted[finding] && !twice && strings.Contains(draft.Body, marker) {
 			kept[finding] = draft.Body
 			continue
 		}

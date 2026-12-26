@@ -166,10 +166,16 @@ func TestClosed_SaysWhatFixedTheFindingAsTextAndTheHeadItCountedAt(t *testing.T)
 }
 
 func TestClosed_SaysWhatRemainsOfAWithdrawnFindingAsText(t *testing.T) {
-	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseWithdrawn, Reason: ptr("The caller rounds")}
-	remains := []surfacev1.Finding{{Substance: surfacev1.Substance{Problem: "Ask @ada", Impact: "x", Remedy: "y"}}}
+	finding := surfacev1.ClosedFinding{ID: "f1", Cause: surfacev1.ClosedFindingCauseWithdrawn, Reason: ptr("The caller rounds")}
+	left := func(of *string, severity surfacev1.FindingSeverity, problem string) surfacev1.Finding {
+		return surfacev1.Finding{RemainsOf: of, Severity: severity, Substance: surfacev1.Substance{Problem: problem, Impact: "x", Remedy: "y"}}
+	}
+	open := []surfacev1.Finding{
+		left(ptr("f1"), surfacev1.FindingSeverityAdvisory, "Ask @ada"), left(ptr("f2"), surfacev1.FindingSeverityAdvisory, "Another's"),
+		left(ptr("f1"), surfacev1.FindingSeverityBlocking, "Merged"), left(nil, surfacev1.FindingSeverityAdvisory, "New"),
+	}
 
-	assert.Equal(t, "**Withdrawn**. The caller rounds\n\n**What remains, as an advisory:** Ask @\u200bada", Closed(finding, remains, GitHub))
+	assert.Equal(t, "**Withdrawn**. The caller rounds\n\n**What remains, as an advisory:** Ask @\u200bada", Closed(finding, open, GitHub))
 }
 
 func TestMarkdown_WhatRemainsOfAWithdrawnFindingNamesItAndLinksItsThread(t *testing.T) {

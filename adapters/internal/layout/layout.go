@@ -18,8 +18,20 @@ func Thread(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, profile
 	return literal(threadOf(finding, profile) + remainsOf(finding, closed, profile))
 }
 
-// What a closed finding's thread is told, with what remains of it.
-func Closed(finding surfacev1.ClosedFinding, remains []surfacev1.Finding, profile Profile) string {
+// A thread a person resolved needs no reply: the host shows who resolved it.
+func NeedsReply(finding surfacev1.ClosedFinding) bool {
+	return finding.Cause != surfacev1.ClosedFindingCauseResolvedByPerson
+}
+
+// What remains of a withdrawn finding is told on that finding's thread. Merged
+// into a blocking finding, it needs a thread that a person can resolve.
+func AdvisoryRemains(finding surfacev1.Finding) bool {
+	return finding.RemainsOf != nil && finding.Severity == surfacev1.FindingSeverityAdvisory
+}
+
+// What a closed finding's thread is told, with what remains of it among the
+// open ones.
+func Closed(finding surfacev1.ClosedFinding, open []surfacev1.Finding, profile Profile) string {
 	said := "**" + closedAs[finding.Cause] + "**"
 	if at := valueOf(finding.At); at != "" {
 		said += " at " + short(at)
@@ -36,8 +48,10 @@ func Closed(finding surfacev1.ClosedFinding, remains []surfacev1.Finding, profil
 	if reason := valueOf(finding.Reason); reason != "" {
 		said += " " + profile.inline(reason)
 	}
-	for _, left := range remains {
-		said += "\n\n**What remains, as an advisory:** " + profile.inline(left.Substance.Problem)
+	for _, left := range open {
+		if AdvisoryRemains(left) && *left.RemainsOf == finding.ID {
+			said += "\n\n**What remains, as an advisory:** " + profile.inline(left.Substance.Problem)
+		}
 	}
 	return literal(said)
 }

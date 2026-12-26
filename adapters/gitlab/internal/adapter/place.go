@@ -15,7 +15,7 @@ import (
 // advisory one stays in the summary, as does an advisory that remains of a
 // withdrawn finding.
 func spotOf(finding surfacev1.Finding, files map[string]gitlab.File) (gitlab.Spot, bool) {
-	if finding.RemainsOf != nil && finding.Severity == surfacev1.FindingSeverityAdvisory {
+	if layout.AdvisoryRemains(finding) {
 		return gitlab.Spot{}, false
 	}
 	if path := finding.Anchor.Path; path != nil {
