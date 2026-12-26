@@ -33,6 +33,18 @@ func TestPullRequest_ReadsTheChangeAndItsDescriptionTitleFirst(t *testing.T) {
 	assert.Equal(t, "https://github.com/acme/shop", pr.Web)
 }
 
+func TestPullRequest_IsTheAppsOwnOnlyWhenTheAppOpenedIt(t *testing.T) {
+	for author, own := range map[string]bool{`900`: true, `5`: false} {
+		f := opened(t)
+		f.on(http.MethodGet, pullPath, 200, `{"user":{"id":`+author+`}}`, nil)
+
+		pr, err := f.client.PullRequest(context.Background(), 42)
+
+		require.NoError(t, err)
+		assert.Equal(t, own, pr.Own)
+	}
+}
+
 func TestPullRequest_WithNoBodyIsDescribedByItsTitle(t *testing.T) {
 	for _, body := range []string{`null`, `""`} {
 		f := opened(t)

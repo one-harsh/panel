@@ -31,9 +31,11 @@ func yes() *bool { v := true; return &v }
 
 func initialized(t *testing.T, access github.Access) (*Adapter, *MockHost) {
 	t.Helper()
+	access.Request = true
 	host := NewMockHost(t)
 	host.EXPECT().Open(ctx, "acme", "shop").Return(access, nil).Once()
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
+	host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{RequirePullRequest: true, AllowDismissing: true}, nil).Once()
 	a := New(host, io.Discard)
 	_, err := a.Initialize(ctx, asked)
 	require.NoError(t, err)
@@ -49,22 +51,27 @@ func TestInitialize_DeclaresWhatTheInstallationAllowsAndNothingItCannotPublish(t
 		resolve *bool
 		missing []string
 	}{
-		"everything granted": {github.Access{Issues: true, React: true, Checks: true, Record: true, Resolve: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes(), Checks: yes()}, yes(), yes(), yes(), nil},
-		"no issues":          {github.Access{Checks: true, Record: true}, surfacev1.CapabilitiesReads{Discussion: yes(), Checks: yes()}, nil, yes(), nil, []string{"cannot read issues", "cannot write issues", "cannot write contents"}},
-		"no checks":          {github.Access{Issues: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes()}, nil, nil, nil, []string{"cannot write issues", "cannot read both checks and commit statuses", "cannot write checks", "cannot write contents"}},
-		"neither":            {github.Access{}, surfacev1.CapabilitiesReads{Discussion: yes()}, nil, nil, nil, []string{"cannot read issues", "cannot write issues", "cannot read both checks and commit statuses", "cannot write checks", "cannot write contents"}},
+		"everything granted": {github.Access{Issues: true, React: true, Checks: true, Record: true, Resolve: true, Request: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes(), Checks: yes()}, yes(), yes(), yes(), nil},
+		"no issues":          {github.Access{Checks: true, Record: true}, surfacev1.CapabilitiesReads{Discussion: yes(), Checks: yes()}, nil, yes(), nil, []string{"cannot read issues", "cannot write issues", "to resolve a thread", "does not request changes"}},
+		"no checks":          {github.Access{Issues: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes()}, nil, nil, nil, []string{"cannot write issues", "cannot read both checks and commit statuses", "cannot write checks", "to resolve a thread", "does not request changes"}},
+		"neither":            {github.Access{}, surfacev1.CapabilitiesReads{Discussion: yes()}, nil, nil, nil, []string{"cannot read issues", "cannot write issues", "cannot read both checks and commit statuses", "cannot write checks", "to resolve a thread", "does not request changes"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host := NewMockHost(t)
 			host.EXPECT().Open(ctx, "acme", "shop").Return(tc.access, nil).Once()
 			host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
+			var actions *surfacev1.CapabilitiesActions
+			if tc.access.Request {
+				actions = &surfacev1.CapabilitiesActions{RequestChanges: yes()}
+				host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{RequirePullRequest: true, AllowDismissing: true}, nil).Once()
+			}
 
 			var log strings.Builder
 			got, err := New(host, &log).Initialize(ctx, asked)
 
 			require.NoError(t, err)
 			assert.Equal(t, surfacev1.Version1, got.Version)
-			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes(), Resolving: tc.resolve}, PreviousReview: tc.record, Acknowledge: tc.react, Record: tc.record}, got.Capabilities)
+			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes(), Resolving: tc.resolve}, Actions: actions, PreviousReview: tc.record, Acknowledge: tc.react, Record: tc.record}, got.Capabilities)
 			assert.Equal(t, len(tc.missing), strings.Count(log.String(), "\n"), "one line for each thing the review goes without")
 			for _, missing := range tc.missing {
 				assert.Contains(t, log.String(), missing)

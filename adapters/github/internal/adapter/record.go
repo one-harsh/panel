@@ -11,7 +11,6 @@ import (
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
 	"github.com/one-harsh/panel/adapters/internal/layout"
-	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -142,7 +141,6 @@ func recordReference(number int, key string) string {
 
 func pullReference(number int) string { return fmt.Sprintf("pull/%d/", number) }
 
-// The review is out, and only CouldNotPublish can say so, whatever failed.
 func recordNotKept(err error) error {
-	return &surfacev1.CouldNotPublish{Message: "keeping Panel's record of the review: " + transport.Said(err), Published: true, Retryable: surfacev1.Retryable(err)}
+	return notFinished("keeping Panel's record of the review: ", err)
 }

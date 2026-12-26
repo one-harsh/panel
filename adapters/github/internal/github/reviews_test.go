@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"testing"
 
@@ -19,7 +20,8 @@ const reviewsPath = pullPath + "/reviews"
 func TestOwnReviews_AreTheAppsSubmittedOnesByItsIdAlone(t *testing.T) {
 	f := opened(t)
 	f.on(http.MethodGet, reviewsPath, 200, `[
-		{"id":7,"user":{"id":900,"login":"panel-review[bot]"},"body":"Panel's.","commit_id":"`+string(head)+`","submitted_at":"2026-12-01T10:00:00Z"},
+		{"id":7,"user":{"id":900,"login":"panel-review[bot]"},"body":"Panel's.","commit_id":"`+string(head)+`","state":"CHANGES_REQUESTED","submitted_at":"2026-12-01T10:00:00Z"},
+		{"id":6,"user":{"id":900},"state":"DISMISSED","submitted_at":"2026-12-01T10:00:00Z"},
 		{"user":{"id":5,"login":"panel-review[bot]"},"body":"Someone else's.","submitted_at":"2026-12-01T10:00:00Z"},
 		{"user":{"id":900,"login":"panel-review[bot]"},"body":"Not submitted."}
 	]`, nil)
@@ -27,7 +29,7 @@ func TestOwnReviews_AreTheAppsSubmittedOnesByItsIdAlone(t *testing.T) {
 	own, err := f.client.OwnReviews(context.Background(), 42)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Review{{ID: 7, Head: head, Body: "Panel's."}}, own)
+	assert.Equal(t, []Review{{ID: 7, Head: head, Body: "Panel's.", RequestsChanges: true}, {ID: 6}}, own)
 }
 
 func TestOwnReviews_AFailedPageFailsTheRead(t *testing.T) {
@@ -48,13 +50,13 @@ func TestReview_IsSubmittedWithItsCommentsInOneRequestBoundToItsHead(t *testing.
 		return answer(200, `{"id":7}`, nil), nil
 	}).Once()
 
-	id, err := f.client.Review(context.Background(), 42, head, "# Blocked", []LineComment{
+	id, err := f.client.Review(context.Background(), 42, head, RequestChangesReview, "# Blocked", []LineComment{
 		{Path: "orders.py", Lines: Lines{Start: 4, End: 6}, Body: "Drifts."}, {Path: "orders.py", Lines: Lines{Start: 9, End: 9}, Body: "Untested."},
 	})
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(7), id)
-	assert.Equal(t, map[string]any{"commit_id": string(head), "event": "COMMENT", "body": "# Blocked", "comments": []any{
+	assert.Equal(t, map[string]any{"commit_id": string(head), "event": "REQUEST_CHANGES", "body": "# Blocked", "comments": []any{
 		map[string]any{"path": "orders.py", "body": "Drifts.", "start_line": 4.0, "start_side": "RIGHT", "line": 6.0, "side": "RIGHT"},
 		map[string]any{"path": "orders.py", "body": "Untested.", "line": 9.0, "side": "RIGHT"},
 	}}, sent)
@@ -65,7 +67,7 @@ func TestReview_OneGitHubWillNotTakeIsToldApartFromOneThatFailed(t *testing.T) {
 		f := opened(t)
 		f.on(http.MethodPost, reviewsPath, status, `{"message":"Unprocessable"}`, nil)
 
-		_, err := f.client.Review(context.Background(), 42, head, "# Blocked", nil)
+		_, err := f.client.Review(context.Background(), 42, head, CommentReview, "# Blocked", nil)
 
 		var refused *Refused
 		assert.Equal(t, want, errors.As(err, &refused), status)
@@ -81,10 +83,34 @@ func TestReview_ARefusalSaysWhichFieldAndWhy(t *testing.T) {
 		f := opened(t)
 		f.on(http.MethodPost, reviewsPath, 422, answered, nil)
 
-		_, err := f.client.Review(context.Background(), 42, head, "# Blocked", nil)
+		_, err := f.client.Review(context.Background(), 42, head, CommentReview, "# Blocked", nil)
 
 		assert.ErrorContains(t, err, want)
 	}
+}
+
+func TestDismiss_IsAskedForOneReviewWithTheMessage(t *testing.T) {
+	f := opened(t)
+	f.rt.EXPECT().RoundTrip(to(http.MethodPut, reviewsPath+"/7/dismissals")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		sent, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"message":"No longer."}`, string(sent))
+		return answer(200, `{}`, nil), nil
+	}).Once()
+
+	require.NoError(t, f.client.Dismiss(context.Background(), 42, 7, "No longer."))
+}
+
+func TestEditReview_ReplacesTheTextOfOneReview(t *testing.T) {
+	f := opened(t)
+	f.rt.EXPECT().RoundTrip(to(http.MethodPut, reviewsPath+"/7")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		sent, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"body":"Fine."}`, string(sent))
+		return answer(200, `{}`, nil), nil
+	}).Once()
+
+	require.NoError(t, f.client.EditReview(context.Background(), 42, 7, "Fine."))
 }
 
 func TestOwnThreads_AreTheAppsAloneNamedByTheirFirstComments(t *testing.T) {

@@ -58,6 +58,8 @@ type Host struct {
 	LinkTo     func(surfacev1.Anchor) string
 	Reviewed   surfacev1.Revision
 	ReviewedAt string
+	// A sentence of the adapter's own, said with the verdict as it is written.
+	Notice string
 }
 
 // An earlier finding can have no thread, so the head it was raised at is

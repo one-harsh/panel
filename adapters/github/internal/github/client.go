@@ -24,8 +24,9 @@ type Client struct {
 	http *http.Client
 	auth *appAuth
 
-	owner, name string
-	bot         int64
+	owner, name  string
+	bot          int64
+	installation int64
 }
 
 func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error) {

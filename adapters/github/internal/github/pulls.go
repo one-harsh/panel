@@ -20,6 +20,8 @@ type PullRequest struct {
 	Description string
 	// The repository's address in a browser.
 	Web string
+	// Opened by the App itself.
+	Own bool
 
 	number int
 	author int64
@@ -60,6 +62,7 @@ func (c *Client) PullRequest(ctx context.Context, number int) (PullRequest, erro
 		Web:    got.Base.Repo.URL,
 		number: number,
 		author: got.User.ID,
+		Own:    got.User.ID == c.bot,
 	}
 	// The author's claim starts in the title, and a pull request may say no
 	// more than that.
@@ -76,12 +79,8 @@ func (c *Client) PullRequest(ctx context.Context, number int) (PullRequest, erro
 // target named with slashes, and that one commit per page keeps its answer
 // small.
 func (c *Client) MergeBase(ctx context.Context, target string, head surfacev1.Revision) (surfacev1.Revision, error) {
-	segments := strings.Split(target, "/")
-	for i, segment := range segments {
-		segments[i] = url.PathEscape(segment)
-	}
 	// In full, so that a tag of the same name never stands in for the branch.
-	path := fmt.Sprintf("%s/compare/refs/heads/%s...%s", c.repository(), strings.Join(segments, "/"), url.PathEscape(string(head)))
+	path := fmt.Sprintf("%s/compare/refs/heads/%s...%s", c.repository(), escapedBranch(target), url.PathEscape(string(head)))
 	resolved, err := transport.Resolve(c.api, path, url.Values{"per_page": {"1"}})
 	if err != nil {
 		return "", err
@@ -131,6 +130,7 @@ type review struct {
 	User        user               `json:"user"`
 	Body        string             `json:"body"`
 	Commit      surfacev1.Revision `json:"commit_id"`
+	State       string             `json:"state"`
 	SubmittedAt *time.Time         `json:"submitted_at"`
 }
 

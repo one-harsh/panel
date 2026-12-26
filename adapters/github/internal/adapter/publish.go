@@ -30,7 +30,7 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	earlier := slices.IndexFunc(reviews, func(review github.Review) bool { return strings.Contains(review.Body, marker) })
 	if earlier >= 0 {
 		fmt.Fprintln(a.log, "panel-github: an earlier attempt published this review, so it is not published again")
-		return a.published(ctx, params, reviews[earlier].ID, true)
+		return a.published(ctx, params, reviews[earlier], reviews[:earlier], true)
 	}
 	own, err := a.host.OwnThreads(ctx, a.number)
 	if err != nil {
@@ -41,29 +41,61 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 		return surfacev1.PublishResult{}, transport.NotPublished(err)
 	}
 	threads := byFinding(own)
-	body, comments, err := a.laidOut(params, threads, diff)
+	notice := a.noticeOf(params.Review.Verdict.Outcome, reviews)
+	body, comments, err := a.laidOut(params, notice, threads, diff)
 	if err != nil {
 		return surfacev1.PublishResult{}, err
 	}
-	review, err := a.host.Review(ctx, a.number, params.Change.Head, body, comments)
+	event := github.CommentReview
+	if params.Actions.RequestChanges == surfacev1.ActionsRequestChangesSet {
+		event = github.RequestChangesReview
+	}
+	review, err := a.host.Review(ctx, a.number, params.Change.Head, event, body, comments)
 	var refused *github.Refused
 	if errors.As(err, &refused) && len(comments) > 0 {
 		// GitHub refuses a whole review for one line it will not take, and a
 		// review is worth more than where its findings sit. One refused for
 		// another reason is refused again.
 		fmt.Fprintf(a.log, "panel-github: GitHub refused the review, so it is posted again with no new finding on its lines: %v\n", refused)
-		if body, _, err = a.laidOut(params, threads, nil); err != nil {
+		if body, _, err = a.laidOut(params, notice, threads, nil); err != nil {
 			return surfacev1.PublishResult{}, err
 		}
-		review, err = a.host.Review(ctx, a.number, params.Change.Head, body, nil)
+		review, err = a.host.Review(ctx, a.number, params.Change.Head, event, body, nil)
 	}
 	if err != nil {
 		return surfacev1.PublishResult{}, transport.NotPublished(err)
 	}
-	return a.published(ctx, params, review, false)
+	return a.published(ctx, params, github.Review{ID: review, Body: body}, reviews, false)
 }
 
-func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams, review int64, retry bool) (surfacev1.PublishResult, error) {
+// Neither step stops the other: a request left standing blocks merging, and a
+// record not kept makes the next review cover the whole change.
+func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams, posted github.Review, before []github.Review, retry bool) (surfacev1.PublishResult, error) {
+	var failed []error
+	if err := a.withdrawRequests(ctx, params.Actions, posted, before); err != nil {
+		failed = append(failed, err)
+	}
+	result, err := a.followUp(ctx, params, posted.ID, retry)
+	if err != nil {
+		failed = append(failed, err)
+	}
+	if len(failed) > 0 {
+		return surfacev1.PublishResult{}, notFinished("", failed...)
+	}
+	return result, nil
+}
+
+// The review is out, and only CouldNotPublish can say so, whatever failed.
+func notFinished(doing string, failed ...error) error {
+	messages := make([]string, len(failed))
+	for i, err := range failed {
+		messages[i] = transport.Said(err)
+	}
+	return &surfacev1.CouldNotPublish{Message: doing + strings.Join(messages, "; "), Published: true,
+		Retryable: slices.ContainsFunc(failed, surfacev1.Retryable)}
+}
+
+func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, review int64, retry bool) (surfacev1.PublishResult, error) {
 	if err := a.keepRecord(ctx, params, review, retry); err != nil {
 		return surfacev1.PublishResult{}, err
 	}
@@ -87,7 +119,7 @@ func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams,
 	return surfacev1.PublishResult{Threads: placed}, nil
 }
 
-func (a *Adapter) laidOut(params surfacev1.PublishParams, earlier map[string]github.Thread, diff map[string][]github.Lines) (string, []github.LineComment, error) {
+func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier map[string]github.Thread, diff map[string][]github.Lines) (string, []github.LineComment, error) {
 	link := func(anchor surfacev1.Anchor) string { return linkTo(a.web, params.Change.Head, anchor) }
 	threaded, threads := map[string]bool{}, map[string]string{}
 	for id, thread := range earlier {
@@ -105,6 +137,7 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, earlier map[string]git
 		}
 	}
 	body, err := bodyOf(params.Review, layout.Host{
+		Notice:   notice,
 		Threaded: threaded, Threads: threads, LinkTo: link,
 		Reviewed: params.Change.Head, ReviewedAt: a.web + "/commit/" + url.PathEscape(string(params.Change.Head)),
 	}, markerOf(params.Key))

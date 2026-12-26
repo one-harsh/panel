@@ -137,7 +137,14 @@ guests:
 | `rules.request_changes.enabled` | `true` | Whether Panel requests changes on a blocked change. For a repository not named above, this also needs `acting` |
 | `rules.request_changes.tunable` | `true` | Whether a repository may change that for itself |
 
-A change that needs a person, or whose review is incomplete, is neither approved nor failed. The GitHub adapter cannot approve, request changes or fail a check yet, so these settings have no effect there.
+A change that needs a person, or whose review is incomplete, is neither approved nor failed.
+
+On GitHub, Panel cannot approve or fail a check yet. It can request changes, and withdraws its request at the first review that does not block:
+
+- **Only where the target branch requires a pull request before merging,** by a ruleset or by branch protection. Anywhere else, GitHub lets the change merge regardless, so Panel only comments. GitHub does not tell Panel whether branch protection requires one, so there Panel requests changes either way.
+- **Only where its App can write contents.** GitHub does not count reviews from anyone who cannot push.
+- **Never on a pull request its own App opened.**
+- **Never where the branch's rules do not let the App dismiss reviews,** since Panel could not take its request back. A blocked review says so. If the rules name who may dismiss reviews, add the App.
 
 ### Everything else
 
@@ -203,7 +210,7 @@ Panel publishes to a code host through an adapter, a separate program. `panel-gi
 | Issues: write | Optional | React with 👀 to the comment that asked for a review. GitHub has no smaller permission for it, and this one also allows editing and closing issues |
 | Checks and commit statuses: read | Optional | Read the results of other checks |
 | Checks: write | Optional | Keep Panel's record of each review, so the next one starts from it |
-| Contents: write | Optional | Resolve the thread of a finding that is fixed or withdrawn. Without it, Panel replies and collapses its comment. It also lets anyone who steals the App's key push to unprotected branches, so leave it off unless you need it |
+| Contents: write | Optional | Resolve the thread of a finding that is fixed or withdrawn. Without it, Panel replies and collapses its comment. It is also what makes a request for changes hold up merging; without it, Panel does not request them. It also lets anyone who steals the App's key push to unprotected branches, so leave it off unless you need it |
 
 **2. Add the adapter to the settings:**
 

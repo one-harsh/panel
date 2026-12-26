@@ -203,6 +203,9 @@ type Access struct {
 	Checks  bool
 	Record  bool
 	Resolve bool
+	// Whether a request for changes holds up merging, as it does only from an
+	// account that can push.
+	Request bool
 }
 
 type installation struct {
@@ -249,7 +252,7 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 			"the App's installation on %s/%s cannot %s", owner, name, strings.Join(missing, " or "))}
 	}
 	access := Access{Issues: found.grants("issues", "read"), React: found.grants("issues", "write"), Checks: found.grants("checks", "read") && found.grants("statuses", "read"),
-		Record: found.grants("checks", "write"), Resolve: found.grants("contents", "write")}
+		Record: found.grants("checks", "write"), Resolve: found.grants("contents", "write"), Request: found.grants("contents", "write")}
 	// An extension is given only the authority its work needs: the token acts
 	// on this one repository, whatever more the installation grants. GitHub
 	// splits pull_requests: write no further, so the token could also edit the
@@ -301,7 +304,7 @@ func (c *Client) Open(ctx context.Context, owner, name string) (Access, error) {
 	if bot.ID == 0 {
 		return Access{}, &surfacev1.CouldNotRead{Message: "the App's bot user: GitHub answered without an id"}
 	}
-	c.owner, c.name, c.bot = owner, name, bot.ID
+	c.owner, c.name, c.bot, c.installation = owner, name, bot.ID, found.ID
 	return access, nil
 }
 

@@ -401,6 +401,104 @@ func (_c *MockHost_Discussion_Call) RunAndReturn(run func(context.Context, githu
 	return _c
 }
 
+// Dismiss provides a mock function with given fields: ctx, number, review, message
+func (_m *MockHost) Dismiss(ctx context.Context, number int, review int64, message string) error {
+	ret := _m.Called(ctx, number, review, message)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Dismiss")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, int, int64, string) error); ok {
+		r0 = rf(ctx, number, review, message)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Dismiss_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Dismiss'
+type MockHost_Dismiss_Call struct {
+	*mock.Call
+}
+
+// Dismiss is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+//   - review int64
+//   - message string
+func (_e *MockHost_Expecter) Dismiss(ctx interface{}, number interface{}, review interface{}, message interface{}) *MockHost_Dismiss_Call {
+	return &MockHost_Dismiss_Call{Call: _e.mock.On("Dismiss", ctx, number, review, message)}
+}
+
+func (_c *MockHost_Dismiss_Call) Run(run func(ctx context.Context, number int, review int64, message string)) *MockHost_Dismiss_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int), args[2].(int64), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_Dismiss_Call) Return(_a0 error) *MockHost_Dismiss_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Dismiss_Call) RunAndReturn(run func(context.Context, int, int64, string) error) *MockHost_Dismiss_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// EditReview provides a mock function with given fields: ctx, number, review, body
+func (_m *MockHost) EditReview(ctx context.Context, number int, review int64, body string) error {
+	ret := _m.Called(ctx, number, review, body)
+
+	if len(ret) == 0 {
+		panic("no return value specified for EditReview")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, int, int64, string) error); ok {
+		r0 = rf(ctx, number, review, body)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_EditReview_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'EditReview'
+type MockHost_EditReview_Call struct {
+	*mock.Call
+}
+
+// EditReview is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+//   - review int64
+//   - body string
+func (_e *MockHost_Expecter) EditReview(ctx interface{}, number interface{}, review interface{}, body interface{}) *MockHost_EditReview_Call {
+	return &MockHost_EditReview_Call{Call: _e.mock.On("EditReview", ctx, number, review, body)}
+}
+
+func (_c *MockHost_EditReview_Call) Run(run func(ctx context.Context, number int, review int64, body string)) *MockHost_EditReview_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int), args[2].(int64), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_EditReview_Call) Return(_a0 error) *MockHost_EditReview_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_EditReview_Call) RunAndReturn(run func(context.Context, int, int64, string) error) *MockHost_EditReview_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // MergeBase provides a mock function with given fields: ctx, target, head
 func (_m *MockHost) MergeBase(ctx context.Context, target string, head surfacev1.Revision) (surfacev1.Revision, error) {
 	ret := _m.Called(ctx, target, head)
@@ -907,9 +1005,9 @@ func (_c *MockHost_Resolve_Call) RunAndReturn(run func(context.Context, int, git
 	return _c
 }
 
-// Review provides a mock function with given fields: ctx, number, head, body, comments
-func (_m *MockHost) Review(ctx context.Context, number int, head surfacev1.Revision, body string, comments []github.LineComment) (int64, error) {
-	ret := _m.Called(ctx, number, head, body, comments)
+// Review provides a mock function with given fields: ctx, number, head, event, body, comments
+func (_m *MockHost) Review(ctx context.Context, number int, head surfacev1.Revision, event github.ReviewEvent, body string, comments []github.LineComment) (int64, error) {
+	ret := _m.Called(ctx, number, head, event, body, comments)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Review")
@@ -917,17 +1015,17 @@ func (_m *MockHost) Review(ctx context.Context, number int, head surfacev1.Revis
 
 	var r0 int64
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, int, surfacev1.Revision, string, []github.LineComment) (int64, error)); ok {
-		return rf(ctx, number, head, body, comments)
+	if rf, ok := ret.Get(0).(func(context.Context, int, surfacev1.Revision, github.ReviewEvent, string, []github.LineComment) (int64, error)); ok {
+		return rf(ctx, number, head, event, body, comments)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, int, surfacev1.Revision, string, []github.LineComment) int64); ok {
-		r0 = rf(ctx, number, head, body, comments)
+	if rf, ok := ret.Get(0).(func(context.Context, int, surfacev1.Revision, github.ReviewEvent, string, []github.LineComment) int64); ok {
+		r0 = rf(ctx, number, head, event, body, comments)
 	} else {
 		r0 = ret.Get(0).(int64)
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, int, surfacev1.Revision, string, []github.LineComment) error); ok {
-		r1 = rf(ctx, number, head, body, comments)
+	if rf, ok := ret.Get(1).(func(context.Context, int, surfacev1.Revision, github.ReviewEvent, string, []github.LineComment) error); ok {
+		r1 = rf(ctx, number, head, event, body, comments)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -944,15 +1042,16 @@ type MockHost_Review_Call struct {
 //   - ctx context.Context
 //   - number int
 //   - head surfacev1.Revision
+//   - event github.ReviewEvent
 //   - body string
 //   - comments []github.LineComment
-func (_e *MockHost_Expecter) Review(ctx interface{}, number interface{}, head interface{}, body interface{}, comments interface{}) *MockHost_Review_Call {
-	return &MockHost_Review_Call{Call: _e.mock.On("Review", ctx, number, head, body, comments)}
+func (_e *MockHost_Expecter) Review(ctx interface{}, number interface{}, head interface{}, event interface{}, body interface{}, comments interface{}) *MockHost_Review_Call {
+	return &MockHost_Review_Call{Call: _e.mock.On("Review", ctx, number, head, event, body, comments)}
 }
 
-func (_c *MockHost_Review_Call) Run(run func(ctx context.Context, number int, head surfacev1.Revision, body string, comments []github.LineComment)) *MockHost_Review_Call {
+func (_c *MockHost_Review_Call) Run(run func(ctx context.Context, number int, head surfacev1.Revision, event github.ReviewEvent, body string, comments []github.LineComment)) *MockHost_Review_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(int), args[2].(surfacev1.Revision), args[3].(string), args[4].([]github.LineComment))
+		run(args[0].(context.Context), args[1].(int), args[2].(surfacev1.Revision), args[3].(github.ReviewEvent), args[4].(string), args[5].([]github.LineComment))
 	})
 	return _c
 }
@@ -962,7 +1061,7 @@ func (_c *MockHost_Review_Call) Return(_a0 int64, _a1 error) *MockHost_Review_Ca
 	return _c
 }
 
-func (_c *MockHost_Review_Call) RunAndReturn(run func(context.Context, int, surfacev1.Revision, string, []github.LineComment) (int64, error)) *MockHost_Review_Call {
+func (_c *MockHost_Review_Call) RunAndReturn(run func(context.Context, int, surfacev1.Revision, github.ReviewEvent, string, []github.LineComment) (int64, error)) *MockHost_Review_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1021,6 +1120,63 @@ func (_c *MockHost_Role_Call) Return(_a0 surfacev1.Role, _a1 error) *MockHost_Ro
 }
 
 func (_c *MockHost_Role_Call) RunAndReturn(run func(context.Context, github.PullRequest, github.Account) (surfacev1.Role, error)) *MockHost_Role_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// TargetRules provides a mock function with given fields: ctx, pr
+func (_m *MockHost) TargetRules(ctx context.Context, pr github.PullRequest) (github.TargetRules, error) {
+	ret := _m.Called(ctx, pr)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TargetRules")
+	}
+
+	var r0 github.TargetRules
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest) (github.TargetRules, error)); ok {
+		return rf(ctx, pr)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest) github.TargetRules); ok {
+		r0 = rf(ctx, pr)
+	} else {
+		r0 = ret.Get(0).(github.TargetRules)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, github.PullRequest) error); ok {
+		r1 = rf(ctx, pr)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_TargetRules_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TargetRules'
+type MockHost_TargetRules_Call struct {
+	*mock.Call
+}
+
+// TargetRules is a helper method to define mock.On call
+//   - ctx context.Context
+//   - pr github.PullRequest
+func (_e *MockHost_Expecter) TargetRules(ctx interface{}, pr interface{}) *MockHost_TargetRules_Call {
+	return &MockHost_TargetRules_Call{Call: _e.mock.On("TargetRules", ctx, pr)}
+}
+
+func (_c *MockHost_TargetRules_Call) Run(run func(ctx context.Context, pr github.PullRequest)) *MockHost_TargetRules_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(github.PullRequest))
+	})
+	return _c
+}
+
+func (_c *MockHost_TargetRules_Call) Return(_a0 github.TargetRules, _a1 error) *MockHost_TargetRules_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_TargetRules_Call) RunAndReturn(run func(context.Context, github.PullRequest) (github.TargetRules, error)) *MockHost_TargetRules_Call {
 	_c.Call.Return(run)
 	return _c
 }

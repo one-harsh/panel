@@ -32,7 +32,7 @@ func published(t *testing.T) (*Adapter, *MockHost, *strings.Builder) {
 func posting(host *MockHost) *mock.Call {
 	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, 42).Return(nil, nil).Once()
-	return host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything).Return(7, nil).Once()
+	return host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.Anything, mock.Anything).Return(7, nil).Once()
 }
 
 func TestPublish_TheRecordIsKeptUnreadInACheckRunOnceTheReviewIsOut(t *testing.T) {
