@@ -19,6 +19,7 @@ type Host interface {
 	Scopes(ctx context.Context) ([]string, error)
 	User(ctx context.Context) (int64, error)
 	Role(ctx context.Context, project string, user int64) (int, error)
+	IsPerson(ctx context.Context, user int64) (bool, error)
 	ClosingIssues(ctx context.Context, project string, iid int) ([]gitlab.Issue, error)
 	IssuesRestricted(ctx context.Context, project string) (bool, error)
 	DiscussionsBy(ctx context.Context, project string, iid int, author int64) ([]gitlab.Discussion, error)
@@ -47,11 +48,13 @@ type Adapter struct {
 	web        string
 	iid        int
 	user       int64
+	author     int64
 	readIssues bool
+	accounts   map[int64]account
 }
 
 func New(host Host, log io.Writer, options Options) *Adapter {
-	return &Adapter{host: host, log: log, options: options}
+	return &Adapter{host: host, log: log, options: options, accounts: map[int64]account{}}
 }
 
 // Highest first, because the first version Panel also speaks is used.
@@ -93,7 +96,8 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	a.repository, a.project, a.web, a.iid, a.user, a.readIssues = params.Repository, mr.Project, mr.Web, iid, user, readIssues
+	a.repository, a.project, a.web, a.iid = params.Repository, mr.Project, mr.Web, iid
+	a.user, a.author, a.readIssues = user, mr.Author, readIssues
 	// TODO: declare the discussion and checks once they are read, each only where
 	// the token's user may read it.
 	// TODO: declare threads about the whole change once a finding about it gets one.

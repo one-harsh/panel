@@ -61,6 +61,8 @@ type visible struct {
 	// Whether any of this review is there: GitLab can publish its threads and
 	// replies and then fail on the summary.
 	published bool
+	// Closed findings whose reply GitLab refused in this attempt.
+	refused []string
 }
 
 func (a *Adapter) visible(ctx context.Context, marker string) (visible, error) {
@@ -97,6 +99,7 @@ func (a *Adapter) send(ctx context.Context, params surfacev1.PublishParams, befo
 	if err != nil {
 		return before, err
 	}
+	before.refused = staged.refused
 	summary := ""
 	if before.summary.Body == "" {
 		if summary, err = a.summaryOf(params, staged, marker); err != nil {
@@ -121,6 +124,7 @@ func (a *Adapter) send(ctx context.Context, params surfacev1.PublishParams, befo
 	// GitLab publishes the drafts, then the summary. Any of them can fail alone,
 	// and the answer does not say which did, so the merge request is read again.
 	after, unread := a.visible(ctx, marker)
+	after.refused = staged.refused
 	switch {
 	case unread != nil && err != nil:
 		return before, err
@@ -176,9 +180,11 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 			return visible{}, false, err
 		}
 	}
-	if err := a.draftReplies(ctx, untold, params.Review.Findings, before, drafted, marker); err != nil {
+	refused, err := a.draftReplies(ctx, untold, params.Review.Findings, before, drafted, marker)
+	if err != nil {
 		return visible{}, false, err
 	}
+	staged.refused = refused
 	for _, finding := range missing {
 		if body, ok := drafted[finding.ID]; ok {
 			staged.threads[finding.ID] = gitlab.Discussion{Body: body}
