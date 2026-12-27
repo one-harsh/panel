@@ -15,9 +15,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/one-harsh/panel/internal/convener"
+	"github.com/one-harsh/panel/internal/frontend/cli"
 	"github.com/one-harsh/panel/internal/gate"
 	"github.com/one-harsh/panel/internal/inference"
-	"github.com/one-harsh/panel/internal/inference/messages"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
@@ -51,8 +51,7 @@ func TestSeeded(t *testing.T) {
 	started := time.Now().UTC()
 	dir := filepath.Join(out, started.Format("20060102T150405Z")+"-"+operator.Model.Name)
 	require.NoError(t, os.MkdirAll(dir, 0o700))
-	declared := operator.Providers[operator.Model.Provider]
-	provider := messages.New(messages.NewSender(messages.Config{BaseURL: declared.BaseURL, APIKey: declared.Credential.Reveal()}), logging.Nop())
+	provider := cli.NewProvider(operator.Providers[operator.Model.Provider], true, logging.Nop())
 
 	cases, err := os.ReadDir("testdata")
 	require.NoError(t, err)

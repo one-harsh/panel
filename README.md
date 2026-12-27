@@ -58,7 +58,7 @@ cd panel
 task build
 ```
 
-Save this as `panel.yaml`, outside the repository you want reviewed. It is the setup Panel is tested with. Any endpoint that speaks the Messages API can take its place.
+Save this as `panel.yaml`, outside the repository you want reviewed. It is the setup Panel is tested with. Any endpoint that speaks the Messages or the [Responses](docs/configuration.md#the-model) API can take its place.
 
 ```yaml
 providers:

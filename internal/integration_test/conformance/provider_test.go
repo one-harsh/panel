@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/internal/frontend/cli"
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/inference/instruction"
-	"github.com/one-harsh/panel/internal/inference/messages"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/rules/settings"
 )
@@ -31,15 +31,10 @@ func operatorSettings(t *testing.T) settings.Settings {
 	return loaded
 }
 
-func configuredProvider(t *testing.T) (*messages.Provider, settings.Model) {
+func configuredProvider(t *testing.T) (inference.Provider, settings.Model) {
 	t.Helper()
 	operator := operatorSettings(t)
-	declared := operator.Providers[operator.Model.Provider]
-	require.Equal(t, settings.APIMessages, declared.API)
-	provider := messages.New(messages.NewSender(messages.Config{
-		BaseURL: declared.BaseURL,
-		APIKey:  declared.Credential.Reveal(),
-	}), logging.Nop())
+	provider := cli.NewProvider(operator.Providers[operator.Model.Provider], operator.Transcripts != nil, logging.Nop())
 	return provider, operator.Model
 }
 
@@ -174,7 +169,8 @@ func TestConformanceReuse_AToolCallCarriesOnAfterItsResultAndReusesWhatCameBefor
 // A persona waiting for more budget keeps what it stored from expiring with
 // requests for one output token, sent from its conversation as it stands; what
 // comes back is thrown away. One token, since some providers refuse a request
-// for none. Keeping it alive is only worth it if the provider accepts such a
+// for none, and an endpoint of the responses API is asked for its fewest, 16.
+// Keeping it alive is only worth it if the provider accepts such a
 // request with reasoning on, reads what was stored for it, and the persona's
 // next turn reuses nearly all it sent. Its requests come seconds apart, so it
 // cannot show that a keep-alive extends how long the provider keeps the store.
@@ -194,7 +190,11 @@ func TestConformanceReuse_AWaitingPersonaKeepsWhatItStoredWithARequestForOneToke
 		kept.Usage.InputTokens, kept.Usage.CacheWriteTokens, kept.Usage.CachedTokens, kept.Usage.OutputTokens, kept.Stop, len(kept.Content),
 		answered.Usage.InputTokens, answered.Usage.CacheWriteTokens, answered.Usage.CachedTokens)
 
-	assert.LessOrEqual(t, kept.Usage.OutputTokens, 1, "the keep-alive generates at most one token")
+	fewest := 1
+	if operatorSettings(t).Providers[model.Provider].API == settings.APIResponses {
+		fewest = 16
+	}
+	assert.LessOrEqual(t, kept.Usage.OutputTokens, fewest, "the keep-alive generates as little as the endpoint allows")
 	assert.GreaterOrEqual(t, kept.Usage.CachedTokens*10, sent(calling.Usage)*9, "the keep-alive reads what the first turn stored")
 	assert.GreaterOrEqual(t, answered.Usage.CachedTokens*10, sent(kept.Usage)*9, "the next turn reuses nearly all the keep-alive sent")
 	answers(t, answered)

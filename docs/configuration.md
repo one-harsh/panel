@@ -72,15 +72,29 @@ Panel stops with an error if a required setting is missing, or if it finds one i
 
 | Setting | | What it is |
 |---|---|---|
-| `providers.<name>.api` | Required | The protocol the endpoint speaks. `messages` is the only one so far |
+| `providers.<name>.api` | Required | The protocol the endpoint speaks: `messages` or `responses` |
 | `providers.<name>.credential_env` | Required | The environment variable that holds the API key. The key itself never goes in the file |
 | `providers.<name>.base_url` | | The endpoint's address |
-| `providers.<name>.cache_lifetime` | `5m` | How long the endpoint keeps what Panel stored for reuse. It must be longer than a minute |
+| `providers.<name>.cache_lifetime` | `5m`, or `30m` for `responses` | How long the endpoint keeps what Panel stored for reuse. It must be longer than a minute |
 | `providers.<name>.max_output_tokens` | `128000` | The most the endpoint writes in one reply, reasoning included |
 | `model.name` | Required | The model every reviewer uses |
 | `model.provider` | Required | One of the names under `providers` |
-| `model.effort` | The provider's own | How long the model reasons: `low`, `medium` or `high` |
+| `model.effort` | The provider's own | How long the model reasons: `low`, `medium` or `high`, passed to the endpoint as given. Panel accepts no other effort |
 | `model.prices` | | Prices per million tokens: `fresh`, `stored`, `reused` and `output`, in dollars unless `currency` says otherwise. Without them a review's cost is recorded as unknown |
+
+With `api: responses`, Panel speaks the Responses API, and without `base_url` it reaches OpenAI's:
+
+```yaml
+providers:
+  openai:
+    api: responses
+    credential_env: OPENAI_API_KEY
+```
+
+- The endpoint keeps nothing of a review: Panel sends each reviewer's reasoning back itself.
+- What Panel stores for reuse is kept 30 minutes. A `cache_lifetime` longer than that asks for 12 hours, which costs more to store.
+- OpenAI charges 1.25 times the `fresh` price to store input for 30 minutes, so set `stored` to that.
+- With `transcripts` on, Panel asks for summaries of the model's reasoning to record them. OpenAI gives them only to a verified organization, and refuses every request from any other.
 
 ### The budget
 

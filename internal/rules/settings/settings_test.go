@@ -146,6 +146,22 @@ func TestLoad_TheBaseURLIsOptional(t *testing.T) {
 	assert.Equal(t, rules.Operator{}, loaded.Rules, "without rules, every lens is mandatory and none is held to any path")
 }
 
+func TestLoad_TheResponsesAPIKeepsAStoreForThirtyMinutesUnlessTheOperatorSaysOtherwise(t *testing.T) {
+	for lifetime, want := range map[string]time.Duration{"": 30 * time.Minute, ", cache_lifetime: 5m": 5 * time.Minute} {
+		source := NewMockSource(t)
+		file := "providers: {main: {api: responses, credential_env: KEY" + lifetime + "}}\n" + itsModel + aBudget
+		source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
+		source.EXPECT().LookupEnv("KEY").Return("s3cret", true)
+
+		loaded, err := Load("panel.yaml", source)
+
+		require.NoError(t, err)
+		assert.Equal(t, APIResponses, loaded.Providers["main"].API)
+		assert.Equal(t, want, loaded.Providers["main"].CacheLifetime)
+		assert.Equal(t, DefaultMaxOutputTokens, loaded.Providers["main"].MaxOutputTokens)
+	}
+}
+
 func TestLoad_PricesAreInDollarsUnlessTheOperatorSaysOtherwise(t *testing.T) {
 	for currency, want := range map[string]string{"": "$", "\n    currency: EUR": "EUR"} {
 		source := NewMockSource(t)

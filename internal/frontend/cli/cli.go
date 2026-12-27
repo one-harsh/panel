@@ -20,6 +20,7 @@ import (
 	"github.com/one-harsh/panel/internal/herald"
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/inference/messages"
+	"github.com/one-harsh/panel/internal/inference/responses"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
@@ -59,14 +60,23 @@ func Run(version string, args []string, stdout, stderr io.Writer) int {
 }
 
 func wire(operator settings.Settings, stderr io.Writer, logger *logging.Logger) Wiring {
-	declared := operator.Providers[operator.Model.Provider]
-	provider := messages.New(messages.NewSender(messages.Config{BaseURL: declared.BaseURL, APIKey: declared.Credential.Reveal()}), logger)
+	provider := NewProvider(operator.Providers[operator.Model.Provider], operator.Transcripts != nil, logger)
 	return Wiring{
 		Provider: provider, Terminal: besidePanel{executable: os.Executable, stderr: stderr}, Adapter: adapter.Start,
 		// Long enough to outlast a host's rate limit, which GitLab.com clears
 		// within a minute.
 		PublishRetry: herald.Retry{Attempts: 3, Backoff: 20 * time.Second},
 	}
+}
+
+// The provider for the API the settings name. Reasoning summaries are asked
+// for only where transcripts keep them.
+func NewProvider(declared settings.Provider, transcripts bool, logger *logging.Logger) inference.Provider {
+	if declared.API == settings.APIResponses {
+		sender := responses.NewSender(responses.Config{BaseURL: declared.BaseURL, APIKey: declared.Credential.Reveal()})
+		return responses.New(sender, responses.Options{CacheLifetime: declared.CacheLifetime, Summaries: transcripts}, logger)
+	}
+	return messages.New(messages.NewSender(messages.Config{BaseURL: declared.BaseURL, APIKey: declared.Credential.Reveal()}), logger)
 }
 
 func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire) int {
