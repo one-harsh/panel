@@ -766,7 +766,7 @@ func TestSubmitPlan_ANarrowedPlanTakesARiskOnlyFromTheBlocksItExaminesAnew(t *te
 	} {
 		t.Run(name, func(t *testing.T) {
 			planning := narrowedPlanning(t, "h2")
-			planning.scoping.JudgedAgain = tc.judgedAgain
+			planning.scoping.JudgedAgain = []review.RiskFlag{{ID: "r1", Citations: tc.judgedAgain}}
 			plan := validPlan()
 			plan.Widen = tc.widen
 			if tc.widen == "" {
@@ -782,7 +782,54 @@ func TestSubmitPlan_ANarrowedPlanTakesARiskOnlyFromTheBlocksItExaminesAnew(t *te
 				want = append(want, review.RiskFlag{Source: review.RiskFromScout, Reason: "It publishes b.", Citations: tc.cites})
 			}
 			assert.Equal(t, want, planning.Planned().Risks)
-			assert.Equal(t, !tc.taken, strings.Contains(accepted, " Risk 2 is not taken: its lines are unchanged since the last complete review."))
+			assert.Equal(t, !tc.taken, strings.Contains(accepted, " Risk 2 is not taken: its lines are unchanged since the last review."))
 		})
 	}
+}
+
+// A risk raised again keeps its id, and with it its thread.
+func TestSubmitPlan_ARiskJudgedAgainKeepsItsIDAndOneThatStandsIsNotRaisedTwice(t *testing.T) {
+	onA := func(start, end int) review.CodeRef {
+		return review.CodeRef{Path: "a.py", StartLine: start, EndLine: end}
+	}
+	scoping := Scoping{Standing: []review.CodeRef{onA(2, 2)}, JudgedAgain: []review.RiskFlag{{ID: "r1", Citations: []review.CodeRef{onA(1, 1)}}}}
+	onB := review.CodeRef{Path: "b.py", StartLine: 1, EndLine: 1}
+	reported := func(earlier review.RiskID, cites ...review.CodeRef) effect {
+		return effect{Does: "It publishes a.", Kind: cannotBeCalledBack, Citations: cites, Earlier: earlier}
+	}
+	for name, tc := range map[string]struct {
+		reported effect
+		refused  string
+		want     []review.RiskFlag
+	}{
+		"named as the earlier one":         {reported: reported("r1", onA(2, 2)), want: []review.RiskFlag{{ID: "r1", Source: review.RiskFromScout, Reason: "It publishes a.", Citations: []review.CodeRef{onA(2, 2)}}}},
+		"on lines where one stands":        {reported: reported("", onA(2, 2))},
+		"on more lines than one stands on": {reported: reported("", onA(2, 2), onB), want: []review.RiskFlag{{Source: review.RiskFromScout, Reason: "It publishes a.", Citations: []review.CodeRef{onA(2, 2), onB}}}},
+		"named as one it was not given":    {reported: reported("r9", onA(2, 2)), refused: `entry 1 of risks names "r9" as earlier, which is not a risk to judge again: leave it out`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			planning, _ := newPlanning(t)
+			planning.scoping = scoping
+			plan := validPlan()
+			plan.Risks, plan.Partitions[0].Orientation = []effect{tc.reported}, nil
+
+			_, err := submit(t, planning, plan)
+
+			if tc.refused != "" {
+				assert.ErrorContains(t, err, tc.refused)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, planning.Planned().Risks)
+		})
+	}
+}
+
+func TestSubmitPlan_AsksForAnEarlierRiskOnlyWhereThereIsOneToJudgeAgain(t *testing.T) {
+	planning, _ := newPlanning(t)
+	assert.NotContains(t, string(planning.SubmitPlan().Definition.InputSchema), `"earlier"`)
+	planning.scoping.JudgedAgain = []review.RiskFlag{{ID: "r1"}}
+	schema := planning.SubmitPlan().Definition.InputSchema
+	assert.True(t, json.Valid(schema))
+	assert.Contains(t, string(schema), `"earlier"`)
 }

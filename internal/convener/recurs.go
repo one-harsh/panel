@@ -1,6 +1,7 @@
 package convener
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -163,6 +164,30 @@ func restingOn(finding review.Finding) []review.CodeRef {
 		}
 	}
 	return refs
+}
+
+func atHead(citations []review.CodeRef, moved []review.Hunk) []review.CodeRef {
+	now := slices.Clone(citations)
+	for i, ref := range citations {
+		if ref.At == review.SideMergeBase {
+			continue
+		}
+		for _, m := range moved {
+			if cmp.Or(m.OldPath, m.Path) != ref.Path {
+				continue
+			}
+			now[i].Path = m.Path
+			last, grown := m.OldStart+max(m.OldLines, 1)-1, m.NewLines-m.OldLines
+			if last < ref.StartLine {
+				now[i].StartLine += grown
+			}
+			if last <= ref.EndLine {
+				now[i].EndLine += grown
+			}
+		}
+		now[i].EndLine = max(now[i].StartLine, now[i].EndLine)
+	}
+	return now
 }
 
 func linesOf(ref review.CodeRef) review.Hunk {

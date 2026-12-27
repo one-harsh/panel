@@ -581,8 +581,8 @@ func TestPrevious_TheScoutWidensASecondReviewToTheWholeChange(t *testing.T) {
 }
 
 // A re-review raises a new risk only from what changed: the first review's
-// risk stands while its lines do, is judged again once they change, and is not
-// carried into a review that starts over.
+// risk stands while its lines do, a review that starts over included, and is
+// judged again once they change.
 func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 	risk := func(does, path string, start, end int) integration_test.Risk {
 		return integration_test.Risk{Does: does, Kind: "allows", Citations: []review.CodeRef{{Path: path, StartLine: start, EndLine: end}}}
@@ -592,7 +592,7 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 	}
 	const (
 		standing = "These risks from the last review still stand; raise none of them again:"
-		again    = "The lines of these risks from the last review changed since; report each again only if the change still does it:"
+		again    = "The code of these risks from the last review may have changed since; report each again only if the change still does it, with its id in earlier:"
 	)
 	onOldCode := risk("Adds a message others store.", "proto/x.proto", 2, 2)
 	first := risk("Names the amount for every caller.", "app/orders.py", 2, 2)
@@ -630,7 +630,7 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 			fixture.Commit("Move main on")
 			fixture.Git("checkout", "--quiet", "feature")
 			fixture.Git("rebase", "--quiet", "main")
-		}, []integration_test.Risk{onOldCode}, []review.RiskFlag{recorded(onOldCode)}, opening.OnePartitionLine, []string{standing, again}, review.OutcomeNeedsPerson},
+		}, []integration_test.Risk{onOldCode}, []review.RiskFlag{recorded(first)}, standing, []string{again}, review.OutcomeNeedsPerson},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture := featureBranch(t)
@@ -683,4 +683,23 @@ func TestPrevious_AFindingFollowsItsLinesWhenLinesAreAddedAbove(t *testing.T) {
 	require.Len(t, published.Findings, 1)
 	anchor := published.Findings[0].Anchor
 	assert.Equal(t, []int{4, 5}, []int{*anchor.StartLine, *anchor.EndLine})
+}
+
+func TestPrevious_ARiskRaisedAgainOnChangedLinesIsTheSameRisk(t *testing.T) {
+	fixture := featureBranch(t)
+	t.Chdir(fixture.Dir)
+	firstPath, secondPath := filepath.Join(t.TempDir(), "first.json"), filepath.Join(t.TempDir(), "second.json")
+	named := integration_test.Risk{Does: "Names the amount for every caller.", Kind: "allows", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}
+	reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Risks: []integration_test.Risk{named}}), "--artifact", firstPath)
+	first := writtenArtifact(t, firstPath).Risks
+	require.Len(t, first, 1)
+	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = quantity * price\n    return amount\n")
+	fixture.Commit("Swap the factors")
+	named.Does, named.Earlier = "Names the amount for every caller, still.", first[0].ID
+
+	reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Risks: []integration_test.Risk{named}}), "--previous", firstPath, "--artifact", secondPath)
+
+	want := first[0]
+	want.Reason = named.Does
+	assert.Equal(t, []review.RiskFlag{want}, writtenArtifact(t, secondPath).Risks)
 }

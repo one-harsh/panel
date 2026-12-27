@@ -788,7 +788,7 @@ func TestNarrow_AnEarlierRiskStandsOnlyWhileNothingTouchedItsLines(t *testing.T)
 			reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return([]review.Hunk{tc.moved}, nil).Once()
 			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
 			r := narrowing([]review.Hunk{editOrders}, nil, review.Plan{Partitions: []review.Partition{{ID: "p1", Hunks: []review.Hunk{cut}}}})
-			r.scoping.risks = []review.RiskFlag{{Source: review.RiskFromRules, Category: "named_by_rules", Reason: "worked out afresh"}, scoutRisk("It drops w.", tc.cites)}
+			r.earlierRisks = []review.RiskFlag{{Source: review.RiskFromRules, Category: "named_by_rules", Reason: "worked out afresh"}, scoutRisk("It drops w.", tc.cites)}
 
 			require.NoError(t, c.narrow(t.Context(), r))
 
@@ -804,16 +804,83 @@ func TestNarrow_AnEarlierRiskStandsOnlyWhileNothingTouchedItsLines(t *testing.T)
 	}
 }
 
-func TestNarrow_AReviewThatStartsOverCarriesNoRisk(t *testing.T) {
-	reader := repository.NewMockReader(t)
-	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return(nil, nil).Once()
-	c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
-	r := narrowing([]review.Hunk{editOrders}, nil, review.Plan{Partitions: []review.Partition{{ID: "p1", Hunks: []review.Hunk{editOrders}}}})
-	r.scoping.risks = []review.RiskFlag{scoutRisk("It renames total.", review.CodeRef{Path: "app/orders.py", StartLine: 2, EndLine: 2})}
+// The merge base may have moved, and either earlier revision may be gone.
+func TestCarryRisksIntoWhole_ARiskStandsOnlyWhileItsLinesAreUnchangedAndInTheChange(t *testing.T) {
+	const earlierBase = review.Revision("5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e")
+	onOrders := review.CodeRef{Path: "app/orders.py", StartLine: 2, EndLine: 2}
+	removed := review.CodeRef{Path: "app/orders.py", StartLine: 2, EndLine: 2, At: review.SideMergeBase}
+	atLine := func(ref review.CodeRef, line int) review.CodeRef {
+		ref.StartLine, ref.EndLine = line, line
+		return ref
+	}
+	added := review.Hunk{Path: "app/orders.py", NewStart: 1, NewLines: 1}
+	edited := review.Hunk{Path: "app/orders.py", OldStart: 2, OldLines: 1, NewStart: 2, NewLines: 1}
+	same := &review.Fingerprints{Reviewed: []review.Revision{earlierHead}, Files: map[string]review.Fingerprint{"app/orders.py": {Value: "o"}}}
+	shifted := editOrders
+	shifted.OldStart, shifted.NewStart = editOrders.OldStart+1, editOrders.NewStart+1
+	for name, tc := range map[string]struct {
+		cites, now review.CodeRef
+		moved      []review.Hunk
+		gone       bool
+		recorded   *review.Fingerprints
+		atBase     []review.Hunk
+		baseGone   bool
+		hunks      []review.Hunk
+		stands     bool
+	}{
+		"a line added above it":                   {cites: onOrders, now: atLine(onOrders, 3), moved: []review.Hunk{added}, hunks: []review.Hunk{shifted}, stands: true},
+		"its line edited":                         {cites: onOrders, now: onOrders, moved: []review.Hunk{edited}, hunks: []review.Hunk{editOrders}},
+		"the target took it in":                   {cites: onOrders, now: onOrders, hunks: []review.Hunk{addY}},
+		"the earlier head gone, its file same":    {cites: onOrders, now: onOrders, gone: true, recorded: same, hunks: []review.Hunk{editOrders}, stands: true},
+		"the earlier head gone, nothing kept":     {cites: onOrders, now: onOrders, gone: true, hunks: []review.Hunk{editOrders}},
+		"lines it removed, moved down the base":   {cites: removed, now: atLine(removed, 3), atBase: []review.Hunk{added}, hunks: []review.Hunk{shifted}, stands: true},
+		"lines it removed, edited at the base":    {cites: removed, now: removed, atBase: []review.Hunk{edited}, hunks: []review.Hunk{editOrders}},
+		"lines it removed, the earlier base gone": {cites: removed, now: removed, baseGone: true, hunks: []review.Hunk{editOrders}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := repository.NewMockReader(t)
+			resolves := func(from, to review.Revision, gone bool, moved []review.Hunk) {
+				if gone {
+					reader.EXPECT().Resolve(mock.Anything, string(from)).Return("", repository.ErrUnknownRef).Once()
+					return
+				}
+				reader.EXPECT().Resolve(mock.Anything, string(from)).Return(from, nil).Once()
+				reader.EXPECT().Hunks(mock.Anything, from, to).Return(moved, nil).Once()
+			}
+			before := movedOn()
+			resolves(earlierHead, head, tc.gone, tc.moved)
+			if tc.baseGone || len(tc.atBase) > 0 {
+				before.MergeBase = earlierBase
+				resolves(earlierBase, change.Standing.MergeBase, tc.baseGone, tc.atBase)
+			}
+			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
+			previous := previousOf(before)
+			previous.Fingerprints = tc.recorded
+			r := &reviewing{request: Request{Change: change, Previous: previous}, hunks: tc.hunks, fingerprints: map[string]string{"app/orders.py": "o"},
+				earlierRisks: []review.RiskFlag{{Source: review.RiskFromRules, Reason: "worked out afresh"}, scoutRisk("It drops w.", tc.cites)}}
 
-	require.NoError(t, c.narrow(t.Context(), r))
+			require.NoError(t, c.carryRisksIntoWhole(t.Context(), r))
 
-	assert.Empty(t, r.scoping.since)
-	assert.Empty(t, r.carriedRisks)
+			want := []review.RiskFlag{scoutRisk("It drops w.", tc.now)}
+			if tc.stands {
+				assert.Equal(t, want, r.carriedRisks)
+				assert.Empty(t, r.risksToJudge)
+			} else {
+				assert.Empty(t, r.carriedRisks)
+				assert.Equal(t, want, r.risksToJudge)
+			}
+		})
+	}
+}
+
+// Nothing is silently lost: with no Scout to judge it again, a risk stands.
+func TestUnplanned_ARiskNobodyJudgedAgainStands(t *testing.T) {
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
+	stands, changed := scoutRisk("It drops w."), scoutRisk("It adds x.")
+	r := &reviewing{request: Request{Change: change}, carriedRisks: []review.RiskFlag{stands}, risksToJudge: []review.RiskFlag{changed}}
+
+	c.unplanned(t.Context(), r, "the Scout ran out", "the Scout did not plan the narrowed review")
+
+	assert.Equal(t, []review.RiskFlag{stands, changed}, r.carriedRisks)
 	assert.Empty(t, r.risksToJudge)
 }

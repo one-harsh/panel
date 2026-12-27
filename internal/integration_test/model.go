@@ -41,6 +41,7 @@ type Risk struct {
 	Does      string           `json:"does"`
 	Kind      string           `json:"kind"`
 	Citations []review.CodeRef `json:"citations"`
+	Earlier   review.RiskID    `json:"earlier,omitempty"`
 }
 
 // A model for scenarios, behind the provider's mockery mock. It knows each

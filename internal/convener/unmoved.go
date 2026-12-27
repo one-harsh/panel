@@ -50,7 +50,7 @@ func (r *reviewing) turnedOn() (review.Lens, bool) {
 func (r *reviewing) exclusionLifted() bool {
 	return slices.ContainsFunc(r.scoping.earlier.Excluded, func(e review.Exclusion) bool {
 		path := e.Hunk.Path
-		byScout := slices.ContainsFunc(r.scoping.risks, func(risk review.RiskFlag) bool { return leavesOut(risk, path) })
+		byScout := slices.ContainsFunc(r.earlierRisks, func(risk review.RiskFlag) bool { return leavesOut(risk, path) })
 		inChange := slices.ContainsFunc(r.hunks, func(hunk review.Hunk) bool { return hunk.Path == path })
 		excluded := slices.ContainsFunc(r.found.Excluded, func(now review.Exclusion) bool { return now.Hunk.Path == path })
 		return !byScout && inChange && !excluded
@@ -76,7 +76,7 @@ func (c *Convener) keepPlan(ctx context.Context, r *reviewing) {
 			plan.ExaminedEarlier = append(plan.ExaminedEarlier, hunk)
 		}
 	}
-	for _, risk := range r.scoping.risks {
+	for _, risk := range r.earlierRisks {
 		// The Scout's choice to leave a file out still stands, unless a rule
 		// now excludes the file.
 		leftOut := risk.Category == leftOutAsGenerated && !slices.ContainsFunc(r.found.Excluded, func(e review.Exclusion) bool {
