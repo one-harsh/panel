@@ -15,7 +15,9 @@ type AcknowledgeResult map[string]interface{}
 // the adapter declared. An undeclared action always arrives as leave, false or
 // none. The adapter takes these and no others.
 type Actions struct {
-	// Approve corresponds to the JSON schema field "approve".
+	// Whether this review approves the change. False also means that no approval of
+	// Panel's own stands after this review: the adapter withdraws any it gave
+	// earlier, where its host lets it.
 	Approve bool `json:"approve"`
 
 	// Check corresponds to the JSON schema field "check".
@@ -100,7 +102,8 @@ type Capabilities struct {
 
 // Actions that would take effect on this repository. Panel sends only these.
 type CapabilitiesActions struct {
-	// An approval would count toward what merging requires.
+	// An approval would count toward what merging requires, and the adapter could
+	// withdraw it.
 	Approve *bool `json:"approve,omitempty,omitzero"`
 
 	// A check Panel sets can be required before merging, and only Panel's identity

@@ -35,7 +35,7 @@ func initialized(t *testing.T, access github.Access) (*Adapter, *MockHost) {
 	host := NewMockHost(t)
 	host.EXPECT().Open(ctx, "acme", "shop").Return(access, nil).Once()
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
-	host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{RequirePullRequest: true, AllowDismissing: true}, nil).Once()
+	host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{RequirePullRequest: true, RequireApproval: true, AllowDismissing: true}, nil).Once()
 	a := New(host, io.Discard)
 	_, err := a.Initialize(ctx, asked)
 	require.NoError(t, err)
@@ -52,16 +52,16 @@ func TestInitialize_DeclaresWhatTheInstallationAllowsAndNothingItCannotPublish(t
 		missing []string
 	}{
 		"everything granted": {github.Access{Issues: true, React: true, Checks: true, Record: true, Resolve: true, Request: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes(), Checks: yes()}, yes(), yes(), yes(), nil},
-		"no issues":          {github.Access{Checks: true, Record: true}, surfacev1.CapabilitiesReads{Discussion: yes(), Checks: yes()}, nil, yes(), nil, []string{"cannot read issues", "cannot write issues", "to resolve a thread", "does not request changes"}},
-		"no checks":          {github.Access{Issues: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes()}, nil, nil, nil, []string{"cannot write issues", "cannot read both checks and commit statuses", "cannot write checks", "to resolve a thread", "does not request changes"}},
-		"neither":            {github.Access{}, surfacev1.CapabilitiesReads{Discussion: yes()}, nil, nil, nil, []string{"cannot read issues", "cannot write issues", "cannot read both checks and commit statuses", "cannot write checks", "to resolve a thread", "does not request changes"}},
+		"no issues":          {github.Access{Checks: true, Record: true}, surfacev1.CapabilitiesReads{Discussion: yes(), Checks: yes()}, nil, yes(), nil, []string{"cannot read issues", "cannot write issues", "to resolve a thread", "neither approves nor requests changes"}},
+		"no checks":          {github.Access{Issues: true}, surfacev1.CapabilitiesReads{Issues: yes(), Discussion: yes()}, nil, nil, nil, []string{"cannot write issues", "cannot read both checks and commit statuses", "cannot write checks", "to resolve a thread", "neither approves nor requests changes"}},
+		"neither":            {github.Access{}, surfacev1.CapabilitiesReads{Discussion: yes()}, nil, nil, nil, []string{"cannot read issues", "cannot write issues", "cannot read both checks and commit statuses", "cannot write checks", "to resolve a thread", "neither approves nor requests changes"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host := NewMockHost(t)
 			host.EXPECT().Open(ctx, "acme", "shop").Return(tc.access, nil).Once()
 			host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 			if tc.access.Request {
-				host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{RequirePullRequest: true, AllowDismissing: true}, nil).Once()
+				host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{RequirePullRequest: true, RequireApproval: true, AllowDismissing: true}, nil).Once()
 			}
 
 			var log strings.Builder
@@ -70,7 +70,7 @@ func TestInitialize_DeclaresWhatTheInstallationAllowsAndNothingItCannotPublish(t
 			require.NoError(t, err)
 			assert.Equal(t, surfacev1.Version1, got.Version)
 			assert.Equal(t, surfacev1.Capabilities{Reads: &tc.reads, Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes(), Resolving: tc.resolve},
-				Actions: &surfacev1.CapabilitiesActions{RequestChanges: &tc.access.Request, Check: &tc.access.Record}, PreviousReview: tc.record, Acknowledge: tc.react, Record: tc.record}, got.Capabilities)
+				Actions: &surfacev1.CapabilitiesActions{Approve: &tc.access.Request, RequestChanges: &tc.access.Request, Check: &tc.access.Record}, PreviousReview: tc.record, Acknowledge: tc.react, Record: tc.record}, got.Capabilities)
 			assert.Equal(t, len(tc.missing), strings.Count(log.String(), "\n"), "one line for each thing the review goes without")
 			for _, missing := range tc.missing {
 				assert.Contains(t, log.String(), missing)

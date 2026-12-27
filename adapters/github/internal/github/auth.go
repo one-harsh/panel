@@ -203,8 +203,8 @@ type Access struct {
 	Checks  bool
 	Record  bool
 	Resolve bool
-	// Whether a request for changes holds up merging, as it does only from an
-	// account that can push.
+	// Whether an approval or a request for changes counts towards merging, as it
+	// does only from an account that can push.
 	Request bool
 }
 

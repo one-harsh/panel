@@ -47,7 +47,10 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 		return surfacev1.PublishResult{}, err
 	}
 	event := github.CommentReview
-	if params.Actions.RequestChanges == surfacev1.ActionsRequestChangesSet {
+	switch {
+	case params.Actions.Approve:
+		event = github.ApproveReview
+	case params.Actions.RequestChanges == surfacev1.ActionsRequestChangesSet:
 		event = github.RequestChangesReview
 	}
 	review, err := a.host.Review(ctx, a.number, params.Change.Head, event, body, comments)
@@ -68,11 +71,13 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	return a.published(ctx, params, github.Review{ID: review, Body: body}, reviews, false)
 }
 
-// Neither step stops the other: a request left standing blocks merging, and a
-// record not kept makes the next review cover the whole change.
+// Neither step stops the other: an approval or a request left standing keeps
+// its hold on merging, and a record not kept makes the next review cover the
+// whole change. Dismissing comes first, so that an approval outlives the new
+// review as briefly as it can.
 func (a *Adapter) published(ctx context.Context, params surfacev1.PublishParams, posted github.Review, before []github.Review, retry bool) (surfacev1.PublishResult, error) {
 	var failed []error
-	if err := a.withdrawRequests(ctx, params.Actions, posted, before); err != nil {
+	if err := a.withdraw(ctx, params.Actions, posted, before); err != nil {
 		failed = append(failed, err)
 	}
 	result, err := a.followUp(ctx, params, posted.ID, retry)

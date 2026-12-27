@@ -137,9 +137,13 @@ func TestPublish_ARecordTooLongForACheckRunIsNotKeptAndTheReviewStands(t *testin
 		return nil
 	}).Once()
 
-	_, err := a.Publish(ctx, recorded(strings.Repeat("a", 140_000)))
+	params := recorded(strings.Repeat("a", 140_000))
+	params.Actions.Check = surfacev1.ActionsCheckFailure
+
+	_, err := a.Publish(ctx, params)
 
 	require.NoError(t, err)
+	assert.Equal(t, "failure", run.Conclusion, "the check still follows the verdict")
 	assert.Empty(t, run.Text)
 	assert.NotContains(t, run.Summary, "panel:record")
 	assert.Contains(t, run.Summary, "the next review covers the whole change")

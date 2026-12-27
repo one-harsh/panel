@@ -38,7 +38,7 @@ Three rules make it work:
 
 - **A capability left out is false.** A minimal adapter declares `{}` and is complete.
 - **Panel uses only what was declared.** It never calls an undeclared method, never sends an undeclared action (one always arrives as `leave`, `false` or `none`), and never expects an undeclared field. Where a capability is missing, Panel's behaviour says so: a finding with no thread is laid out in the review and closes only as fixed, or on a comment on the change; without `previous_review`, what a person resolved is not counted, and each review reconciles only against the record `read_record` returns, or what its caller hands in; without `record`, no record of a review is sent or asked for.
-- **A capability means it takes effect.** `actions.approve` says an approval would count toward what merging requires on this repository, not merely that the call exists, since a host's plan and settings change what takes effect.
+- **A capability means it takes effect.** `actions.approve` says an approval would count toward what merging requires on this repository, and that the adapter could withdraw it, not merely that the call exists, since a host's plan and settings change what takes effect.
 
 Some capabilities need others. A declaration that breaks one of these is an adapter's mistake, and Panel refuses the adapter at `initialize`, naming what is missing, rather than quietly using less. These are checked for every declared capability, so one Panel does not use yet must still be coherent:
 
@@ -114,7 +114,7 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 - with `threads.replies`, replies on each person's comment in a finding's `agrees_with` with a link to the finding's thread, and links back from it;
 - with `threads.replies`, replies once on the thread of each finding in `closed` that was fixed, withdrawn or accepted, with its `reason`, and with `threads.resolving` resolves that thread too. For an accepted one the reply also says who accepted it and whether Panel concurs (`concurs`), and its thread stays open: neither resolved nor folded. The reply on a withdrawn finding may add what remains of it: the open finding that names it in `remains_of`. `closed` lists every finding the change has closed, so a thread already replied on is left as it is. Without `threads.resolving` the adapter may fold its own comment, which resolves nothing;
 - with `record`, keeps the `record` given (below);
-- takes the `actions` given and no others. Actions are idempotent: taking one again leaves the host as taking it once does, so a retry never applies one twice.
+- takes the `actions` given and no others. `approve: false` also means that no approval of Panel's own stands after this review: the adapter withdraws any it gave earlier, as soon as the review is out, and where its host does not let it, the review says so, at least where its verdict is not approvable. Actions are idempotent: taking one again leaves the host as taking it once does, so a retry never applies one twice.
 
 `findings` holds only open findings: a closed one laid out among them would read as open.
 
