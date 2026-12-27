@@ -132,8 +132,11 @@ func TestPublish_AThreadThisReviewRepliedOnAndLeftOpenIsResolved(t *testing.T) {
 	assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: true, Message: "down"}, err)
 }
 
-func TestPublish_AReplyGitLabRefusesOrDropsDoesNotStopTheReviewAndIsAFailure(t *testing.T) {
-	for name, answer := range map[string]error{"refused": &surfacev1.CouldNotRead{Message: "400"}, "dropped": nil} {
+func TestPublish_AReplyGitLabRefusesOrDropsDoesNotStopTheReviewAndIsAFailureWorthRetryingOnlyIfDropped(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer    error
+		retryable bool
+	}{"refused": {&surfacev1.CouldNotRead{Message: "400"}, false}, "dropped": {nil, true}} {
 		t.Run(name, func(t *testing.T) {
 			a, host := initialized(t)
 			params := closing(closed("fixed", surfacev1.ClosedFindingCauseFixed))
@@ -141,9 +144,9 @@ func TestPublish_AReplyGitLabRefusesOrDropsDoesNotStopTheReviewAndIsAFailure(t *
 			summary := summaryFor(t, a, params, thread)
 			discussing(host, thread)
 			host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
-			host.EXPECT().AddReply(ctx, "7", 42, "d1", mock.Anything, true).Return(answer).Once()
+			host.EXPECT().AddReply(ctx, "7", 42, "d1", mock.Anything, true).Return(tc.answer).Once()
 			host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
-			if answer != nil {
+			if tc.answer != nil {
 				host.EXPECT().Comment(ctx, "7", 42, summary.Body).Return(nil).Once()
 			} else {
 				host.EXPECT().PublishDrafts(ctx, "7", 42, summary.Body).Return(nil).Once()
@@ -152,7 +155,7 @@ func TestPublish_AReplyGitLabRefusesOrDropsDoesNotStopTheReviewAndIsAFailure(t *
 
 			_, err := a.Publish(ctx, params)
 
-			assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: true,
+			assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: tc.retryable,
 				Message: "GitLab does not show Panel's reply on the threads of these closed findings: fixed"}, err)
 		})
 	}

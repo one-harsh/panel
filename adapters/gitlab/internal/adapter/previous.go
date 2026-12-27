@@ -1,0 +1,101 @@
+package adapter
+
+import (
+	"context"
+
+	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
+	"github.com/one-harsh/panel/adapters/internal/layout"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResult, error) {
+	own, err := a.host.DiscussionsBy(ctx, a.project, a.iid, a.user)
+	if err != nil {
+		return surfacev1.ReadPreviousResult{}, asRead(err)
+	}
+	threads := []surfacev1.Thread{}
+	for _, each := range own {
+		finding, marked := layout.FindingOf(each.Body)
+		if !marked {
+			continue
+		}
+		thread := surfacev1.Thread{Thread: each.ID, Finding: finding}
+		if each.Resolved {
+			by, err := a.resolver(ctx, each.ResolvedBy)
+			if err != nil {
+				return surfacev1.ReadPreviousResult{}, asRead(err)
+			}
+			thread.ResolvedBy = &by
+			if each.ResolvedBy.Username != "" {
+				thread.Resolver = &each.ResolvedBy.Username
+			}
+		}
+		for _, answer := range each.Answers {
+			role, err := a.role(ctx, answer.By)
+			if err != nil {
+				return surfacev1.ReadPreviousResult{}, asRead(err)
+			}
+			thread.Replies = append(thread.Replies, surfacev1.Reply{By: answer.By.Username, Role: role, Body: answer.Body})
+		}
+		threads = append(threads, thread)
+	}
+	return surfacev1.ReadPreviousResult{Threads: threads}, nil
+}
+
+func (a *Adapter) resolver(ctx context.Context, by gitlab.Account) (surfacev1.ThreadResolvedBy, error) {
+	switch by.ID {
+	case 0, a.user:
+		return surfacev1.ThreadResolvedByProgram, nil
+	case a.author:
+		return surfacev1.ThreadResolvedByAuthor, nil
+	}
+	who, err := a.lookUp(ctx, by)
+	if err != nil {
+		return "", err
+	}
+	if !who.person {
+		return surfacev1.ThreadResolvedByProgram, nil
+	}
+	return surfacev1.ThreadResolvedByPerson, nil
+}
+
+func (a *Adapter) role(ctx context.Context, by gitlab.Account) (surfacev1.Role, error) {
+	switch by.ID {
+	case 0:
+		return surfacev1.RoleOther, nil
+	case a.author:
+		return surfacev1.RoleAuthor, nil
+	}
+	who, err := a.lookUp(ctx, by)
+	if err != nil {
+		return "", err
+	}
+	if who.person && who.level >= gitlab.Developer {
+		return surfacev1.RoleWriter, nil
+	}
+	return surfacev1.RoleOther, nil
+}
+
+type account struct {
+	person bool
+	level  int
+}
+
+// GitLab gives neither with a comment, so each account is asked for once.
+func (a *Adapter) lookUp(ctx context.Context, by gitlab.Account) (account, error) {
+	if known, ok := a.accounts[by.ID]; ok {
+		return known, nil
+	}
+	var found account
+	var err error
+	if found.person, err = a.host.IsPerson(ctx, by.ID); err != nil {
+		return account{}, err
+	}
+	if found.person {
+		if found.level, err = a.host.Role(ctx, a.project, by.ID); err != nil {
+			return account{}, err
+		}
+	}
+	a.accounts[by.ID] = found
+	return found, nil
+}

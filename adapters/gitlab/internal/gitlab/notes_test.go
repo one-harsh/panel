@@ -21,7 +21,7 @@ const (
 func TestDiscussionsBy_AreThoseTheAuthorBeganFromEveryPage(t *testing.T) {
 	client, rt := reaching(t)
 	rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?per_page=100")).RunAndReturn(replying(200,
-		`[{"id":"d1","notes":[{"id":3,"body":"Mine.","resolved":true,"author":{"id":900}},{"id":4,"body":"A reply.","author":{"id":12}},{"id":8,"body":"My answer.","author":{"id":900}}]},
+		`[{"id":"d1","notes":[{"id":3,"body":"Mine.","resolved":true,"author":{"id":900}},{"id":4,"body":"A reply.","author":{"id":12,"username":"jo"}},{"id":9,"body":"changed this line in version 2 of the diff","system":true,"author":{"id":12}},{"id":8,"body":"My answer.","author":{"id":900}}]},
 		  {"id":"d2","notes":[{"id":5,"body":"Another's.","author":{"id":12}},{"id":6,"body":"My reply.","author":{"id":900}}]}]`,
 		http.Header{"Link": {`<` + reviewed + `/discussions?page=2>; rel="next"`}})).Once()
 	rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?page=2")).RunAndReturn(replying(200,
@@ -30,7 +30,39 @@ func TestDiscussionsBy_AreThoseTheAuthorBeganFromEveryPage(t *testing.T) {
 	got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Discussion{{ID: "d1", Note: 3, Body: "Mine.", Replies: []string{"My answer."}, Resolved: true}, {ID: "d3", Note: 7, Body: "Mine alone."}}, got)
+	assert.Equal(t, []Discussion{{ID: "d1", Note: 3, Body: "Mine.", Replies: []string{"My answer."}, Answers: []Answer{{By: Account{ID: 12, Username: "jo"}, Body: "A reply."}}, Resolved: true}, {ID: "d3", Note: 7, Body: "Mine alone."}}, got)
+}
+
+func TestDiscussionsBy_NamesWhoResolvedAThreadUnlessGitLabDidAfterAPush(t *testing.T) {
+	jo := Account{ID: 12, Username: "jo"}
+	for name, tc := range map[string]struct {
+		later string
+		want  Account
+	}{
+		"nothing after":              {``, jo},
+		"a push":                     {`{"system":true,"body":"changed this line in version 2 of the diff","created_at":"2026-12-20T10:00:01.250Z","author":{"id":12}}`, Account{}},
+		"by hand, just after a push": {`{"system":true,"body":"changed this line in version 2 of the diff","created_at":"2026-12-20T09:59:50.000Z","author":{"id":12}}`, jo},
+		"by hand, long before one":   {`{"system":true,"body":"changed this line in version 2 of the diff","created_at":"2026-12-20T11:00:00.000Z","author":{"id":12}}`, jo},
+		"another's push":             {`{"system":true,"body":"changed this line in version 2 of the diff","created_at":"2026-12-20T10:00:01.250Z","author":{"id":13}}`, jo},
+		"a reply":                    {`{"body":"Fine as it is.","created_at":"2026-12-20T10:00:01.250Z","author":{"id":12}}`, jo},
+		"by opening an issue":        {`{"system":true,"body":"created #7 to continue this discussion","created_at":"2026-12-20T10:00:01.250Z","author":{"id":12}}`, jo},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, rt := reaching(t)
+			notes := `{"id":3,"author":{"id":900},"resolved":true,"resolved_by":{"id":12,"username":"jo"},"resolved_at":"2026-12-20T10:00:01.000Z"}`
+			if tc.later != "" {
+				notes += "," + tc.later
+			}
+			rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?per_page=100")).RunAndReturn(replying(200, `[{"id":"d1","notes":[`+notes+`]}]`, nil)).Once()
+
+			got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
+
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.True(t, got[0].Resolved)
+			assert.Equal(t, tc.want, got[0].ResolvedBy)
+		})
+	}
 }
 
 func commenting(t *testing.T, answer responder) error {

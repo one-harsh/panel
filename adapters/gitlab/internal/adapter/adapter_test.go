@@ -22,9 +22,10 @@ const (
 
 var (
 	ctx    = context.Background()
+	ann    = gitlab.Account{ID: 6, Username: "ann"}
 	asked  = surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: shop, Change: "42"}
 	change = surfacev1.Change{Repository: shop, Head: head, Target: "main", MergeBase: mergeBase}
-	mr     = gitlab.MergeRequest{Open: true, Head: head, Target: "main", Description: "Round every amount.", Project: "7", Web: "https://gitlab.example.test/acme/tools/shop"}
+	mr     = gitlab.MergeRequest{Open: true, Head: head, Target: "main", Description: "Round every amount.", Project: "7", Web: "https://gitlab.example.test/acme/tools/shop", Author: ann.ID}
 )
 
 func initialized(t *testing.T) (*Adapter, *MockHost) {

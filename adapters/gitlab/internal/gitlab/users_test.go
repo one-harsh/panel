@@ -38,3 +38,23 @@ func TestRole_IsNoneForNoMemberAndAFailedReadIsNeverNone(t *testing.T) {
 	_, err = role(replying(502, ``, nil))
 	assert.True(t, surfacev1.Retryable(err))
 }
+
+func TestIsPerson_OnlyWhereGitLabSaysTheAccountIsNoBot(t *testing.T) {
+	asked := func(answer responder) (bool, error) {
+		client, rt := reaching(t)
+		rt.EXPECT().RoundTrip(asking(instance + "/api/v4/users/12")).RunAndReturn(answer).Once()
+		return client.IsPerson(context.Background(), 12)
+	}
+	for body, want := range map[string]bool{`{"id":12,"bot":false}`: true, `{"id":12,"bot":true}`: false, `{"id":12}`: false} {
+		got, err := asked(replying(200, body, nil))
+		require.NoError(t, err)
+		assert.Equal(t, want, got, body)
+	}
+
+	got, err := asked(replying(404, `{"message":"404 User Not Found"}`, nil))
+	require.NoError(t, err)
+	assert.False(t, got)
+
+	_, err = asked(replying(502, ``, nil))
+	assert.True(t, surfacev1.Retryable(err))
+}

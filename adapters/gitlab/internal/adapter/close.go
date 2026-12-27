@@ -31,7 +31,9 @@ func leavesResolved(finding surfacev1.ClosedFinding, thread gitlab.Discussion) b
 	return finding.Cause != surfacev1.ClosedFindingCauseAccepted || thread.Resolved
 }
 
-func (a *Adapter) draftReplies(ctx context.Context, untold []surfacev1.ClosedFinding, open []surfacev1.Finding, before visible, drafted map[string]string, marker string) error {
+// Returns the findings whose reply GitLab refused.
+func (a *Adapter) draftReplies(ctx context.Context, untold []surfacev1.ClosedFinding, open []surfacev1.Finding, before visible, drafted map[string]string, marker string) ([]string, error) {
+	var refusedFor []string
 	for _, finding := range untold {
 		if _, already := drafted[finding.ID]; already {
 			continue
@@ -41,14 +43,15 @@ func (a *Adapter) draftReplies(ctx context.Context, untold []surfacev1.ClosedFin
 		err := a.host.AddReply(ctx, a.project, a.iid, thread.ID, body, leavesResolved(finding, thread))
 		if refused(err) {
 			fmt.Fprintf(a.log, "panel-gitlab: GitLab refused the reply on the thread of finding %s: %s\n", finding.ID, transport.Said(err))
+			refusedFor = append(refusedFor, finding.ID)
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		drafted[finding.ID] = body
 	}
-	return nil
+	return refusedFor, nil
 }
 
 // GitLab can drop a reply as it publishes it, or fail after posting one and
@@ -65,11 +68,14 @@ func (a *Adapter) finishClosing(ctx context.Context, closed []surfacev1.ClosedFi
 		}
 	}
 	var untold []string
+	refusedOne := false
 	for _, finding := range now.untold(closed) {
 		untold = append(untold, finding.ID)
+		refusedOne = refusedOne || slices.Contains(now.refused, finding.ID)
 	}
 	if len(untold) > 0 {
-		return &surfacev1.CouldNotRead{Retryable: true, Message: "GitLab does not show Panel's reply on the threads of these closed findings: " + strings.Join(untold, ", ")}
+		// A reply GitLab refused is refused again, so trying again cannot finish.
+		return &surfacev1.CouldNotRead{Retryable: !refusedOne, Message: "GitLab does not show Panel's reply on the threads of these closed findings: " + strings.Join(untold, ", ")}
 	}
 	return nil
 }
