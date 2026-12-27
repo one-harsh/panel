@@ -270,7 +270,7 @@ func newAndEarlier(fresh, earlier int) string {
 }
 
 // Closed lists every closure of the change, and each review tells only those
-// counted at its own head.
+// counted or found again at its own head.
 func toldHere(publication surfacev1.Publication, host Host) (threaded, unthreaded []surfacev1.ClosedFinding) {
 	for _, finding := range publication.Closed {
 		at := valueOf(finding.At)
@@ -285,7 +285,7 @@ func toldHere(publication surfacev1.Publication, host Host) (threaded, unthreade
 		// approve reads the problem here, at every review.
 		case atRisk && !hasThread:
 			unthreaded = append(unthreaded, finding)
-		case at != host.Reviewed:
+		case at != host.Reviewed && !host.foundAgain(finding):
 		case hasThread:
 			threaded = append(threaded, finding)
 		default:
@@ -295,7 +295,16 @@ func toldHere(publication surfacev1.Publication, host Host) (threaded, unthreade
 	return threaded, unthreaded
 }
 
-func countClosed(b *strings.Builder, closed []surfacev1.ClosedFinding, profile Profile) {
+func countClosed(b *strings.Builder, told []surfacev1.ClosedFinding, profile Profile) {
+	at := short(profile.host.Reviewed)
+	// One closed and found again in the same review is told once, as found again.
+	countByCause(b, "Closed at "+at, slices.DeleteFunc(slices.Clone(told), func(f surfacev1.ClosedFinding) bool {
+		return valueOf(f.At) != profile.host.Reviewed || profile.host.foundAgain(f)
+	}), profile)
+	countByCause(b, "Found again at "+at+" and left closed, since the code has not changed", slices.DeleteFunc(slices.Clone(told), func(f surfacev1.ClosedFinding) bool { return !profile.host.foundAgain(f) }), profile)
+}
+
+func countByCause(b *strings.Builder, title string, closed []surfacev1.ClosedFinding, profile Profile) {
 	if len(closed) == 0 {
 		return
 	}
@@ -315,7 +324,7 @@ func countClosed(b *strings.Builder, closed []surfacev1.ClosedFinding, profile P
 	if len(closed) == 1 {
 		more = "its thread"
 	}
-	fmt.Fprintf(b, "Closed at %s: %s. More on %s.\n\n", short(profile.host.Reviewed), strings.Join(causes, ", "), more)
+	fmt.Fprintf(b, "%s: %s. More on %s.\n\n", title, strings.Join(causes, ", "), more)
 }
 
 func listRisks(b *strings.Builder, risks []surfacev1.Risk, profile Profile) {
@@ -573,6 +582,9 @@ func closedFindings(closed []surfacev1.ClosedFinding, othersTold bool, profile P
 		}
 		if by != "" {
 			said += ", by " + by
+		}
+		if profile.host.foundAgain(finding) {
+			said += ", found again with its code unchanged"
 		}
 		fmt.Fprintf(&b, "- %s · %s: %s\n", Place(finding.Anchor), said, profile.inline(finding.Problem))
 	}

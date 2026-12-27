@@ -407,7 +407,7 @@ func reReviewed() review.Artifact {
 		{Lens: review.LensCorrectness, Result: review.RecheckFixed, Reason: "Y is checked.", At: closedAt},
 		{Lens: review.LensSecurity, Result: review.RecheckHolds, Reason: "Y is still open.", At: "41ab"},
 	}
-	resolved.ID, resolved.Closure = "41ab000-p1-correctness-1", &review.Closure{Cause: review.ClosureResolvedByPerson, By: "reviewer"}
+	resolved.ID, resolved.Closure = "41ab000-p1-correctness-1", &review.Closure{Cause: review.ClosureResolvedByPerson, By: "reviewer", FoundAgain: reviewedHead}
 	a.Findings = append([]review.Finding{fixed, resolved}, a.Findings...)
 	return a
 }
@@ -420,7 +420,7 @@ func TestPublicationOf_AClosedFindingIsListedApartFromTheOpenOnes(t *testing.T) 
 	assert.JSONEq(t, `[
 		{"id": "41ab000-p1-tests-1", "anchor": {"kind": "change"}, "problem": "Nothing tests Y.", "cause": "fixed", "at": "`+closedAt+`", "reason": "A test covers Y. Y is checked."},
 		{"id": "41ab000-p1-correctness-1", "anchor": {"kind": "lines", "path": "app/orders.py", "start_line": 2, "end_line": 3},
-		 "problem": "The amount is not rounded.", "cause": "resolved_by_person", "by": "reviewer"}
+		 "problem": "The amount is not rounded.", "cause": "resolved_by_person", "by": "reviewer", "found_again": "`+reviewedHead+`"}
 	]`, string(encoded))
 	var open []string
 	for _, finding := range publication.Findings {

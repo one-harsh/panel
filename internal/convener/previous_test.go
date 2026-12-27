@@ -93,7 +93,7 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 		"another closure": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: "ignored"} })),
 			`is closed with a cause Panel does not know, "ignored"`},
 		"a closure at no full commit id": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: review.ClosureFixed, At: "0a1b2c3d4e5f"} })),
-			`is closed at "0a1b2c3d4e5f", which is not a full commit id`},
+			`is closed or found again at "0a1b2c3d4e5f", which is not a full commit id`},
 		"raised at no full commit id": {with(finding(func(f *review.Finding) { f.RaisedAt = "--output=x" })), `was raised or re-checked at "--output=x", which is not a full commit id`},
 		"a member raised at no full commit id": {with(finding(func(f *review.Finding) {
 			f.MergedFrom = []review.Origin{{ID: f.ID, RaisedAt: "0a1b2c3d4e5f"}}
@@ -364,7 +364,7 @@ func TestCompose_ARepeatOfAnEarlierOpenFindingJoinsIt(t *testing.T) {
 	text := given.Opening[0].Text
 	assert.Contains(t, text, `<material kind="earlier_finding">`+"\n"+string(earlierOpen.ID))
 	assert.Contains(t, text, `<material kind="closed_finding">`+"\n"+string(earlierFixed.ID))
-	assert.Equal(t, synthesizerTokens+3*synthesizerTokensPerFinding, given.Budget.Tokens, "the earlier open finding counts toward the budget")
+	assert.Equal(t, synthesizerTokens+4*synthesizerTokensPerFinding, given.Budget.Tokens, "earlier findings count toward the budget, closed ones too")
 	joined := earlierOpen
 	joined.Severity = review.SeverityBlocking
 	joined.MergedFrom = []review.Origin{origin(earlierOpen), origin(blocking)}

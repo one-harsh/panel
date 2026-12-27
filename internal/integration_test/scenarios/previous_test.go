@@ -245,14 +245,64 @@ func TestPrevious_AnIssueFoundAgainAfterItsFixIsLinkedToTheEarlierFinding(t *tes
 	assert.Len(t, published.Closed, 1)
 }
 
+func TestPrevious_AnIssueFoundAgainStaysClosedOnlyWhileItsCodeIsUnchanged(t *testing.T) {
+	const reworked = "def total(price, quantity):\n    amount = quantity * price\n    return amount\n"
+	for name, tc := range map[string]struct {
+		cause  review.ClosureCause
+		path   string
+		pushed string
+		stands bool
+	}{
+		"withdrawn, and other code changed":            {review.ClosureWithdrawn, "NOTES.md", "Callers round.\n", false},
+		"accepted, and other code changed":             {review.ClosureAccepted, "NOTES.md", "Callers round.\n", false},
+		"resolved by a person, and other code changed": {review.ClosureResolvedByPerson, "NOTES.md", "Callers round.\n", false},
+		"withdrawn, and its code changed":              {review.ClosureWithdrawn, "app/orders.py", reworked, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := featureBranch(t)
+			closed, path := blockedAt(t, fixture, review.LensCorrectness)
+			previous := writtenArtifact(t, path)
+			// The new finding's id ends as this one's did.
+			closed.ID = closed.ID[:7] + "-p1-correctness-9"
+			closed.Closure = &review.Closure{Cause: tc.cause, By: "jo", Concurs: tc.cause == review.ClosureAccepted, At: previous.Change.Standing.Head}
+			previous.Findings = []review.Finding{closed}
+			encoded, err := json.Marshal(previous)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(path, encoded, 0o600))
+			fixture.Write(tc.path, tc.pushed)
+			fixture.Commit("Move on")
+
+			artifact, published := reviewLarge(t, fixture, raisesAgain(t, closed.ID), "--previous", path)
+
+			if tc.stands {
+				assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
+				require.Len(t, artifact.Findings, 2)
+				assert.Equal(t, closed, artifact.Findings[0])
+				assert.Equal(t, closed.ID, artifact.Findings[1].RecursOf)
+				return
+			}
+			assert.Equal(t, review.OutcomeApprovableClean, artifact.Verdict.Outcome)
+			require.Len(t, artifact.Findings, 1)
+			assert.Len(t, artifact.Findings[0].MergedFrom, 2)
+			assert.Empty(t, published.Findings)
+			assert.Contains(t, published.Summary, "This review has no written summary")
+			require.Len(t, published.Closed, 1)
+			assert.Equal(t, surfacev1.Revision(artifact.Change.Standing.Head), *published.Closed[0].FoundAgain)
+		})
+	}
+}
+
 // A review whose correctness lens finds the issue of the closed finding given.
 func raisesAgain(t *testing.T, closed review.FindingID) *integration_test.Model {
 	return integration_test.NewModel(t, integration_test.Script{
-		Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
-			if lens == review.LensCorrectness {
-				return found("blocking", "app/orders.py", 1, 3)
+		Lens: func(lens review.Lens, _ review.PartitionID, turn integration_test.Turn) inference.Response {
+			switch {
+			case lens != review.LensCorrectness:
+				return integration_test.Call("finish", `{}`)
+			case turn.Number == 1:
+				return integration_test.Call("read_file", `{"path":"app/orders.py"}`)
 			}
-			return integration_test.Call("finish", `{}`)
+			return found("blocking", "app/orders.py", 1, 3)
 		},
 		Synthesizer: func(turn integration_test.Turn) inference.Response {
 			return integration_test.Call("submit_review", `{"raised_again":[{"finding":"`+minted(turn, "p1-correctness-1")+`","closed":"`+string(closed)+`"}],`+

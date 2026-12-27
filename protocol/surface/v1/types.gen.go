@@ -205,6 +205,11 @@ type ClosedFinding struct {
 	// checks out. Absent for any other cause.
 	Concurs *bool `json:"concurs,omitempty,omitzero"`
 
+	// The head of the last review that found this finding's issue again and left it
+	// closed, since the code it rests on had not changed after it closed. Never on
+	// one closed as fixed.
+	FoundAgain *Revision `json:"found_again,omitempty,omitzero"`
+
 	// The finding's identity, kept across the reviews of its change.
 	ID string `json:"id"`
 

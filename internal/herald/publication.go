@@ -145,7 +145,7 @@ func closedOf(finding review.Finding) surfacev1.ClosedFinding {
 	closed := surfacev1.ClosedFinding{
 		ID: string(finding.ID), Anchor: anchorOf(finding.Anchor), Problem: finding.Substance.Problem,
 		Cause: surfacev1.ClosedFindingCause(closure.Cause), At: optional(surfacev1.Revision(closure.At)), By: optional(closure.By),
-		Reason: optional(strings.Join(reasons, " ")),
+		Reason: optional(strings.Join(reasons, " ")), FoundAgain: optional(surfacev1.Revision(closure.FoundAgain)),
 	}
 	if closure.Cause == review.ClosureAccepted {
 		// Not concurring is an answer of its own, so false is sent too.
