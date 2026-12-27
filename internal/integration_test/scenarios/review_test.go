@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	plan = `{"intent":"Name the amount, and add message Y.","partitions":[` +
+	plan = `{"intent":"Name the amount, and add message Y.","risks":[],"partitions":[` +
 		`{"questions":["Does total still return the product?"],"lenses":["correctness","security","intent_and_scope"],` +
 		`"skips":[{"lens":"tests","reason":"The test is in this partition."}]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`

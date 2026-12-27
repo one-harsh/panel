@@ -38,7 +38,8 @@ type Script struct {
 }
 
 type Risk struct {
-	Reason    string           `json:"reason"`
+	Does      string           `json:"does"`
+	Kind      string           `json:"kind"`
 	Citations []review.CodeRef `json:"citations"`
 }
 
@@ -205,7 +206,7 @@ func cleanPlan(request inference.Request, widen string, risks []Risk) string {
 			"lenses":    []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests},
 		}},
 		"generated": generated,
-		"risks":     risks,
+		"risks":     append([]Risk{}, risks...),
 	})
 	return string(plan)
 }

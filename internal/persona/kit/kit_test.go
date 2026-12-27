@@ -82,7 +82,7 @@ func TestScout_ReadsWithTheLensesToolsAndDeclaresOnlyAPlan(t *testing.T) {
 
 	assert.False(t, scout.Box.Finished())
 	_, err := scout.Box.Run(t.Context(), "submit_plan", json.RawMessage(
-		`{"intent":"i","partitions":[{"hunks":["h1"],"questions":["q?"],"lenses":["correctness","security","intent_and_scope","tests"]}]}`))
+		`{"intent":"i","risks":[],"partitions":[{"hunks":["h1"],"questions":["q?"],"lenses":["correctness","security","intent_and_scope","tests"]}]}`))
 	require.NoError(t, err)
 	assert.True(t, scout.Box.Finished())
 	assert.Len(t, scout.Planning.Planned().Plan.Partitions, 1)

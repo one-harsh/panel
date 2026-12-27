@@ -530,20 +530,20 @@ func TestPrevious_TheScoutWidensASecondReviewToTheWholeChange(t *testing.T) {
 // risk stands while its lines do, is judged again once they change, and is not
 // carried into a review that starts over.
 func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
-	risk := func(reason, path string, start, end int) integration_test.Risk {
-		return integration_test.Risk{Reason: reason, Citations: []review.CodeRef{{Path: path, StartLine: start, EndLine: end}}}
+	risk := func(does, path string, start, end int) integration_test.Risk {
+		return integration_test.Risk{Does: does, Kind: "allows", Citations: []review.CodeRef{{Path: path, StartLine: start, EndLine: end}}}
 	}
 	recorded := func(r integration_test.Risk) review.RiskFlag {
-		return review.RiskFlag{Source: review.RiskFromScout, Reason: r.Reason, Citations: r.Citations}
+		return review.RiskFlag{Source: review.RiskFromScout, Reason: r.Does, Citations: r.Citations}
 	}
 	const (
 		standing = "These risks from the last review still stand; raise none of them again:"
-		again    = "The lines of these risks from the last review changed since; raise each again only if it is still a risk:"
+		again    = "The lines of these risks from the last review changed since; report each again only if the change still does it:"
 	)
 	onOldCode := risk("Adds a message others store.", "proto/x.proto", 2, 2)
 	first := risk("Names the amount for every caller.", "app/orders.py", 2, 2)
 	first.Citations = append(first.Citations, onOldCode.Citations...)
-	shifted := risk(first.Reason, "app/orders.py", 3, 3)
+	shifted := risk(first.Does, "app/orders.py", 3, 3)
 	shifted.Citations = append(shifted.Citations, onOldCode.Citations...)
 	pushTo := func(path, content string) func(*integration_test.Repository) {
 		return func(fixture *integration_test.Repository) {
