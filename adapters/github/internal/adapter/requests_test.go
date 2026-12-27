@@ -140,20 +140,21 @@ func TestInitialize_RulesThatCannotBeReadAreAnErrorNeverTakenAsNone(t *testing.T
 	assert.Same(t, down, err)
 }
 
-// The review itself makes the request, also when GitHub refuses its line
-// comments and it is posted again without them.
-func TestPublish_ABlockedReviewRequestsChangesAndDismissesNothing(t *testing.T) {
-	for request, event := range map[surfacev1.ActionsRequestChanges]github.ReviewEvent{
-		surfacev1.ActionsRequestChangesSet:   github.RequestChangesReview,
-		surfacev1.ActionsRequestChangesLeave: github.CommentReview,
+// The review itself approves or makes the request, also when GitHub refuses its
+// line comments and it is posted again without them.
+func TestPublish_AReviewPostedAgainWithoutItsLinesStillActs(t *testing.T) {
+	for event, actions := range map[github.ReviewEvent]surfacev1.Actions{
+		github.ApproveReview:        {Approve: true, RequestChanges: surfacev1.ActionsRequestChangesLeave},
+		github.RequestChangesReview: {RequestChanges: surfacev1.ActionsRequestChangesSet},
+		github.CommentReview:        {RequestChanges: surfacev1.ActionsRequestChangesLeave},
 	} {
-		t.Run(string(request), func(t *testing.T) {
+		t.Run(string(event), func(t *testing.T) {
 			a, host := initialized(t, github.Access{})
 			host.EXPECT().OwnReviews(ctx, 42).Return(standing, nil).Once()
 			host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Twice()
 			host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
 			params := drifting()
-			params.Actions.RequestChanges = request
+			params.Actions = actions
 			host.EXPECT().Review(ctx, 42, head, event, mock.Anything, mock.MatchedBy(func(on []github.LineComment) bool { return len(on) == 3 })).
 				Return(0, &github.Refused{Failure: &surfacev1.CouldNotRead{Message: "422"}}).Once()
 			host.EXPECT().Review(ctx, 42, head, event, mock.Anything, []github.LineComment(nil)).Return(7, nil).Once()

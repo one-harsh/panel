@@ -151,7 +151,7 @@ With `acting` on, Panel also approves an approvable change. It withdraws its app
 
 The adapter logs which of these keeps Panel from approving.
 
-**An approval outlives the code it was given for, until the next review is out.** After a push, the earlier approval still counts while Panel reviews, and it goes on counting if that review fails or is cancelled. So where Panel approves, turn on **Dismiss stale pull request approvals when new commits are pushed** for the branch.
+**An approval outlives the code it was given for, until the next review is out.** After a push, the earlier approval still counts while Panel reviews, and it goes on counting if that review fails, is cancelled or never starts, as when a workflow does not review an outside contributor's push. So where Panel approves, turn on **Dismiss stale pull request approvals when new commits are pushed** for the branch.
 
 If GitHub fails to answer which rules the target branch has, the review stops with an error before it starts. If it refuses to show the rulesets, as for a private repository on a free plan, only branch protection counts, and the adapter logs it.
 
