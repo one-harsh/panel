@@ -276,7 +276,7 @@ func Merged(lead review.Finding, members []review.Finding) review.Finding {
 			continue
 		}
 		result.MergedFrom = append(result.MergedFrom, review.Origin{
-			ID: finding.ID, Lens: finding.Lens, Severity: finding.Severity, Anchor: finding.Anchor, Substance: finding.Substance, RaisedAt: finding.RaisedAt,
+			ID: finding.ID, Lens: finding.Lens, Severity: finding.Severity, Anchor: finding.Anchor, Substance: finding.Substance, RaisedAt: finding.RaisedAt, PlacedAt: finding.PlacedAt,
 		})
 	}
 	return result

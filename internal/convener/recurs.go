@@ -91,10 +91,11 @@ func (c *Convener) whyStands(ctx context.Context, r *reviewing, closed, again re
 	if len(moved) == 0 && !changed(there, nil) {
 		return "", nil
 	}
-	// Each finding cites lines at the head it was raised at. A merge does not
-	// say which head each citation is of, so every one is tried.
-	for _, origin := range originsOf(closed) {
-		earlier, known, err := c.between(ctx, origin.RaisedAt, then.Head)
+	// Each finding cites lines at the head it was raised at, and its anchors
+	// are at the heads they were placed at. A merge does not say which head
+	// each citation is of, so every one is tried.
+	for _, at := range placesOf(closed) {
+		earlier, known, err := c.between(ctx, at, then.Head)
 		if err != nil {
 			return "", err
 		}
@@ -106,6 +107,19 @@ func (c *Convener) whyStands(ctx context.Context, r *reviewing, closed, again re
 		}
 	}
 	return "", nil
+}
+
+func placesOf(finding review.Finding) []review.Revision {
+	var heads, placed []review.Revision
+	for _, origin := range originsOf(finding) {
+		heads, placed = append(heads, origin.RaisedAt), append(placed, origin.PlacedAt)
+	}
+	for _, at := range append(placed, finding.PlacedAt) {
+		if at != "" && !slices.Contains(heads, at) {
+			heads = append(heads, at)
+		}
+	}
+	return heads
 }
 
 func (r *reviewing) whenClosed(closed review.Finding) tools.Trees {

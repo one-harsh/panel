@@ -30,11 +30,15 @@ func parseBlame(out string) ([]BlamedLine, error) {
 			if len(fields) < 3 {
 				return nil, fmt.Errorf("unexpected blame header %q", line)
 			}
+			original, err := strconv.Atoi(fields[1])
+			if err != nil {
+				return nil, fmt.Errorf("unexpected blame header %q", line)
+			}
 			number, err := strconv.Atoi(fields[2])
 			if err != nil {
 				return nil, fmt.Errorf("unexpected blame header %q", line)
 			}
-			current = &BlamedLine{Number: number, Commit: Commit{Revision: review.Revision(fields[0])}}
+			current = &BlamedLine{Number: number, OriginalLine: original, Commit: Commit{Revision: review.Revision(fields[0])}}
 			when, zone = 0, time.UTC
 			continue
 		}
@@ -56,6 +60,8 @@ func parseBlame(out string) ([]BlamedLine, error) {
 			when, err = strconv.ParseInt(value, 10, 64)
 		case "author-tz":
 			zone, err = parseZone(value)
+		case "filename":
+			current.OriginalPath, err = unquote(value)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("unexpected blame field %q", line)

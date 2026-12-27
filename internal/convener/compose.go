@@ -212,15 +212,15 @@ func originsOf(finding review.Finding) []review.Origin {
 	if len(finding.MergedFrom) > 0 {
 		return finding.MergedFrom
 	}
-	return []review.Origin{{ID: finding.ID, Lens: finding.Lens, Severity: finding.Severity, Anchor: finding.Anchor, Substance: finding.Substance, RaisedAt: finding.RaisedAt}}
+	return []review.Origin{{ID: finding.ID, Lens: finding.Lens, Severity: finding.Severity, Anchor: finding.Anchor, Substance: finding.Substance, RaisedAt: finding.RaisedAt, PlacedAt: finding.PlacedAt}}
 }
 
 func sameOrigin(a, b review.Origin) bool {
-	return a.ID == b.ID && a.Lens == b.Lens && a.Severity == b.Severity && reflect.DeepEqual(a.Anchor, b.Anchor) && a.Substance == b.Substance && a.RaisedAt == b.RaisedAt
+	return a.ID == b.ID && a.Lens == b.Lens && a.Severity == b.Severity && reflect.DeepEqual(a.Anchor, b.Anchor) && a.Substance == b.Substance && a.RaisedAt == b.RaisedAt && a.PlacedAt == b.PlacedAt
 }
 
 // Severity and evidence grow with a merge; nothing else of the lead changes.
 func sameIdentity(merged, lead review.Finding) bool {
 	return merged.Lens == lead.Lens && reflect.DeepEqual(merged.Anchor, lead.Anchor) && merged.Substance == lead.Substance &&
-		merged.RecursOf == lead.RecursOf && merged.RemainsOf == lead.RemainsOf && merged.RaisedAt == lead.RaisedAt && reflect.DeepEqual(merged.Rechecks, lead.Rechecks) && reflect.DeepEqual(merged.Closure, lead.Closure)
+		merged.RecursOf == lead.RecursOf && merged.RemainsOf == lead.RemainsOf && merged.RaisedAt == lead.RaisedAt && merged.PlacedAt == lead.PlacedAt && reflect.DeepEqual(merged.Rechecks, lead.Rechecks) && reflect.DeepEqual(merged.Closure, lead.Closure)
 }

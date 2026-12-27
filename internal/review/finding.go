@@ -63,6 +63,7 @@ type Origin struct {
 	Anchor    Anchor    `json:"anchor"`
 	Substance Substance `json:"substance"`
 	RaisedAt  Revision  `json:"raised_at,omitempty"`
+	PlacedAt  Revision  `json:"placed_at,omitempty"`
 }
 
 type RecheckResult string
@@ -122,7 +123,9 @@ type Finding struct {
 	RemainsOf  FindingID `json:"remains_of,omitempty"`
 	// Used to check that code changed before a finding is closed as fixed.
 	// Empty in older artifacts.
-	RaisedAt Revision  `json:"raised_at,omitempty"`
+	RaisedAt Revision `json:"raised_at,omitempty"`
+	// The last head git followed the anchor to; RaisedAt when empty.
+	PlacedAt Revision  `json:"placed_at,omitempty"`
 	Rechecks []Recheck `json:"rechecks,omitempty"`
 	Closure  *Closure  `json:"closure,omitempty"`
 }
