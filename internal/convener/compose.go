@@ -14,6 +14,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona/kit"
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
 // With no finding standing, new or carried, there is nothing to merge or
@@ -39,24 +40,30 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
 	}
-	synthesizer := kit.NewSynthesizer(earlier, findings, closed, c.logger)
-	started := c.now()
-	result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("synthesizer"), logging.Model(c.model.Name)), persona.Assignment{
-		Persona:       "synthesizer",
-		Model:         c.model.Name,
-		Charter:       charter.Synthesizer(),
-		Opening:       synthesized.Opening(),
-		Task:          synthesized.Assignment(),
-		OutputCeiling: c.outputCeiling,
-		Effort:        c.model.Effort,
-		Budget:        persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*(len(earlier)+len(findings)+len(closed)), spare), Until: r.until.synthesis},
-	}, synthesizer.Box)
-	if err != nil {
-		return fmt.Errorf("convener: %w", err)
+	synthesize := func(task string, tokens int) (declare.Reviewed, persona.Result, error) {
+		synthesizer := kit.NewSynthesizer(earlier, findings, closed, c.logger)
+		started := c.now()
+		result, err := c.runner.Run(logging.Bind(ctx, logging.Persona("synthesizer"), logging.Model(c.model.Name)), persona.Assignment{
+			Persona:       "synthesizer",
+			Model:         c.model.Name,
+			Charter:       charter.Synthesizer(),
+			Opening:       synthesized.Opening(),
+			Task:          task,
+			OutputCeiling: c.outputCeiling,
+			Effort:        c.model.Effort,
+			Budget:        persona.Budget{Tokens: tokens, Until: r.until.synthesis},
+		}, synthesizer.Box)
+		if err != nil {
+			return declare.Reviewed{}, persona.Result{}, fmt.Errorf("convener: %w", err)
+		}
+		r.used = append(r.used, spent{persona: "synthesizer", result: result, took: c.now().Sub(started)})
+		return synthesizer.Synthesis.Reviewed(), result, nil
 	}
-	r.used = append(r.used, spent{persona: "synthesizer", result: result, took: c.now().Sub(started)})
-
-	reviewed := synthesizer.Synthesis.Reviewed()
+	budget := synthesizerTokens + min(synthesizerTokensPerFinding*(len(earlier)+len(findings)+len(closed)), spare)
+	reviewed, result, err := synthesize(synthesized.Assignment(), budget)
+	if err != nil {
+		return err
+	}
 	if !reviewed.Finished {
 		c.logger.WithContext(ctx).Warn("findings left unmerged: the Synthesizer did not finish")
 		unmerged("the Synthesizer did not finish, so the findings are not merged: " + result.Shortfall)
@@ -67,14 +74,26 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		unmerged("the merged findings did not match those recorded, so they are not merged")
 		return nil
 	}
-	standing, err := c.joinClosed(ctx, r, reviewed.Findings)
+	standing, joined, err := c.joinClosed(ctx, r, reviewed.Findings)
 	if err != nil {
 		return err
 	}
-	if len(standing) < len(reviewed.Findings) {
-		reviewed.Summary = "This review has no written summary: the one written described issues that stay closed."
+	summary := reviewed.Summary
+	if len(joined) > 0 {
+		var again declare.Reviewed
+		if left := budget - charged(result); left > 0 && !result.RanOut {
+			// Only its summary is taken: the findings are checked and decided.
+			if again, _, err = synthesize(synthesized.SummaryAgain(joined), left); err != nil {
+				return err
+			}
+		}
+		summary = again.Summary
+		if !again.Finished {
+			c.logger.WithContext(ctx).Warn("review left without a summary: the one written describes findings that stay closed")
+			summary = "This review has no written summary: the one written described issues that stay closed."
+		}
 	}
-	r.findings, r.summary = inOrder(r.carried, standing), strings.TrimSpace(r.told+" "+reviewed.Summary)
+	r.findings, r.summary = inOrder(r.carried, standing), strings.TrimSpace(r.told+" "+summary)
 	return nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona/kit"
 	"github.com/one-harsh/panel/internal/persona/opening"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
 // A Synthesizer merges two lenses' reports of one missing check, and leaves
@@ -164,7 +165,62 @@ func TestConformance_TheSynthesizerMergesAcrossFilesOnlyWhatOneFixRemoves(t *tes
 	assert.Equal(t, [][]review.FindingID{{"p1-intent_and_scope-1", "p2-correctness-1"}}, merges)
 }
 
+// A new finding joins a closed one, so the summary written again leaves it out
+// and still covers the other.
+func TestConformance_TheSummaryWrittenAgainLeavesOutWhatStaysClosed(t *testing.T) {
+	raised := func(id review.FindingID, lines int, substance review.Substance) review.Finding {
+		return review.Finding{
+			ID: id, Lens: review.LensCorrectness, Severity: review.SeverityBlocking, Substance: substance,
+			Anchor:    review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: lines, EndLine: lines + 1},
+			Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: lines, EndLine: lines + 1}},
+		}
+	}
+	divides := review.Substance{
+		Problem: "average divides by the number of totals without checking that there are any.",
+		Impact:  "An empty list makes it raise ZeroDivisionError.",
+		Remedy:  "Return 0 when totals is empty.",
+	}
+	closed := raised("0a1b2c3-p1-correctness-1", 1, divides)
+	closed.Closure = &review.Closure{Cause: review.ClosureWithdrawn, By: "Panel", At: "0a1b2c3"}
+	again := raised("p1-correctness-1", 1, divides)
+	stands := raised("p1-correctness-2", 5, review.Substance{
+		Problem: "price_after_discount returns the discount instead of the price left after it.",
+		Impact:  "An order of 100 with 10 percent off is charged 10.",
+		Remedy:  "Subtract the discount from the price.",
+	})
+	given := opening.Synthesis{
+		Change: review.Change{Description: "Adds an average of order totals and the price after a discount."},
+		Plan: review.Plan{
+			Intent: "Add an average and a discounted price.",
+			Scope:  review.ScopeWhole,
+			Partitions: []review.Partition{{
+				ID:     "p1",
+				Hunks:  []review.Hunk{{Path: "app/orders.py", NewStart: 1, NewLines: 6}},
+				Lenses: []review.Lens{review.LensCorrectness, review.LensSecurity, review.LensIntentAndScope, review.LensTests},
+			}},
+		},
+		Findings: []review.Finding{again, stands},
+		Closed:   []review.Finding{closed},
+	}
+	synthesized, err := opening.PrepareSynthesis(given)
+	require.NoError(t, err)
+
+	first := synthesizedBy(t, given, synthesized.Assignment())
+	assert.Equal(t, closed.ID, first.Findings[0].RecursOf)
+	second := synthesizedBy(t, given, synthesized.SummaryAgain([]review.FindingID{again.ID}))
+
+	assert.NotRegexp(t, `(?i)average|\bempty\b|zero|\bclosed\b`, second.Summary)
+	assert.Regexp(t, `(?i)discount`, second.Summary)
+}
+
 func composedBy(t *testing.T, given opening.Synthesis) []review.Finding {
+	t.Helper()
+	synthesized, err := opening.PrepareSynthesis(given)
+	require.NoError(t, err)
+	return synthesizedBy(t, given, synthesized.Assignment()).Findings
+}
+
+func synthesizedBy(t *testing.T, given opening.Synthesis, task string) declare.Reviewed {
 	t.Helper()
 	provider, model := configuredProvider(t)
 	synthesized, err := opening.PrepareSynthesis(given)
@@ -183,7 +239,7 @@ func composedBy(t *testing.T, given opening.Synthesis) []review.Finding {
 		Effort:        model.Effort,
 		Charter:       charter.Synthesizer(),
 		Opening:       synthesized.Opening(),
-		Task:          synthesized.Assignment(),
+		Task:          task,
 		OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
 		// What the Convener grants for this many findings.
 		Budget: persona.Budget{Tokens: 40_000 + 2_000*len(given.Findings)},
@@ -201,5 +257,5 @@ func composedBy(t *testing.T, given opening.Synthesis) []review.Finding {
 
 	require.True(t, result.Finished, "the Synthesizer fell short: %s", result.Shortfall)
 	assert.NotEmpty(t, reviewed.Summary)
-	return reviewed.Findings
+	return reviewed
 }
