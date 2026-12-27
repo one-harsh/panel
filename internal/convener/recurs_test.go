@@ -122,3 +122,23 @@ func TestJoinClosed_ANewFindingJoinsTheClosedOneWhichStaysClosed(t *testing.T) {
 	assert.Equal(t, []review.Finding{joined, open}, r.carried)
 	assert.Empty(t, closed.Closure.FoundAgain, "the previous review is left as it was")
 }
+
+func TestJoinClosed_AMergeRaisedAgainJoinsWithEveryMember(t *testing.T) {
+	closed, again, r := withdrawnThenRaisedAgain()
+	member := advisory
+	member.ID, member.RaisedAt = "p1-security-2", head
+	member.Citations = []review.CodeRef{{Path: "app/orders.py", StartLine: 20, EndLine: 21}}
+	merged := again
+	merged.Citations = slices.Concat(again.Citations, member.Citations)
+	merged.MergedFrom = slices.Concat(originsOf(again), originsOf(member))
+	c := newConvener(t, NewMockRunner(t), movedSince(t, "", onOrders(40)), 1_000_000)
+
+	standing, err := c.joinClosed(t.Context(), r, []review.Finding{merged})
+
+	require.NoError(t, err)
+	assert.Empty(t, standing, "no member of the merge stands")
+	require.Len(t, r.carried, 1)
+	assert.Equal(t, slices.Concat(closed.Citations, merged.Citations), r.carried[0].Citations)
+	assert.Equal(t, slices.Concat(originsOf(closed), originsOf(again), originsOf(member)), r.carried[0].MergedFrom)
+	assert.Equal(t, head, r.carried[0].Closure.FoundAgain)
+}

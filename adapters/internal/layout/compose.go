@@ -297,7 +297,10 @@ func toldHere(publication surfacev1.Publication, host Host) (threaded, unthreade
 
 func countClosed(b *strings.Builder, told []surfacev1.ClosedFinding, profile Profile) {
 	at := short(profile.host.Reviewed)
-	countByCause(b, "Closed at "+at, slices.DeleteFunc(slices.Clone(told), func(f surfacev1.ClosedFinding) bool { return valueOf(f.At) != profile.host.Reviewed }), profile)
+	// One closed and found again in the same review is told once, as found again.
+	countByCause(b, "Closed at "+at, slices.DeleteFunc(slices.Clone(told), func(f surfacev1.ClosedFinding) bool {
+		return valueOf(f.At) != profile.host.Reviewed || profile.host.foundAgain(f)
+	}), profile)
 	countByCause(b, "Found again at "+at+" and left closed, since the code has not changed", slices.DeleteFunc(slices.Clone(told), func(f surfacev1.ClosedFinding) bool { return !profile.host.foundAgain(f) }), profile)
 }
 

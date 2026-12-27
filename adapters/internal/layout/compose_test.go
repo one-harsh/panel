@@ -552,6 +552,9 @@ func TestCompose_AClosedFindingFoundAgainIsToldWhicheverReviewClosedIt(t *testin
 	assert.Contains(t, compose(p, threaded).summary, "\n\nFound again at `7e1d000` and left closed, since the code has not changed: "+
 		"1 withdrawn ([`a.py:4–6`](https://host/1)). More on its thread.\n\n")
 	assert.NotContains(t, compose(p, threaded).summary, "Closed at")
+	p.Closed[0].At = ptr(surfacev1.Revision(closedAt))
+	assert.NotContains(t, compose(p, threaded).summary, "Closed at", "closed and found again in one review, it is told once")
+	assert.Contains(t, compose(p, threaded).summary, "Found again at `7e1d000` and left closed")
 }
 
 func TestCompose_ARiskAboutAFindingLinksToItsThreadWhereItHasOne(t *testing.T) {
