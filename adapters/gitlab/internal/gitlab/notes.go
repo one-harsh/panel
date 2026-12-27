@@ -40,16 +40,23 @@ type note struct {
 	Resolved   bool      `json:"resolved"`
 	ResolvedBy Account   `json:"resolved_by"`
 	ResolvedAt time.Time `json:"resolved_at"`
+	Internal   *bool     `json:"internal"`
+	Position   *position `json:"position"`
+}
+
+type discussion struct {
+	ID    string `json:"id"`
+	Notes []note `json:"notes"`
+}
+
+// https://docs.gitlab.com/api/discussions/#list-all-merge-request-discussion-items
+func (c *Client) discussions(ctx context.Context, project string, iid int) ([]discussion, error) {
+	return list[discussion](ctx, c, mergeRequestOf(project, iid)+"/discussions")
 }
 
 // The discussions the author began on the merge request.
-// https://docs.gitlab.com/api/discussions/#list-all-merge-request-discussion-items
 func (c *Client) DiscussionsBy(ctx context.Context, project string, iid int, author int64) ([]Discussion, error) {
-	type discussion struct {
-		ID    string `json:"id"`
-		Notes []note `json:"notes"`
-	}
-	listed, err := list[discussion](ctx, c, mergeRequestOf(project, iid)+"/discussions")
+	listed, err := c.discussions(ctx, project, iid)
 	if err != nil {
 		return nil, err
 	}

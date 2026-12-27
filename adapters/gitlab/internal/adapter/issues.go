@@ -9,23 +9,24 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-// If the user's role is too low, or cannot be read, the review goes on without
-// issues and the log says why.
-func (a *Adapter) mayReadIssues(ctx context.Context, project string, user int64) (bool, error) {
-	const without = "so the review goes without the issues the merge request closes"
+// What the token's user may not read is left out of the review, and the log says
+// why. A comment counts for as much as its author's role on the project, so none
+// is read where that cannot be.
+func (a *Adapter) mayRead(ctx context.Context, project string, user int64) (surfacev1.CapabilitiesReads, error) {
+	yes := true
 	role, err := a.host.Role(ctx, project, user)
 	var refused *surfacev1.NotPermitted
 	switch {
 	case errors.As(err, &refused):
-		fmt.Fprintf(a.log, "panel-gitlab: the token may not read its user's role on the project, %s: %s\n", without, refused.Message)
-		return false, nil
+		fmt.Fprintf(a.log, "panel-gitlab: the token may not read who is a member of the project, so the review goes without the comments on the merge request and the issues it closes: %s\n", refused.Message)
+		return surfacev1.CapabilitiesReads{}, nil
 	case err != nil:
-		return false, asRead(err)
+		return surfacev1.CapabilitiesReads{}, asRead(err)
 	case role < gitlab.Planner:
-		fmt.Fprintf(a.log, "panel-gitlab: the token's user has less than the Planner role on the project, and GitLab does not show it every issue, %s\n", without)
-		return false, nil
+		fmt.Fprintln(a.log, "panel-gitlab: the token's user has less than the Planner role on the project, and GitLab does not show it every issue, so the review goes without the issues the merge request closes")
+		return surfacev1.CapabilitiesReads{Discussion: &yes}, nil
 	}
-	return true, nil
+	return surfacev1.CapabilitiesReads{Issues: &yes, Discussion: &yes}, nil
 }
 
 func (a *Adapter) issues(ctx context.Context) ([]surfacev1.Issue, error) {

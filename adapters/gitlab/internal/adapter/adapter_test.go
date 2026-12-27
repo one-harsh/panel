@@ -30,12 +30,17 @@ var (
 
 func initialized(t *testing.T) (*Adapter, *MockHost) {
 	t.Helper()
+	return initializedAs(t, gitlab.Planner-1, Options{})
+}
+
+func initializedAs(t *testing.T, role int, options Options) (*Adapter, *MockHost) {
+	t.Helper()
 	host := NewMockHost(t)
 	host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
 	host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
 	host.EXPECT().User(ctx).Return(panel, nil).Once()
-	host.EXPECT().Role(ctx, "7", panel).Return(gitlab.Planner-1, nil).Once()
-	a := New(host, io.Discard, Options{})
+	host.EXPECT().Role(ctx, "7", panel).Return(role, nil).Once()
+	a := New(host, io.Discard, options)
 	_, err := a.Initialize(ctx, asked)
 	require.NoError(t, err)
 	return a, host
@@ -115,6 +120,7 @@ func TestReadChange_IsTheChangeAsReadFromTheProjectFoundAtInitialize(t *testing.
 	a, host := initialized(t)
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	host.EXPECT().MergeBase(ctx, "7", "main", head).Return(mergeBase, nil).Once()
+	host.EXPECT().Comments(ctx, "7", 42, head).Return(nil, nil).Once()
 
 	got, err := a.ReadChange(ctx)
 
