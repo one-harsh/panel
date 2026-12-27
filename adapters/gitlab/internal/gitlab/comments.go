@@ -25,6 +25,15 @@ func (c *Client) Comments(ctx context.Context, project string, iid int, head sur
 	}
 	var comments []Comment
 	for _, on := range listed {
+		// GitLab gives a position only to a thread's first note, and its
+		// replies are about the same lines.
+		var at *position
+		for _, each := range on.Notes {
+			if each.Position != nil {
+				at = each.Position
+				break
+			}
+		}
 		for _, each := range on.Notes {
 			if each.System {
 				continue
@@ -34,8 +43,8 @@ func (c *Client) Comments(ctx context.Context, project string, iid int, head sur
 			// GitLab turns any comment into a thread once someone replies to it.
 			// One about no file is still said on the change itself, so its thread
 			// is not named.
-			if each.Position != nil {
-				comment.Thread, comment.Anchor = &on.ID, each.Position.anchor(head)
+			if at != nil {
+				comment.Thread, comment.Anchor = &on.ID, at.anchor(head)
 			}
 			comments = append(comments, comment)
 		}

@@ -63,3 +63,20 @@ func TestComments_OneInTheDiffIsOnLinesOnlyWhereTheyAreTheHeads(t *testing.T) {
 		})
 	}
 }
+
+func TestComments_AReplyInAThreadOnTheDiffIsOnItsLines(t *testing.T) {
+	client, rt := reaching(t)
+	rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?per_page=100")).RunAndReturn(replying(200, `[{"id":"d1","notes":[
+		{"id":1,"body":"Rounds twice.","position":{"head_sha":"`+string(head)+`","new_path":"orders.py","new_line":6}},
+		{"id":2,"body":"It rounds once."}]}]`, nil)).Once()
+
+	comments, err := client.Comments(context.Background(), "7", 42, head)
+
+	require.NoError(t, err)
+	require.Len(t, comments, 2)
+	path, six := "orders.py", 6
+	for _, comment := range comments {
+		assert.Equal(t, "d1", *comment.Thread, comment.ID)
+		assert.Equal(t, &surfacev1.Anchor{Kind: surfacev1.AnchorKindLines, Path: &path, StartLine: &six, EndLine: &six}, comment.Anchor, comment.ID)
+	}
+}
