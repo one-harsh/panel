@@ -49,7 +49,7 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		Task:          synthesized.Assignment(),
 		OutputCeiling: c.outputCeiling,
 		Effort:        c.model.Effort,
-		Budget:        persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*(len(earlier)+len(findings)), spare), Until: r.until.synthesis},
+		Budget:        persona.Budget{Tokens: synthesizerTokens + min(synthesizerTokensPerFinding*(len(earlier)+len(findings)+len(closed)), spare), Until: r.until.synthesis},
 	}, synthesizer.Box)
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
@@ -67,7 +67,14 @@ func (c *Convener) compose(ctx context.Context, r *reviewing) error {
 		unmerged("the merged findings did not match those recorded, so they are not merged")
 		return nil
 	}
-	r.findings, r.summary = inOrder(r.carried, reviewed.Findings), strings.TrimSpace(r.told+" "+reviewed.Summary)
+	standing, err := c.joinClosed(ctx, r, reviewed.Findings)
+	if err != nil {
+		return err
+	}
+	if len(standing) < len(reviewed.Findings) {
+		reviewed.Summary = "This review has no written summary: the one written described issues that stay closed."
+	}
+	r.findings, r.summary = inOrder(r.carried, standing), strings.TrimSpace(r.told+" "+reviewed.Summary)
 	return nil
 }
 
@@ -158,9 +165,6 @@ func intact(earlier, recorded, closed, reviewed []review.Finding) error {
 		if !slices.Contains(members, finding.ID) {
 			return fmt.Errorf("%s is not one of its own members", finding.ID)
 		}
-		// TODO: a repeat of a finding a person closed merges into it and it
-		// stays closed; such a finding then comes in with the earlier ones,
-		// and its merge keeps its closure.
 		var carried []review.FindingID
 		for _, member := range members {
 			if isEarlier[member] {

@@ -70,6 +70,10 @@ func (h Host) raisedEarlier(finding surfacev1.Finding) bool {
 	return threaded || raisedAt != "" && raisedAt != h.Reviewed
 }
 
+func (h Host) foundAgain(finding surfacev1.ClosedFinding) bool {
+	return finding.FoundAgain != nil && *finding.FoundAgain == h.Reviewed
+}
+
 func (p Profile) On(host Host) Profile {
 	p.host = host
 	return p

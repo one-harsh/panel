@@ -232,7 +232,7 @@ func (s *Synthesis) merge(submitted submittedReview) ([]review.Finding, []string
 		}
 		switch merge, lead := leads[finding.ID]; {
 		case lead:
-			findings = append(findings, merged(finding, membersOf(merge)))
+			findings = append(findings, Merged(finding, membersOf(merge)))
 		case heldBy[finding.ID] == 0:
 			findings = append(findings, finding)
 		}
@@ -254,7 +254,7 @@ func (s *Synthesis) earlierAmong(members []review.FindingID) []string {
 // severity among its members, and every piece of evidence any of them rested
 // on; each member is kept whole as an origin, the lead among them. An earlier
 // finding merged before brings its own members, each as it was raised.
-func merged(lead review.Finding, members []review.Finding) review.Finding {
+func Merged(lead review.Finding, members []review.Finding) review.Finding {
 	result := lead
 	result.Citations, result.Quotes, result.MergedFrom = nil, nil, nil
 	for _, finding := range members {

@@ -50,6 +50,8 @@ type Closure struct {
 	// After a closure other than fixed, an issue is raised again only for what
 	// changed since, so the head the closure counted at is kept with it.
 	At Revision `json:"at,omitempty"`
+	// The head of the last review that found the issue again and left it closed.
+	FoundAgain Revision `json:"found_again,omitempty"`
 }
 
 // A merge keeps each member whole: every lens that raised a finding re-checks

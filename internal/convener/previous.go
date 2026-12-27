@@ -473,10 +473,12 @@ func wellFormedFinding(finding review.Finding) error {
 	default:
 		return fmt.Errorf("is closed with a cause Panel does not know, %q", finding.Closure.Cause)
 	}
-	// The head a closure counted at is published as a revision, so one that is
-	// not a full commit id would fail the review only once it was spent.
-	if at := finding.Closure.At; at != "" && !fullCommitID.MatchString(string(at)) {
-		return fmt.Errorf("is closed at %q, which is not a full commit id", at)
+	// The heads of a closure are published as revisions, so one that is not a
+	// full commit id would fail the review only once it was spent.
+	for _, at := range []review.Revision{finding.Closure.At, finding.Closure.FoundAgain} {
+		if at != "" && !fullCommitID.MatchString(string(at)) {
+			return fmt.Errorf("is closed or found again at %q, which is not a full commit id", at)
+		}
 	}
 	return nil
 }

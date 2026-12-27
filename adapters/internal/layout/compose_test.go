@@ -541,6 +541,19 @@ func TestCompose_AClosedFindingWithAThreadIsCountedByCauseAndLinked(t *testing.T
 	assert.Contains(t, compose(p, profile).summary, "Closed at `7e1d000`: 1 fixed ([`tests/test_orders.py`](https://host/0)). More on its thread.\n\n")
 }
 
+func TestCompose_AClosedFindingFoundAgainIsToldWhicheverReviewClosedIt(t *testing.T) {
+	p := publication()
+	p.Closed = []surfacev1.ClosedFinding{{ID: "c1", Anchor: lines("a.py", 4, 6), Problem: "Y drifts.", Cause: surfacev1.ClosedFindingCauseWithdrawn,
+		At: ptr(surfacev1.Revision("41ab")), FoundAgain: ptr(surfacev1.Revision(closedAt))}}
+
+	assert.Equal(t, "- `a.py:4–6` · Withdrawn, at `41ab`, found again with its code unchanged: Y drifts\\.", compose(p, CommonMark.On(Host{Reviewed: closedAt})).closed.body)
+	assert.Empty(t, compose(p, CommonMark.On(Host{Reviewed: "9f2c"})).closed.body, "a later review does not tell it again")
+	threaded := CommonMark.On(Host{Reviewed: closedAt, Threads: map[string]string{"c1": "https://host/1"}})
+	assert.Contains(t, compose(p, threaded).summary, "\n\nFound again at `7e1d000` and left closed, since the code has not changed: "+
+		"1 withdrawn ([`a.py:4–6`](https://host/1)). More on its thread.\n\n")
+	assert.NotContains(t, compose(p, threaded).summary, "Closed at")
+}
+
 func TestCompose_ARiskAboutAFindingLinksToItsThreadWhereItHasOne(t *testing.T) {
 	p := publication()
 	p.Risks = []surfacev1.Risk{{Source: surfacev1.RiskSourceRules, Reason: "the blocking finding on a.py was accepted", Finding: ptr("f1")}}
