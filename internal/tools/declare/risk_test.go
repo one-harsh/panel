@@ -209,8 +209,8 @@ func TestSubmitPlan_AnEffectThatIsNotARiskIsAskedOfTheSpecialists(t *testing.T) 
 	require.NoError(t, err)
 	planned := planning.Planned()
 	assert.Empty(t, planned.Risks)
-	assert.Equal(t, []string{"Does every caller of x expect 2?", "Lets guests read x. Does the change stay within what docs/x.md lines 1–2 at the merge base decides?"},
+	assert.Equal(t, []string{"Does every caller of x expect 2?", "Lets guests read x (at b.py lines 1–2). Does the change stay within what docs/x.md lines 1–2 at the merge base decides?"},
 		planned.Plan.Partitions[0].Assessment.Questions)
-	assert.Equal(t, []string{"Is f tested?", "Changes field y. Does anything still rely on what this takes away or changes?"},
+	assert.Equal(t, []string{"Is f tested?", "Changes field y (at proto/x.proto lines 3–9 at the merge base). Does anything still rely on what this takes away or changes?"},
 		planned.Plan.Partitions[1].Assessment.Questions)
 }

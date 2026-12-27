@@ -237,7 +237,7 @@ func (p *Planning) applyRules(ctx context.Context, effects []effect, partitions 
 		}
 		asked := &partitions[holding(partitions, e.Citations)]
 		log.Info("the rules make a reported effect a question, not a risk", logging.Rule(ruled.rule), logging.Reason(does), logging.Partition(asked.ID))
-		asked.Assessment.Questions = append(asked.Assessment.Questions, strings.TrimSuffix(does, ".")+". "+ruled.question)
+		asked.Assessment.Questions = append(asked.Assessment.Questions, strings.TrimSuffix(does, ".")+" (at "+describe(e.Citations)+"). "+ruled.question)
 	}
 	return risks, notTaken
 }
