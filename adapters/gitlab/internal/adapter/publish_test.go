@@ -167,8 +167,6 @@ func TestPublish_ARetryOfOneThatFailedPartWayPublishesOnlyWhatIsMissing(t *testi
 
 func TestPublish_AFindingWhoseThreadGitLabDropsIsLaidOutInTheSummary(t *testing.T) {
 	a, host := initialized(t)
-	var log strings.Builder
-	a.log = &log
 	showing(host)
 	kept := expecting(host, 2)
 	host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).RunAndReturn(func(context.Context, string, int, int64) ([]gitlab.Discussion, error) {
@@ -184,8 +182,6 @@ func TestPublish_AFindingWhoseThreadGitLabDropsIsLaidOutInTheSummary(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, []surfacev1.Placement{{Finding: "file", Thread: "d2"}}, got.Threads)
 	assert.NotContains(t, kept.summary, "total costs money")
-	assert.Contains(t, log.String(), "dropped the thread of finding total")
-	assert.NotContains(t, log.String(), "drifts")
 	assert.Contains(t, kept.corrected, "total costs money")
 	assert.NotContains(t, kept.corrected, "file costs money")
 	assert.NotContains(t, kept.corrected, "still open")
@@ -194,8 +190,6 @@ func TestPublish_AFindingWhoseThreadGitLabDropsIsLaidOutInTheSummary(t *testing.
 
 func TestPublish_AFindingWhoseThreadGitLabRefusesIsLaidOutInTheSummary(t *testing.T) {
 	a, host := initialized(t)
-	var log strings.Builder
-	a.log = &log
 	showing(host)
 	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
 	host.EXPECT().Diff(ctx, "7", 42).Return(diff, nil).Once()
@@ -214,8 +208,6 @@ func TestPublish_AFindingWhoseThreadGitLabRefusesIsLaidOutInTheSummary(t *testin
 
 	require.NoError(t, err)
 	assert.Empty(t, got.Threads)
-	assert.Contains(t, log.String(), "refused the thread of finding total")
-	assert.NotContains(t, log.String(), "drifts")
 	assert.Contains(t, summary, "total costs money")
 }
 

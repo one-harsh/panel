@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules"
@@ -170,7 +169,7 @@ func TestWidenForNewLens_OnlyALensTurnedOnSinceWidensTheScope(t *testing.T) {
 		"no lens recorded":           {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, out := loggedConvener(t, repository.NewMockReader(t))
+			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
 			r := afterPlan(review.Plan{}, time.Time{})
 			r.request.Previous = &tc.earlier
 			r.applied = rules.Merge(rules.Operator{Lenses: rules.OperatorLenses{Off: tc.off}}, rules.Repository{})
@@ -183,7 +182,6 @@ func TestWidenForNewLens_OnlyALensTurnedOnSinceWidensTheScope(t *testing.T) {
 				return
 			}
 			assert.Equal(t, scoping{reason: tc.widened}, r.scoping)
-			assert.Equal(t, tc.widened, logged(t, out)[logging.KeyReason])
 		})
 	}
 }

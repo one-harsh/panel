@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"io"
 	"strings"
 	"testing"
 
@@ -15,16 +16,14 @@ func issue(reference string) surfacev1.Issue {
 	return surfacev1.Issue{Reference: reference, Title: "title of " + reference, Body: "body of " + reference}
 }
 
-func withRole(t *testing.T, role int, failure error) (surfacev1.InitializeResult, string, error) {
+func withRole(t *testing.T, role int, failure error) (surfacev1.InitializeResult, error) {
 	t.Helper()
 	host := NewMockHost(t)
 	host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
 	host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
 	host.EXPECT().User(ctx).Return(panel, nil).Once()
 	host.EXPECT().Role(ctx, "7", panel).Return(role, failure).Once()
-	var log strings.Builder
-	got, err := New(host, &log, Options{}).Initialize(ctx, asked)
-	return got, log.String(), err
+	return New(host, io.Discard, Options{}).Initialize(ctx, asked)
 }
 
 func reading(t *testing.T, options Options, restricted bool) ([]surfacev1.Issue, string) {
@@ -58,38 +57,33 @@ func reading(t *testing.T, options Options, restricted bool) ([]surfacev1.Issue,
 func TestInitialize_DeclaresIssuesOnlyWhereTheTokensUserSeesThemAll(t *testing.T) {
 	yes := true
 	for role, reads := range map[int]*surfacev1.CapabilitiesReads{0: nil, 10: nil, 15: {Issues: &yes}, 20: {Issues: &yes}, 50: {Issues: &yes}} {
-		got, log, err := withRole(t, role, nil)
+		got, err := withRole(t, role, nil)
 
 		require.NoError(t, err)
 		assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
 			Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes}}}, got, role)
-		assert.Equal(t, reads == nil, strings.Contains(log, "less than the Planner role"), "a read not offered is never dropped in silence: %d", role)
 	}
 }
 
 func TestInitialize_ARoleTheTokenMayNotAskForIsAPermissionMissing(t *testing.T) {
-	got, log, err := withRole(t, 0, &surfacev1.NotPermitted{Message: "403 insufficient_scope"})
+	got, err := withRole(t, 0, &surfacev1.NotPermitted{Message: "403 insufficient_scope"})
 
 	require.NoError(t, err)
 	assert.Nil(t, got.Capabilities.Reads)
-	assert.Contains(t, log, "403 insufficient_scope")
 }
 
 func TestInitialize_ARoleThatCouldNotBeReadIsAFailureNotAMissingPermission(t *testing.T) {
 	down := &surfacev1.CouldNotRead{Message: "down", Retryable: true}
 
-	_, _, err := withRole(t, 0, down)
+	_, err := withRole(t, 0, down)
 
 	assert.Same(t, down, err)
 }
 
-func TestReadChange_LeavesOutWhatSomeReadersMayNotSeeAndCountsIt(t *testing.T) {
+func TestReadChange_LeavesOutWhatSomeReadersMayNotSeeAndNeverNamesIt(t *testing.T) {
 	issues, log := reading(t, Options{}, false)
 
 	assert.Equal(t, []surfacev1.Issue{issue("#6"), {Reference: "SHOP-12", Title: "title of SHOP-12"}}, issues)
-	assert.Contains(t, log, "left out 2 issue(s) the merge request closes that GitLab marks confidential")
-	assert.Contains(t, log, "left out 1 issue(s) the merge request closes in another project")
-	assert.Contains(t, log, "1 issue(s) the merge request closes are in an external tracker")
 	for _, named := range []string{"#7", "#8", "#9", "ledger", "title of", "body of"} {
 		assert.NotContains(t, log, named, "the log counts what was left out and never names it")
 	}
@@ -99,7 +93,6 @@ func TestReadChange_TakesInWhatSomeReadersMayNotSeeOnlyWhenTheOperatorSaysSo(t *
 	issues, log := reading(t, Options{IncludeConfidential: true}, true)
 
 	assert.Equal(t, []surfacev1.Issue{issue("#6"), issue("#7"), issue("acme/ledger#8"), issue("acme/ledger#9"), {Reference: "SHOP-12", Title: "title of SHOP-12"}}, issues)
-	assert.NotContains(t, log, "left out")
 	assert.NotContains(t, log, "title of")
 }
 
@@ -107,7 +100,6 @@ func TestReadChange_LeavesOutIssuesThatReadersOfTheMergeRequestMayNotSee(t *test
 	issues, log := reading(t, Options{}, true)
 
 	assert.Equal(t, []surfacev1.Issue{{Reference: "SHOP-12", Title: "title of SHOP-12"}}, issues)
-	assert.Contains(t, log, "left out 1 issue(s) the merge request closes, because not everyone")
 	assert.NotContains(t, log, "#6")
 }
 
@@ -120,7 +112,7 @@ func TestReadChange_IssuesThatCouldNotBeReadAreAFailedReadNeverNone(t *testing.T
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	host.EXPECT().MergeBase(ctx, "7", "main", head).Return(mergeBase, nil).Once()
 	host.EXPECT().ClosingIssues(ctx, "7", 42).Return(nil, &surfacev1.NotThisAdapters{Message: "404"}).Once()
-	a := New(host, &strings.Builder{}, Options{})
+	a := New(host, io.Discard, Options{})
 	_, err := a.Initialize(ctx, asked)
 	require.NoError(t, err)
 

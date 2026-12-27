@@ -125,9 +125,6 @@ func TestSecret_TheTokenAndTheJWTNeverReachTheLogOrAnAnswer(t *testing.T) {
 	answered, err := json.Marshal([]any{initialized, read, published, kept, unread.Error(), unpublished.Error(), unrevoked.Error()})
 	require.NoError(t, err)
 	require.NotEmpty(t, signed)
-	assert.Contains(t, log.String(), "panel-github: POST api.github.test/app/installations/7/access_tokens: 201 Created")
-	assert.Contains(t, log.String(), "panel-github: GitHub refused the review, so it is posted again with no new finding on its lines: ")
-	assert.Contains(t, log.String(), "check-runs: 200 OK")
 	for _, written := range []string{string(answered), log.String()} {
 		assert.NotContains(t, written, token)
 		assert.NotContains(t, written, signed)

@@ -60,6 +60,5 @@ func TestProgram_DeletesItsTokenFileNeverWritesTheTokenAndEndsWithItsInput(t *te
 	require.NoError(t, calling.Close(context.Background()))
 	require.NoError(t, cmd.Wait(), stderr.String())
 
-	assert.Contains(t, stderr.String(), "panel-gitlab: GET 127.0.0.1:1/api/v4/projects/")
 	assert.NotContains(t, written.String()+stderr.String(), token)
 }

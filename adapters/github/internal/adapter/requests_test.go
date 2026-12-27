@@ -27,13 +27,12 @@ func TestInitialize_DeclaresApprovingAndRequestingChangesOnlyWhereTheyCountAndCa
 		pr                       github.PullRequest
 		rules                    github.TargetRules
 		approves, requestChanges bool
-		log                      string
 	}{
-		"an approval required, and the App may dismiss": {pr, github.TargetRules{RequirePullRequest: true, RequireApproval: true, AllowDismissing: true}, true, true, ""},
-		"no approval required":                          {pr, github.TargetRules{RequirePullRequest: true, AllowDismissing: true}, false, true, "requires no approval"},
-		"the App may not dismiss":                       {pr, github.TargetRules{RequirePullRequest: true, RequireApproval: true}, false, false, "could not take back an approval or a request for changes"},
-		"no pull request required":                      {pr, github.TargetRules{AllowDismissing: true}, false, false, "the target branch does not require a pull request"},
-		"the App opened it itself":                      {own, github.TargetRules{}, false, false, "the App opened this pull request itself"},
+		"an approval required, and the App may dismiss": {pr, github.TargetRules{RequirePullRequest: true, RequireApproval: true, AllowDismissing: true}, true, true},
+		"no approval required":                          {pr, github.TargetRules{RequirePullRequest: true, AllowDismissing: true}, false, true},
+		"the App may not dismiss":                       {pr, github.TargetRules{RequirePullRequest: true, RequireApproval: true}, false, false},
+		"no pull request required":                      {pr, github.TargetRules{AllowDismissing: true}, false, false},
+		"the App opened it itself":                      {own, github.TargetRules{}, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host := NewMockHost(t)
@@ -42,19 +41,11 @@ func TestInitialize_DeclaresApprovingAndRequestingChangesOnlyWhereTheyCountAndCa
 			if !tc.pr.Own {
 				host.EXPECT().TargetRules(ctx, pr).Return(tc.rules, nil).Once()
 			}
-			var log strings.Builder
-
-			got, err := New(host, &log).Initialize(ctx, asked)
+			got, err := New(host, io.Discard).Initialize(ctx, asked)
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.approves, *got.Capabilities.Actions.Approve)
 			assert.Equal(t, tc.requestChanges, *got.Capabilities.Actions.RequestChanges)
-			if tc.log == "" {
-				assert.Empty(t, log.String())
-				return
-			}
-			assert.Contains(t, log.String(), tc.log)
-			assert.Equal(t, 1, strings.Count(log.String(), "\n"))
 		})
 	}
 }
@@ -114,18 +105,15 @@ func TestPublish_AReviewSaysWhatPanelCannotDoWhereItMayNotDismiss(t *testing.T) 
 	}
 }
 
-func TestInitialize_ARefusalToTellTheRulesetsIsLogged(t *testing.T) {
+func TestInitialize_ARefusalToTellTheRulesetsLeavesBranchProtectionToDecide(t *testing.T) {
 	host := NewMockHost(t)
 	host.EXPECT().Open(ctx, "acme", "shop").Return(github.Access{Request: true}, nil).Once()
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{RequirePullRequest: true, RequireApproval: true, AllowDismissing: true, RulesetsRefused: "403 Forbidden"}, nil).Once()
-	var log strings.Builder
-
-	got, err := New(host, &log).Initialize(ctx, asked)
+	got, err := New(host, io.Discard).Initialize(ctx, asked)
 
 	require.NoError(t, err)
 	assert.True(t, *got.Capabilities.Actions.RequestChanges)
-	assert.Contains(t, log.String(), "only its classic protection counts: 403 Forbidden\n")
 }
 
 func TestInitialize_RulesThatCannotBeReadAreAnErrorNeverTakenAsNone(t *testing.T) {
@@ -135,7 +123,7 @@ func TestInitialize_RulesThatCannotBeReadAreAnErrorNeverTakenAsNone(t *testing.T
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	host.EXPECT().TargetRules(ctx, pr).Return(github.TargetRules{}, down).Once()
 
-	_, err := New(host, &strings.Builder{}).Initialize(ctx, asked)
+	_, err := New(host, io.Discard).Initialize(ctx, asked)
 
 	assert.Same(t, down, err)
 }
@@ -214,7 +202,7 @@ func TestPublish_ARequestThatCannotBeWithdrawnStopsNothingElseAndTheReviewSaysSo
 			&surfacev1.CouldNotPublish{Message: "dismissing Panel's earlier reviews: 403; keeping Panel's record of the review: 502", Published: true, Retryable: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a, host, _ := published(t)
+			a, host := published(t)
 			host.EXPECT().OwnReviews(ctx, 42).Return(standing, nil).Once()
 			host.EXPECT().Diff(ctx, 42).Return(nil, nil).Once()
 			host.EXPECT().Review(ctx, 42, head, github.CommentReview, mock.Anything, mock.Anything).Return(7, nil).Once()

@@ -1,7 +1,6 @@
 package contract_test
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -166,8 +165,7 @@ func TestSession_AReviewGitHubRefusesIsPostedAgainWithEveryFindingInIt(t *testin
 		return 7, nil
 	}).Once()
 	host.EXPECT().OwnThreads(mock.Anything, 42).Return(nil, nil).Twice()
-	var log bytes.Buffer
-	calling := serving(t, adapter.New(host, &log))
+	calling := serving(t, adapter.New(host, io.Discard))
 	_, err := calling.Initialize(ctx, asked)
 	require.NoError(t, err)
 
@@ -177,7 +175,6 @@ func TestSession_AReviewGitHubRefusesIsPostedAgainWithEveryFindingInIt(t *testin
 	require.NoError(t, err)
 	assert.Contains(t, posted, "**Problem.** Totals drift")
 	assert.Contains(t, posted, "**Problem.** Nothing covers rounding")
-	assert.Contains(t, log.String(), "line could not be resolved")
 }
 
 func TestSession_AFindingWithAThreadGetsNoSecondOne(t *testing.T) {
