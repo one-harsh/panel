@@ -155,3 +155,10 @@ func TestPrepareSynthesis_GivesTheClosedFindingsShortlyAndOnlyBesideANewOne(t *t
 	require.NoError(t, err)
 	assert.NotContains(t, prepared.Opening()[0].Text, "closed_finding")
 }
+
+func TestSummaryAgain_NamesEveryFindingTheSummaryLeavesOut(t *testing.T) {
+	prepared, err := PrepareSynthesis(synthesis())
+	require.NoError(t, err)
+
+	assert.Contains(t, prepared.SummaryAgain([]review.FindingID{"p1-correctness-1", "p1-tests-2"}), "no longer part of it: p1-correctness-1, p1-tests-2.")
+}

@@ -13,13 +13,12 @@ import (
 	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
-func (c *Convener) joinClosed(ctx context.Context, r *reviewing, composed []review.Finding) ([]review.Finding, error) {
+func (c *Convener) joinClosed(ctx context.Context, r *reviewing, composed []review.Finding) (standing []review.Finding, joined []review.FindingID, err error) {
 	log := c.logger.WithContext(ctx)
 	before := slices.Clone(r.carried)
 	named := func(id review.FindingID) int {
 		return slices.IndexFunc(before, func(f review.Finding) bool { return f.ID == id })
 	}
-	var standing []review.Finding
 	for _, finding := range composed {
 		at := named(finding.RecursOf)
 		if at < 0 || named(finding.ID) >= 0 {
@@ -28,21 +27,24 @@ func (c *Convener) joinClosed(ctx context.Context, r *reviewing, composed []revi
 		}
 		why, err := c.whyStands(ctx, r, before[at], finding)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if why != "" {
 			log.Info("finding raised again stands", logging.Finding(finding.ID), logging.RecursOf(finding.RecursOf), logging.Reason(why))
 			standing = append(standing, finding)
 			continue
 		}
-		joined := declare.Merged(r.carried[at], []review.Finding{r.carried[at], finding})
-		closure := *joined.Closure
+		merged := declare.Merged(r.carried[at], []review.Finding{r.carried[at], finding})
+		closure := *merged.Closure
 		closure.FoundAgain = r.request.Change.Standing.Head
-		joined.Closure = &closure
-		r.carried[at] = joined
+		merged.Closure = &closure
+		r.carried[at] = merged
+		for _, origin := range originsOf(finding) {
+			joined = append(joined, origin.ID)
+		}
 		log.Info("finding raised again joins the closed one: nothing either rests on changed since", logging.Finding(finding.ID), logging.RecursOf(finding.RecursOf))
 	}
-	return standing, nil
+	return standing, joined, nil
 }
 
 // Nothing is silently lost: any doubt that the code is unchanged is a reason to

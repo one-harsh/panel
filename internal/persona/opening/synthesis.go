@@ -65,6 +65,17 @@ func (s Synthesized) Assignment() string {
 	return `<assignment role="synthesizer"/>`
 }
 
+func (s Synthesized) SummaryAgain(joined []review.FindingID) string {
+	ids := make([]string, len(joined))
+	for i, id := range joined {
+		ids[i] = string(id)
+	}
+	return `<assignment role="synthesizer">` + "\nYou have already submitted this review, and Panel keeps your merges. These new findings raise again " +
+		"issues that stay closed, so they are no longer part of it: " + strings.Join(ids, ", ") + ".\n\n" +
+		"Submit the review again for its summary alone, leaving out merges and raised_again. Summarize the findings that are still part of it, " +
+		"and neither describe nor mention the ones named here. If none is left, say in one sentence that no finding is open.\n</assignment>"
+}
+
 func describeFinding(f review.Finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (%s, %s)\nAt: %s\nProblem: %s\nImpact: %s\nRemedy: %s",

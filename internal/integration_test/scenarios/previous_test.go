@@ -279,13 +279,14 @@ func TestPrevious_AnIssueFoundAgainStaysClosedOnlyWhileItsCodeIsUnchanged(t *tes
 				require.Len(t, artifact.Findings, 2)
 				assert.Equal(t, closed, artifact.Findings[0])
 				assert.Equal(t, closed.ID, artifact.Findings[1].RecursOf)
+				assert.Equal(t, "The amount is not rounded.", published.Summary)
 				return
 			}
 			assert.Equal(t, review.OutcomeApprovableClean, artifact.Verdict.Outcome)
 			require.Len(t, artifact.Findings, 1)
 			assert.Len(t, artifact.Findings[0].MergedFrom, 2)
 			assert.Empty(t, published.Findings)
-			assert.Contains(t, published.Summary, "This review has no written summary")
+			assert.Equal(t, "No finding is open.", published.Summary)
 			require.Len(t, published.Closed, 1)
 			assert.Equal(t, surfacev1.Revision(artifact.Change.Standing.Head), *published.Closed[0].FoundAgain)
 		})
@@ -305,6 +306,9 @@ func raisesAgain(t *testing.T, closed review.FindingID) *integration_test.Model 
 			return found("blocking", "app/orders.py", 1, 3)
 		},
 		Synthesizer: func(turn integration_test.Turn) inference.Response {
+			if turn.Request.Messages[0].Content[0].Text != integration_test.SynthesizerTask {
+				return integration_test.Call("submit_review", `{"summary":"No finding is open."}`)
+			}
 			return integration_test.Call("submit_review", `{"raised_again":[{"finding":"`+minted(turn, "p1-correctness-1")+`","closed":"`+string(closed)+`"}],`+
 				`"summary":"The amount is not rounded."}`)
 		},

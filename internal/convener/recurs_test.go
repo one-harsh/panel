@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/internal/inference"
+	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 )
@@ -111,10 +113,11 @@ func TestJoinClosed_ANewFindingJoinsTheClosedOneWhichStaysClosed(t *testing.T) {
 	r.carried = append(r.carried, open)
 	c := newConvener(t, NewMockRunner(t), movedSince(t, "", onOrders(40)), 1_000_000)
 
-	standing, err := c.joinClosed(t.Context(), r, []review.Finding{open, again, advisory})
+	standing, ids, err := c.joinClosed(t.Context(), r, []review.Finding{open, again, advisory})
 
 	require.NoError(t, err)
 	assert.Equal(t, []review.Finding{open, advisory}, standing, "an earlier finding still open stays as it was")
+	assert.Equal(t, []review.FindingID{again.ID}, ids)
 	joined := closed
 	joined.Citations = slices.Concat(closed.Citations, again.Citations)
 	joined.MergedFrom = slices.Concat(originsOf(closed), originsOf(again))
@@ -133,12 +136,69 @@ func TestJoinClosed_AMergeRaisedAgainJoinsWithEveryMember(t *testing.T) {
 	merged.MergedFrom = slices.Concat(originsOf(again), originsOf(member))
 	c := newConvener(t, NewMockRunner(t), movedSince(t, "", onOrders(40)), 1_000_000)
 
-	standing, err := c.joinClosed(t.Context(), r, []review.Finding{merged})
+	standing, ids, err := c.joinClosed(t.Context(), r, []review.Finding{merged})
 
 	require.NoError(t, err)
 	assert.Empty(t, standing, "no member of the merge stands")
+	assert.Equal(t, []review.FindingID{again.ID, member.ID}, ids, "every member is left out of the summary")
 	require.Len(t, r.carried, 1)
 	assert.Equal(t, slices.Concat(closed.Citations, merged.Citations), r.carried[0].Citations)
 	assert.Equal(t, slices.Concat(originsOf(closed), originsOf(again), originsOf(member)), r.carried[0].MergedFrom)
 	assert.Equal(t, head, r.carried[0].Closure.FoundAgain)
+}
+
+func TestCompose_TheSummaryIsWrittenAgainOnlyWhereANewFindingStaysClosed(t *testing.T) {
+	const noSummary = "This review has no written summary: the one written described issues that stay closed."
+	finished := persona.Result{Finished: true, Usage: inference.Usage{InputTokens: 1_000, CachedTokens: 9_000}}
+	for name, tc := range map[string]struct {
+		moved        []review.Hunk
+		first, again persona.Result
+		runs         int
+		want         string
+	}{
+		"it stays closed":                      {first: finished, again: finished, runs: 2, want: "The second summary."},
+		"it stands":                            {moved: []review.Hunk{onOrders(12)}, first: finished, runs: 1, want: "The first summary."},
+		"the second is not finished":           {first: finished, again: persona.Result{Shortfall: "its model refused to continue"}, runs: 2, want: noSummary},
+		"the first left no tokens":             {first: persona.Result{Finished: true, Usage: inference.Usage{OutputTokens: 44_000}}, runs: 1, want: noSummary},
+		"the first finished once time was out": {first: persona.Result{Finished: true, RanOut: true}, runs: 1, want: noSummary},
+	} {
+		t.Run(name, func(t *testing.T) {
+			closed, again, r := withdrawnThenRaisedAgain()
+			again.RecursOf = ""
+			r.findings = []review.Finding{again}
+			var given []persona.Assignment
+			runner := NewMockRunner(t)
+			runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+				func(ctx context.Context, a persona.Assignment, box persona.Toolbox) (persona.Result, error) {
+					given = append(given, a)
+					result, submitted := tc.first, `{"raised_again":[{"finding":"`+string(again.ID)+`","closed":"`+string(closed.ID)+`"}],"summary":"The first summary."}`
+					if len(given) == 2 {
+						result, submitted = tc.again, `{"summary":"The second summary."}`
+					}
+					if !result.Finished {
+						return result, nil
+					}
+					_, err := box.Run(ctx, "submit_review", []byte(submitted))
+					return result, err
+				}).Times(tc.runs)
+			c := newConvener(t, runner, movedSince(t, "", tc.moved...), 1_000_000)
+
+			require.NoError(t, c.compose(t.Context(), r))
+
+			assert.Equal(t, tc.want, r.summary)
+			assert.Empty(t, r.shortfalls)
+			if tc.moved != nil {
+				assert.Len(t, r.findings, 2)
+				return
+			}
+			require.Len(t, r.findings, 1)
+			assert.Equal(t, originsOf(again), r.findings[0].MergedFrom[1:])
+			assert.Equal(t, head, r.findings[0].Closure.FoundAgain)
+			if tc.runs == 2 {
+				assert.Equal(t, given[0].Opening, given[1].Opening)
+				assert.Contains(t, given[1].Task, string(again.ID))
+				assert.Equal(t, 43_000, given[1].Budget.Tokens, "what the first left of its 44,000")
+			}
+		})
+	}
 }

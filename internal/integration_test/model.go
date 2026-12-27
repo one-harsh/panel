@@ -92,14 +92,15 @@ func NewModel(t *testing.T, script Script) *Model {
 		// The Scout's assignment carries the review's rules when they are
 		// not the defaults, so it is known by its role alone.
 		scout := strings.HasPrefix(task, `<assignment role="scout"`)
+		synthesizer := strings.HasPrefix(task, `<assignment role="synthesizer"`)
 		switch matched := lensAssignment.FindStringSubmatch(task); {
 		case scout && script.Scout != nil:
 			return script.Scout(turn), nil
 		case scout:
 			return Call("submit_plan", cleanPlan(request, script.Widen, script.Risks)), nil
-		case task == SynthesizerTask && script.Synthesizer != nil:
+		case synthesizer && script.Synthesizer != nil:
 			return script.Synthesizer(turn), nil
-		case task == SynthesizerTask:
+		case synthesizer:
 			return Call("submit_review", `{"summary":"Nothing to merge."}`), nil
 		case matched != nil && script.Lens != nil:
 			return script.Lens(review.Lens(matched[1]), review.PartitionID(matched[2]), turn), nil
