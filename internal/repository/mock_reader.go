@@ -916,6 +916,67 @@ func (_c *MockReader_Show_Call) RunAndReturn(run func(context.Context, review.Re
 	return _c
 }
 
+// Trace provides a mock function with given fields: ctx, from, to, path
+func (_m *MockReader) Trace(ctx context.Context, from review.Revision, to review.Revision, path string) ([]BlamedLine, error) {
+	ret := _m.Called(ctx, from, to, path)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Trace")
+	}
+
+	var r0 []BlamedLine
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision, string) ([]BlamedLine, error)); ok {
+		return rf(ctx, from, to, path)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, review.Revision, review.Revision, string) []BlamedLine); ok {
+		r0 = rf(ctx, from, to, path)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]BlamedLine)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, review.Revision, review.Revision, string) error); ok {
+		r1 = rf(ctx, from, to, path)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockReader_Trace_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Trace'
+type MockReader_Trace_Call struct {
+	*mock.Call
+}
+
+// Trace is a helper method to define mock.On call
+//   - ctx context.Context
+//   - from review.Revision
+//   - to review.Revision
+//   - path string
+func (_e *MockReader_Expecter) Trace(ctx interface{}, from interface{}, to interface{}, path interface{}) *MockReader_Trace_Call {
+	return &MockReader_Trace_Call{Call: _e.mock.On("Trace", ctx, from, to, path)}
+}
+
+func (_c *MockReader_Trace_Call) Run(run func(ctx context.Context, from review.Revision, to review.Revision, path string)) *MockReader_Trace_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(review.Revision), args[2].(review.Revision), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockReader_Trace_Call) Return(_a0 []BlamedLine, _a1 error) *MockReader_Trace_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockReader_Trace_Call) RunAndReturn(run func(context.Context, review.Revision, review.Revision, string) ([]BlamedLine, error)) *MockReader_Trace_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockReader creates a new instance of MockReader. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockReader(t interface {

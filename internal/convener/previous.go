@@ -51,6 +51,9 @@ func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding
 		logging.Reason(reason), logging.Carried(len(previous.Findings)))
 	carried := slices.Clone(previous.Findings)
 	c.countResolved(ctx, carried, request.Threads, request.Change.Standing.Head)
+	if err := c.follow(ctx, carried, previous.Change.Standing.Head, request.Change.Standing.Head); err != nil {
+		return nil, scoping{}, err
+	}
 	return carried, scoping{since: since, reason: reason, earlier: previous.Plan, risks: previous.Risks}, nil
 }
 
@@ -461,7 +464,7 @@ func wellFormedFinding(finding review.Finding) error {
 	// These revisions are passed to git, so only full commit ids are accepted.
 	for _, at := range recordedAt(finding) {
 		if !fullCommitID.MatchString(string(at)) {
-			return fmt.Errorf("was raised or re-checked at %q, which is not a full commit id", at)
+			return fmt.Errorf("was raised, placed or re-checked at %q, which is not a full commit id", at)
 		}
 	}
 	for _, recheck := range finding.Rechecks {
@@ -491,9 +494,11 @@ var recheckResults = []review.RecheckResult{review.RecheckHolds, review.RecheckF
 
 func recordedAt(finding review.Finding) []review.Revision {
 	var heads []review.Revision
-	for _, origin := range append(slices.Clone(finding.MergedFrom), review.Origin{RaisedAt: finding.RaisedAt}) {
-		if origin.RaisedAt != "" {
-			heads = append(heads, origin.RaisedAt)
+	for _, origin := range append(slices.Clone(finding.MergedFrom), review.Origin{RaisedAt: finding.RaisedAt, PlacedAt: finding.PlacedAt}) {
+		for _, at := range []review.Revision{origin.RaisedAt, origin.PlacedAt} {
+			if at != "" {
+				heads = append(heads, at)
+			}
 		}
 	}
 	for _, recheck := range finding.Rechecks {

@@ -658,3 +658,29 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 		})
 	}
 }
+
+// Git follows an open finding's lines, so after lines are added above them the
+// next review shows, keeps and publishes the finding where its code now is.
+func TestPrevious_AFindingFollowsItsLinesWhenLinesAreAddedAbove(t *testing.T) {
+	fixture := featureBranch(t)
+	blocker, firstPath := blockedAt(t, fixture, review.LensCorrectness)
+	require.Equal(t, review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 2, EndLine: 3}, blocker.Anchor)
+	fixture.Write("app/orders.py", "import decimal\n\ndef total(price, quantity):\n    amount = price * quantity\n    return amount\n")
+	fixture.Commit("Import decimal")
+	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
+		return integration_test.Rechecked(turn, nil)
+	}})
+
+	second, published := reviewLarge(t, fixture, m, "--previous", firstPath)
+
+	require.Len(t, second.Findings, 1)
+	followed := second.Findings[0]
+	assert.Equal(t, review.Anchor{Kind: review.AnchorLines, Path: "app/orders.py", StartLine: 4, EndLine: 5}, followed.Anchor)
+	assert.Equal(t, second.Change.Standing.Head, followed.PlacedAt)
+	assert.Equal(t, blocker.RaisedAt, followed.RaisedAt, "it was still raised at the earlier head")
+	assert.Equal(t, blocker.Citations, followed.Citations, "its evidence stays at the head it was raised at")
+	assert.Contains(t, m.Requests(integration_test.RecheckTask(review.LensCorrectness))[0].Opening[1].Text, "At: app/orders.py, lines 4–5")
+	require.Len(t, published.Findings, 1)
+	anchor := published.Findings[0].Anchor
+	assert.Equal(t, []int{4, 5}, []int{*anchor.StartLine, *anchor.EndLine})
+}

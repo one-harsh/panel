@@ -94,13 +94,14 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 			`is closed with a cause Panel does not know, "ignored"`},
 		"a closure at no full commit id": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: review.ClosureFixed, At: "0a1b2c3d4e5f"} })),
 			`is closed or found again at "0a1b2c3d4e5f", which is not a full commit id`},
-		"raised at no full commit id": {with(finding(func(f *review.Finding) { f.RaisedAt = "--output=x" })), `was raised or re-checked at "--output=x", which is not a full commit id`},
+		"raised at no full commit id": {with(finding(func(f *review.Finding) { f.RaisedAt = "--output=x" })), `was raised, placed or re-checked at "--output=x", which is not a full commit id`},
+		"placed at no full commit id": {with(finding(func(f *review.Finding) { f.PlacedAt = "main" })), `was raised, placed or re-checked at "main", which is not a full commit id`},
 		"a member raised at no full commit id": {with(finding(func(f *review.Finding) {
 			f.MergedFrom = []review.Origin{{ID: f.ID, RaisedAt: "0a1b2c3d4e5f"}}
 		})), "which is not a full commit id"},
 		"re-checked at no full commit id": {with(finding(func(f *review.Finding) {
 			f.Rechecks = []review.Recheck{{Lens: review.LensTests, Result: review.RecheckHolds}}
-		})), `was raised or re-checked at "", which is not a full commit id`},
+		})), `was raised, placed or re-checked at "", which is not a full commit id`},
 		"another re-check answer": {with(finding(func(f *review.Finding) {
 			f.Rechecks = []review.Recheck{{Lens: review.LensTests, Result: "wrong", At: closedAt}}
 		})), `has a re-check Panel does not know, "wrong" by "tests"`},

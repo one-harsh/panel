@@ -344,6 +344,33 @@ func (g *Git) Blame(ctx context.Context, at review.Revision, path string, start,
 	return lines, nil
 }
 
+// Blame over from..to puts every line it follows back to from on from itself,
+// with its place there. -M follows lines moved within a file, and -C those
+// moved from another file the same commit changed.
+func (g *Git) Trace(ctx context.Context, from, to review.Revision, path string) ([]BlamedLine, error) {
+	if strings.HasPrefix(string(from), "-") || strings.HasPrefix(string(to), "-") {
+		return nil, fmt.Errorf("trace of %s from %s to %s: a revision cannot begin with a dash", path, from, to)
+	}
+	log := g.logger.WithContext(ctx)
+	listed, err := g.run(ctx, log, "ls-tree", "--full-tree", noMoreOptions, string(to), "--", path)
+	if err != nil {
+		return nil, fmt.Errorf("trace of %s from %s to %s: %w", path, from, to, err)
+	}
+	if len(listed) == 0 {
+		return nil, fmt.Errorf("%w: %s at %s", ErrNotFound, path, to)
+	}
+	out, err := g.run(ctx, log, "blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file=", "-M", "-C",
+		string(from)+".."+string(to), "--", path)
+	if err != nil {
+		return nil, fmt.Errorf("trace of %s from %s to %s: %w", path, from, to, err)
+	}
+	lines, err := parseBlame(string(out))
+	if err != nil {
+		return nil, fmt.Errorf("trace of %s from %s to %s: %w", path, from, to, err)
+	}
+	return slices.DeleteFunc(lines, func(line BlamedLine) bool { return line.Commit.Revision != from }), nil
+}
+
 // A commit is its own ancestor.
 func (g *Git) IsAncestor(ctx context.Context, ancestor, of review.Revision) (bool, error) {
 	log := g.logger.WithContext(ctx)

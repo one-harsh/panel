@@ -202,3 +202,16 @@ func TestCompose_TheSummaryIsWrittenAgainOnlyWhereANewFindingStaysClosed(t *test
 		})
 	}
 }
+
+func TestPlacesOf_TriesWhereAFindingWasPlacedBesideWhereItWasRaised(t *testing.T) {
+	const raisedAt, placedAt, memberPlacedAt = review.Revision("1111111111111111111111111111111111111111"),
+		review.Revision("2222222222222222222222222222222222222222"), review.Revision("3333333333333333333333333333333333333333")
+	alone := review.Finding{ID: "e1", RaisedAt: raisedAt, PlacedAt: placedAt}
+	merged := review.Finding{ID: "e1", PlacedAt: placedAt, MergedFrom: []review.Origin{
+		{ID: "e1", RaisedAt: raisedAt}, {ID: "e2", RaisedAt: raisedAt, PlacedAt: memberPlacedAt},
+	}}
+
+	assert.Equal(t, []review.Revision{raisedAt, placedAt}, placesOf(alone))
+	assert.Equal(t, []review.Revision{raisedAt}, placesOf(review.Finding{ID: "e1", RaisedAt: raisedAt, PlacedAt: raisedAt}), "a head is tried once")
+	assert.Subset(t, placesOf(merged), []review.Revision{raisedAt, memberPlacedAt, placedAt}, "a merge is tried where each member was placed")
+}

@@ -553,8 +553,8 @@ func TestBlame_PutsEachLineToTheCommitThatLastChangedIt(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []BlamedLine{
-		{Number: 3, Text: "if n >= 10 {", Commit: Commit{Revision: "c2c2", Author: "Ada", Date: "2025-12-08T11:00:00+01:00", Subject: "Fix the bound"}},
-		{Number: 4, Text: "", Commit: Commit{Revision: "c1c1", Author: "Bo", Date: "2025-12-07T04:30:00-05:30", Subject: "First"}},
+		{Number: 3, Text: "if n >= 10 {", Commit: Commit{Revision: "c2c2", Author: "Ada", Date: "2025-12-08T11:00:00+01:00", Subject: "Fix the bound"}, OriginalPath: "a.go", OriginalLine: 4},
+		{Number: 4, Text: "", Commit: Commit{Revision: "c1c1", Author: "Bo", Date: "2025-12-07T04:30:00-05:30", Subject: "First"}, OriginalPath: "a.go", OriginalLine: 2},
 	}, lines)
 }
 
@@ -588,6 +588,72 @@ func TestBlame_AFailedOrUnreadableBlameIsAnError(t *testing.T) {
 			expectRun(runner, c.out, c.err, blameOf("a.go", 1, 1)...)
 
 			_, err := git.Blame(t.Context(), "head", "a.go", 1, 1)
+
+			assert.ErrorContains(t, err, c.want)
+		})
+	}
+}
+
+func traceOf(path string) []string {
+	return []string{"blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file=", "-M", "-C", "from..to", "--", path}
+}
+
+func TestTrace_GivesTheLinesGitFollowsBackToFromWithTheirPlaceThere(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "100644 blob b1\tb.go\n", nil, "ls-tree", "--full-tree", "--end-of-options", "to", "--", "b.go")
+	out := strings.Join([]string{
+		"from 3 4 2", "author Ada", "boundary", "filename a.go", "\tfunc alpha() {",
+		"from 4 5", "author Ada", "boundary", "filename a.go", "\t\tprintln(1)",
+		"c2c2 2 6 1", "author Bo", "filename b.go", "\t}",
+		"",
+	}, "\n")
+	expectRun(runner, out, nil, traceOf("b.go")...)
+
+	lines, err := git.Trace(t.Context(), "from", "to", "b.go")
+
+	require.NoError(t, err)
+	assert.Equal(t, []BlamedLine{
+		{Number: 4, Text: "func alpha() {", Commit: Commit{Revision: "from", Author: "Ada", Date: "1970-01-01T00:00:00+00:00"}, OriginalPath: "a.go", OriginalLine: 3},
+		{Number: 5, Text: "\tprintln(1)", Commit: Commit{Revision: "from", Author: "Ada", Date: "1970-01-01T00:00:00+00:00"}, OriginalPath: "a.go", OriginalLine: 4},
+	}, lines, "a line changed since from is left out")
+}
+
+func TestTrace_APathNotAtToIsNotFound(t *testing.T) {
+	git, runner := newGit(t)
+	expectRun(runner, "", nil, "ls-tree", "--full-tree", "--end-of-options", "to", "--", "gone.go")
+
+	_, err := git.Trace(t.Context(), "from", "to", "gone.go")
+
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestTrace_ARevisionThatCouldBeReadAsAnOptionIsRefused(t *testing.T) {
+	git, _ := newGit(t)
+
+	_, err := git.Trace(t.Context(), "--output=x", "to", "a.go")
+
+	assert.ErrorContains(t, err, "cannot begin with a dash")
+}
+
+func TestTrace_AFailedOrUnreadableTraceIsAnError(t *testing.T) {
+	for name, c := range map[string]struct {
+		listed    error
+		out, want string
+		err       error
+	}{
+		"the listing failed":         {listed: gitFailed, want: gitFailed.Error()},
+		"blame failed":               {err: gitFailed, want: gitFailed.Error()},
+		"a header it cannot read":    {out: "from x 1 1\n", want: "unexpected blame header"},
+		"a file name it cannot read": {out: "from 1 1 1\nfilename \"a\\q\"\n\tx\n", want: "unexpected blame field"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			git, runner := newGit(t)
+			expectRun(runner, "100644 blob b1\ta.go\n", c.listed, "ls-tree", "--full-tree", "--end-of-options", "to", "--", "a.go")
+			if c.listed == nil {
+				expectRun(runner, c.out, c.err, traceOf("a.go")...)
+			}
+
+			_, err := git.Trace(t.Context(), "from", "to", "a.go")
 
 			assert.ErrorContains(t, err, c.want)
 		})

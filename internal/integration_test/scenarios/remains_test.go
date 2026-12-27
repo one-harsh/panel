@@ -84,7 +84,9 @@ func TestSurface_WhatRemainsOfAWithdrawnBlockerIsAnOpenAdvisoryFromThenOn(t *tes
 
 	require.Len(t, third.Findings, 2)
 	assert.Equal(t, second.Findings[0], third.Findings[0], "the withdrawn finding is not re-checked")
-	assert.Equal(t, stillHolding(left, string(third.Change.Standing.Head)), third.Findings[1])
+	placed := stillHolding(left, string(third.Change.Standing.Head))
+	placed.PlacedAt = third.Change.Standing.Head
+	assert.Equal(t, placed, third.Findings[1], "git places it at the head, where nothing moved it")
 	assert.Contains(t, m.Requests(integration_test.RecheckTask(review.LensCorrectness))[0].Opening[1].Text, "\n"+string(left.ID)+" (correctness, advisory)")
 	assert.Equal(t, string(blocker.ID), published["findings"].([]any)[0].(map[string]any)["remains_of"])
 }

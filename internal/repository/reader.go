@@ -39,6 +39,10 @@ type BlamedLine struct {
 	Number int
 	Text   string
 	Commit Commit
+	// Where the line was in that commit, which a move or a rename makes
+	// another place than Number.
+	OriginalPath string
+	OriginalLine int
 }
 
 type ShownCommit struct {
@@ -62,6 +66,9 @@ type Reader interface {
 	Fingerprints(ctx context.Context, at review.Revision) (map[string]string, error)
 	History(ctx context.Context, at review.Revision, path string, limit int) ([]Commit, error)
 	Blame(ctx context.Context, at review.Revision, path string, start, end int) ([]BlamedLine, error)
+	// The lines of path at to that git follows back to from unchanged, with
+	// its rename and move detection; ErrNotFound when path is not at to.
+	Trace(ctx context.Context, from, to review.Revision, path string) ([]BlamedLine, error)
 	IsAncestor(ctx context.Context, ancestor, of review.Revision) (bool, error)
 	Show(ctx context.Context, commit review.Revision, paths []string, around DiffContext) (ShownCommit, error)
 	// Oldest first and without merges, so a branch's messages read as the
