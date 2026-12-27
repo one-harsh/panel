@@ -32,11 +32,13 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	// An attempt whose answer was lost may still have published the review.
 	if now.summary.Body != "" {
 		fmt.Fprintln(a.log, "panel-gitlab: an earlier attempt published this review, so it is not published again")
-	} else {
-		now, err = a.send(ctx, params, now, marker)
 	}
+	now, err = a.send(ctx, params, now, marker)
 	if err == nil {
 		err = a.correctSummary(ctx, params, now, marker)
+	}
+	if err == nil {
+		err = a.finishClosing(ctx, params.Review.Closed, now, marker)
 	}
 	if err != nil {
 		return surfacev1.PublishResult{}, now.failed(err)
@@ -57,7 +59,7 @@ type visible struct {
 	// By finding, whichever review opened them.
 	threads map[string]gitlab.Discussion
 	// Whether any of this review is there: GitLab can publish its threads and
-	// then fail on the summary.
+	// replies and then fail on the summary.
 	published bool
 }
 
@@ -67,14 +69,14 @@ func (a *Adapter) visible(ctx context.Context, marker string) (visible, error) {
 		return visible{}, err
 	}
 	found := visible{threads: map[string]gitlab.Discussion{}}
+	ofThis := func(body string) bool { return strings.Contains(body, marker) }
 	for _, each := range own {
-		ofThis := strings.Contains(each.Body, marker)
-		found.published = found.published || ofThis
+		found.published = found.published || ofThis(each.Body) || slices.ContainsFunc(each.Replies, ofThis)
 		finding, threaded := layout.FindingOf(each.Body)
 		if _, kept := found.threads[finding]; threaded && !kept {
 			// A finding keeps its first thread, where any conversation about it started.
 			found.threads[finding] = each
-		} else if !threaded && ofThis {
+		} else if !threaded && ofThis(each.Body) {
 			found.summary = each
 		}
 	}
@@ -91,13 +93,17 @@ func (v visible) failed(err error) error {
 // Publishes what is missing of the review, and returns what GitLab then shows,
 // also when it fails.
 func (a *Adapter) send(ctx context.Context, params surfacev1.PublishParams, before visible, marker string) (visible, error) {
-	staged, err := a.stage(ctx, params, before, marker)
+	staged, drafted, err := a.stage(ctx, params, before, marker)
 	if err != nil {
 		return before, err
 	}
-	summary, err := a.summaryOf(params, staged, marker)
-	if err != nil {
-		return before, err
+	summary := ""
+	if before.summary.Body == "" {
+		if summary, err = a.summaryOf(params, staged, marker); err != nil {
+			return before, err
+		}
+	} else if !drafted {
+		return before, nil
 	}
 	// Publishing names no commit, so the head is checked just before it.
 	mr, err := a.host.MergeRequest(ctx, a.project, a.iid)
@@ -107,7 +113,6 @@ func (a *Adapter) send(ctx context.Context, params surfacev1.PublishParams, befo
 	if mr.Head != params.Change.Head {
 		return before, &surfacev1.CouldNotPublish{Message: fmt.Sprintf("the review is of %s, and the merge request is now at %s", params.Change.Head, mr.Head)}
 	}
-	drafted := len(staged.threads) > len(before.threads)
 	if drafted {
 		err = a.host.PublishDrafts(ctx, a.project, a.iid, summary)
 	} else {
@@ -147,37 +152,65 @@ func (a *Adapter) correctSummary(ctx context.Context, params surfacev1.PublishPa
 	return a.host.EditComment(ctx, a.project, a.iid, now.summary.Note, summary)
 }
 
-// Only Panel sees the drafts until they are published together. Returns what
-// will be visible then.
-func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, before visible, marker string) (visible, error) {
+// Only Panel sees the drafts until they are published together. Returns the
+// threads that will be visible then, and whether there are any drafts.
+func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, before visible, marker string) (visible, bool, error) {
 	staged := visible{threads: maps.Clone(before.threads)}
-	missing := slices.DeleteFunc(slices.Clone(params.Review.Findings), func(finding surfacev1.Finding) bool {
-		_, threaded := before.threads[finding.ID]
-		return threaded
-	})
-	if len(missing) == 0 {
-		return staged, nil
+	missing, untold := before.missing(params.Review.Findings), before.untold(params.Review.Closed)
+	if len(missing)+len(untold) == 0 {
+		return staged, false, nil
 	}
 	wanted := map[string]bool{}
 	for _, finding := range missing {
 		wanted[finding.ID] = true
 	}
+	for _, finding := range untold {
+		wanted[finding.ID] = true
+	}
 	drafted, err := a.keepDrafts(ctx, wanted, marker)
 	if err != nil {
-		return visible{}, err
+		return visible{}, false, err
 	}
+	if len(missing) > 0 {
+		if err := a.draftThreads(ctx, params, missing, before, drafted, marker); err != nil {
+			return visible{}, false, err
+		}
+	}
+	if err := a.draftReplies(ctx, untold, params.Review.Findings, before, drafted, marker); err != nil {
+		return visible{}, false, err
+	}
+	for _, finding := range missing {
+		if body, ok := drafted[finding.ID]; ok {
+			staged.threads[finding.ID] = gitlab.Discussion{Body: body}
+		}
+	}
+	return staged, len(drafted) > 0, nil
+}
+
+// Once the summary is out, it lays out each finding that has no thread.
+func (v visible) missing(findings []surfacev1.Finding) []surfacev1.Finding {
+	if v.summary.Body != "" {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(findings), func(finding surfacev1.Finding) bool {
+		_, threaded := v.threads[finding.ID]
+		return threaded
+	})
+}
+
+// Adds what it drafts to drafted, by finding.
+func (a *Adapter) draftThreads(ctx context.Context, params surfacev1.PublishParams, missing []surfacev1.Finding, before visible, drafted map[string]string, marker string) error {
 	diff, err := a.host.Diff(ctx, a.project, a.iid)
 	if err != nil {
-		return visible{}, err
+		return err
 	}
 	if diff.Head != params.Change.Head {
-		return visible{}, &surfacev1.CouldNotPublish{Retryable: true,
+		return &surfacev1.CouldNotPublish{Retryable: true,
 			Message: fmt.Sprintf("the review is of %s, and GitLab's latest diff of the merge request is of %s", params.Change.Head, diff.Head)}
 	}
 	host := a.hostOf(params.Change.Head, before, marker)
 	for _, finding := range missing {
-		if body, already := drafted[finding.ID]; already {
-			staged.threads[finding.ID] = gitlab.Discussion{Body: body}
+		if _, already := drafted[finding.ID]; already {
 			continue
 		}
 		on, found := spotOf(finding, diff.Files)
@@ -186,18 +219,23 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 		}
 		body := threadOf(finding, params.Review.Closed, on, host) + "\n\n" + marker + "\n" + layout.ThreadMarker(finding.ID)
 		err := a.host.AddDraft(ctx, a.project, a.iid, body, on)
-		var refused *surfacev1.CouldNotRead
-		if errors.As(err, &refused) && !refused.Retryable {
+		if refused(err) {
 			// A review is worth more than where its findings sit.
-			fmt.Fprintf(a.log, "panel-gitlab: GitLab refused the thread of finding %s, so the summary lays it out: %s\n", finding.ID, refused.Message)
+			fmt.Fprintf(a.log, "panel-gitlab: GitLab refused the thread of finding %s, so the summary lays it out: %s\n", finding.ID, transport.Said(err))
 			continue
 		}
 		if err != nil {
-			return visible{}, err
+			return err
 		}
-		staged.threads[finding.ID] = gitlab.Discussion{Body: body}
+		drafted[finding.ID] = body
 	}
-	return staged, nil
+	return nil
+}
+
+// Whether GitLab would not take a draft, however often it is sent.
+func refused(err error) bool {
+	var said *surfacev1.CouldNotRead
+	return errors.As(err, &said) && !said.Retryable
 }
 
 // Publishing sends every draft the token's user has on the merge request. An

@@ -245,10 +245,10 @@ func TestPublish_ARetryDoesNotPublishADraftThatIsAlreadyOut(t *testing.T) {
 	out, left := threadBy("k1", "total"), threadBy("k1", "file")
 	showing(host, out)
 	host.EXPECT().Drafts(ctx, "7", 42).Return([]gitlab.Draft{{ID: 5, Body: out}, {ID: 6, Body: left}}, nil).Once()
-	host.EXPECT().DeleteDraft(ctx, "7", 42, int64(5)).Return(nil).Once()
+	deleted := host.EXPECT().DeleteDraft(ctx, "7", 42, int64(5)).Return(nil).Once()
 	host.EXPECT().Diff(ctx, "7", 42).Return(diff, nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
-	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).Return(down).Once()
+	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).Return(down).Once().NotBefore(deleted)
 	showing(host, out, left)
 
 	_, err := a.Publish(ctx, publishing("Fine.", total, finding("file", advisory, onFile("orders.py"))))
@@ -350,6 +350,10 @@ func TestPublish_AFailureSaysWhetherAnythingIsVisibleAndWhetherToTryAgain(t *tes
 		"publishing the summary alone": {func(host *MockHost) {
 			staged(host, down)
 			showing(host, threadBy("k1", "total"))
+		}, &surfacev1.CouldNotPublish{Published: true, Retryable: true, Message: "down"}},
+		"publishing the rest, after a reply": {func(host *MockHost) {
+			discussing(host, gitlab.Discussion{Body: threadBy("k0", "total"), Replies: []string{replyBy("k1", "total")}})
+			host.EXPECT().MergeRequest(ctx, "7", 42).Return(gitlab.MergeRequest{}, down).Once()
 		}, &surfacev1.CouldNotPublish{Published: true, Retryable: true, Message: "down"}},
 		"showing the summary": {func(host *MockHost) {
 			staged(host, nil)

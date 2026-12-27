@@ -39,6 +39,18 @@ func (c *Client) AddDraft(ctx context.Context, project string, iid int, body str
 	return c.write(ctx, http.MethodPost, draftsOf(project, iid), sent, nil)
 }
 
+// A draft that replies on a thread. Once published, it leaves the thread
+// resolved or open as asked, and so reopens one that was resolved.
+// https://docs.gitlab.com/api/draft_notes/#create-a-draft-note
+func (c *Client) AddReply(ctx context.Context, project string, iid int, discussion, body string, resolve bool) error {
+	sent := struct {
+		Note       string `json:"note"`
+		Discussion string `json:"in_reply_to_discussion_id"`
+		Resolve    bool   `json:"resolve_discussion"`
+	}{body, discussion, resolve}
+	return c.write(ctx, http.MethodPost, draftsOf(project, iid), sent, nil)
+}
+
 func (s Spot) position() position {
 	at := s.File.on
 	if s.Lines == (lines.Range{}) {
@@ -52,10 +64,13 @@ func (s Spot) position() position {
 	return at
 }
 
-// Publishes every draft of the token's user, then the summary.
+// Publishes every draft of the token's user, then the summary, if there is one.
 // https://docs.gitlab.com/api/draft_notes/#publish-all-pending-draft-notes
 func (c *Client) PublishDrafts(ctx context.Context, project string, iid int, summary string) error {
-	return c.write(ctx, http.MethodPost, draftsOf(project, iid)+"/bulk_publish", map[string]string{"note": summary}, nil)
+	sent := struct {
+		Note string `json:"note,omitempty"`
+	}{summary}
+	return c.write(ctx, http.MethodPost, draftsOf(project, iid)+"/bulk_publish", sent, nil)
 }
 
 func draftsOf(project string, iid int) string { return mergeRequestOf(project, iid) + "/draft_notes" }

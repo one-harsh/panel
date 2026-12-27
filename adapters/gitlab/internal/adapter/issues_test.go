@@ -61,7 +61,7 @@ func TestInitialize_DeclaresIssuesOnlyWhereTheTokensUserSeesThemAll(t *testing.T
 
 		require.NoError(t, err)
 		assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
-			Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes}}}, got, role)
+			Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}}}, got, role)
 	}
 }
 

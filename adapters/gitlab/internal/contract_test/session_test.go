@@ -111,7 +111,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	require.NoError(t, err)
 	yes := true
 	assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
-		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes}}}, initialized)
+		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}}}, initialized)
 
 	read, err := calling.ReadChange(ctx)
 	require.NoError(t, err)
@@ -138,11 +138,12 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 		require.NoError(t, err, "the second finds the first, and posts nothing")
 		assert.Equal(t, []surfacev1.Placement{{Finding: "f1", Thread: "d1"}, {Finding: "f2", Thread: "d2"}, {Finding: "f3", Thread: "d3"}}, published.Threads)
 	}
-	require.Len(t, *posted, 4)
+	require.Len(t, *posted, 5)
 	assert.Contains(t, (*posted)[0], `"new_line":2`)
 	assert.Contains(t, (*posted)[1], `"position_type":"file"`)
 	assert.Contains(t, (*posted)[2], `"new_line":1`)
-	assert.Contains(t, (*posted)[3], "# Blocked")
+	assert.Contains(t, (*posted)[3], `"in_reply_to_discussion_id":"d0","resolve_discussion":true`)
+	assert.Contains(t, (*posted)[4], "# Blocked")
 
 	answered, err := json.Marshal([]any{initialized, read, stands, merged, refused.Error(), unread.Error(), *posted})
 	require.NoError(t, err)
@@ -162,6 +163,7 @@ func threaded() surfacev1.Publication {
 			Substance: surfacev1.Substance{Problem: "Totals drift", Impact: "Buyers overpay", Remedy: "Round once"},
 			Quotes:    []surfacev1.Quote{{Source: surfacev1.QuoteSourceDescription, Text: "Round every amount."}}})
 	}
+	said.Closed = []surfacev1.ClosedFinding{{ID: "f0", Anchor: surfacev1.Anchor{Kind: surfacev1.AnchorKindChange}, Problem: "Tax drifts", Cause: surfacev1.ClosedFindingCauseFixed, At: &change.Head}}
 	return said
 }
 
@@ -184,27 +186,40 @@ func publishingTo(t *testing.T, base *MockRoundTripper) *[]string {
 			return answering(status, body)(r)
 		}
 	}
-	base.EXPECT().RoundTrip(asking(mr + "/discussions")).RunAndReturn(answering(200, `[]`)).Once()
+	note := func(id int, body string, resolved bool) map[string]any {
+		return map[string]any{"id": id, "body": body, "resolved": resolved, "author": map[string]int{"id": 900}}
+	}
+	discussing := func(discussions ...any) string {
+		listed, err := json.Marshal(discussions)
+		require.NoError(t, err)
+		return string(listed)
+	}
+	const earlier = "Tax drifts.\n\n<!-- panel:finding:f0 -->"
+	base.EXPECT().RoundTrip(asking(mr + "/discussions")).RunAndReturn(answering(200, discussing(
+		map[string]any{"id": "d0", "notes": []any{note(300, earlier, false)}}))).Once()
 	base.EXPECT().RoundTrip(asking(mr + "/draft_notes")).RunAndReturn(answering(200, `[]`)).Once()
 	base.EXPECT().RoundTrip(asking(mr + "/versions")).RunAndReturn(answering(200, `[{"id":110}]`)).Once()
 	base.EXPECT().RoundTrip(asking(mr + "/versions/110")).RunAndReturn(answering(200, `{"base_commit_sha":"`+string(mergeBase)+`","start_commit_sha":"`+tip+`","head_commit_sha":"`+string(head)+
 		`","diffs":[{"old_path":"orders.py","new_path":"orders.py","diff":"@@ -1 +1,2 @@\n total\n+tax\n"}]}`)).Once()
-	base.EXPECT().RoundTrip(posting(mr + "/draft_notes")).RunAndReturn(keeping(201, `{"id":5}`)).Times(3)
+	base.EXPECT().RoundTrip(posting(mr + "/draft_notes")).RunAndReturn(keeping(201, `{"id":5}`)).Times(4)
 	base.EXPECT().RoundTrip(asking(mr)).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
 	base.EXPECT().RoundTrip(posting(mr + "/draft_notes/bulk_publish")).RunAndReturn(keeping(204, ``)).Once()
 	base.EXPECT().RoundTrip(asking(mr + "/discussions")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
 		var discussions []any
 		for i, each := range posted {
 			var sent struct {
-				Note string `json:"note"`
+				Note       string `json:"note"`
+				Discussion string `json:"in_reply_to_discussion_id"`
+				Resolve    bool   `json:"resolve_discussion"`
 			}
 			require.NoError(t, json.Unmarshal([]byte(each), &sent))
-			discussions = append(discussions, map[string]any{"id": fmt.Sprintf("d%d", i+1),
-				"notes": []any{map[string]any{"id": 301 + i, "body": sent.Note, "author": map[string]int{"id": 900}}}})
+			id, notes := fmt.Sprintf("d%d", i+1), []any{note(301+i, sent.Note, sent.Resolve)}
+			if sent.Discussion != "" {
+				id, notes = sent.Discussion, append([]any{note(300, earlier, sent.Resolve)}, notes...)
+			}
+			discussions = append(discussions, map[string]any{"id": id, "notes": notes})
 		}
-		listed, err := json.Marshal(discussions)
-		require.NoError(t, err)
-		return answering(200, string(listed))(r)
+		return answering(200, discussing(discussions...))(r)
 	}).Twice()
 	return &posted
 }

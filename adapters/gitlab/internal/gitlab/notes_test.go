@@ -21,7 +21,7 @@ const (
 func TestDiscussionsBy_AreThoseTheAuthorBeganFromEveryPage(t *testing.T) {
 	client, rt := reaching(t)
 	rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?per_page=100")).RunAndReturn(replying(200,
-		`[{"id":"d1","notes":[{"id":3,"body":"Mine.","author":{"id":900}},{"id":4,"body":"A reply.","author":{"id":12}}]},
+		`[{"id":"d1","notes":[{"id":3,"body":"Mine.","resolved":true,"author":{"id":900}},{"id":4,"body":"A reply.","author":{"id":12}},{"id":8,"body":"My answer.","author":{"id":900}}]},
 		  {"id":"d2","notes":[{"id":5,"body":"Another's.","author":{"id":12}},{"id":6,"body":"My reply.","author":{"id":900}}]}]`,
 		http.Header{"Link": {`<` + reviewed + `/discussions?page=2>; rel="next"`}})).Once()
 	rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?page=2")).RunAndReturn(replying(200,
@@ -30,7 +30,7 @@ func TestDiscussionsBy_AreThoseTheAuthorBeganFromEveryPage(t *testing.T) {
 	got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Discussion{{ID: "d1", Note: 3, Body: "Mine."}, {ID: "d3", Note: 7, Body: "Mine alone."}}, got)
+	assert.Equal(t, []Discussion{{ID: "d1", Note: 3, Body: "Mine.", Replies: []string{"My answer."}, Resolved: true}, {ID: "d3", Note: 7, Body: "Mine alone."}}, got)
 }
 
 func commenting(t *testing.T, answer responder) error {
@@ -54,6 +54,13 @@ func TestComment_IsPostedAsGivenAndAFailureIsNeverSuccess(t *testing.T) {
 
 	var failed *surfacev1.CouldNotPublish
 	assert.ErrorAs(t, commenting(t, replying(202, `{"commands_changes":{}}`, nil)), &failed, "GitLab ran it as commands")
+}
+
+func TestResolve_ResolvesTheWholeThread(t *testing.T) {
+	client, rt := reaching(t)
+	rt.EXPECT().RoundTrip(sending(t, http.MethodPut, reviewed+"/discussions/d1", `{"resolved":true}`)).RunAndReturn(replying(200, `{"id":"d1"}`, nil)).Once()
+
+	assert.NoError(t, client.Resolve(context.Background(), "7", 42, "d1"))
 }
 
 func TestEditComment_ReplacesWhatThatCommentSays(t *testing.T) {

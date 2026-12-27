@@ -74,6 +74,57 @@ func (_c *MockHost_AddDraft_Call) RunAndReturn(run func(context.Context, string,
 	return _c
 }
 
+// AddReply provides a mock function with given fields: ctx, project, iid, discussion, body, resolve
+func (_m *MockHost) AddReply(ctx context.Context, project string, iid int, discussion string, body string, resolve bool) error {
+	ret := _m.Called(ctx, project, iid, discussion, body, resolve)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AddReply")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, string, string, bool) error); ok {
+		r0 = rf(ctx, project, iid, discussion, body, resolve)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_AddReply_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AddReply'
+type MockHost_AddReply_Call struct {
+	*mock.Call
+}
+
+// AddReply is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - discussion string
+//   - body string
+//   - resolve bool
+func (_e *MockHost_Expecter) AddReply(ctx interface{}, project interface{}, iid interface{}, discussion interface{}, body interface{}, resolve interface{}) *MockHost_AddReply_Call {
+	return &MockHost_AddReply_Call{Call: _e.mock.On("AddReply", ctx, project, iid, discussion, body, resolve)}
+}
+
+func (_c *MockHost_AddReply_Call) Run(run func(ctx context.Context, project string, iid int, discussion string, body string, resolve bool)) *MockHost_AddReply_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(string), args[4].(string), args[5].(bool))
+	})
+	return _c
+}
+
+func (_c *MockHost_AddReply_Call) Return(_a0 error) *MockHost_AddReply_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_AddReply_Call) RunAndReturn(run func(context.Context, string, int, string, string, bool) error) *MockHost_AddReply_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ClosingIssues provides a mock function with given fields: ctx, project, iid
 func (_m *MockHost) ClosingIssues(ctx context.Context, project string, iid int) ([]gitlab.Issue, error) {
 	ret := _m.Called(ctx, project, iid)
@@ -680,6 +731,55 @@ func (_c *MockHost_PublishDrafts_Call) Return(_a0 error) *MockHost_PublishDrafts
 }
 
 func (_c *MockHost_PublishDrafts_Call) RunAndReturn(run func(context.Context, string, int, string) error) *MockHost_PublishDrafts_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Resolve provides a mock function with given fields: ctx, project, iid, discussion
+func (_m *MockHost) Resolve(ctx context.Context, project string, iid int, discussion string) error {
+	ret := _m.Called(ctx, project, iid, discussion)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Resolve")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, string) error); ok {
+		r0 = rf(ctx, project, iid, discussion)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Resolve_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Resolve'
+type MockHost_Resolve_Call struct {
+	*mock.Call
+}
+
+// Resolve is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - discussion string
+func (_e *MockHost_Expecter) Resolve(ctx interface{}, project interface{}, iid interface{}, discussion interface{}) *MockHost_Resolve_Call {
+	return &MockHost_Resolve_Call{Call: _e.mock.On("Resolve", ctx, project, iid, discussion)}
+}
+
+func (_c *MockHost_Resolve_Call) Run(run func(ctx context.Context, project string, iid int, discussion string)) *MockHost_Resolve_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_Resolve_Call) Return(_a0 error) *MockHost_Resolve_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Resolve_Call) RunAndReturn(run func(context.Context, string, int, string) error) *MockHost_Resolve_Call {
 	_c.Call.Return(run)
 	return _c
 }
