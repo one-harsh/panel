@@ -50,6 +50,10 @@ func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding
 	log.Info("previous review carried", logging.PreviousHead(previous.Change.Standing.Head), logging.Scope(scope),
 		logging.Reason(reason), logging.Carried(len(previous.Findings)))
 	carried := slices.Clone(previous.Findings)
+	for i := range carried {
+		// Each review decides anew which threads it reopens.
+		carried[i].Reopen = false
+	}
 	c.countResolved(ctx, carried, request.Threads, request.Change.Standing.Head)
 	if err := c.follow(ctx, carried, previous.Change.Standing.Head, request.Change.Standing.Head); err != nil {
 		return nil, scoping{}, err
@@ -148,6 +152,41 @@ func (c *Convener) countResolved(ctx context.Context, carried []review.Finding, 
 		}
 		finding.Closure = &review.Closure{Cause: review.ClosureResolvedByPerson, By: threads[at].Name, At: head}
 		log.Info("earlier finding closed: a person other than the author resolved its thread", logging.Finding(finding.ID))
+	}
+}
+
+// A thread a program resolved is never reopened: host policy stays the host's.
+func resolvedByAuthor(carried []review.Finding, threads []Thread) map[review.FindingID]bool {
+	resolved := map[review.FindingID]bool{}
+	for _, finding := range stillOpen(carried) {
+		// A finding keeps its first thread, as when it is published.
+		at := slices.IndexFunc(threads, func(thread Thread) bool { return thread.Finding == finding.ID })
+		if at >= 0 && threads[at].ResolvedBy == ResolverAuthor {
+			resolved[finding.ID] = true
+		}
+	}
+	return resolved
+}
+
+// The author resolving a thread settles nothing, so a finding that still holds
+// has its thread reopened. Over an unmoved change a re-check could only find
+// that it holds, so none is needed.
+func (c *Convener) reopen(ctx context.Context, r *reviewing) {
+	log, head := c.logger.WithContext(ctx), r.request.Change.Standing.Head
+	for i := range r.findings {
+		finding := &r.findings[i]
+		if finding.Closure != nil || !r.resolvedByAuthor[finding.ID] {
+			continue
+		}
+		held := slices.ContainsFunc(finding.Rechecks, func(recheck review.Recheck) bool {
+			return recheck.At == head && recheck.Result == review.RecheckHolds
+		})
+		if !held && !r.unmoved() {
+			log.Info("earlier finding's thread stays resolved: no re-check at this head found that it holds", logging.Finding(finding.ID))
+			continue
+		}
+		finding.Reopen = true
+		log.Info("earlier finding's thread is reopened: its author resolved it, and it still holds", logging.Finding(finding.ID))
 	}
 }
 

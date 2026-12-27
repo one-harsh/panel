@@ -60,6 +60,19 @@ func Closed(finding surfacev1.ClosedFinding, open []surfacev1.Finding, profile P
 	return literal(said)
 }
 
+// What the thread of a finding with reopen is told at the head reviewed. A
+// thread the adapter could not reopen is not said to be reopened.
+func Reopened(finding surfacev1.Finding, head surfacev1.Revision, reopened bool, profile Profile) string {
+	said := "**Still holds** at " + short(head) + "."
+	if reopened {
+		said = "**Reopened** at " + short(head) + ": this still holds."
+	}
+	if reason := valueOf(finding.Reason); reason != "" {
+		said += " " + profile.inline(reason)
+	}
+	return literal(said)
+}
+
 // Where a finding points, shown as code.
 func Place(anchor surfacev1.Anchor) string { return code(place(anchor)) }
 

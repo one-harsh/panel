@@ -54,7 +54,7 @@ func unrounded(id string, severity review.Severity) review.Finding {
 
 // The finding as a re-check left it, standing and answered for at this head.
 func stillHolding(finding review.Finding, at string) review.Finding {
-	finding.Rechecks = []review.Recheck{{Lens: finding.Lens, Result: review.RecheckHolds, At: review.Revision(at)}}
+	finding.Rechecks = []review.Recheck{{Lens: finding.Lens, Result: review.RecheckHolds, Reason: integration_test.StillThere, At: review.Revision(at)}}
 	return finding
 }
 

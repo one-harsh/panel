@@ -458,6 +458,23 @@ func TestClosedOf_TheReasonIsThatOfTheLensesThatAnsweredSo(t *testing.T) {
 	assert.Equal(t, "The author calls it rare.", *closedOf(accepted).Reason)
 }
 
+func TestFindingOf_AReopenedFindingSaysWhyItStillHolds(t *testing.T) {
+	open := advisory
+	assert.Nil(t, findingOf(open).Reopen)
+	assert.Nil(t, findingOf(open).Reason)
+
+	open.Reopen = true
+	assert.Equal(t, open.Substance.Problem, *findingOf(open).Reason, "with no re-check that holds, its own problem")
+	open.Rechecks = []review.Recheck{
+		{Lens: review.LensSecurity, Result: review.RecheckHolds, Reason: "Y was open then.", At: "41ab"},
+		{Lens: review.LensTests, Result: review.RecheckHolds, Reason: "Nothing tests Y yet.", At: closedAt},
+		{Lens: review.LensCorrectness, Result: review.RecheckHolds, Reason: "Y is unchecked.", At: closedAt},
+	}
+	reopened := findingOf(open)
+	assert.True(t, *reopened.Reopen)
+	assert.Equal(t, "Nothing tests Y yet. Y is unchecked.", *reopened.Reason, "what each lens said at its last re-check")
+}
+
 func TestClosedOf_OnlyAnAcceptedFindingSaysWhetherPanelConcurs(t *testing.T) {
 	for _, concurs := range []bool{true, false} {
 		accepted := advisory

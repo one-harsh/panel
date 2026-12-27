@@ -177,6 +177,8 @@ type reviewing struct {
 	carried []review.Finding
 	// By finding, those that count, oldest first.
 	replies map[review.FindingID][]review.Reply
+	// Open findings whose thread the change's author resolved.
+	resolvedByAuthor map[review.FindingID]bool
 	// Shown to every re-check, and how many were left out for who wrote them.
 	comments     []review.Reply
 	commentsLeft int
@@ -254,6 +256,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		return nil, err
 	}
 	r.replies = c.countedReplies(ctx, request.Threads)
+	r.resolvedByAuthor = resolvedByAuthor(r.carried, request.Threads)
 	r.comments, r.commentsLeft = c.countedComments(ctx, request.Comments)
 	r.taken = takenIDs(r.carried)
 	if r.applied, r.enabled, err = c.rules(ctx, request); err != nil {
@@ -392,6 +395,7 @@ func (c *Convener) unplanned(ctx context.Context, r *reviewing, reason, whyWhole
 }
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
+	c.reopen(ctx, r)
 	risks := slices.Concat(r.changed.risks(), r.carriedRisks, r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied), acceptedRisks(r.findings))
 	identify(risks, reviewID(r.request.Change.Standing.Head, r.started))
 	coverage := review.Coverage{Shortfalls: r.shortfalls}

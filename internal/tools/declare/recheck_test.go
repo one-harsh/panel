@@ -38,6 +38,7 @@ var replied = []Earlier{
 	{Finding: review.Finding{ID: "answered", Severity: review.SeverityBlocking, Anchor: review.Anchor{Kind: review.AnchorChange}}, Untouched: []Untouched{{Since: "0a1b2c3", Changed: map[string]bool{"b.go": true}}},
 		Replies: []review.Reply{{By: "jo", Body: "It rounds in a.go."}}},
 	{Finding: review.Finding{ID: "authors", Severity: review.SeverityBlocking}, Replies: []review.Reply{{By: "ann", ByAuthor: true, Body: "Won't fix."}}},
+	{Finding: review.Finding{ID: "resolved", Severity: review.SeverityBlocking}, ResolvedByAuthor: true},
 }
 
 func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
@@ -71,6 +72,7 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 		"concurring with nothing cited":               {`{"id":"authors","result":"accepted","reason":"Rare.","concurs":true}`, "cite the lines where the author's reason checks out"},
 		"concurring with something else":              {`{"id":"authors","result":"holds","concurs":true}`, "concurs goes only with accepted"},
 		"fixed over what did not change but answered": {`{"id":"answered","result":"fixed","reason":"It rounds.",` + cited + `}`, "or that it is withdrawn if a reply or comment shows it was wrong, with any different, smaller issue you met in remains"},
+		"holds with no reason, the author resolved":   {`{"id":"resolved","result":"holds"}`, "say in reason why it still holds"},
 		"a reason too long":                           {`{"id":"e1","result":"holds","reason":"` + words(findingWords+1) + `"}`, "reason has 81 words, and the most is 80"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -91,6 +93,7 @@ func TestRecheckFinding_AReplyCanWithdrawAFindingAndTheAuthorCanAcceptOne(t *tes
 	for _, input := range []string{
 		`{"id":"answered","result":"withdrawn","reason":"It rounds.","citations":[{"path":"a.go","start_line":3,"end_line":4}]}`,
 		`{"id":"authors","result":"accepted","reason":"The callers round.","concurs":true,"citations":[{"path":"a.go","start_line":3,"end_line":4}]}`,
+		`{"id":"resolved","result":"holds","reason":"Nothing rounds it yet."}`,
 	} {
 		_, err := run(t, s.RecheckFinding(review.LensTests), input)
 		require.NoError(t, err)
@@ -100,6 +103,7 @@ func TestRecheckFinding_AReplyCanWithdrawAFindingAndTheAuthorCanAcceptOne(t *tes
 	assert.Equal(t, review.RecheckWithdrawn, answers["answered"].Result)
 	assert.Equal(t, review.RecheckAccepted, answers["authors"].Result)
 	assert.True(t, answers["authors"].Concurs)
+	assert.Equal(t, "Nothing rounds it yet.", answers["resolved"].Reason, "the reason that reopens its thread")
 }
 
 const (

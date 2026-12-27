@@ -113,6 +113,7 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 - says, with a finding that has `recurs_of`, that it raises an issue again, naming where the finding in `closed` points and how it closed, and linking its thread where it has one;
 - opens no second thread for a finding that has one: the summary names a blocking one as still open and links to its thread;
 - with `threads.replies`, replies on each person's comment in a finding's `agrees_with` with a link to the finding's thread, and links back from it;
+- with `threads.replies`, replies once on the thread of each finding with `reopen`, at the head reviewed, with its `reason`: the change's author resolved that thread and the finding still holds. With `threads.resolving` it reopens the thread first, only while the author is still the one who resolved it, and says so in the reply; a thread another person or a program resolved since is left as it is, with no reply. Without either, the summary already names the finding as open;
 - with `threads.replies`, replies once on the thread of each finding in `closed` that was fixed, withdrawn or accepted, with its `reason`, and with `threads.resolving` resolves that thread too. For an accepted one the reply also says who accepted it and whether Panel concurs (`concurs`), and its thread stays open: neither resolved nor folded. The reply on a withdrawn finding may add what remains of it: the open finding that names it in `remains_of`. `closed` lists every finding the change has closed, so a thread already replied on is left as it is. Without `threads.resolving` the adapter may fold its own comment, which resolves nothing;
 - with `record`, keeps the `record` given (below);
 - takes the `actions` given and no others. `approve: false` also means that no approval of Panel's own stands after this review: the adapter withdraws any it gave earlier, as soon as the review is out, and where its host does not let it, the review says so, at least where its verdict is not approvable. Actions are idempotent: taking one again leaves the host as taking it once does, so a retry never applies one twice.
@@ -153,10 +154,6 @@ The threads Panel opened for findings in earlier reviews of the change, each wit
 
 An open finding with no thread here, such as one whose thread somebody deleted, stays open: `publish` gives it again, and the adapter opens a new thread for it as for any finding without one.
 
-### Reopening (draft, with `threads.resolving`)
-
-A draft, joining the OpenRPC document once an adapter implements it: a finding still open whose thread its author resolved is reopened, with a reply saying why.
-
 ### `read_message` and `answer` (draft, with `conversation`)
 
 A draft, joining the OpenRPC document once an adapter implements it. Specified with conversation: the message, who wrote it and their role, and the thread it sits on; then Panel's answer, published once.
@@ -194,10 +191,10 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 ← {"jsonrpc":"2.0","id":7,"result":{"threads":[{"finding":"f1","thread":"PRRT_kw…"}]}}
 ```
 
-A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. A re-review publishes an earlier finding since closed in `closed`, never in `findings`, and a blocking one accepted without Panel concurring as a risk too:
+A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. A re-review publishes an earlier finding since closed in `closed`, never in `findings`, a blocking one accepted without Panel concurring as a risk too, and one still open whose thread its author resolved with `reopen`:
 
 ```jsonc
-→ {"jsonrpc":"2.0","id":4,"method":"publish","params":{…,"review":{…,"risks":[{"source":"rules","category":"accepted_without_concurrence","reason":"the blocking finding on orders.py:3–4 was accepted by ann, …","finding":"41ab2c9-p1-correctness-1"},{"id":"41ab2c9d07be-risk-1","anchor":{"kind":"lines","path":"refunds.py","start_line":12,"end_line":20},"source":"scout","reason":"Lets support staff refund any order."}],"findings":[{"id":"41ab2c9-p1-security-1","raised_at":"41ab2c9…",…}],"closed":[{"id":"41ab2c9-p1-tests-1","anchor":{"kind":"file","path":"tests/test_orders.py"},"problem":"Rounding is not tested.","cause":"fixed","at":"9f2c…","reason":"A test now covers rounding."},{"id":"41ab2c9-p1-correctness-1","anchor":{"kind":"lines","path":"orders.py","start_line":3,"end_line":4},"problem":"Totals drift.","cause":"accepted","at":"9f2c…","by":"ann","concurs":false,"reason":"The author calls it rare."},{"id":"3c07d1a-p1-security-1","anchor":{"kind":"file","path":"orders.py"},"problem":"Amounts are logged.","cause":"withdrawn","at":"41ab…","by":"Panel","found_again":"9f2c…"}]},…}}
+→ {"jsonrpc":"2.0","id":4,"method":"publish","params":{…,"review":{…,"risks":[{"source":"rules","category":"accepted_without_concurrence","reason":"the blocking finding on orders.py:3–4 was accepted by ann, …","finding":"41ab2c9-p1-correctness-1"},{"id":"41ab2c9d07be-risk-1","anchor":{"kind":"lines","path":"refunds.py","start_line":12,"end_line":20},"source":"scout","reason":"Lets support staff refund any order."}],"findings":[{"id":"41ab2c9-p1-security-1","raised_at":"41ab2c9…","reopen":true,"reason":"Amounts still reach the log.",…}],"closed":[{"id":"41ab2c9-p1-tests-1","anchor":{"kind":"file","path":"tests/test_orders.py"},"problem":"Rounding is not tested.","cause":"fixed","at":"9f2c…","reason":"A test now covers rounding."},{"id":"41ab2c9-p1-correctness-1","anchor":{"kind":"lines","path":"orders.py","start_line":3,"end_line":4},"problem":"Totals drift.","cause":"accepted","at":"9f2c…","by":"ann","concurs":false,"reason":"The author calls it rare."},{"id":"3c07d1a-p1-security-1","anchor":{"kind":"file","path":"orders.py"},"problem":"Amounts are logged.","cause":"withdrawn","at":"41ab…","by":"Panel","found_again":"9f2c…"}]},…}}
 ```
 
 What an adapter must get right:

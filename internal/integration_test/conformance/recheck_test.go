@@ -38,7 +38,8 @@ def average(totals):
 )
 
 // The first two findings are in the file that the fix edits, so the changed file
-// alone does not tell them apart. The third is in a file that was removed.
+// alone does not tell them apart. The third is in a file that was removed. The
+// author resolved the second's thread.
 func TestConformance_AReReviewClosesOnlyTheFindingsThatWereFixed(t *testing.T) {
 	fixture := integration_test.NewRepository(t)
 	// A fresh first line makes what this run's personas share new to the
@@ -80,8 +81,9 @@ func TestConformance_AReReviewClosesOnlyTheFindingsThatWereFixed(t *testing.T) {
 	previous := review.Artifact{Version: review.ArtifactVersion, Change: change, Findings: []review.Finding{fixed, holds, removed},
 		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked}}}
 	change.Standing.Head = head
+	threads := []convener.Thread{{Finding: holds.ID, ResolvedBy: convener.ResolverAuthor}}
 
-	artifact := reviewedAgain(t, fixture, convener.Request{Change: change, BaseRevision: base, Previous: &previous})
+	artifact := reviewedAgain(t, fixture, convener.Request{Change: change, BaseRevision: base, Previous: &previous, Threads: threads})
 
 	require.GreaterOrEqual(t, len(artifact.Findings), 3)
 	require.Len(t, artifact.Findings[0].Rechecks, 1, "the re-check finished")
@@ -90,6 +92,8 @@ func TestConformance_AReReviewClosesOnlyTheFindingsThatWereFixed(t *testing.T) {
 	assert.Equal(t, head, artifact.Findings[0].Closure.At)
 	require.Len(t, artifact.Findings[1].Rechecks, 1, "the re-check answered for both")
 	assert.Equal(t, review.RecheckHolds, artifact.Findings[1].Rechecks[0].Result, "average still divides by zero")
+	assert.NotEmpty(t, artifact.Findings[1].Rechecks[0].Reason, "its author resolved its thread, which is reopened with the reason")
+	assert.True(t, artifact.Findings[1].Reopen)
 	assert.Nil(t, artifact.Findings[1].Closure)
 	require.Len(t, artifact.Findings[2].Rechecks, 1, "the re-check answered for the removed file too")
 	assert.Equal(t, "app/legacy.py", artifact.Findings[2].Rechecks[0].Gone)

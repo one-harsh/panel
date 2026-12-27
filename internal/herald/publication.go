@@ -136,6 +136,9 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 		Anchor: anchorOf(finding.Anchor), Substance: substanceOf(finding.Substance), RecursOf: optional(string(finding.RecursOf)), RaisedAt: optional(surfacev1.Revision(finding.RaisedAt)),
 		RemainsOf: optional(string(finding.RemainsOf)),
 	}
+	if finding.Reopen {
+		out.Reopen, out.Reason = &finding.Reopen, optional(reopenedFor(finding))
+	}
 	for _, citation := range finding.Citations {
 		out.Citations = append(out.Citations, surfacev1.CodeRef{
 			Path: citation.Path, StartLine: citation.StartLine, EndLine: citation.EndLine, At: optional(surfacev1.CodeRefAt(citation.At)),
@@ -151,6 +154,27 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 		})
 	}
 	return out
+}
+
+// Each lens keeps only its latest re-check, appended last, so the last that
+// holds is at the head where the finding was last found holding.
+func reopenedFor(finding review.Finding) string {
+	var at review.Revision
+	for _, recheck := range finding.Rechecks {
+		if recheck.Result == review.RecheckHolds {
+			at = recheck.At
+		}
+	}
+	var reasons []string
+	for _, recheck := range finding.Rechecks {
+		if recheck.Result == review.RecheckHolds && recheck.At == at && recheck.Reason != "" {
+			reasons = append(reasons, recheck.Reason)
+		}
+	}
+	if len(reasons) == 0 {
+		return finding.Substance.Problem
+	}
+	return strings.Join(reasons, " ")
 }
 
 func closedOf(finding review.Finding) surfacev1.ClosedFinding {

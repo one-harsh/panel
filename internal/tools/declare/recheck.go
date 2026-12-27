@@ -22,6 +22,8 @@ type Earlier struct {
 	FoundAt   []review.Revision
 	Untouched []Untouched
 	Replies   []review.Reply
+	// Panel reopens its thread with the reason a re-check gives.
+	ResolvedByAuthor bool
 }
 
 type Untouched struct {
@@ -62,7 +64,7 @@ func (s *Toolset) RecheckFinding(lens review.Lens) tools.Tool {
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"id":{"type":"string","description":"The earlier finding's id, as the material gives it."},` +
 				`"result":{"type":"string","enum":["holds","fixed","withdrawn","accepted"]},` +
-				`"reason":{"type":"string","description":"What makes it so, in a sentence or two; needed unless it holds."},` +
+				`"reason":{"type":"string","description":"What makes it so, in a sentence or two; needed unless it holds, and with holds too where the change's author resolved its thread."},` +
 				`"citations":{"type":"array","items":` + citationSchema + `},` +
 				`"gone":{"type":"string","description":"The path of a file the finding rests on that the change no longer has."},` +
 				`"concurs":{"type":"boolean","description":"Needed with accepted, and only then: true when the lines you cite show that the author's reason is true and makes the issue harmless as the code is used now, and otherwise false. An acceptance stands either way."},` +
@@ -136,6 +138,9 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 	// once replies are posted there; no later re-check is shown it.
 	if err := answerable(answer, s.earlier[given].Replies); err != nil {
 		return err
+	}
+	if answer.Result == review.RecheckHolds && answer.Reason == "" && s.earlier[given].ResolvedByAuthor {
+		return errors.New("the change's author resolved its thread, and Panel reopens it with your reason: say in reason why it still holds")
 	}
 	if err := validCitations(answer.Citations); err != nil {
 		return err
