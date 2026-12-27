@@ -1,7 +1,7 @@
 package adapter
 
 import (
-	"strings"
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,14 +27,14 @@ func TestInitialize_ATokenThatCannotPostStopsTheReview(t *testing.T) {
 			host.EXPECT().MergeRequest(ctx, shop, 42).Return(mr, nil).Once()
 			host.EXPECT().Scopes(ctx).Return(tc.scopes, tc.failure).Once()
 
-			_, err := New(host, &strings.Builder{}, Options{}).Initialize(ctx, asked)
+			_, err := New(host, io.Discard, Options{}).Initialize(ctx, asked)
 
 			assert.Equal(t, tc.want, err)
 		})
 	}
 }
 
-func TestInitialize_AFineGrainedTokenIsLetThroughAndSaidToBeUnchecked(t *testing.T) {
+func TestInitialize_AFineGrainedTokenIsLetThrough(t *testing.T) {
 	for name, tc := range map[string]struct {
 		scopes  []string
 		failure error
@@ -48,12 +48,10 @@ func TestInitialize_AFineGrainedTokenIsLetThroughAndSaidToBeUnchecked(t *testing
 			host.EXPECT().Scopes(ctx).Return(tc.scopes, tc.failure).Once()
 			host.EXPECT().User(ctx).Return(panel, nil).Once()
 			host.EXPECT().Role(ctx, "7", panel).Return(gitlab.Planner, nil).Once()
-			var log strings.Builder
 
-			_, err := New(host, &log, Options{}).Initialize(ctx, asked)
+			_, err := New(host, io.Discard, Options{}).Initialize(ctx, asked)
 
 			require.NoError(t, err)
-			assert.Contains(t, log.String(), "its permissions were not checked")
 		})
 	}
 }

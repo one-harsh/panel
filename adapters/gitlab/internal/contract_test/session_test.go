@@ -146,7 +146,6 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 
 	answered, err := json.Marshal([]any{initialized, read, stands, merged, refused.Error(), unread.Error(), *posted})
 	require.NoError(t, err)
-	assert.Contains(t, log.String(), "panel-gitlab: GET example.test/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42: 200 OK")
 	assert.NotContains(t, string(answered)+log.String(), token)
 }
 

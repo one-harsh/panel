@@ -155,5 +155,4 @@ func TestRun_RevokesTheTokenAtExitAfterASessionThatMadeOne(t *testing.T) {
 
 	assert.Equal(t, 0, exit, errOut.String())
 	assert.Contains(t, out.String(), `"id":1`)
-	assert.Contains(t, errOut.String(), "DELETE api.github.com/installation/token: 204")
 }

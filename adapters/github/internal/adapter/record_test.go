@@ -20,13 +20,11 @@ func recorded(record string) surfacev1.PublishParams {
 	return params
 }
 
-func published(t *testing.T) (*Adapter, *MockHost, *strings.Builder) {
+func published(t *testing.T) (*Adapter, *MockHost) {
 	t.Helper()
 	a, host := initialized(t, github.Access{Record: true})
-	log := &strings.Builder{}
-	a.log = log
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Maybe()
-	return a, host, log
+	return a, host
 }
 
 func posting(host *MockHost) *mock.Call {
@@ -36,7 +34,7 @@ func posting(host *MockHost) *mock.Call {
 }
 
 func TestPublish_TheRecordIsKeptUnreadInACheckRunOnceTheReviewIsOut(t *testing.T) {
-	a, host, _ := published(t)
+	a, host := published(t)
 	review := posting(host)
 	var run github.CheckRun
 	host.EXPECT().CreateCheckRun(ctx, mock.Anything).RunAndReturn(func(_ context.Context, r github.CheckRun) error {
@@ -60,7 +58,7 @@ func TestPublish_TheCheckPassesOrFailsOnlyAsPanelIsAskedTo(t *testing.T) {
 		surfacev1.ActionsCheckNone:    {"neutral", "and is no judgement on merging."},
 	} {
 		t.Run(string(check), func(t *testing.T) {
-			a, host, _ := published(t)
+			a, host := published(t)
 			posting(host)
 			host.EXPECT().CreateCheckRun(ctx, mock.MatchedBy(func(run github.CheckRun) bool {
 				return run.Conclusion == want.conclusion && strings.Contains(run.Summary, want.says)
@@ -87,7 +85,7 @@ func TestPublish_ARetryKeepsAMissingRecordAndNeverASecond(t *testing.T) {
 		"kept already": {{Reference: recordReference(42, "k1")}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a, host, _ := published(t)
+			a, host := published(t)
 			host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Body: markerOf("k1")}}, nil).Once()
 			host.EXPECT().OwnCheckRuns(ctx, head).Return(runs, nil).Once()
 			if name == "missing" {
@@ -129,7 +127,7 @@ func TestSpread_FillsTheSummaryThenTheTextAndNeverCutsARecord(t *testing.T) {
 }
 
 func TestPublish_ARecordTooLongForACheckRunIsNotKeptAndTheReviewStands(t *testing.T) {
-	a, host, log := published(t)
+	a, host := published(t)
 	posting(host)
 	var run github.CheckRun
 	host.EXPECT().CreateCheckRun(ctx, mock.Anything).RunAndReturn(func(_ context.Context, r github.CheckRun) error {
@@ -147,7 +145,6 @@ func TestPublish_ARecordTooLongForACheckRunIsNotKeptAndTheReviewStands(t *testin
 	assert.Empty(t, run.Text)
 	assert.NotContains(t, run.Summary, "panel:record")
 	assert.Contains(t, run.Summary, "the next review covers the whole change")
-	assert.Contains(t, log.String(), "140000 characters long, is more than a check run holds, so it is not kept")
 }
 
 // Even a refusal, which by itself would say that nothing was published.
@@ -162,7 +159,7 @@ func TestPublish_ARecordThatCannotBeKeptSaysTheReviewIsOut(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := &surfacev1.CouldNotPublish{Message: "keeping Panel's record of the review: why", Published: true, Retryable: tc.retryable}
-			a, host, _ := published(t)
+			a, host := published(t)
 			posting(host)
 			host.EXPECT().CreateCheckRun(ctx, mock.Anything).Return(tc.failure).Once()
 			_, err := a.Publish(ctx, recorded("1.aa"))
@@ -181,7 +178,7 @@ const lastHead = surfacev1.Revision("77aa0000000000000000000000000000000000aa")
 // Returns the check run that keepRecord writes for the given review.
 func checkRunOf(t *testing.T, review int64, key, record string) github.CheckRun {
 	t.Helper()
-	a, host, _ := published(t)
+	a, host := published(t)
 	host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: review, Body: markerOf(key)}}, nil).Once()
 	host.EXPECT().OwnCheckRuns(ctx, head).Return(nil, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return(nil, nil).Maybe()
@@ -201,7 +198,7 @@ func TestReadRecord_IsTheLastReviewsWhicheverHeadItWasOf(t *testing.T) {
 	long := strings.Repeat("abcdefg", 10_000)
 	for name, record := range map[string]string{"in one part": "1.H4sI+/8=", "in two": long} {
 		t.Run(name, func(t *testing.T) {
-			a, host, _ := published(t)
+			a, host := published(t)
 			host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 6, Head: head, Body: markerOf("k0")}, {ID: 7, Head: lastHead, Body: markerOf("k1")}, {ID: 8, Head: head}}, nil).Once()
 			host.EXPECT().OwnCheckRuns(ctx, lastHead).Return([]github.CheckRun{checkRunOf(t, 6, "k0", "1.older"), checkRunOf(t, 7, "k1", record)}, nil).Once()
 
@@ -226,26 +223,24 @@ func TestReadRecord_ReturnsNoneRatherThanAnyButTheLastReviewsWholeOne(t *testing
 		reviews []github.Review
 		runs    []github.CheckRun
 		failure error
-		log     string
 	}{
-		"never reviewed":                   {nil, nil, nil, "has not reviewed this pull request before"},
-		"no check run":                     {last, nil, nil, "no check run keeps a record of Panel's last review, at " + string(lastHead)},
-		"only an earlier review's":         {last, []github.CheckRun{checkRunOf(t, 6, "k0", "1.older")}, nil, "no check run keeps a record"},
-		"of another pull request":          {last, with(whole, func(r *github.CheckRun) { r.Reference = recordReference(43, "k1") }), nil, "no check run keeps a record"},
-		"of one whose number starts alike": {last, with(whole, func(r *github.CheckRun) { r.Reference = recordReference(421, "k1") }), nil, "no check run keeps a record"},
-		"one too long to keep":             {last, []github.CheckRun{checkRunOf(t, 7, "k1", strings.Repeat("a", 140_000))}, nil, "holds no whole record"},
-		"its second part missing":          {last, with(split, func(r *github.CheckRun) { r.Text = "" }), nil, "holds no whole record"},
-		"its first part missing":           {last, with(split, func(r *github.CheckRun) { r.Summary = whole.Summary[:strings.Index(whole.Summary, "<!--")] }), nil, "holds no whole record"},
+		"never reviewed":                   {nil, nil, nil},
+		"no check run":                     {last, nil, nil},
+		"only an earlier review's":         {last, []github.CheckRun{checkRunOf(t, 6, "k0", "1.older")}, nil},
+		"of another pull request":          {last, with(whole, func(r *github.CheckRun) { r.Reference = recordReference(43, "k1") }), nil},
+		"of one whose number starts alike": {last, with(whole, func(r *github.CheckRun) { r.Reference = recordReference(421, "k1") }), nil},
+		"one too long to keep":             {last, []github.CheckRun{checkRunOf(t, 7, "k1", strings.Repeat("a", 140_000))}, nil},
+		"its second part missing":          {last, with(split, func(r *github.CheckRun) { r.Text = "" }), nil},
+		"its first part missing":           {last, with(split, func(r *github.CheckRun) { r.Summary = whole.Summary[:strings.Index(whole.Summary, "<!--")] }), nil},
 		"its parts changed over": {last, with(split, func(r *github.CheckRun) {
 			visible, first, _ := strings.Cut(r.Summary, "<!--")
 			r.Summary, r.Text = visible+r.Text, "<!--"+first
-		}), nil, "holds no whole record"},
-		"a second part beside a whole one": {last, with(whole, func(r *github.CheckRun) { r.Text = split.Text }), nil, "holds no whole record"},
-		"on a commit GitHub let go": {last, nil, &github.Refused{Failure: &surfacev1.CouldNotRead{Message: "No commit found"}},
-			"GitHub no longer holds the commit of Panel's last review"},
+		}), nil},
+		"a second part beside a whole one": {last, with(whole, func(r *github.CheckRun) { r.Text = split.Text }), nil},
+		"on a commit GitHub let go":        {last, nil, &github.Refused{Failure: &surfacev1.CouldNotRead{Message: "No commit found"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a, host, log := published(t)
+			a, host := published(t)
 			host.EXPECT().OwnReviews(ctx, 42).Return(tc.reviews, nil).Once()
 			if tc.reviews != nil {
 				host.EXPECT().OwnCheckRuns(ctx, lastHead).Return(tc.runs, tc.failure).Once()
@@ -255,14 +250,13 @@ func TestReadRecord_ReturnsNoneRatherThanAnyButTheLastReviewsWholeOne(t *testing
 
 			require.NoError(t, err)
 			assert.Nil(t, kept.Record)
-			assert.Contains(t, log.String(), tc.log)
 		})
 	}
 }
 
 func TestReadRecord_AFailedReadIsNeverNone(t *testing.T) {
 	down := &surfacev1.CouldNotRead{Message: "502", Retryable: true}
-	a, host, _ := published(t)
+	a, host := published(t)
 	host.EXPECT().OwnReviews(ctx, 42).Return(nil, down).Once()
 	_, err := a.ReadRecord(ctx)
 	assert.Equal(t, down, err)

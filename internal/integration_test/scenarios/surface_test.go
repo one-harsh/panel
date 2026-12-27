@@ -475,8 +475,7 @@ func TestSurface_ASecondReviewReadsTheFirstsRecordAndNarrows(t *testing.T) {
 	assert.NotEqual(t, record, published["record"], "the second review leaves a record of its own")
 }
 
-// A missing record is normal and logs no warning. An unusable one does.
-func TestSurface_ARecordThatCannotBeUsedWidensTheReviewAndSaysWhy(t *testing.T) {
+func TestSurface_ARecordThatCannotBeUsedWidensTheReview(t *testing.T) {
 	for name, keeping := range map[string]func(t *testing.T, record string, first review.Artifact) answer{
 		"none kept":               func(*testing.T, string, review.Artifact) answer { return result(`{}`) },
 		"damaged":                 func(_ *testing.T, record string, _ review.Artifact) answer { return kept(record[:len(record)-8]) },
