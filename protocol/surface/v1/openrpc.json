@@ -579,7 +579,7 @@
             "properties": {
               "approve": {
                 "type": "boolean",
-                "description": "An approval would count toward what merging requires."
+                "description": "An approval would count toward what merging requires, and the adapter could withdraw it."
               },
               "request_changes": {
                 "type": "boolean",
@@ -1362,7 +1362,8 @@
             ]
           },
           "approve": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether this review approves the change. False also means that no approval of Panel's own stands after this review: the adapter withdraws any it gave earlier, where its host lets it."
           },
           "check": {
             "type": "string",

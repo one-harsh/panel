@@ -14,6 +14,10 @@ type TargetRules struct {
 	// Only then does a request for changes hold up merging:
 	// https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-proposed-changes-in-a-pull-request#submitting-your-review
 	RequirePullRequest bool
+	// Only then does an approval count towards merging. A code owner's review
+	// asked for with no number of approvals is not one: GitHub lets only users
+	// and teams own code.
+	RequireApproval bool
 	// Taken to cover the App's own reviews: GitHub names no exception for them.
 	AllowDismissing bool
 	// What GitHub answered where it does not tell the rulesets, as for a private
@@ -24,6 +28,7 @@ type TargetRules struct {
 type branchRule struct {
 	Type       string `json:"type"`
 	Parameters struct {
+		Approvals int `json:"required_approving_review_count"`
 		Dismissal struct {
 			Restricted bool `json:"enabled"`
 			Allowed    []struct {
@@ -66,13 +71,15 @@ func (c *Client) TargetRules(ctx context.Context, pr PullRequest) (TargetRules, 
 	classic := data.Repository.PullRequest.Target.Classic
 	// The count is 0 also when classic protection requires no pull request, and
 	// GitHub tells only administrators which it is.
-	target := TargetRules{RequirePullRequest: classic.Approvals != nil, AllowDismissing: classic.Approvals == nil || classic.AllowDismissing}
+	target := TargetRules{RequirePullRequest: classic.Approvals != nil, RequireApproval: classic.Approvals != nil && *classic.Approvals > 0,
+		AllowDismissing: classic.Approvals == nil || classic.AllowDismissing}
 	if refused != nil {
 		target.RulesetsRefused = refused.Message
 	}
 	for _, rule := range rules {
 		if rule.Type == "pull_request" {
 			target.RequirePullRequest = true
+			target.RequireApproval = target.RequireApproval || rule.Parameters.Approvals > 0
 			target.AllowDismissing = target.AllowDismissing && c.mayDismiss(rule)
 		}
 	}

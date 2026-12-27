@@ -44,7 +44,8 @@ type Adapter struct {
 	number     int
 	access     github.Access
 	web        string
-	// The App may not dismiss a review here, so it could not take a request back.
+	// The App may not dismiss a review here, so it could not take back an
+	// approval or a request.
 	cannotWithdraw bool
 }
 
@@ -112,12 +113,11 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write checks, so Panel's record of the review is not kept, the next review covers the whole change, and no check says whether the change is blocked")
 	}
-	requests, err := a.requestsTakeEffect(ctx, pr)
+	approves, requests, err := a.reviewsCount(ctx, pr)
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
-	// TODO: declare approving once the adapter can take an approval back.
-	capabilities.Actions = &surfacev1.CapabilitiesActions{RequestChanges: &requests, Check: &access.Record}
+	capabilities.Actions = &surfacev1.CapabilitiesActions{Approve: &approves, RequestChanges: &requests, Check: &access.Record}
 	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: capabilities}, nil
 }
 

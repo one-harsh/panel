@@ -139,16 +139,21 @@ guests:
 
 A change that needs a person, or whose review is incomplete, is neither approved nor failed.
 
-On GitHub, Panel cannot approve yet. With `acting` on, its check named "Panel" fails on a blocked change and passes on an approvable one. On any other verdict, and always with `acting` off, the check is neutral, which GitHub accepts as passing. So where you make it a required check, require an approval too, for the changes that need a person.
+On GitHub, with `acting` on, Panel's check named "Panel" fails on a blocked change and passes on an approvable one. On any other verdict, and always with `acting` off, the check is neutral, which GitHub accepts as passing. So where you make it a required check, require an approval too, for the changes that need a person.
 
-It can also request changes, and withdraws its request at the first review that does not block:
+With `acting` on, Panel also approves an approvable change. It withdraws its approval at the first review that finds the change blocked, incomplete or in need of a person, or that runs with `acting` off. It requests changes on a blocked one, and withdraws its request at the first review that does not block. Both have limits:
 
 - **Only where the target branch requires a pull request before merging,** by a ruleset or by branch protection. Anywhere else, GitHub lets the change merge regardless, so Panel only comments. GitHub does not tell Panel whether branch protection requires one, so there Panel requests changes either way.
+- **Approving, only where the branch requires at least one approval.** Panel's counts as one of them. It is never a code owner's, so where the branch requires their review, they still give it.
 - **Only where its App can write contents.** GitHub does not count reviews from anyone who cannot push.
 - **Never on a pull request its own App opened.**
-- **Never where the branch's rules do not let the App dismiss reviews,** since Panel could not take its request back. A blocked review says so. If the rules name who may dismiss reviews, add the App.
+- **Never where the branch's rules do not let the App dismiss reviews,** since Panel could not take its approval or request back. A blocked review says so, and so does any review that leaves standing an approval its verdict does not support. If the rules name who may dismiss reviews, add the App.
 
-If GitHub fails to answer which rules the target branch has, the review stops with an error before it starts.
+The adapter logs which of these keeps Panel from approving.
+
+**An approval outlives the code it was given for, until the next review is out.** After a push, the earlier approval still counts while Panel reviews, and it goes on counting if that review fails or is cancelled. So where Panel approves, turn on **Dismiss stale pull request approvals when new commits are pushed** for the branch.
+
+If GitHub fails to answer which rules the target branch has, the review stops with an error before it starts. If it refuses to show the rulesets, as for a private repository on a free plan, only branch protection counts, and the adapter logs it.
 
 ### Everything else
 
@@ -214,7 +219,7 @@ Panel publishes to a code host through an adapter, a separate program. `panel-gi
 | Issues: write | Optional | React with 👀 to the comment that asked for a review. GitHub has no smaller permission for it, and this one also allows editing and closing issues |
 | Checks and commit statuses: read | Optional | Read the results of other checks |
 | Checks: write | Optional | Keep Panel's record of each review, so the next one starts from it, and fail the check of a blocked change where `acting` is on |
-| Contents: write | Optional | Resolve the thread of a finding that is fixed or withdrawn. Without it, Panel replies and collapses its comment. It is also what makes a request for changes hold up merging; without it, Panel does not request them. It also lets anyone who steals the App's key push to unprotected branches, so leave it off unless you need it |
+| Contents: write | Optional | Resolve the thread of a finding that is fixed or withdrawn. Without it, Panel replies and collapses its comment. It is also what makes an approval or a request for changes count towards merging; without it, Panel makes neither. It also lets anyone who steals the App's key push to unprotected branches, so leave it off unless you need it |
 
 **2. Add the adapter to the settings:**
 
