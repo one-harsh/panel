@@ -114,7 +114,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	yes := true
 	assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
 		Reads:   &surfacev1.CapabilitiesReads{Discussion: &yes},
-		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}}}, initialized)
+		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes}}, initialized)
 
 	read, err := calling.ReadChange(ctx)
 	require.NoError(t, err)
@@ -135,7 +135,8 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, surfacev1.StillStandsResult{Stands: false}, merged)
 
-	publishing := surfacev1.PublishParams{Key: "k", Change: change, Review: threaded(),
+	record := "1.H4sI+/8="
+	publishing := surfacev1.PublishParams{Key: "k", Change: change, Review: threaded(), Record: &record,
 		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
 	for range 2 {
 		published, err := calling.Publish(ctx, publishing)
@@ -149,7 +150,15 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	assert.Contains(t, (*posted)[3], `"in_reply_to_discussion_id":"d0","resolve_discussion":true`)
 	assert.Contains(t, (*posted)[4], "# Blocked")
 
-	answered, err := json.Marshal([]any{initialized, read, stands, merged, refused.Error(), unread.Error(), *posted})
+	kept, err := calling.ReadRecord(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, surfacev1.ReadRecordResult{Record: &record}, kept)
+	previous, err := calling.ReadPrevious(ctx)
+	require.NoError(t, err)
+	require.Len(t, previous.Threads, 4)
+	assert.Equal(t, surfacev1.Thread{Thread: "d1", Finding: "f1", Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds once."}}}, previous.Threads[0])
+
+	answered, err := json.Marshal([]any{initialized, read, stands, merged, kept, previous, refused.Error(), unread.Error(), *posted})
 	require.NoError(t, err)
 	assert.NotContains(t, string(answered)+log.String(), token)
 }
@@ -218,13 +227,26 @@ func publishingTo(t *testing.T, base *MockRoundTripper) *[]string {
 			}
 			require.NoError(t, json.Unmarshal([]byte(each), &sent))
 			id, notes := fmt.Sprintf("d%d", i+1), []any{note(301+i, sent.Note, sent.Resolve)}
+			if i == 0 {
+				notes = append(notes, map[string]any{"id": 400, "body": "It rounds once.", "author": map[string]any{"id": 6, "username": "ann"}})
+			}
 			if sent.Discussion != "" {
 				id, notes = sent.Discussion, append([]any{note(300, earlier, sent.Resolve)}, notes...)
 			}
 			discussions = append(discussions, map[string]any{"id": id, "notes": notes})
 		}
 		return answering(200, discussing(discussions...))(r)
-	}).Twice()
+	}).Times(4)
+	base.EXPECT().RoundTrip(posting("/git/api/graphql")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		var summary struct {
+			Note string `json:"note"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(posted[4]), &summary))
+		shown, err := json.Marshal(map[string]any{"data": map[string]any{"note": map[string]any{
+			"body": summary.Note, "author": map[string]string{"id": "gid://gitlab/User/900"}, "lastEditedBy": nil}}})
+		require.NoError(t, err)
+		return answering(200, string(shown))(r)
+	}).Once()
 	return &posted
 }
 

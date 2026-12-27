@@ -1018,6 +1018,71 @@ func (_c *MockHost_Scopes_Call) RunAndReturn(run func(context.Context) ([]string
 	return _c
 }
 
+// UneditedByOthers provides a mock function with given fields: ctx, note, user
+func (_m *MockHost) UneditedByOthers(ctx context.Context, note int64, user int64) (string, bool, error) {
+	ret := _m.Called(ctx, note, user)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UneditedByOthers")
+	}
+
+	var r0 string
+	var r1 bool
+	var r2 error
+	if rf, ok := ret.Get(0).(func(context.Context, int64, int64) (string, bool, error)); ok {
+		return rf(ctx, note, user)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, int64, int64) string); ok {
+		r0 = rf(ctx, note, user)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, int64, int64) bool); ok {
+		r1 = rf(ctx, note, user)
+	} else {
+		r1 = ret.Get(1).(bool)
+	}
+
+	if rf, ok := ret.Get(2).(func(context.Context, int64, int64) error); ok {
+		r2 = rf(ctx, note, user)
+	} else {
+		r2 = ret.Error(2)
+	}
+
+	return r0, r1, r2
+}
+
+// MockHost_UneditedByOthers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UneditedByOthers'
+type MockHost_UneditedByOthers_Call struct {
+	*mock.Call
+}
+
+// UneditedByOthers is a helper method to define mock.On call
+//   - ctx context.Context
+//   - note int64
+//   - user int64
+func (_e *MockHost_Expecter) UneditedByOthers(ctx interface{}, note interface{}, user interface{}) *MockHost_UneditedByOthers_Call {
+	return &MockHost_UneditedByOthers_Call{Call: _e.mock.On("UneditedByOthers", ctx, note, user)}
+}
+
+func (_c *MockHost_UneditedByOthers_Call) Run(run func(ctx context.Context, note int64, user int64)) *MockHost_UneditedByOthers_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int64), args[2].(int64))
+	})
+	return _c
+}
+
+func (_c *MockHost_UneditedByOthers_Call) Return(body string, unedited bool, err error) *MockHost_UneditedByOthers_Call {
+	_c.Call.Return(body, unedited, err)
+	return _c
+}
+
+func (_c *MockHost_UneditedByOthers_Call) RunAndReturn(run func(context.Context, int64, int64) (string, bool, error)) *MockHost_UneditedByOthers_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // User provides a mock function with given fields: ctx
 func (_m *MockHost) User(ctx context.Context) (int64, error) {
 	ret := _m.Called(ctx)

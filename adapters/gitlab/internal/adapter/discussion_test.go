@@ -55,15 +55,17 @@ func TestReadChange_CommentsThatCouldNotBeReadAreAFailedReadNeverNone(t *testing
 	assert.Same(t, down, err)
 }
 
-func TestReadChange_CommentsAreLeftOutWhereTheTokenMayNotAskWhoWroteThem(t *testing.T) {
+func TestReadChange_OnlyTheCommentsOfAWriterTheTokenMayNotAskAboutAreLeftOut(t *testing.T) {
 	a, host := initializedAs(t, gitlab.Planner-1, Options{})
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	host.EXPECT().MergeBase(ctx, "7", "main", head).Return(mergeBase, nil).Once()
-	host.EXPECT().Comments(ctx, "7", 42, head).Return([]gitlab.Comment{commented("writer", jo, false)}, nil).Once()
+	host.EXPECT().Comments(ctx, "7", 42, head).Return([]gitlab.Comment{
+		commented("private", jo, false), commented("author", ann, false), commented("private again", jo, false)}, nil).Once()
 	host.EXPECT().IsPerson(ctx, jo.ID).Return(false, &surfacev1.NotPermitted{Message: "403"}).Once()
 
 	got, err := a.ReadChange(ctx)
 
 	require.NoError(t, err)
-	assert.Empty(t, got.Discussion)
+	require.Len(t, got.Discussion, 1)
+	assert.Equal(t, "author", got.Discussion[0].ID)
 }
