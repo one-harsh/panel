@@ -13,11 +13,12 @@ import (
 )
 
 type follower struct {
-	c      *Convener
-	log    *logging.BoundLogger
-	head   review.Revision
-	moved  map[review.Revision]sinceHead
-	traced map[[2]string][]repository.BlamedLine
+	c        *Convener
+	log      *logging.BoundLogger
+	head     review.Revision
+	moved    map[review.Revision]sinceHead
+	ancestor map[review.Revision]bool
+	traced   map[[2]string][]repository.BlamedLine
 }
 
 type sinceHead struct {
@@ -32,7 +33,7 @@ func (c *Convener) follow(ctx context.Context, carried []review.Finding, earlier
 	if earlier == head {
 		return nil
 	}
-	f := &follower{c: c, log: c.logger.WithContext(ctx), head: head, moved: map[review.Revision]sinceHead{}, traced: map[[2]string][]repository.BlamedLine{}}
+	f := &follower{c: c, log: c.logger.WithContext(ctx), head: head, moved: map[review.Revision]sinceHead{}, ancestor: map[review.Revision]bool{}, traced: map[[2]string][]repository.BlamedLine{}}
 	for i := range carried {
 		finding := &carried[i]
 		if finding.Closure != nil {
@@ -82,6 +83,17 @@ func (f *follower) place(ctx context.Context, id review.FindingID, anchor review
 	if !rewritten(anchor, moved) {
 		return review.Anchor{Kind: review.AnchorLines, Path: shifted.Path, StartLine: shifted.StartLine, EndLine: shifted.EndLine}, f.head, nil
 	}
+	// Blame follows lines only through the change's own history, so after a
+	// force-push a moved block keeps its place rather than being traced from
+	// where the two histories split.
+	inHistory, err := f.inHistory(ctx, from)
+	if err != nil {
+		return anchor, placedAt, err
+	}
+	if !inHistory {
+		f.log.Warn("earlier finding keeps its place: the head it was placed at is not in the change's history", logging.Finding(id), logging.PreviousHead(from))
+		return anchor, placedAt, nil
+	}
 	candidates := []string{shifted.Path}
 	for _, m := range moved {
 		if !slices.Contains(candidates, m.Path) {
@@ -126,6 +138,18 @@ func (f *follower) since(ctx context.Context, from review.Revision) ([]review.Hu
 	hunks, known, err := f.c.between(ctx, from, f.head)
 	f.moved[from] = sinceHead{hunks, known}
 	return hunks, known, err
+}
+
+func (f *follower) inHistory(ctx context.Context, from review.Revision) (bool, error) {
+	if ancestor, asked := f.ancestor[from]; asked {
+		return ancestor, nil
+	}
+	ancestor, err := f.c.reader.IsAncestor(ctx, from, f.head)
+	if err != nil {
+		return false, fmt.Errorf("convener: whether an earlier finding's head is in the change's history: %w", err)
+	}
+	f.ancestor[from] = ancestor
+	return ancestor, nil
 }
 
 // A path gone from the head holds none of them.

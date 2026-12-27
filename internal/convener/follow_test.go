@@ -64,6 +64,7 @@ func TestFollow_GitPlacesAnOpenFindingAtTheHead(t *testing.T) {
 			reader := repository.NewMockReader(t)
 			reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return(earlierHead, nil).Once()
 			reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return(tc.moved, nil).Once()
+			reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(true, nil).Maybe()
 			for _, hunk := range tc.moved {
 				reader.EXPECT().Trace(mock.Anything, earlierHead, head, hunk.Path).Return(tc.traced[hunk.Path], nil).Maybe()
 			}
@@ -83,6 +84,21 @@ func TestFollow_GitPlacesAnOpenFindingAtTheHead(t *testing.T) {
 			assert.Equal(t, onLines("app/orders.py", 3, 4), open.MergedFrom[0].Anchor, "the earlier review's own artifact is left as it was")
 		})
 	}
+}
+
+func TestFollow_AfterAForcePushAMovedBlockKeepsItsPlace(t *testing.T) {
+	reader := repository.NewMockReader(t)
+	reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return(earlierHead, nil).Once()
+	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return([]review.Hunk{{Path: "app/orders.py", OldStart: 3, OldLines: 2}}, nil).Once()
+	reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(false, nil).Once()
+	open := earlierOpen
+	open.Anchor, open.RaisedAt = onLines("app/orders.py", 3, 4), earlierHead
+	carried := []review.Finding{open}
+
+	err := newConvener(t, NewMockRunner(t), reader, 0).follow(t.Context(), carried, earlierHead, head)
+
+	require.NoError(t, err)
+	assert.Equal(t, []review.Finding{open}, carried, "no blame runs across histories that split")
 }
 
 func TestFollow_AFindingWhoseHeadIsNotInTheCheckoutKeepsItsPlace(t *testing.T) {
