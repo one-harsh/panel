@@ -50,7 +50,7 @@ Any other code host can be connected with a small program that speaks Panel's [s
 
 ## Try it
 
-You need Go 1.25.8, [Task](https://taskfile.dev) 3, git 2.40 or later, and an API key for a model.
+You need Go 1.26, [Task](https://taskfile.dev) 3, git 2.40 or later, and an API key for a model.
 
 ```sh
 git clone https://github.com/one-harsh/panel

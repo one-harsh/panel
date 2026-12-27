@@ -9,7 +9,7 @@ Panel is early. Its design is written in [`docs/HLD.md`](docs/HLD.md), and much 
 
 ## Setting up
 
-You need Go 1.25.8, [Task](https://taskfile.dev) 3, and git 2.40 or later. Every routine action is a task, so that a local run and CI do the same thing:
+You need Go 1.26, [Task](https://taskfile.dev) 3, and git 2.40 or later. Every routine action is a task, so that a local run and CI do the same thing:
 
 | Command | What it does |
 |---|---|
