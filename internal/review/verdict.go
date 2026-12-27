@@ -11,7 +11,11 @@ const (
 // blocking finding does, since merged they would fail every later review.
 const RulesUnreadable = "repository_rules_unreadable"
 
+type RiskID string
+
 type RiskFlag struct {
+	// Only a risk the Scout raised has an id, since only it gets a thread.
+	ID       RiskID     `json:"id,omitempty"`
 	Source   RiskSource `json:"source"`
 	Category string     `json:"category,omitempty"`
 	Reason   string     `json:"reason"`

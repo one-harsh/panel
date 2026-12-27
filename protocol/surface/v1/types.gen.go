@@ -598,6 +598,10 @@ type Reply struct {
 type Revision string
 
 type Risk struct {
+	// Where the change does it, given with an id: lines at the head, or the file
+	// alone when the change only removed lines.
+	Anchor *Anchor `json:"anchor,omitempty,omitzero"`
+
 	// The rules block the change on this risk, whatever its findings. Absent means
 	// they do not.
 	Blocks *bool `json:"blocks,omitempty,omitzero"`
@@ -609,6 +613,10 @@ type Risk struct {
 	// blocking finding whose acceptance Panel does not concur with. The adapter links
 	// to that finding's thread where it has one.
 	Finding *string `json:"finding,omitempty,omitzero"`
+
+	// Given for a risk the Scout raised, and the same at every review while the risk
+	// stands.
+	ID *string `json:"id,omitempty,omitzero"`
 
 	// Reason corresponds to the JSON schema field "reason".
 	Reason string `json:"reason"`

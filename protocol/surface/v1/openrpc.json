@@ -897,6 +897,14 @@
           "reason"
         ],
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "Given for a risk the Scout raised, and the same at every review while the risk stands."
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/Anchor",
+            "description": "Where the change does it, given with an id: lines at the head, or the file alone when the change only removed lines."
+          },
           "source": {
             "type": "string",
             "enum": [

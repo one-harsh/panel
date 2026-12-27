@@ -74,7 +74,7 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 		publication.Verdict.Holds = append(publication.Verdict.Holds, surfacev1.Outcome(holds))
 	}
 	for _, risk := range artifact.Risks {
-		publication.Risks = append(publication.Risks, surfacev1.Risk{Source: surfacev1.RiskSource(risk.Source), Category: optional(risk.Category), Reason: risk.Reason, Blocks: optional(gate.Blocks(risk)), Finding: optional(string(risk.Finding))})
+		publication.Risks = append(publication.Risks, riskOf(risk))
 	}
 	for _, shortfall := range artifact.Coverage.Shortfalls {
 		publication.Shortfalls = append(publication.Shortfalls, surfacev1.Shortfall{
@@ -109,6 +109,25 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 		publication.Usage = append(publication.Usage, usage)
 	}
 	return publication
+}
+
+func riskOf(risk review.RiskFlag) surfacev1.Risk {
+	out := surfacev1.Risk{Source: surfacev1.RiskSource(risk.Source), Category: optional(risk.Category), Reason: risk.Reason, Blocks: optional(gate.Blocks(risk)), Finding: optional(string(risk.Finding))}
+	if risk.ID != "" {
+		anchor := anchorOf(whereItIs(risk))
+		out.ID, out.Anchor = optional(string(risk.ID)), &anchor
+	}
+	return out
+}
+
+// Lines the change removed have no place at the head but their file.
+func whereItIs(risk review.RiskFlag) review.Anchor {
+	for _, cited := range risk.Citations {
+		if cited.At == "" {
+			return review.Anchor{Kind: review.AnchorLines, Path: cited.Path, StartLine: cited.StartLine, EndLine: cited.EndLine}
+		}
+	}
+	return review.Anchor{Kind: review.AnchorFile, Path: risk.Citations[0].Path}
 }
 
 func findingOf(finding review.Finding) surfacev1.Finding {

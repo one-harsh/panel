@@ -18,6 +18,10 @@ func Thread(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, profile
 	return literal(threadOf(finding, profile) + linkBack(finding, closed, profile))
 }
 
+func RiskThread(risk surfacev1.Risk, profile Profile) string {
+	return literal("**Risk for a person to weigh**\n\n" + profile.inline(risk.Reason))
+}
+
 // A thread a person resolved needs no reply: the host shows who resolved it.
 func NeedsReply(finding surfacev1.ClosedFinding) bool {
 	return finding.Cause != surfacev1.ClosedFindingCauseResolvedByPerson

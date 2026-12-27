@@ -395,6 +395,10 @@ func wellFormed(previous review.Artifact) error {
 		if risk.Source == review.RiskFromScout && !citesLines(risk) {
 			return fmt.Errorf("the risk %q in it does not cite the lines it concerns", risk.Reason)
 		}
+		// Only a Scout's risk gets a thread, so only it may carry an id.
+		if risk.Source != review.RiskFromScout && risk.ID != "" {
+			return fmt.Errorf("the risk %q in it has an id, which only a Scout's risk carries", risk.Reason)
+		}
 	}
 	seen := map[review.FindingID]bool{}
 	claim := func(id review.FindingID) error {

@@ -11,14 +11,22 @@ func ThreadMarker(finding string) string {
 	return "<!-- panel:finding:" + url.QueryEscape(finding) + " -->"
 }
 
-// Only at the end of a comment, since a proposal above it can quote one.
-var threadMarker = regexp.MustCompile(`<!-- panel:finding:(\S+) -->\s*$`)
+func RiskMarker(risk string) string {
+	return "<!-- panel:risk:" + url.QueryEscape(risk) + " -->"
+}
 
-func FindingOf(body string) (string, bool) {
+// Only at the end of a comment, since a proposal above it can quote one.
+var threadMarker = regexp.MustCompile(`<!-- panel:(finding|risk):(\S+) -->\s*$`)
+
+func FindingOf(body string) (string, bool) { return heldBy(body, "finding") }
+
+func RiskOf(body string) (string, bool) { return heldBy(body, "risk") }
+
+func heldBy(body, kind string) (string, bool) {
 	held := threadMarker.FindStringSubmatch(body)
-	if held == nil {
+	if held == nil || held[1] != kind {
 		return "", false
 	}
-	finding, err := url.QueryUnescape(held[1])
-	return finding, err == nil
+	id, err := url.QueryUnescape(held[2])
+	return id, err == nil
 }

@@ -564,6 +564,9 @@ func TestCompose_ARiskAboutAFindingLinksToItsThreadWhereItHasOne(t *testing.T) {
 	assert.Contains(t, compose(p, CommonMark.On(Host{Threads: map[string]string{"f1": "https://host/1"}})).summary,
 		"- the blocking finding on a\\.py was accepted ([its thread](https://host/1)) *— left to a person by the rules*\n")
 	assert.Contains(t, compose(p, CommonMark).summary, "- the blocking finding on a\\.py was accepted *— left to a person by the rules*\n")
+	p.Risks = []surfacev1.Risk{{ID: ptr("r1"), Source: surfacev1.RiskSourceScout, Reason: "drops totals"}}
+	assert.Contains(t, compose(p, CommonMark.On(Host{Threads: map[string]string{"r1": "https://host/2"}})).summary,
+		"- drops totals ([its thread](https://host/2)) *— raised by the Scout*\n", "a risk with a thread of its own")
 }
 
 // A cause this layout does not know is still said, as it came.

@@ -377,6 +377,24 @@ func TestRelay_AReviewGivenUpOnWhileWaitingToRetryPublishesNothingMore(t *testin
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
+func TestPublicationOf_ARiskTheScoutRaisedSaysWhereTheChangeDoesIt(t *testing.T) {
+	removed := review.CodeRef{Path: "app/orders.py", StartLine: 2, EndLine: 4, At: review.SideMergeBase}
+	added := review.CodeRef{Path: "app/refunds.py", StartLine: 7, EndLine: 9}
+	path, start, end := added.Path, added.StartLine, added.EndLine
+
+	risks := publicationOf(review.Artifact{Risks: []review.RiskFlag{
+		{ID: "r1", Source: review.RiskFromScout, Reason: "Moves refunds.", Citations: []review.CodeRef{removed, added}},
+		{ID: "r2", Source: review.RiskFromScout, Reason: "Drops totals.", Citations: []review.CodeRef{removed}},
+		{Source: review.RiskFromRules, Reason: "the change edits .panel.yaml"},
+	}}, "").Risks
+
+	assert.Equal(t, "r1", *risks[0].ID)
+	assert.Equal(t, surfacev1.Anchor{Kind: surfacev1.AnchorKindLines, Path: &path, StartLine: &start, EndLine: &end}, *risks[0].Anchor)
+	assert.Equal(t, surfacev1.Anchor{Kind: surfacev1.AnchorKindFile, Path: &removed.Path}, *risks[1].Anchor, "removed lines are not at the head")
+	assert.Nil(t, risks[2].ID)
+	assert.Nil(t, risks[2].Anchor)
+}
+
 func TestPublicationOf_SaysWhichRisksTheRulesBlockOnAndWhichAreAboutAFinding(t *testing.T) {
 	publication := publicationOf(review.Artifact{Risks: []review.RiskFlag{
 		{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: "the rules do not parse"},

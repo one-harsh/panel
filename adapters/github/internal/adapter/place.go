@@ -26,16 +26,39 @@ func spotOf(finding surfacev1.Finding, diff map[string][]github.Lines) (spot, bo
 	if layout.AdvisoryRemains(finding) {
 		return spot{}, false
 	}
-	own := pathOf(finding.Anchor)
+	on, ok := nearest(finding.Anchor, diff)
+	if ok || finding.Severity != surfacev1.FindingSeverityBlocking {
+		return on, ok
+	}
+	return firstLine(diff)
+}
+
+// Only a thread can settle a risk, so each one the Scout raised gets one.
+func spotOfRisk(risk surfacev1.Risk, diff map[string][]github.Lines) (spot, bool) {
+	if risk.ID == nil || risk.Anchor == nil {
+		return spot{}, false
+	}
+	if on, ok := nearest(*risk.Anchor, diff); ok {
+		return on, true
+	}
+	return firstLine(diff)
+}
+
+func nearest(anchor surfacev1.Anchor, diff map[string][]github.Lines) (spot, bool) {
+	own := pathOf(anchor)
 	if blocks := diff[own]; len(blocks) > 0 {
-		switch finding.Anchor.Kind {
+		switch anchor.Kind {
 		case surfacev1.AnchorKindLines:
-			return spot{path: own, lines: lines.Nearest(finding.Anchor, blocks)}, true
+			return spot{path: own, lines: lines.Nearest(anchor, blocks)}, true
 		case surfacev1.AnchorKindFile:
 			return spot{path: own, lines: firstOf(blocks)}, true
 		}
 	}
-	if finding.Severity != surfacev1.FindingSeverityBlocking || len(diff) == 0 {
+	return spot{}, false
+}
+
+func firstLine(diff map[string][]github.Lines) (spot, bool) {
+	if len(diff) == 0 {
 		return spot{}, false
 	}
 	first := slices.Min(slices.Collect(maps.Keys(diff)))
@@ -51,6 +74,18 @@ func commentOn(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, on s
 	return github.LineComment{
 		Path: on.path, Lines: on.lines,
 		Body: whereabouts(finding.Anchor, on, host.LinkTo(finding.Anchor)) + thread + "\n\n" + layout.ThreadMarker(finding.ID),
+	}
+}
+
+func commentOnRisk(risk surfacev1.Risk, on spot, host layout.Host) github.LineComment {
+	anchor := *risk.Anchor
+	about := whereabouts(anchor, on, host.LinkTo(anchor))
+	if anchor.Kind == surfacev1.AnchorKindFile && pathOf(anchor) == on.path {
+		about = "**About lines this change removes from the file.**\n\n"
+	}
+	return github.LineComment{
+		Path: on.path, Lines: on.lines,
+		Body: about + layout.RiskThread(risk, layout.GitHub.On(host)) + "\n\n" + layout.RiskMarker(*risk.ID),
 	}
 }
 

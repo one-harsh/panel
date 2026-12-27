@@ -175,6 +175,29 @@ func TestPublish_AFindingWithAThreadGetsNoSecondOneAndTheReviewLinksToIt(t *test
 	assert.NotContains(t, body, "discussion_r4")
 }
 
+func TestPublish_ARiskTheScoutRaisedGetsOneThread(t *testing.T) {
+	earlier, fresh := "r1", "r2"
+	lines, removed := onLines(orders, 4, 6), onFile("ledger.py")
+	params := publishing("Fine.")
+	params.Review.Risks = []surfacev1.Risk{
+		{ID: &earlier, Anchor: &lines, Source: surfacev1.RiskSourceScout, Reason: "Lets staff refund"},
+		{ID: &fresh, Anchor: &removed, Source: surfacev1.RiskSourceScout, Reason: "Drops totals"},
+		{Source: surfacev1.RiskSourceRules, Reason: "a person approves the change"},
+	}
+	a, host := initialized(t, github.Access{})
+	host.EXPECT().OwnReviews(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{{ID: "T1", URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: "Risk\n\n" + layout.RiskMarker(earlier)}}, nil).Twice()
+	host.EXPECT().Diff(ctx, 42).Return(diff, nil).Once()
+	host.EXPECT().Review(ctx, 42, head, mock.Anything, mock.MatchedBy(func(body string) bool {
+		return strings.Contains(body, "- Lets staff refund ([its thread](https://github.com/acme/shop/pull/42#discussion_r1))") && strings.Contains(body, "- Drops totals ")
+	}), []github.LineComment{{Path: orders, Lines: github.Lines{Start: 1, End: 1},
+		Body: "**About** `ledger.py`, which has no line in this diff to comment on.\n\n**Risk for a person to weigh**\n\nDrops totals\n\n" + layout.RiskMarker(fresh)}}).Return(7, nil).Once()
+
+	_, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+}
+
 func TestPublish_ALineGitHubRefusesCostsItsPlaceAndNothingElse(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	a.cannotWithdraw = true
