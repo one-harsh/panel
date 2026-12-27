@@ -197,7 +197,7 @@ When the author resolves a finding's thread, the finding stays open; the next re
 
 ## 4.5 Risk
 
-A risk flag marks a change as needing a person's approval whatever its findings. It carries its reason and its source: a category in the rules — built in, any change to repository rules (2.3) or to Panel's operator configuration where it lives in the repository, an accepted blocking finding Panel does not concur with (4.4), and a file the Scout left out as generated (4.2); operator and repository may add more — or the Scout. The rules work out their flags afresh over the whole change at every review, so a rule's flag goes only when its cause does. The Scout raises risks only from what a review examines anew (8.1).
+A risk flag marks a change as needing a person's approval whatever its findings. It carries its reason and its source: a category in the rules — built in, any change to repository rules (2.3) or to Panel's operator configuration where it lives in the repository, an accepted blocking finding Panel does not concur with (4.4), and a file the Scout left out as generated (4.2); operator and repository may add more — or the Scout. The rules work out their flags afresh over the whole change at every review, so a rule's flag goes only when its cause does. The Scout helps establish whether something a change does is a risk, from what a review examines anew (8.1). What the repository had already decided before the change is not one.
 
 A risk the Scout raised stands while what it concerns is unchanged, unless it is settled on its thread:
 
@@ -243,7 +243,7 @@ Partitions advance independently: a partition's cross-check starts when its own 
 
 ## 5.2 Scout
 
-The Scout plans every review, except one of an unmoved change (8.1). For a small change it reads the whole diff; above a size threshold it plans from a map — files, change sizes, description, linked issues, repository rules — and reads hunks only where the plan needs them. It assigns Specialists, may add risk flags (4.5), and never decides a verdict. Its plan is how its exploration reaches the Specialists (4.2), so they start oriented instead of rebuilding what it found. It also routes conversation (8.2).
+The Scout plans every review, except one of an unmoved change (8.1). For a small change it reads the whole diff; above a size threshold it plans from a map — files, change sizes, description, linked issues, repository rules — and reads hunks only where the plan needs them. It assigns Specialists, helps establish the change's risks (4.5), and never decides a verdict. Its plan is how its exploration reaches the Specialists (4.2), so they start oriented instead of rebuilding what it found. It also routes conversation (8.2).
 
 ## 5.3 Specialists
 

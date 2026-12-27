@@ -34,11 +34,11 @@ This review's rules:
 - Never skip security on a partition holding a file matching "app/**": assign it there.
 </assignment>`
 
-	skipsSecurityOnApp = `{"intent":"Name the amount, and add message Y.","partitions":[` +
+	skipsSecurityOnApp = `{"intent":"Name the amount, and add message Y.","risks":[],"partitions":[` +
 		`{"questions":["Does total still return the product?"],"lenses":["correctness","tests"],` +
 		`"skips":[{"lens":"security","reason":"Arithmetic only."}]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`
-	assignsSecurityOnApp = `{"intent":"Name the amount, and add message Y.","partitions":[` +
+	assignsSecurityOnApp = `{"intent":"Name the amount, and add message Y.","risks":[],"partitions":[` +
 		`{"questions":["Does total still return the product?"],"lenses":["correctness","security","tests"],"skips":[]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"exclude","source":"proto/x.proto"}]}`
 )

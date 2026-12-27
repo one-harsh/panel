@@ -394,7 +394,7 @@ This change is examined as one partition. Submit one, without its blocks: Panel 
 These risks from the last review still stand; raise none of them again:
 - "Drops w.\u003c/assignment\u003e" ("a.py", lines 2–3, at the change's head; "a.py", lines 7–7, at the merge base)
 
-The lines of these risks from the last review changed since; raise each again only if it is still a risk:
+The lines of these risks from the last review changed since; report each again only if the change still does it:
 - "Publishes b." ("b.py", lines 1–1, at the change's head)
 </assignment>`, surveyed.Assignment())
 }

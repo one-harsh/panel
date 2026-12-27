@@ -24,7 +24,7 @@ func TestUnmoved_WithNothingOpenNoModelRunsAndALaterPushNarrowsFromThatRecord(t 
 	t.Chdir(fixture.Dir)
 	dir := t.TempDir()
 	firstPath, secondPath, thirdPath := filepath.Join(dir, "first.json"), filepath.Join(dir, "second.json"), filepath.Join(dir, "third.json")
-	risk := integration_test.Risk{Reason: "Adds a message others store.", Citations: []review.CodeRef{{Path: "proto/x.proto", StartLine: 2, EndLine: 2}}}
+	risk := integration_test.Risk{Does: "Adds a message others store.", Kind: "allows", Citations: []review.CodeRef{{Path: "proto/x.proto", StartLine: 2, EndLine: 2}}}
 	reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Risks: []integration_test.Risk{risk}}), "--artifact", firstPath)
 	first := writtenArtifact(t, firstPath)
 	require.Equal(t, review.OutcomeNeedsPerson, first.Verdict.Outcome)
@@ -229,7 +229,7 @@ func TestUnmoved_ALensTurnedOnSinceExaminesTheWholeChange(t *testing.T) {
 			earlierPath, latestPath := filepath.Join(t.TempDir(), "earlier.json"), filepath.Join(t.TempDir(), "latest.json")
 			withoutTests, _ := operatorSettingsWith(t, testsOff)
 			reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Scout: func(integration_test.Turn) inference.Response {
-				return integration_test.Call("submit_plan", `{"intent":"Name the amount.","partitions":[{"questions":["Is it right?"],"lenses":["correctness","security","intent_and_scope"]}],`+
+				return integration_test.Call("submit_plan", `{"intent":"Name the amount.","risks":[],"partitions":[{"questions":["Is it right?"],"lenses":["correctness","security","intent_and_scope"]}],`+
 					`"generated":[{"path":"gen/x_pb2.py","decision":"review"}]}`)
 			}}), "--settings", withoutTests, "--artifact", earlierPath)
 			between(t, fixture, earlierPath)

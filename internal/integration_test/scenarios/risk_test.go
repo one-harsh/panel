@@ -6,12 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/frontend/cli"
+	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/review"
 )
@@ -67,4 +69,47 @@ The rules already flag this change for a person; raise none of these again:
 		reasons = append(reasons, risk.Reason)
 	}
 	assert.Equal(t, reasons, riskReasons(publication.publication()), "every risk crosses to the terminal, with its reason")
+}
+
+// Rules decide the verdict: the Scout reports effects alike, and only the one
+// the rules count needs a person. The others reach the Specialists.
+func TestReview_TheRulesDecideWhichReportedEffectsNeedAPerson(t *testing.T) {
+	const (
+		removed = `{"does":"Changes how total is worked out.","kind":"takes_away","citations":[{"path":"app/orders.py","start_line":2,"end_line":2,"at":"merge_base"}]`
+		named   = `,"relied_on":{"path":"AGENTS.md","start_line":1,"end_line":1,"at":"merge_base"}`
+		decided = `,"already_decided":{"path":"AGENTS.md","start_line":1,"end_line":1,"at":"merge_base","quote":"Keep pricing in app/."}`
+		where   = "Changes how total is worked out (at app/orders.py lines 2–2 at the merge base). "
+	)
+	for name, tc := range map[string]struct {
+		reported string
+		risks    []review.RiskFlag
+		asked    string
+		outcome  review.Outcome
+	}{
+		"counted":                   {removed + named + `}`, []review.RiskFlag{{Source: review.RiskFromScout, Reason: "Changes how total is worked out.", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2, At: review.SideMergeBase}}}}, "", review.OutcomeNeedsPerson},
+		"not counted":               {removed + `}`, nil, where + "Does anything still rely on what this takes away or changes?", review.OutcomeApprovableClean},
+		"decided at the merge base": {removed + decided + `}`, nil, where + "Does the change stay within what AGENTS.md lines 1–1 at the merge base decides?", review.OutcomeApprovableClean},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture, standing := ordersChange(t)
+			submitted := strings.NewReplacer(`"risks":[]`, `"risks":[`+tc.reported+`]`,
+				`"decision":"exclude","source":"proto/x.proto"`, `"decision":"review"`).Replace(plan)
+			m := integration_test.NewModel(t, integration_test.Script{Scout: func(integration_test.Turn) inference.Response {
+				return integration_test.Call("submit_plan", submitted)
+			}})
+
+			artifact := runReview(t, m.Provider, fixture, standing)
+
+			assert.Equal(t, tc.risks, artifact.Risks)
+			assert.Equal(t, tc.outcome, artifact.Verdict.Outcome)
+			assert.Equal(t, tc.asked != "", slices.Contains(artifact.Plan.Partitions[0].Assessment.Questions, tc.asked))
+			var opening strings.Builder
+			for _, segment := range m.Requests(integration_test.LensTask(review.LensCorrectness, "p1"))[0].Opening {
+				opening.WriteString(segment.Text)
+			}
+			if tc.asked != "" {
+				assert.Contains(t, opening.String(), tc.asked, "a question reaches the lens")
+			}
+		})
+	}
 }

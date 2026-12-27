@@ -114,12 +114,7 @@ type submittedPlan struct {
 	Partitions []submittedPartition `json:"partitions"`
 	Generated  []generatedDecision  `json:"generated"`
 	Widen      string               `json:"widen"`
-	Risks      []submittedRisk      `json:"risks"`
-}
-
-type submittedRisk struct {
-	Reason    string           `json:"reason"`
-	Citations []review.CodeRef `json:"citations"`
+	Risks      []effect             `json:"risks"`
 }
 
 func (p *Planning) SubmitPlan() tools.Tool {
@@ -165,11 +160,8 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				`"source":{"type":"string","description":"For exclude: the changed file it is generated from."}},` +
 				`"required":["path","decision"],"additionalProperties":false}},` +
 				`"widen":{"type":"string","description":"Only when your assignment names blocks unchanged since an earlier review, and the rest changes what the change sets out to do or how its parts connect: how, in one sentence. Every block is then placed. Left out otherwise."},` +
-				`"risks":{"type":"array","items":{"type":"object","properties":{` +
-				`"reason":{"type":"string","description":"What the change does, and to what, that a person must decide even if it is written correctly, in one sentence."},` +
-				`"citations":{"type":"array","items":` + citationSchema + `,"description":"The changed lines it concerns, at least one: at the head, or at merge_base for what the change removes."}},` +
-				`"required":["reason","citations"],"additionalProperties":false}}},` +
-				`"required":["intent","partitions"],"additionalProperties":false}`),
+				`"risks":` + risksSchema() + `},` +
+				`"required":["intent","partitions","risks"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
 			var submitted submittedPlan
@@ -199,7 +191,7 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				accepted = "Accepted: " + describePartitions(planned.Plan, submitted) + "."
 			}
 			for _, i := range notTaken {
-				p.logger.WithContext(ctx).Info("risk not taken: its lines are unchanged since the earlier review", logging.Reason(submitted.Risks[i].Reason))
+				p.logger.WithContext(ctx).Info("risk not taken: its lines are unchanged since the earlier review", logging.Reason(strings.TrimSpace(submitted.Risks[i].Does)))
 				accepted += fmt.Sprintf(" Risk %d is not taken: its lines are unchanged since the last complete review.", i+1)
 			}
 			return accepted, nil
@@ -218,6 +210,11 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (planned 
 	problems = append(problems, overLimits(prose{"intent", submitted.Intent, intentWords}, prose{"product", submitted.Product, productWords})...)
 	if len(submitted.Partitions) == 0 {
 		fail("there are no partitions")
+	}
+	// A model can leave out a field the schema requires, and a change that
+	// needs a person could then be approved.
+	if submitted.Risks == nil {
+		fail("risks is missing: list what the change does that may need a person's approval, or give an empty list when there is nothing")
 	}
 
 	plan := review.Plan{Intent: submitted.Intent, Product: strings.TrimSpace(submitted.Product), Scope: review.ScopeWhole, ScopeReason: p.scoping.Reason, Excluded: slices.Clone(p.excluded)}
@@ -323,7 +320,7 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (planned 
 			fail("%s assigns no lens, so nothing would examine it", where)
 		}
 		for _, ref := range partition.Orientation {
-			if oriented, err := p.orientation(ctx, ref); err != nil {
+			if oriented, err := p.locate(ctx, ref); err != nil {
 				fail("%s: orientation %s", where, err)
 			} else {
 				accepted.Orientation = append(accepted.Orientation, oriented)
@@ -364,52 +361,16 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (planned 
 			plan.ExaminedEarlier = append(plan.ExaminedEarlier, within...)
 		}
 	}
-	var risks []review.RiskFlag
-	for i, risk := range submitted.Risks {
-		if strings.TrimSpace(risk.Reason) == "" {
-			fail("a risk has no reason")
-			continue
-		}
-		problems = append(problems, overLimits(prose{fmt.Sprintf("risk %d's reason", i+1), risk.Reason, riskReasonWords})...)
-		if len(risk.Citations) == 0 {
-			fail("risk %d cites no lines", i+1)
-			continue
-		}
-		if err := validCitations(risk.Citations); err != nil {
-			fail("risk %d: %s", i+1, err)
-			continue
-		}
-		normalize(risk.Citations)
-		taken := false
-		for _, citation := range risk.Citations {
-			reached, anew := p.reaches(citation, unchanged)
-			if !reached {
-				fail("risk %d cites %s, which is not among the changed lines under review: cite lines the change adds or edits, or at merge_base, lines it removes",
-					i+1, describe([]review.CodeRef{citation}))
-			}
-			taken = taken || anew
-		}
-		if !taken {
-			notTaken = append(notTaken, i)
-			continue
-		}
-		risks = append(risks, review.RiskFlag{Source: review.RiskFromScout, Reason: risk.Reason, Citations: risk.Citations})
+	for i, reported := range submitted.Risks {
+		where := fmt.Sprintf("entry %d of risks", i+1)
+		problems = append(problems, overLimits(prose{where + ": does", reported.Does, riskReasonWords})...)
+		p.checkEffect(ctx, where, &submitted.Risks[i], unchanged, fail)
 	}
-	return Planned{Plan: plan, Risks: risks, LeftOut: leftOut, TooLarge: tooLarge, Finished: true}, notTaken, problems
-}
-
-// Whether a citation reaches a changed line of any block, and of one a risk
-// may be raised from.
-func (p *Planning) reaches(citation review.CodeRef, unchanged map[string]bool) (reached, anew bool) {
-	for number, within := range p.hunks {
-		if len(tools.Cited(citation, within)) == 0 {
-			continue
-		}
-		reached = true
-		anew = anew || !unchanged[number] ||
-			slices.ContainsFunc(p.scoping.JudgedAgain, func(again review.CodeRef) bool { return len(tools.Cited(again, within)) > 0 })
+	if len(problems) > 0 {
+		return Planned{}, nil, problems
 	}
-	return reached, anew
+	risks, notTaken := p.applyRules(ctx, submitted.Risks, plan.Partitions)
+	return Planned{Plan: plan, Risks: risks, LeftOut: leftOut, TooLarge: tooLarge, Finished: true}, notTaken, nil
 }
 
 // Excluding a file the change marked itself needs the source it is generated
@@ -575,7 +536,7 @@ func (p *Planning) assignedLenses(where string, partition submittedPartition, hu
 	return ordered
 }
 
-func (p *Planning) orientation(ctx context.Context, ref review.CodeRef) (review.CodeRef, error) {
+func (p *Planning) locate(ctx context.Context, ref review.CodeRef) (review.CodeRef, error) {
 	if ref.Path == "" || ref.StartLine < 1 || ref.EndLine < ref.StartLine {
 		return review.CodeRef{}, errors.New("needs a path and a start_line no later than its end_line")
 	}

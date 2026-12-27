@@ -63,6 +63,7 @@ func TestFields_LandUnderPanelsKeys(t *testing.T) {
 		Problems(2),
 		PreviousHead("h0"),
 		Carried(4),
+		Rule("copy_kept"),
 		Duration(time.Second),
 		Error(errors.New("budget exhausted")),
 	)
@@ -78,6 +79,7 @@ func TestFields_LandUnderPanelsKeys(t *testing.T) {
 	assert.EqualValues(t, 2, entry[KeyProblems])
 	assert.Equal(t, "h0", entry[KeyPreviousHead])
 	assert.EqualValues(t, 4, entry[KeyCarried])
+	assert.Equal(t, "copy_kept", entry[KeyRule])
 	assert.Equal(t, "incomplete", entry[KeyOutcome])
 	assert.Equal(t, "some-model", entry[KeyModel])
 	assert.Equal(t, "diff", entry[KeyGitCommand])

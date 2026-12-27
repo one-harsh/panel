@@ -173,7 +173,7 @@ func TestActing_ABlockedChangeThatNextNeedsAPersonHasItsRequestWithdrawn(t *test
 		Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
 			return findsFixed(first.Findings[0])(turn)
 		},
-		Risks: []integration_test.Risk{{Reason: "Changes what buyers pay.", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}},
+		Risks: []integration_test.Risk{{Does: "Changes what buyers pay.", Kind: "allows", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}},
 	})
 	assert.Equal(t, review.Verdict{Outcome: review.OutcomeNeedsPerson, Holds: []review.Outcome{review.OutcomeNeedsPerson}}, second.Verdict)
 	assert.Equal(t, "needs_a_person", publish["review"].(map[string]any)["verdict"].(map[string]any)["outcome"])

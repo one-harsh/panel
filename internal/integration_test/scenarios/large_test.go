@@ -69,7 +69,7 @@ func placing(groups ...string) inference.Response {
 	for _, group := range groups {
 		partitions = append(partitions, `{"hunks":["`+group+`"],"questions":["Is it right?"],"lenses":["correctness","security","intent_and_scope","tests"],"skips":[]}`)
 	}
-	return integration_test.Call("submit_plan", `{"intent":"Add the tables.","partitions":[`+strings.Join(partitions, ",")+
+	return integration_test.Call("submit_plan", `{"intent":"Add the tables.","risks":[],"partitions":[`+strings.Join(partitions, ",")+
 		`],"generated":[{"path":"gen/x_pb2.py","decision":"review"}]}`)
 }
 

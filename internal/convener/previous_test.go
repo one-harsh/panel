@@ -567,9 +567,9 @@ func TestNarrow_WhatChangedSinceThatCannotBeReadFailsTheReview(t *testing.T) {
 // and records every other hunk as examined there; the Scout may widen it to
 // the whole change, saying why.
 func TestReview_ANarrowedReviewRecordsTheHunksOutsideItsScopeAsExaminedEarlier(t *testing.T) {
-	const narrowed = `{"intent":"Name the amount.","partitions":[{"questions":["Does total still return the product?"],` +
+	const narrowed = `{"intent":"Name the amount.","risks":[],"partitions":[{"questions":["Does total still return the product?"],` +
 		`"lenses":["correctness","security","intent_and_scope","tests"]}]}`
-	const widened = `{"intent":"Name the amount.","widen":"The new commit makes the amount the schema's own.","partitions":[` +
+	const widened = `{"intent":"Name the amount.","widen":"The new commit makes the amount the schema's own.","risks":[],"partitions":[` +
 		`{"questions":["Does total still return the product?"],"lenses":["correctness","security","intent_and_scope","tests"]}],` +
 		`"generated":[{"path":"gen/x_pb2.py","decision":"review"}]}`
 	for name, tc := range map[string]struct {

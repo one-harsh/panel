@@ -6,4 +6,4 @@ description: |
   customer no longer fills a single partition.
 risk:
   raised: true
-  mentions: [order]
+  mentions: [in order, out of order, ordering, order of, customer order]

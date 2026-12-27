@@ -36,6 +36,7 @@ const (
 	KeyClaim            = "claim"
 	KeyUnread           = "unread"
 	KeyReason           = "reason"
+	KeyRule             = "rule"
 	KeyGrantedTokens    = "granted_tokens"
 	KeyOvershootTokens  = "overshoot_tokens"
 	KeySurface          = "surface"
@@ -205,6 +206,10 @@ func Carried(count int) Field {
 
 func Reason(text string) Field {
 	return contextlogging.StringField(KeyReason, text)
+}
+
+func Rule(name string) Field {
+	return contextlogging.StringField(KeyRule, name)
 }
 
 func Scope(scope review.Scope) Field {
