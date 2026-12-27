@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/one-harsh/panel/internal/review"
@@ -69,6 +70,8 @@ func short(revision review.Revision) string {
 	return string(revision)
 }
 
+// The epoch in nanoseconds tells apart two reviews of one head that start in
+// the same second.
 func transcriptName(started time.Time, head review.Revision) string {
-	return started.UTC().Format("20060102T150405Z") + "-" + short(head) + ".jsonl"
+	return started.UTC().Format("20060102T150405Z") + "-" + short(head) + "-" + strconv.FormatInt(started.UnixNano(), 10) + ".jsonl"
 }

@@ -108,6 +108,7 @@ func TestRecord_TheArtifactIsItsOwnersAlone(t *testing.T) {
 func TestTranscriptName_SortsByTimeAndNamesTheCommit(t *testing.T) {
 	started := time.Date(2026, 12, 10, 19, 4, 12, 0, time.FixedZone("PST", -8*60*60))
 
-	assert.Equal(t, "20261211T030412Z-a4d73d6e1f2b.jsonl", transcriptName(started, head))
-	assert.Equal(t, "20261211T030412Z-short.jsonl", transcriptName(started, "short"))
+	assert.Equal(t, "20261211T030412Z-a4d73d6e1f2b-1796958252000000000.jsonl", transcriptName(started, head))
+	assert.Equal(t, "20261211T030412Z-short-1796958252000000000.jsonl", transcriptName(started, "short"))
+	assert.NotEqual(t, transcriptName(started, head), transcriptName(started.Add(time.Millisecond), head), "two reviews of one head in one second")
 }
