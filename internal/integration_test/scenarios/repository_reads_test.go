@@ -408,3 +408,36 @@ func TestRepositoryReads_AShallowCloneSaysSoWhenAskedForTheMergeBase(t *testing.
 
 	assert.ErrorIs(t, err, repository.ErrTooShallow)
 }
+
+func TestRepositoryReads_TraceFollowsABlockMovedWithinAFileAndToAnother(t *testing.T) {
+	const (
+		head     = "def head():\n    return \"the first block of the file\"\n"
+		moved    = "def average(totals):\n    return sum(totals) / len(totals)\n\ndef discount(price, percent):\n    return price * percent / 100\n"
+		tail     = "def tail():\n    return \"the last block of the file\"\n"
+		constant = "X = 1\n"
+	)
+	fixture := integration_test.NewRepository(t)
+	fixture.Write("orders.py", head+moved+tail)
+	fixture.Write("rates.py", constant)
+	from := review.Revision(fixture.Commit("blocks"))
+	fixture.Write("orders.py", head+tail+moved)
+	within := review.Revision(fixture.Commit("move a block down"))
+	fixture.Write("orders.py", head+tail)
+	fixture.Write("rates.py", constant+moved)
+	across := review.Revision(fixture.Commit("move it to another file"))
+	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
+	ctx := t.Context()
+
+	down, err := reader.Trace(ctx, from, within, "orders.py")
+	require.NoError(t, err)
+	assert.Contains(t, down, repository.BlamedLine{Number: 5, Text: "def average(totals):", Commit: down[4].Commit, OriginalPath: "orders.py", OriginalLine: 3})
+
+	away, err := reader.Trace(ctx, from, across, "rates.py")
+	require.NoError(t, err)
+	require.Len(t, away, 6, "the block and the line that was already there")
+	for i, line := range away[1:] {
+		assert.Equal(t, from, line.Commit.Revision)
+		assert.Equal(t, "orders.py", line.OriginalPath)
+		assert.Equal(t, 3+i, line.OriginalLine)
+	}
+}

@@ -95,7 +95,7 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 		"a closure at no full commit id": {with(finding(func(f *review.Finding) { f.Closure = &review.Closure{Cause: review.ClosureFixed, At: "0a1b2c3d4e5f"} })),
 			`is closed or found again at "0a1b2c3d4e5f", which is not a full commit id`},
 		"raised at no full commit id": {with(finding(func(f *review.Finding) { f.RaisedAt = "--output=x" })), `was raised, placed or re-checked at "--output=x", which is not a full commit id`},
-		"placed at no full commit id": {with(finding(func(f *review.Finding) { f.PlacedAt = "main" })), `placed or re-checked at "main"`},
+		"placed at no full commit id": {with(finding(func(f *review.Finding) { f.PlacedAt = "main" })), `was raised, placed or re-checked at "main", which is not a full commit id`},
 		"a member raised at no full commit id": {with(finding(func(f *review.Finding) {
 			f.MergedFrom = []review.Origin{{ID: f.ID, RaisedAt: "0a1b2c3d4e5f"}}
 		})), "which is not a full commit id"},
