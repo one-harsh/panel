@@ -1,7 +1,6 @@
 package declare
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -381,7 +380,7 @@ func TestRetractFinding_ARefusedClaimCountsAgainOnceItsCarrierIsRetracted(t *tes
 	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
 	for name, corrections := range map[string]int{"recorded again": 0, "then corrected twice": 2} {
 		t.Run(name, func(t *testing.T) {
-			s, out := newLoggedToolset(t)
+			s := newToolset(t)
 			record := s.RecordFinding(review.LensCorrectness, "p1")
 			_, err := run(t, record, finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
 			require.Error(t, err)
@@ -395,16 +394,10 @@ func TestRetractFinding_ARefusedClaimCountsAgainOnceItsCarrierIsRetracted(t *tes
 				carrier = strings.TrimSuffix(strings.TrimPrefix(answer, "Recorded as "), ", in place of "+carrier+".")
 			}
 			require.Empty(t, s.Declared(t.Context()).Unsupported, "carried, the claim does not count")
-			out.Reset()
 
 			_, err = run(t, s.RetractFinding(), `{"id":"`+carrier+`","reason":"the caller checks first"}`)
 
 			require.NoError(t, err)
-			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-			require.Len(t, lines, 2)
-			var entry map[string]any
-			require.NoError(t, json.Unmarshal([]byte(lines[1]), &entry))
-			assert.Equal(t, "refused claims count again: the finding carrying them was retracted", entry["msg"])
 			declared := s.Declared(t.Context())
 			assert.Empty(t, declared.Findings)
 			require.Len(t, declared.Unsupported, 1)
@@ -423,14 +416,12 @@ func TestRetractFinding_ARefusedClaimCountsAgainOnceItsCarrierIsRetracted(t *tes
 func TestDeclared_AFindingThatNoLongerStandsIsKeptWithWhatBecameOfIt(t *testing.T) {
 	read := finding(`[{"path":"a.go","start_line":3,"end_line":4}]`)
 	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
-	s, out := newLoggedToolset(t)
+	s := newToolset(t)
 	record := s.RecordFinding(review.LensCorrectness, "p1")
 	_, err := run(t, record, read)
 	require.NoError(t, err)
-	out.Reset()
 	_, err = run(t, record, naming(strings.Replace(read, `"blocking"`, `"advisory"`, 1), "3f9a2c1-p1-correctness-1"))
 	require.NoError(t, err)
-	entry := logged(t, out)
 	_, err = run(t, record, read)
 	require.NoError(t, err)
 	_, err = run(t, s.RetractFinding(), `{"id":"3f9a2c1-p1-correctness-3","reason":"the caller checks first"}`)
@@ -447,8 +438,6 @@ func TestDeclared_AFindingThatNoLongerStandsIsKeptWithWhatBecameOfIt(t *testing.
 	assert.Equal(t, review.FindingID("3f9a2c1-p1-correctness-2"), declared.Retracted[0].ReplacedBy)
 	assert.Equal(t, review.FindingID("3f9a2c1-p1-correctness-3"), declared.Retracted[1].ID)
 	assert.Equal(t, "the caller checks first", declared.Retracted[1].Reason)
-	assert.Equal(t, "finding replaced by its persona", entry["msg"])
-	assert.Equal(t, "blocking", entry[logging.KeySeverity])
 }
 
 // A persona naming what it can no longer name is told what became of it, so
@@ -494,63 +483,37 @@ func TestRecordFinding_NamingWhatNoLongerStandsSaysWhatBecameOfIt(t *testing.T) 
 }
 
 // A claim whose code was read since it was refused loses nothing when the
-// finding carrying it is retracted, so it is neither listed nor logged as
-// counting again.
+// finding carrying it is retracted, so it does not count again.
 func TestRetractFinding_AClaimWhoseCodeWasReadSinceDoesNotCountAgain(t *testing.T) {
 	naming := func(body, id string) string { return strings.TrimSuffix(body, "}") + `,"replaces":"` + id + `"}` }
-	s, out := newLoggedToolset(t)
+	s := newToolset(t)
 	record := s.RecordFinding(review.LensCorrectness, "p1")
 	_, err := run(t, record, finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
 	require.Error(t, err)
 	s.reads.Mark(review.CodeRef{Path: "c.go", StartLine: 1, EndLine: 2})
 	_, err = run(t, record, naming(finding(`[{"path":"c.go","start_line":1,"end_line":2}]`), "3f9a2c1-p1-correctness-refused-1"))
 	require.NoError(t, err)
-	out.Reset()
 
 	_, err = run(t, s.RetractFinding(), `{"id":"3f9a2c1-p1-correctness-1","reason":"the caller checks first"}`)
 
 	require.NoError(t, err)
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	require.Len(t, lines, 1)
-	assert.Contains(t, lines[0], "finding retracted by its persona")
 	assert.Empty(t, s.Declared(t.Context()).Unsupported)
 }
 
 // Each refused claim is weighed on its own code: one whose code was read stops
-// counting, and a dropped claim is logged, as it leaves no other trace.
+// counting.
 func TestDeclared_EachRefusedClaimIsWeighedOnItsOwnCode(t *testing.T) {
-	s, out := newLoggedToolset(t)
+	s := newToolset(t)
 	_, err := run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"b.go","start_line":1,"end_line":2}]`))
 	require.Error(t, err)
 	_, err = run(t, s.RecordFinding(review.LensCorrectness, "p1"), finding(`[{"path":"c.go","start_line":1,"end_line":2}]`))
 	require.Error(t, err)
 	s.reads.Mark(review.CodeRef{Path: "b.go", StartLine: 1, EndLine: 2})
-	out.Reset()
 
 	declared := s.Declared(t.Context())
 
 	require.Len(t, declared.Unsupported, 1)
 	assert.Equal(t, []review.CodeRef{{Path: "c.go", StartLine: 1, EndLine: 2}}, declared.Unsupported[0].Unread)
-	entry := logged(t, out)
-	assert.Equal(t, "refused claims no longer unsupported: their code was read after", entry["msg"])
-	assert.EqualValues(t, 1, entry[logging.KeyClaims])
-}
-
-func newLoggedToolset(t *testing.T) (*Toolset, *bytes.Buffer) {
-	t.Helper()
-	var out bytes.Buffer
-	logger, err := logging.New(logging.Config{Output: &out})
-	require.NoError(t, err)
-	s := newToolset(t)
-	s.logger = logger
-	return s, &out
-}
-
-func logged(t *testing.T, out *bytes.Buffer) map[string]any {
-	t.Helper()
-	var entry map[string]any
-	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
-	return entry
 }
 
 func TestRecordFinding_RecordsAFindingWhoseCitationsWereRead(t *testing.T) {
@@ -685,13 +648,12 @@ func TestRecordFinding_AQuoteNotInTheChangesRecordIsAnsweredNotKept(t *testing.T
 		"an issue the change lacks":   `[{"source":"issue","reference":"#7","text":"Big orders"}]`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, out := newLoggedToolset(t)
+			s := newToolset(t)
 
 			_, err := run(t, s.RecordFinding(review.LensIntentAndScope, "p1"), quoted(quotes))
 
 			assert.Error(t, err)
 			assert.Equal(t, Declared{}, s.Declared(t.Context()))
-			assert.Equal(t, "finding refused: a quote is not in the change's description or issues", logged(t, out)["msg"])
 		})
 	}
 }

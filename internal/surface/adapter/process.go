@@ -51,7 +51,11 @@ type program struct {
 
 func launch(ctx context.Context, surface settings.Surface, mask masker, logger *logging.Logger) (*Process, error) {
 	log := logger.WithContext(ctx)
-	forwarder := &forwarder{mask: mask, log: log}
+	forwarder := &forwarder{
+		mask:     mask,
+		line:     func(text string) { log.Info("adapter log", logging.Line(text)) },
+		cutShort: func(dropped int) { log.Warn("adapter log cut short", logging.Bytes(dropped)) },
+	}
 	return run(program{
 		command: surface.Command,
 		env:     passed(surface.Environment, log),
@@ -138,7 +142,8 @@ func (p *Process) Close(ctx context.Context) error {
 type forwarder struct {
 	mu       sync.Mutex
 	mask     masker
-	log      *logging.BoundLogger
+	line     func(text string)
+	cutShort func(dropped int)
 	pending  []byte
 	skipping bool
 	written  int
@@ -189,7 +194,7 @@ func (f *forwarder) emit(line []byte) {
 		return
 	}
 	f.written += len(text)
-	f.log.Info("adapter log", logging.Line(text))
+	f.line(text)
 }
 
 func (f *forwarder) flush() {
@@ -200,7 +205,7 @@ func (f *forwarder) flush() {
 	}
 	f.pending = nil
 	if f.dropped > 0 {
-		f.log.Warn("adapter log cut short", logging.Bytes(f.dropped))
+		f.cutShort(f.dropped)
 		f.dropped = 0
 	}
 }

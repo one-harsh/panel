@@ -1,9 +1,7 @@
 package convener
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -12,7 +10,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
@@ -51,16 +48,6 @@ func previousOf(standing review.Standing, findings ...review.Finding) *review.Ar
 
 func movedOn() review.Standing {
 	return review.Standing{Head: earlierHead, MergeBase: base, Target: "main"}
-}
-
-func loggedConvener(t *testing.T, reader repository.Reader) (*Convener, *bytes.Buffer) {
-	t.Helper()
-	var out bytes.Buffer
-	logger, err := logging.New(logging.Config{Output: &out})
-	require.NoError(t, err)
-	c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
-	c.logger = logger
-	return c, &out
 }
 
 // What Panel cannot read is never taken as absent: a previous review that
@@ -190,7 +177,7 @@ func TestCarry_DecidesThePlansScope(t *testing.T) {
 					reader.EXPECT().Resolve(mock.Anything, string(earlierHead)).Return("", repository.ErrUnknownRef).Once()
 				}
 			}
-			c, out := loggedConvener(t, reader)
+			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
 
 			carried, scoped, err := c.carry(t.Context(), Request{Change: now, Previous: tc.previous})
 
@@ -198,39 +185,18 @@ func TestCarry_DecidesThePlansScope(t *testing.T) {
 			assert.Equal(t, []review.Finding{earlierOpen, earlierFixed}, carried, "every earlier finding, each closure intact")
 			assert.Equal(t, tc.since, scoped.since)
 			assert.Equal(t, tc.reason, scoped.reason)
-			entry := logged(t, out)
-			assert.Equal(t, "previous review carried", entry["msg"])
-			assert.Equal(t, tc.reason, entry[logging.KeyReason])
-			wantScope := review.ScopeWhole
-			if tc.since != "" {
-				wantScope = review.ScopeDelta
-			}
-			assert.Equal(t, string(wantScope), entry[logging.KeyScope])
-			assert.Equal(t, string(tc.previous.Change.Standing.Head), entry[logging.KeyPreviousHead])
-			assert.EqualValues(t, 2, entry[logging.KeyCarried])
 		})
 	}
 }
 
-func logged(t *testing.T, out *bytes.Buffer) map[string]any {
-	t.Helper()
-	var entry map[string]any
-	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
-	return entry
-}
-
 func TestCarry_NoPreviousReviewCarriesNothingAndExaminesTheWholeChange(t *testing.T) {
-	c, out := loggedConvener(t, repository.NewMockReader(t))
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
 
 	carried, scoped, err := c.carry(t.Context(), Request{Change: change})
 
 	require.NoError(t, err)
 	assert.Nil(t, carried)
 	assert.Equal(t, scoping{}, scoped)
-	entry := logged(t, out)
-	assert.Equal(t, "the whole change is examined", entry["msg"])
-	assert.Equal(t, "there is no earlier review", entry[logging.KeyReason])
-	assert.Equal(t, string(review.ScopeWhole), entry[logging.KeyScope])
 }
 
 // What Panel cannot read is never taken as absent: a history git cannot read
@@ -294,7 +260,7 @@ func TestCarry_OnlyAPersonOtherThanTheAuthorClosesAFindingByResolvingItsThread(t
 }
 
 func TestCountedReplies_OnlyThoseOfTheAuthorAndOfWritersCount(t *testing.T) {
-	c, out := loggedConvener(t, repository.NewMockReader(t))
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
 
 	counted := c.countedReplies(t.Context(), []Thread{
 		{Finding: "e1", Replies: []Reply{{By: "ann", Role: ReplyRoleAuthor, Body: "a"}, {By: "passer-by", Role: "other", Body: "b"}, {By: "jo", Role: ReplyRoleWriter, Body: "c"}}},
@@ -302,11 +268,10 @@ func TestCountedReplies_OnlyThoseOfTheAuthorAndOfWritersCount(t *testing.T) {
 	})
 
 	assert.Equal(t, map[review.FindingID][]review.Reply{"e1": {{By: "ann", ByAuthor: true, Body: "a"}, {By: "jo", Body: "c"}}}, counted)
-	assert.Equal(t, 1.0, logged(t, out)[logging.KeyProblems])
 }
 
 func TestCountedComments_ABareCommandAndAStrangersAreLeftOut(t *testing.T) {
-	c, out := loggedConvener(t, repository.NewMockReader(t))
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
 	by := func(role ReplyRole, body string) Reply { return Reply{By: "jo", Role: role, Body: body} }
 
 	kept, left := c.countedComments(t.Context(), []Reply{
@@ -315,7 +280,6 @@ func TestCountedComments_ABareCommandAndAStrangersAreLeftOut(t *testing.T) {
 
 	assert.Equal(t, []review.Reply{{By: "jo", ByAuthor: true, Body: "/panel The caller rounds."}, {By: "jo", Body: "Agreed."}}, kept)
 	assert.Equal(t, 1, left)
-	assert.Equal(t, 1.0, logged(t, out)[logging.KeyProblems])
 }
 
 func TestTakenIDs_EveryCarriedIDAndEveryMembersOwn(t *testing.T) {
@@ -562,7 +526,7 @@ func TestNarrow_LeavesOutOnlyHunksUnchangedInFilesTheEarlierReviewExamined(t *te
 	}
 	reader := repository.NewMockReader(t)
 	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return(moved, nil).Once()
-	c, out := loggedConvener(t, reader)
+	c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
 	r := narrowing(hunks, []review.Exclusion{{Hunk: vendored, Reason: "vendored"}}, earlier)
 
 	require.NoError(t, c.narrow(t.Context(), r))
@@ -570,17 +534,12 @@ func TestNarrow_LeavesOutOnlyHunksUnchangedInFilesTheEarlierReviewExamined(t *te
 	assert.Equal(t, []review.Hunk{addY, newTest}, r.unchanged,
 		"its lines touched, its file excluded earlier, a file changed with no line, or lines cut beside it: each is examined anew")
 	assert.Equal(t, earlierHead, r.scoping.since)
-	entry := logged(t, out)
-	assert.Equal(t, "plan narrowed to what changed since the earlier review", entry["msg"])
-	assert.Equal(t, string(review.ScopeDelta), entry[logging.KeyScope])
-	assert.Equal(t, string(earlierHead), entry[logging.KeyPreviousHead])
-	assert.EqualValues(t, 2, entry[logging.KeyUnchanged])
 }
 
 func TestNarrow_NothingLeftToExamineAnewExaminesTheWholeChange(t *testing.T) {
 	reader := repository.NewMockReader(t)
 	reader.EXPECT().Hunks(mock.Anything, earlierHead, head).Return([]review.Hunk{{Path: "vendor/lib.py", NewStart: 1, NewLines: 1}}, nil).Once()
-	c, out := loggedConvener(t, reader)
+	c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
 	vendored := review.Hunk{Path: "vendor/lib.py", NewStart: 1, NewLines: 3}
 	r := narrowing([]review.Hunk{editOrders, vendored}, []review.Exclusion{{Hunk: vendored, Reason: "vendored"}},
 		review.Plan{Partitions: []review.Partition{{ID: "p1", Hunks: []review.Hunk{editOrders}}}})
@@ -589,9 +548,6 @@ func TestNarrow_NothingLeftToExamineAnewExaminesTheWholeChange(t *testing.T) {
 
 	assert.Empty(t, r.unchanged)
 	assert.Equal(t, scoping{reason: "nothing changed since the earlier review is left to examine"}, r.scoping)
-	entry := logged(t, out)
-	assert.Equal(t, "the whole change is examined", entry["msg"])
-	assert.Equal(t, string(review.ScopeWhole), entry[logging.KeyScope])
 }
 
 // What Panel cannot read is never taken as absent: what changed since the

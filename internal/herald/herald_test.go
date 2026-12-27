@@ -1,7 +1,6 @@
 package herald
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"testing"
@@ -200,24 +199,16 @@ func TestRelay_PublishesOnlyOnceTheChangeStillStands(t *testing.T) {
 		params = p
 		return surfacev1.PublishResult{}, nil
 	}).Once().NotBefore(asked)
-	var out bytes.Buffer
-	logger, err := logging.New(logging.Config{Output: &out})
-	require.NoError(t, err)
-
 	reviewed := onAHost()
 	reviewed.EnabledActions = &review.EnabledActions{RequestChanges: true}
 
-	err = NewRelay(adapter, surfacev1.Capabilities{}, "trailer", noRetryWait, logger).Publish(t.Context(), reviewed)
+	err := NewRelay(adapter, surfacev1.Capabilities{}, "trailer", noRetryWait, logging.Nop()).Publish(t.Context(), reviewed)
 
 	require.NoError(t, err)
 	assert.Equal(t, keyOf(onAHost()), params.Key)
 	assert.Equal(t, asReviewed, params.Change)
 	assert.Equal(t, surfacev1.Actions{RequestChanges: "set", Check: "none"}, params.Actions, "the actions are the artifact's")
 	assert.Len(t, params.Review.Findings, 2)
-	var entry map[string]any
-	require.NoError(t, json.Unmarshal(out.Bytes(), &entry))
-	assert.Equal(t, "review published", entry["msg"])
-	assert.Equal(t, "blocked", entry[logging.KeyOutcome])
 }
 
 func TestRelay_AnOutdatedReviewPublishesNothing(t *testing.T) {

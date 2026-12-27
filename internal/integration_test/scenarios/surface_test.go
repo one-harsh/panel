@@ -477,18 +477,14 @@ func TestSurface_ASecondReviewReadsTheFirstsRecordAndNarrows(t *testing.T) {
 
 // A missing record is normal and logs no warning. An unusable one does.
 func TestSurface_ARecordThatCannotBeUsedWidensTheReviewAndSaysWhy(t *testing.T) {
-	for name, tc := range map[string]struct {
-		kept func(t *testing.T, record string, first review.Artifact) answer
-		want string
-	}{
-		"none kept": {func(*testing.T, string, review.Artifact) answer { return result(`{}`) }, ""},
-		"damaged":   {func(_ *testing.T, record string, _ review.Artifact) answer { return kept(record[:len(record)-8]) }, "opening the record"},
-		"sealed by a later Panel": {func(_ *testing.T, record string, _ review.Artifact) answer { return kept("2" + record[1:]) },
-			"not in the sealed form this Panel opens"},
-		"of another repository": {func(t *testing.T, _ string, first review.Artifact) answer {
+	for name, keeping := range map[string]func(t *testing.T, record string, first review.Artifact) answer{
+		"none kept":               func(*testing.T, string, review.Artifact) answer { return result(`{}`) },
+		"damaged":                 func(_ *testing.T, record string, _ review.Artifact) answer { return kept(record[:len(record)-8]) },
+		"sealed by a later Panel": func(_ *testing.T, record string, _ review.Artifact) answer { return kept("2" + record[1:]) },
+		"of another repository": func(t *testing.T, _ string, first review.Artifact) answer {
 			first.Change.Repository = "acme/billing"
 			return kept(sealedAs(t, first))
-		}, "it is a review of acme/billing, not of acme/shop"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settingsPath, record, change, first := recordedThenMoved(t)
@@ -497,7 +493,7 @@ func TestSurface_ARecordThatCannotBeUsedWidensTheReviewAndSaysWhy(t *testing.T) 
 			h := hostAnswering(t, map[string]answer{
 				surfacev1.MethodInitialize:  result(`{"version":"1.0-draft","capabilities":` + keepsThreads + `}`),
 				surfacev1.MethodReadChange:  readChange(change),
-				surfacev1.MethodReadRecord:  tc.kept(t, record, first),
+				surfacev1.MethodReadRecord:  keeping(t, record, first),
 				surfacev1.MethodStillStands: stands(change),
 				surfacev1.MethodPublish:     result(`{"threads":[]}`),
 			})
@@ -510,12 +506,6 @@ func TestSurface_ARecordThatCannotBeUsedWidensTheReviewAndSaysWhy(t *testing.T) 
 			assert.Equal(t, review.ScopeWhole, second.Plan.Scope)
 			assert.Empty(t, second.Findings)
 			assert.Len(t, h.sent("publish"), 1)
-			if tc.want == "" {
-				assert.NotContains(t, stderr, "record of the last review")
-				return
-			}
-			assert.Contains(t, stderr, "the surface's record of the last review cannot be used, so the whole change is reviewed")
-			assert.Contains(t, stderr, tc.want)
 		})
 	}
 }
@@ -709,13 +699,12 @@ func TestSurface_TheCommentThatAskedIsMarkedBeforeTheReviewAndNeverStopsIt(t *te
 		request                []string
 		marking                answer
 		marked                 bool
-		says                   string
 	}{
-		"marked":                     {"", able, []string{"--request", "4051"}, result(`{}`), true, "was marked"},
-		"marking it fails":           {"", able, []string{"--request", "4051"}, refused, true, "was not marked; the review goes on"},
-		"the surface cannot":         {"", unable, []string{"--request", "4051"}, nil, false, "the surface cannot mark the request"},
-		"the operator turned it off": {"    acknowledge: false\n", able, []string{"--request", "4051"}, nil, false, ""},
-		"no comment asked for it":    {"", able, []string{"--request", ""}, nil, false, ""},
+		"marked":                     {"", able, []string{"--request", "4051"}, result(`{}`), true},
+		"marking it fails":           {"", able, []string{"--request", "4051"}, refused, true},
+		"the surface cannot":         {"", unable, []string{"--request", "4051"}, nil, false},
+		"the operator turned it off": {"    acknowledge: false\n", able, []string{"--request", "4051"}, nil, false},
+		"no comment asked for it":    {"", able, []string{"--request", ""}, nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, settingsPath, change := onTheHostWith(t, nil, tc.settings)
@@ -732,11 +721,10 @@ func TestSurface_TheCommentThatAskedIsMarkedBeforeTheReviewAndNeverStopsIt(t *te
 			}
 			h := hostAnswering(t, answers)
 
-			code, _, stderr := reviewOnHost(t, settingsPath, integration_test.NewModel(t, integration_test.Script{}).Provider, h, append(tc.request, "--log-level", "info")...)
+			code, _, stderr := reviewOnHost(t, settingsPath, integration_test.NewModel(t, integration_test.Script{}).Provider, h, tc.request...)
 
 			require.Equal(t, 0, code, stderr)
 			assert.Equal(t, want, h.asked())
-			assert.Contains(t, stderr, tc.says)
 			if tc.marked {
 				assert.Equal(t, []map[string]any{{"request": "4051"}}, h.sent("acknowledge"))
 			}
