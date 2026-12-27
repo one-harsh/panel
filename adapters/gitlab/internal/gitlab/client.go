@@ -73,6 +73,10 @@ func (c *Client) write(ctx context.Context, method, path string, sent, into any)
 	if err != nil {
 		return err
 	}
+	return c.sendJSON(ctx, method, target, sent, into)
+}
+
+func (c *Client) sendJSON(ctx context.Context, method string, target *url.URL, sent, into any) error {
 	var body io.Reader = http.NoBody
 	if sent != nil {
 		text, err := json.Marshal(sent)
@@ -81,7 +85,7 @@ func (c *Client) write(ctx context.Context, method, path string, sent, into any)
 		}
 		body = bytes.NewReader(text)
 	}
-	_, err = c.send(ctx, method, target, body, into)
+	_, err := c.send(ctx, method, target, body, into)
 	return err
 }
 

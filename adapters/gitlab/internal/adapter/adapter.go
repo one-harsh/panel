@@ -31,6 +31,7 @@ type Host interface {
 	PublishDrafts(ctx context.Context, project string, iid int, summary string) error
 	Comment(ctx context.Context, project string, iid int, body string) error
 	Comments(ctx context.Context, project string, iid int, head surfacev1.Revision) ([]gitlab.Comment, error)
+	UneditedByOthers(ctx context.Context, note, user int64) (body string, unedited bool, err error)
 	EditComment(ctx context.Context, project string, iid int, note int64, body string) error
 	Resolve(ctx context.Context, project string, iid int, discussion string) error
 }
@@ -102,10 +103,12 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	// TODO: declare checks once they are read, where the token's user may read them.
 	// TODO: declare threads about the whole change once a finding about it gets one.
 	yes := true
-	capabilities := surfacev1.Capabilities{Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}}
+	capabilities := surfacev1.Capabilities{Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes}
 	if reads != (surfacev1.CapabilitiesReads{}) {
 		capabilities.Reads = &reads
 	}
+	// A reply on a thread counts by its author's role too, as a comment does.
+	capabilities.PreviousReview = reads.Discussion
 	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: capabilities}, nil
 }
 

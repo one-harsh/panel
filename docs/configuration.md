@@ -280,9 +280,9 @@ Panel posts one review, with each finding on its lines where GitHub allows. A fi
 
 ## Reviewing on GitLab
 
-`panel-gitlab` is still being built. It sums the review up in one comment, and opens a thread for each finding on its lines, or on its file where the diff shows no lines. A finding about a whole file keeps its thread on the file, even when the diff shows its lines. A thread that is not on exactly what its finding is about says so first: lines the diff does not show get theirs on the nearest line it does, and a blocking finding about no changed file gets one on another line. An advisory one, and any finding whose thread GitLab does not take, is set out in the summary instead. A project that merges only once every thread is resolved waits for these too, advisory ones included. Following up on earlier reviews is not there yet.
+`panel-gitlab` is still being built. It sums the review up in one comment, and opens a thread for each finding on its lines, or on its file where the diff shows no lines. A finding about a whole file keeps its thread on the file, even when the diff shows its lines. A thread that is not on exactly what its finding is about says so first: lines the diff does not show get theirs on the nearest line it does, and a blocking finding about no changed file gets one on another line. An advisory one, and any finding whose thread GitLab does not take, is set out in the summary instead. A finding keeps one thread across reviews, and Panel replies there once it is fixed or withdrawn, and resolves it. A project that merges only once every thread is resolved waits for these too, advisory ones included.
 
-**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Reviews appear under that account's name. Give it the Reporter role on the project. Panel stages its threads as draft comments, and GitLab publishes all of an account's drafts together, so Panel does not publish a review with new threads while the account has a draft that someone else wrote.
+**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Reviews appear under that account's name. Give it the Reporter role on the project. Panel stages its threads as draft comments, and GitLab publishes all of an account's drafts together, so Panel does not publish a review with new threads or replies while the account has a draft that someone else wrote.
 
 **2. Add the adapter to the settings.** `--base-url` is needed only if the instance is not GitLab.com:
 
@@ -301,6 +301,8 @@ surfaces:
 panel review --settings panel.yaml --surface gitlab \
   --repository group/project --change 42
 ```
+
+**Panel's record** of a review is hidden in its summary comment. Anyone who can read the merge request can read it, and emails about the comment can show it as text. Panel removes it once a later review is out. If anyone else edits that comment first, the next review covers the whole change.
 
 Panel leaves out issues and internal comments that some readers of the merge request cannot see. `--include-confidential` takes them in.
 

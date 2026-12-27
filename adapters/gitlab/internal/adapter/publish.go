@@ -18,7 +18,6 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-// TODO: keep Panel's record.
 func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error) {
 	if params.Change.Repository != a.repository {
 		return surfacev1.PublishResult{}, &surfacev1.CouldNotPublish{
@@ -43,6 +42,7 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	if err != nil {
 		return surfacev1.PublishResult{}, now.failed(err)
 	}
+	a.clearRecords(ctx, now)
 	placed := []surfacev1.Placement{}
 	for _, finding := range params.Review.Findings {
 		if thread, ok := now.threads[finding.ID]; ok {
@@ -58,6 +58,8 @@ type visible struct {
 	summary gitlab.Discussion
 	// By finding, whichever review opened them.
 	threads map[string]gitlab.Discussion
+	// Every summary that holds a record, whichever review it is of.
+	recorded []gitlab.Discussion
 	// Whether any of this review is there: GitLab can publish its threads and
 	// replies and then fail on the summary.
 	published bool
@@ -75,6 +77,9 @@ func (a *Adapter) visible(ctx context.Context, marker string) (visible, error) {
 	for _, each := range own {
 		found.published = found.published || ofThis(each.Body) || slices.ContainsFunc(each.Replies, ofThis)
 		finding, threaded := layout.FindingOf(each.Body)
+		if recordIn.MatchString(each.Body) {
+			found.recorded = append(found.recorded, each)
+		}
 		if _, kept := found.threads[finding]; threaded && !kept {
 			// A finding keeps its first thread, where any conversation about it started.
 			found.threads[finding] = each
@@ -153,6 +158,8 @@ func (a *Adapter) correctSummary(ctx context.Context, params surfacev1.PublishPa
 	if err != nil || summary == now.summary.Body {
 		return err
 	}
+	// The comment is always replaced whole. ReadRecord trusts one Panel edited
+	// last, so an edit must not keep any of what someone else wrote there.
 	return a.host.EditComment(ctx, a.project, a.iid, now.summary.Note, summary)
 }
 
@@ -289,12 +296,12 @@ const maxBody = 1_000_000
 // short.
 func (a *Adapter) summaryOf(params surfacev1.PublishParams, shown visible, marker string) (string, error) {
 	host := a.hostOf(params.Change.Head, shown, marker)
-	body := layout.Markdown(params.Review, layout.GitLab.On(host), true) + "\n" + marker
-	if length := utf8.RuneCountInString(body); length > maxBody {
+	body := layout.Markdown(params.Review, layout.GitLab.On(host), true) + "\n"
+	if length := utf8.RuneCountInString(body + marker); length > maxBody {
 		return "", &surfacev1.CouldNotPublish{
 			Message: fmt.Sprintf("the review is %d characters long, and GitLab takes at most %d in one comment", length, maxBody)}
 	}
-	return body, nil
+	return body + a.hiddenRecord(params.Record, maxBody-len(body+marker)) + marker, nil
 }
 
 func (a *Adapter) hostOf(head surfacev1.Revision, shown visible, marker string) layout.Host {

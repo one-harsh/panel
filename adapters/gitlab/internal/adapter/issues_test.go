@@ -62,7 +62,7 @@ func TestInitialize_DeclaresIssuesOnlyWhereTheTokensUserSeesThemAll(t *testing.T
 
 		require.NoError(t, err)
 		assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
-			Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}}}, got, role)
+			Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes}}, got, role)
 	}
 }
 
@@ -71,6 +71,7 @@ func TestInitialize_ARoleTheTokenMayNotAskForIsAPermissionMissing(t *testing.T) 
 
 	require.NoError(t, err)
 	assert.Nil(t, got.Capabilities.Reads)
+	assert.Nil(t, got.Capabilities.PreviousReview)
 }
 
 func TestInitialize_ARoleThatCouldNotBeReadIsAFailureNotAMissingPermission(t *testing.T) {

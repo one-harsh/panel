@@ -97,3 +97,31 @@ func TestReadPrevious_WhatGitLabWillNotGiveIsAnErrorNeverAThreadLeftOut(t *testi
 		assert.Same(t, down, err)
 	}
 }
+
+func TestReadPrevious_OnlyTheRepliesOfAWriterTheTokenMayNotAskAboutAreLeftOut(t *testing.T) {
+	a, host := initialized(t)
+	host.EXPECT().IsPerson(ctx, jo.ID).Return(false, &surfacev1.NotPermitted{Message: "403"}).Once()
+	thread := opened("d1", "f1", false)
+	thread.Answers = []gitlab.Answer{{By: jo, Body: "Private."}, {By: ann, Body: "It rounds."}, {By: jo, Body: "Private again."}}
+	discussing(host, thread)
+
+	got, err := a.ReadPrevious(ctx)
+
+	require.NoError(t, err)
+	assert.Equal(t, []surfacev1.Thread{{Thread: "d1", Finding: "f1", Replies: []surfacev1.Reply{
+		{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}}}}, got.Threads)
+}
+
+func TestReadPrevious_AResolverTheTokenMayNotAskAboutClosesNothing(t *testing.T) {
+	a, host := initialized(t)
+	host.EXPECT().IsPerson(ctx, jo.ID).Return(false, &surfacev1.NotPermitted{Message: "403"}).Once()
+	thread := opened("d1", "f1", true)
+	thread.ResolvedBy = jo
+	discussing(host, thread)
+
+	got, err := a.ReadPrevious(ctx)
+
+	require.NoError(t, err)
+	program := surfacev1.ThreadResolvedByProgram
+	assert.Equal(t, []surfacev1.Thread{{Thread: "d1", Finding: "f1", ResolvedBy: &program, Resolver: &jo.Username}}, got.Threads)
+}

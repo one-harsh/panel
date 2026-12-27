@@ -25,7 +25,7 @@ func TestDiscussionsBy_AreThoseTheAuthorBeganFromEveryPage(t *testing.T) {
 		  {"id":"d2","notes":[{"id":5,"body":"Another's.","author":{"id":12}},{"id":6,"body":"My reply.","author":{"id":900}}]}]`,
 		http.Header{"Link": {`<` + reviewed + `/discussions?page=2>; rel="next"`}})).Once()
 	rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?page=2")).RunAndReturn(replying(200,
-		`[{"id":"d3","individual_note":true,"notes":[{"id":7,"body":"Mine alone.","author":{"id":900}}]}]`, nil)).Once()
+		`[{"id":"d3","individual_note":true,"notes":[{"id":7,"body":"Mine alone.","author":{"id":900}}]},{"id":"d4","notes":[{"id":10,"body":"approved this","system":true,"author":{"id":900}}]}]`, nil)).Once()
 
 	got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
 
@@ -62,6 +62,53 @@ func TestDiscussionsBy_NamesWhoResolvedAThreadUnlessGitLabDidAfterAPush(t *testi
 			assert.True(t, got[0].Resolved)
 			assert.Equal(t, tc.want, got[0].ResolvedBy)
 		})
+	}
+}
+
+func TestUneditedByOthers_TakesOnlyACommentThatGitLabShowsNobodyElseWroteOrEdited(t *testing.T) {
+	const own, others, ghost = `{"id":"gid://gitlab/User/900"}`, `{"id":"gid://gitlab/User/12"}`, `{"id":"gid://gitlab/User/5"}`
+	note := func(author, editor string) string {
+		return `{"data":{"note":{"body":"Mine.","author":` + author + `,"lastEditedBy":` + editor + `}}}`
+	}
+	for what, tc := range map[string]struct {
+		answer string
+		want   bool
+	}{
+		"never edited":                      {note(own, `null`), true},
+		"edited by its author":              {note(own, own), true},
+		"edited by someone else":            {note(own, others), false},
+		"edited by a deleted account":       {note(own, ghost), false},
+		"written by someone else":           {note(others, `null`), false},
+		"users the token's user cannot see": {note(`null`, `null`), false},
+		"deleted":                           {`{"data":{"note":null}}`, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			client, rt := reaching(t)
+			rt.EXPECT().RoundTrip(sending(t, http.MethodPost, instance+"/api/graphql",
+				`{"query":"query($id: NoteID!) { note(id: $id) { body author { id } lastEditedBy { id } } }","variables":{"id":"gid://gitlab/Note/301"}}`)).
+				RunAndReturn(replying(200, tc.answer, nil)).Once()
+
+			body, unedited, err := client.UneditedByOthers(context.Background(), 301, 900)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, unedited)
+			assert.Equal(t, tc.want, body == "Mine.")
+		})
+	}
+}
+
+func TestUneditedByOthers_AFailureIsNeverAnAnswer(t *testing.T) {
+	for _, answer := range []responder{
+		replying(200, `{"data":{"note":null},"errors":[{"message":"Field 'note' doesn't exist"}]}`, nil),
+		replying(200, `{}`, nil),
+		replying(502, ``, nil),
+	} {
+		client, rt := reaching(t)
+		rt.EXPECT().RoundTrip(mock.Anything).RunAndReturn(answer).Once()
+
+		_, _, err := client.UneditedByOthers(context.Background(), 301, 900)
+
+		assert.ErrorAs(t, err, new(*surfacev1.CouldNotRead))
 	}
 }
 
