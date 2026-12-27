@@ -45,9 +45,12 @@ func (Secret) MarshalText() ([]byte, error) { return []byte(redacted), nil }
 
 func (s Secret) Reveal() string { return string(s) }
 
-// APIMessages names a wire protocol, not a vendor: any endpoint that speaks
-// it is reached the same way.
-const APIMessages = "messages"
+// Each names a wire protocol, not a vendor: any endpoint that speaks it is
+// reached the same way.
+const (
+	APIMessages  = "messages"
+	APIResponses = "responses"
+)
 
 type Provider struct {
 	API     string `yaml:"api"`
@@ -62,7 +65,11 @@ type Provider struct {
 
 const DefaultCacheLifetime = 5 * time.Minute
 
-// What the messages API allows one reply; a second API brings its own.
+// The responses API keeps a store at least this long for its plain price.
+const ResponsesCacheLifetime = 30 * time.Minute
+
+// What the messages and responses APIs allow one reply; another API may bring
+// its own.
 const DefaultMaxOutputTokens = 128_000
 
 const KeepAliveMargin = time.Minute
@@ -196,8 +203,8 @@ func Load(path string, source Source) (Settings, error) {
 
 	// A missing or malformed setting fails here, so nothing downstream guards
 	// against a setting that was never given. Three have defaults: a
-	// provider's cache lifetime, as most endpoints keep a store 5 minutes, its
-	// output ceiling, the most its API allows, and the currency prices are in.
+	// provider's cache lifetime, as long as its API keeps a store, its output
+	// ceiling, the most its API allows, and the currency prices are in.
 	if err := check(loaded); err != nil {
 		return Settings{}, fmt.Errorf("settings %s: %w", path, err)
 	}
@@ -205,6 +212,9 @@ func Load(path string, source Source) (Settings, error) {
 		prices.Currency = DefaultCurrency
 	}
 	for name, provider := range loaded.Providers {
+		if provider.CacheLifetime == 0 && provider.API == APIResponses {
+			provider.CacheLifetime = ResponsesCacheLifetime
+		}
 		if provider.CacheLifetime == 0 {
 			provider.CacheLifetime = DefaultCacheLifetime
 		}
@@ -338,7 +348,7 @@ func checkSurface(surface Surface, credentials map[string]bool) error {
 
 func checkProvider(provider Provider) error {
 	switch provider.API {
-	case APIMessages:
+	case APIMessages, APIResponses:
 	case "":
 		return errors.New("api is required")
 	default:
