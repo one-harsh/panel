@@ -37,6 +37,9 @@ budget:
   # instead, incomplete but published.
   time_limit: 35m
 trailer: powered by GLM 5.3 on [GraphN](https://graphn.ai)
+repositories:
+  one-harsh/panel:
+    acting: on
 rules:
   # Panel spots a change to this file itself, but not to the workflow that
   # runs it, which is the operator's too.
