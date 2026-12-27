@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -224,7 +223,7 @@ func TestCommand_ReviewsABranchPublishesItAndWritesTheArtifactAndTranscript(t *t
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	transcript := filepath.Join(transcripts, entries[0].Name())
-	assert.True(t, strings.HasSuffix(entries[0].Name(), "-"+fixture.Git("rev-parse", "feature")[:12]+".jsonl"))
+	assert.Regexp(t, `^\d{8}T\d{6}Z-`+fixture.Git("rev-parse", "feature")[:12]+`-\d+\.jsonl$`, entries[0].Name())
 	info, err := os.Stat(transcript)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "a transcript holds the code under review")
