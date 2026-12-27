@@ -112,6 +112,9 @@ func TestReview_APreviousReviewThatCannotBeCarriedReviewsNothing(t *testing.T) {
 		"a Scout's risk citing no line": {with(func(a *review.Artifact) {
 			a.Risks = []review.RiskFlag{scoutRisk("It drops w.", review.CodeRef{Path: "app/orders.py"})}
 		}), "does not cite the lines it concerns"},
+		"a rule's risk with an id": {with(func(a *review.Artifact) {
+			a.Risks = []review.RiskFlag{{Source: review.RiskFromRules, Reason: "It edits the settings.", ID: "0a1b2c3d4e5f-risk-1"}}
+		}), `the risk "It edits the settings." in it has an id, which only a Scout's risk carries`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
