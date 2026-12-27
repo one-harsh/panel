@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
@@ -58,6 +59,15 @@ func TestAddDraft_IsPlacedByTheLinesNumbersBeforeAndAfterTheChange(t *testing.T)
 	}
 }
 
+func TestAddReply_LeavesTheThreadResolvedOrOpenAsAsked(t *testing.T) {
+	client, rt := reaching(t)
+	for _, resolve := range []bool{true, false} {
+		rt.EXPECT().RoundTrip(sending(t, http.MethodPost, drafts, fmt.Sprintf(`{"note":"Fixed.","in_reply_to_discussion_id":"d1","resolve_discussion":%t}`, resolve))).
+			RunAndReturn(replying(201, `{"id":5}`, nil)).Once()
+		assert.NoError(t, client.AddReply(context.Background(), "7", 42, "d1", "Fixed.", resolve))
+	}
+}
+
 func TestDrafts_AreListedDeletedAndPublished(t *testing.T) {
 	client, rt := reaching(t)
 	rt.EXPECT().RoundTrip(asking(drafts + "?per_page=100")).RunAndReturn(replying(200, `[{"id":5,"author_id":900,"note":"Drifts.","position":null}]`, nil)).Once()
@@ -66,6 +76,7 @@ func TestDrafts_AreListedDeletedAndPublished(t *testing.T) {
 	})).RunAndReturn(replying(204, "", nil)).Once()
 	rt.EXPECT().RoundTrip(sending(t, http.MethodPost, drafts+"/bulk_publish", `{"note":"Blocked"}`)).RunAndReturn(replying(204, "", nil)).Once()
 	rt.EXPECT().RoundTrip(sending(t, http.MethodPost, drafts+"/bulk_publish", `{"note":"Again"}`)).RunAndReturn(replying(500, "", nil)).Once()
+	rt.EXPECT().RoundTrip(sending(t, http.MethodPost, drafts+"/bulk_publish", `{}`)).RunAndReturn(replying(204, "", nil)).Once()
 
 	got, err := client.Drafts(context.Background(), "7", 42)
 	require.NoError(t, err)
@@ -73,4 +84,5 @@ func TestDrafts_AreListedDeletedAndPublished(t *testing.T) {
 	assert.NoError(t, client.DeleteDraft(context.Background(), "7", 42, 5))
 	assert.NoError(t, client.PublishDrafts(context.Background(), "7", 42, "Blocked"))
 	assert.True(t, surfacev1.Retryable(client.PublishDrafts(context.Background(), "7", 42, "Again")))
+	assert.NoError(t, client.PublishDrafts(context.Background(), "7", 42, ""), "with no summary")
 }

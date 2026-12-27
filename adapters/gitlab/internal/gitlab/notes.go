@@ -14,6 +14,9 @@ type Discussion struct {
 	ID   string
 	Note int64
 	Body string
+	// What the first note's author replied, oldest first.
+	Replies  []string
+	Resolved bool
 }
 
 // The discussions the author began on the merge request.
@@ -22,9 +25,10 @@ func (c *Client) DiscussionsBy(ctx context.Context, project string, iid int, aut
 	type discussion struct {
 		ID    string `json:"id"`
 		Notes []struct {
-			ID     int64  `json:"id"`
-			Body   string `json:"body"`
-			Author struct {
+			ID       int64  `json:"id"`
+			Body     string `json:"body"`
+			Resolved bool   `json:"resolved"`
+			Author   struct {
 				ID int64 `json:"id"`
 			} `json:"author"`
 		} `json:"notes"`
@@ -35,11 +39,26 @@ func (c *Client) DiscussionsBy(ctx context.Context, project string, iid int, aut
 	}
 	var own []Discussion
 	for _, each := range listed {
-		if len(each.Notes) > 0 && each.Notes[0].Author.ID == author {
-			own = append(own, Discussion{ID: each.ID, Note: each.Notes[0].ID, Body: each.Notes[0].Body})
+		if len(each.Notes) == 0 || each.Notes[0].Author.ID != author {
+			continue
 		}
+		first := each.Notes[0]
+		began := Discussion{ID: each.ID, Note: first.ID, Body: first.Body, Resolved: first.Resolved}
+		for _, reply := range each.Notes[1:] {
+			if reply.Author.ID == author {
+				began.Replies = append(began.Replies, reply.Body)
+			}
+		}
+		own = append(own, began)
 	}
 	return own, nil
+}
+
+// GitLab lets a thread's own author resolve it, whatever their role.
+// https://docs.gitlab.com/api/discussions/#update-a-merge-request-thread-note
+func (c *Client) Resolve(ctx context.Context, project string, iid int, discussion string) error {
+	path := mergeRequestOf(project, iid) + "/discussions/" + url.PathEscape(discussion)
+	return c.write(ctx, http.MethodPut, path, map[string]bool{"resolved": true}, nil)
 }
 
 // https://docs.gitlab.com/api/notes/#create-a-merge-request-note
