@@ -38,6 +38,7 @@ func reading(t *testing.T, options Options, restricted bool) ([]surfacev1.Issue,
 	host.EXPECT().Role(ctx, "7", panel).Return(gitlab.Planner, nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	host.EXPECT().MergeBase(ctx, "7", "main", head).Return(mergeBase, nil).Once()
+	host.EXPECT().Comments(ctx, "7", 42, head).Return(nil, nil).Once()
 	host.EXPECT().ClosingIssues(ctx, "7", 42).Return([]gitlab.Issue{
 		{Issue: issue("#6")},
 		{Issue: issue("#7"), Confidential: true},
@@ -56,7 +57,7 @@ func reading(t *testing.T, options Options, restricted bool) ([]surfacev1.Issue,
 
 func TestInitialize_DeclaresIssuesOnlyWhereTheTokensUserSeesThemAll(t *testing.T) {
 	yes := true
-	for role, reads := range map[int]*surfacev1.CapabilitiesReads{0: nil, 10: nil, 15: {Issues: &yes}, 20: {Issues: &yes}, 50: {Issues: &yes}} {
+	for role, reads := range map[int]*surfacev1.CapabilitiesReads{0: {Discussion: &yes}, 10: {Discussion: &yes}, 15: {Issues: &yes, Discussion: &yes}, 20: {Issues: &yes, Discussion: &yes}, 50: {Issues: &yes, Discussion: &yes}} {
 		got, err := withRole(t, role, nil)
 
 		require.NoError(t, err)

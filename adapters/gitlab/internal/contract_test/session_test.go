@@ -85,7 +85,7 @@ func asking(path string) any {
 }
 
 func mergeRequest(state string) string {
-	return `{"project_id":7,"state":"` + state + `","title":"Round amounts","description":"Round every amount.","sha":"` + string(head) + `","target_branch":"main","web_url":"https://example.test/git/acme/tools/shop/-/merge_requests/42"}`
+	return `{"project_id":7,"state":"` + state + `","title":"Round amounts","description":"Round every amount.","author":{"id":6},"sha":"` + string(head) + `","target_branch":"main","web_url":"https://example.test/git/acme/tools/shop/-/merge_requests/42"}`
 }
 
 // The calls succeed and fail in different ways, to check that the token never
@@ -103,6 +103,8 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(401, `{"message":"401 Unauthorized"}`)).Once()
 	base.EXPECT().RoundTrip(asking(project+"/merge_requests/42")).Return(nil, errors.New("connection reset by peer")).Once()
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("merged"))).Once()
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/discussions")).RunAndReturn(answering(200,
+		`[{"id":"c1","notes":[{"id":290,"body":"It rounds once.","author":{"id":6,"username":"ann"},"created_at":"2026-12-20T10:00:00Z","internal":false}]}]`)).Once()
 	posted := publishingTo(t, base)
 	var log strings.Builder
 	calling := serving(t, base, &log, adapter.Options{})
@@ -111,11 +113,13 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	require.NoError(t, err)
 	yes := true
 	assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
+		Reads:   &surfacev1.CapabilitiesReads{Discussion: &yes},
 		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}}}, initialized)
 
 	read, err := calling.ReadChange(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, surfacev1.ReadChangeResult{Change: change, Description: "Round amounts\n\nRound every amount."}, read,
+	assert.Equal(t, surfacev1.ReadChangeResult{Change: change, Description: "Round amounts\n\nRound every amount.", Discussion: []surfacev1.Comment{
+		{ID: "290", Author: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds once.", At: time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)}}}, read,
 		"what is not offered is left out, never empty")
 
 	stands, err := calling.StillStands(ctx, surfacev1.StillStandsParams{Change: change})
@@ -249,6 +253,8 @@ func TestSession_ConfidentialTextReachesPanelOnlyWhenTheOperatorSaysSoAndTheLogN
 			base.EXPECT().RoundTrip(asking(project + "/repository/merge_base")).RunAndReturn(answering(200, `{"id":"`+string(mergeBase)+`"}`)).Once()
 			base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/closes_issues")).
 				RunAndReturn(answering(200, `[{"iid":6,"project_id":7,"title":"Fix `+private+`","description":"Of `+private+`.","confidential":true}]`)).Once()
+			base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/discussions")).
+				RunAndReturn(answering(200, `[{"id":"c1","notes":[{"id":290,"body":"About `+private+`.","author":{"id":6},"internal":true}]}]`)).Once()
 			if !options.IncludeConfidential {
 				base.EXPECT().RoundTrip(asking(project)).RunAndReturn(answering(200, `{"visibility":"public","issues_access_level":"enabled"}`)).Once()
 			}
@@ -263,6 +269,7 @@ func TestSession_ConfidentialTextReachesPanelOnlyWhenTheOperatorSaysSoAndTheLogN
 			require.NoError(t, err)
 
 			assert.NotNil(t, read.Issues, "a read that was declared is empty, never left out")
+			assert.NotNil(t, read.Discussion)
 			answered, err := json.Marshal(read)
 			require.NoError(t, err)
 			assert.Equal(t, options.IncludeConfidential, strings.Contains(string(answered), private))

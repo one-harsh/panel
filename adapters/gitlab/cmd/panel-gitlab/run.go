@@ -43,8 +43,8 @@ func reach(args []string, errOut io.Writer, base http.RoundTripper) (*gitlab.Cli
 	tokenFile := flags.String("token-file", "", "a file holding the access token of the user Panel acts as; deleted once read")
 	baseURL := flags.String("base-url", "https://gitlab.com", "the GitLab instance, such as https://gitlab.example.com")
 	var options adapter.Options
-	flags.BoolVar(&options.IncludeConfidential, "include-confidential", false, "also read issues that some readers of the merge request cannot see: those\n"+
-		"that are confidential, in another project, or limited to the project's members.\n"+
+	flags.BoolVar(&options.IncludeConfidential, "include-confidential", false, "also read what some readers of the merge request cannot see: internal comments,\n"+
+		"and issues that are confidential, in another project, or limited to the project's members.\n"+
 		"A finding may quote them, and everyone who can read the merge request sees it")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

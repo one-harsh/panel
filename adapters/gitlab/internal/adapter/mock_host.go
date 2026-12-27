@@ -234,6 +234,67 @@ func (_c *MockHost_Comment_Call) RunAndReturn(run func(context.Context, string, 
 	return _c
 }
 
+// Comments provides a mock function with given fields: ctx, project, iid, head
+func (_m *MockHost) Comments(ctx context.Context, project string, iid int, head surfacev1.Revision) ([]gitlab.Comment, error) {
+	ret := _m.Called(ctx, project, iid, head)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Comments")
+	}
+
+	var r0 []gitlab.Comment
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, surfacev1.Revision) ([]gitlab.Comment, error)); ok {
+		return rf(ctx, project, iid, head)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, surfacev1.Revision) []gitlab.Comment); ok {
+		r0 = rf(ctx, project, iid, head)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]gitlab.Comment)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int, surfacev1.Revision) error); ok {
+		r1 = rf(ctx, project, iid, head)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Comments_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Comments'
+type MockHost_Comments_Call struct {
+	*mock.Call
+}
+
+// Comments is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - head surfacev1.Revision
+func (_e *MockHost_Expecter) Comments(ctx interface{}, project interface{}, iid interface{}, head interface{}) *MockHost_Comments_Call {
+	return &MockHost_Comments_Call{Call: _e.mock.On("Comments", ctx, project, iid, head)}
+}
+
+func (_c *MockHost_Comments_Call) Run(run func(ctx context.Context, project string, iid int, head surfacev1.Revision)) *MockHost_Comments_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(surfacev1.Revision))
+	})
+	return _c
+}
+
+func (_c *MockHost_Comments_Call) Return(_a0 []gitlab.Comment, _a1 error) *MockHost_Comments_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Comments_Call) RunAndReturn(run func(context.Context, string, int, surfacev1.Revision) ([]gitlab.Comment, error)) *MockHost_Comments_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeleteDraft provides a mock function with given fields: ctx, project, iid, id
 func (_m *MockHost) DeleteDraft(ctx context.Context, project string, iid int, id int64) error {
 	ret := _m.Called(ctx, project, iid, id)

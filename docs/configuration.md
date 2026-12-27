@@ -302,7 +302,7 @@ panel review --settings panel.yaml --surface gitlab \
   --repository group/project --change 42
 ```
 
-Panel leaves out issues that some readers of the merge request cannot see. `--include-confidential` takes them in.
+Panel leaves out issues and internal comments that some readers of the merge request cannot see. `--include-confidential` takes them in.
 
 ## Other adapters
 

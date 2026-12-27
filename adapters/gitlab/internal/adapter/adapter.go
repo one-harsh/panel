@@ -30,12 +30,13 @@ type Host interface {
 	AddReply(ctx context.Context, project string, iid int, discussion, body string, resolve bool) error
 	PublishDrafts(ctx context.Context, project string, iid int, summary string) error
 	Comment(ctx context.Context, project string, iid int, body string) error
+	Comments(ctx context.Context, project string, iid int, head surfacev1.Revision) ([]gitlab.Comment, error)
 	EditComment(ctx context.Context, project string, iid int, note int64, body string) error
 	Resolve(ctx context.Context, project string, iid int, discussion string) error
 }
 
 type Options struct {
-	// Also read issues that some readers of the merge request cannot see.
+	// Also read issues and comments that some readers of the merge request cannot see.
 	IncludeConfidential bool
 }
 
@@ -49,7 +50,7 @@ type Adapter struct {
 	iid        int
 	user       int64
 	author     int64
-	readIssues bool
+	reads      surfacev1.CapabilitiesReads
 	accounts   map[int64]account
 }
 
@@ -92,19 +93,18 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if err != nil {
 		return surfacev1.InitializeResult{}, asRead(err)
 	}
-	readIssues, err := a.mayReadIssues(ctx, mr.Project, user)
+	reads, err := a.mayRead(ctx, mr.Project, user)
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
 	a.repository, a.project, a.web, a.iid = params.Repository, mr.Project, mr.Web, iid
-	a.user, a.author, a.readIssues = user, mr.Author, readIssues
-	// TODO: declare the discussion and checks once they are read, each only where
-	// the token's user may read it.
+	a.user, a.author, a.reads = user, mr.Author, reads
+	// TODO: declare checks once they are read, where the token's user may read them.
 	// TODO: declare threads about the whole change once a finding about it gets one.
 	yes := true
 	capabilities := surfacev1.Capabilities{Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}}
-	if readIssues {
-		capabilities.Reads = &surfacev1.CapabilitiesReads{Issues: &readIssues}
+	if reads != (surfacev1.CapabilitiesReads{}) {
+		capabilities.Reads = &reads
 	}
 	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: capabilities}, nil
 }
@@ -119,8 +119,13 @@ func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, e
 		return surfacev1.ReadChangeResult{}, err
 	}
 	result := surfacev1.ReadChangeResult{Change: change, Description: mr.Description}
-	if a.readIssues {
+	if a.reads.Issues != nil {
 		if result.Issues, err = a.issues(ctx); err != nil {
+			return surfacev1.ReadChangeResult{}, err
+		}
+	}
+	if a.reads.Discussion != nil {
+		if result.Discussion, err = a.discussion(ctx, mr.Head); err != nil {
 			return surfacev1.ReadChangeResult{}, err
 		}
 	}
