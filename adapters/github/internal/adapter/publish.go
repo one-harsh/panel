@@ -40,7 +40,7 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	if err != nil {
 		return surfacev1.PublishResult{}, transport.NotPublished(err)
 	}
-	threads := byFinding(own)
+	threads := byMarker(own)
 	notice := a.noticeOf(params.Review.Verdict.Outcome, reviews)
 	body, comments, err := a.laidOut(params, notice, threads, diff)
 	if err != nil {
@@ -111,7 +111,7 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 		}
 		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)
 	}
-	threads := byFinding(own)
+	threads := byMarker(own)
 	if failed := a.closeThreads(ctx, params.Review, threads); len(failed) > 0 {
 		return surfacev1.PublishResult{}, notClosed(failed...)
 	}
@@ -141,6 +141,15 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier
 			comments = append(comments, commentOn(finding, params.Review.Closed, on, layout.Host{Threads: threads, LinkTo: link}))
 		}
 	}
+	for _, risk := range params.Review.Risks {
+		on, ok := spotOfRisk(risk, diff)
+		if !ok {
+			continue
+		}
+		if _, opened := earlier[*risk.ID]; !opened {
+			comments = append(comments, commentOnRisk(risk, on, layout.Host{LinkTo: link}))
+		}
+	}
 	body, err := bodyOf(params.Review, layout.Host{
 		Notice:   notice,
 		Threaded: threaded, Threads: threads, LinkTo: link,
@@ -156,11 +165,15 @@ func pathOf(anchor surfacev1.Anchor) string {
 	return *anchor.Path
 }
 
-// A finding keeps its first thread, where any conversation about it started.
-func byFinding(own []github.Thread) map[string]github.Thread {
+// By the id of the finding or risk each holds, which keeps its first thread,
+// where any conversation about it started.
+func byMarker(own []github.Thread) map[string]github.Thread {
 	threads := map[string]github.Thread{}
 	for _, thread := range own {
 		id, marked := layout.FindingOf(thread.Body)
+		if !marked {
+			id, marked = layout.RiskOf(thread.Body)
+		}
 		if !marked {
 			continue
 		}

@@ -210,6 +210,16 @@ func TestReview_AHeadWhoseFingerprintsCannotBeReadReviewsNothing(t *testing.T) {
 	assert.ErrorContains(t, err, "git is gone")
 }
 
+func TestIdentify_GivesOnlyTheScoutsRisksAnIDAndKeepsOneAlreadyGiven(t *testing.T) {
+	carried := scoutRisk("It drops w.")
+	carried.ID = "0a1b2c3d4e5f-risk-1"
+	risks := []review.RiskFlag{{Source: review.RiskFromRules, Reason: "it edits REVIEW.md"}, carried, scoutRisk("It adds x.")}
+
+	identify(risks, "9f2c41ab07de55")
+
+	assert.Equal(t, []review.RiskID{"", carried.ID, "9f2c41ab07de-risk-3"}, []review.RiskID{risks[0].ID, risks[1].ID, risks[2].ID})
+}
+
 func TestLeftOutRisks_FlagsEachFileFromTheRules(t *testing.T) {
 	risks := leftOutRisks([]declare.LeftOut{{Path: "gen/x_pb2.py", Source: "proto/x.proto"}})
 

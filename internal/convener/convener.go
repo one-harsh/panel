@@ -131,6 +131,16 @@ func reviewID(head review.Revision, started time.Time) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(string(head)+started.UTC().Format(time.RFC3339Nano))))
 }
 
+// A carried risk keeps its id, so its thread is found again. One from a record
+// that has none gets one now.
+func identify(risks []review.RiskFlag, reviewID string) {
+	for i := range risks {
+		if risks[i].Source == review.RiskFromScout && risks[i].ID == "" {
+			risks[i].ID = review.RiskID(fmt.Sprintf("%s-risk-%d", reviewID[:12], i+1))
+		}
+	}
+}
+
 func closingReserve(tokenCap int) int {
 	return tokenCap * closingReservePercent / 100
 }
@@ -383,6 +393,7 @@ func (c *Convener) unplanned(ctx context.Context, r *reviewing, reason, whyWhole
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 	risks := slices.Concat(r.changed.risks(), r.carriedRisks, r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied), acceptedRisks(r.findings))
+	identify(risks, reviewID(r.request.Change.Standing.Head, r.started))
 	coverage := review.Coverage{Shortfalls: r.shortfalls}
 	verdict := c.gate.Decide(r.findings, risks, coverage)
 	finished := c.now()

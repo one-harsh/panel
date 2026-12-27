@@ -1,11 +1,13 @@
 package adapter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
+	"github.com/one-harsh/panel/adapters/internal/layout"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -66,6 +68,15 @@ func TestWhereabouts_AreSaidOnlyWhereTheCommentIsNotOnAllTheFindingIsAbout(t *te
 	assert.Equal(t, "**About** `b.py:4–6`, which has no line in this diff to comment on.\n\nhttps://x\n\n",
 		whereabouts(onLines("b.py", 4, 6), on(1, 1), "https://x"))
 	assert.Equal(t, "**About** ``b`.py``, which has no line in this diff to comment on.\n\n", whereabouts(onFile("b`.py"), on(1, 1), ""))
+}
+
+func TestCommentOnRisk_SaysWhenItsLinesWereRemoved(t *testing.T) {
+	id, anchor := "r1", onFile("a.py")
+
+	comment := commentOnRisk(surfacev1.Risk{ID: &id, Anchor: &anchor, Reason: "Drops totals"}, spot{path: "a.py", lines: github.Lines{Start: 1, End: 1}},
+		layout.Host{LinkTo: func(surfacev1.Anchor) string { return "" }})
+
+	assert.True(t, strings.HasPrefix(comment.Body, "**About lines this change removes from the file.**\n\n**Risk for a person to weigh**"), comment.Body)
 }
 
 func TestLinkTo_KeepsEveryCharacterOfAPathInsideTheAddress(t *testing.T) {

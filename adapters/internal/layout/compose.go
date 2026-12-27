@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -342,7 +343,7 @@ func listRisks(b *strings.Builder, risks []surfacev1.Risk, profile Profile) {
 			said = "left to a person by the rules"
 		}
 		thread := ""
-		if address := profile.host.Threads[valueOf(risk.Finding)]; address != "" {
+		if address := cmp.Or(profile.host.Threads[valueOf(risk.ID)], profile.host.Threads[valueOf(risk.Finding)]); address != "" {
 			thread = " (" + linked("its thread", address) + ")"
 		}
 		fmt.Fprintf(b, "- %s%s *— %s*\n", profile.inline(risk.Reason), thread, said)

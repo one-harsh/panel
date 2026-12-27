@@ -215,6 +215,7 @@ func (a *Adapter) draftThreads(ctx context.Context, params surfacev1.PublishPara
 			Message: fmt.Sprintf("the review is of %s, and GitLab's latest diff of the merge request is of %s", params.Change.Head, diff.Head)}
 	}
 	host := a.hostOf(params.Change.Head, before, marker)
+	// TODO: each risk the Scout raised gets a thread; the summary lists them.
 	for _, finding := range missing {
 		if _, already := drafted[finding.ID]; already {
 			continue

@@ -637,14 +637,18 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 			t.Chdir(fixture.Dir)
 			firstPath, secondPath := filepath.Join(t.TempDir(), "first.json"), filepath.Join(t.TempDir(), "second.json")
 			reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Risks: []integration_test.Risk{first}}), "--artifact", firstPath)
-			require.Equal(t, []review.RiskFlag{recorded(first)}, writtenArtifact(t, firstPath).Risks)
+			firstRisks := writtenArtifact(t, firstPath).Risks
+			require.Equal(t, []review.RiskFlag{recorded(first)}, withoutIDs(t, firstRisks))
 			tc.move(fixture)
 			m := integration_test.NewModel(t, integration_test.Script{Risks: tc.raised})
 
 			reviewAgain(t, m, "--previous", firstPath, "--artifact", secondPath)
 
 			second := writtenArtifact(t, secondPath)
-			assert.Equal(t, tc.want, second.Risks)
+			assert.Equal(t, tc.want, withoutIDs(t, second.Risks))
+			if tc.told == standing {
+				assert.Equal(t, firstRisks[0].ID, second.Risks[0].ID, "a risk that stands is found again on its thread")
+			}
 			assert.Equal(t, tc.outcome, second.Verdict.Outcome)
 			task := m.ScoutRequests()[0].Messages[0].Content[0].Text
 			assert.Contains(t, task, tc.told)
