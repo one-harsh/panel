@@ -15,7 +15,16 @@ func Markdown(publication surfacev1.Publication, profile Profile, collapsed bool
 
 // What one finding says, for the thread that holds it.
 func Thread(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, profile Profile) string {
-	return literal(threadOf(finding, profile) + linkBack(finding, closed, profile))
+	return literal(pinnedAt(finding, profile) + threadOf(finding, profile) + linkBack(finding, closed, profile))
+}
+
+// A thread can be a finding's only place on the diff, so it says too when its
+// lines are of an earlier head.
+func pinnedAt(finding surfacev1.Finding, profile Profile) string {
+	if !profile.host.Pinned(finding) {
+		return ""
+	}
+	return "*Lines" + profile.host.asOf(profile.host.PlacedAt(finding)) + ": git could not follow them to this head.*\n\n"
 }
 
 func RiskThread(risk surfacev1.Risk, profile Profile) string {
@@ -120,7 +129,7 @@ func document(report composed, trailer string, collapsed bool, profile Profile) 
 		}
 		fmt.Fprintf(&b, "\n\n## %s%s (%d)\n", group.title, apart, len(group.threads))
 		for _, thread := range group.threads {
-			fmt.Fprintf(&b, "\n### %s\n\n%s\n", profile.linkedPlace(thread.anchor), thread.body)
+			fmt.Fprintf(&b, "\n### %s\n\n%s\n", profile.linkedPlace(thread.anchor, thread.at), thread.body)
 		}
 	}
 	document := b.String()

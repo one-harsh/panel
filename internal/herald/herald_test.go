@@ -3,6 +3,7 @@ package herald
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -81,6 +82,8 @@ func onAHost() review.Artifact {
 	a.Currency = "EUR"
 	cited, quoted := merged, advisory
 	cited.Citations = []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 3}, {Path: "AGENTS.md", StartLine: 1, EndLine: 1, At: review.SideBase}}
+	cited.PlacedAt, cited.MergedFrom = reviewedHead, slices.Clone(cited.MergedFrom)
+	cited.MergedFrom[1].RaisedAt = reviewedBase
 	quoted.Quotes = []review.Quote{{Source: review.QuoteIssue, Reference: "#12", Text: "Totals must add up."}}
 	quoted.RemainsOf = "p0-tests-2"
 	a.Findings = []review.Finding{quoted, cited}
@@ -125,10 +128,12 @@ func TestPublicationOf_TheReviewInPanelsOwnTermsWithNothingLeftOut(t *testing.T)
 			 "anchor": {"kind": "lines", "path": "app/orders.py", "start_line": 2, "end_line": 3},
 			 "substance": {"problem": "The amount is not rounded.", "impact": "Totals drift.", "remedy": "Round it.", "proposal": "amount = round(price * quantity, 2)\n"},
 			 "citations": [{"path": "app/orders.py", "start_line": 2, "end_line": 3}, {"path": "AGENTS.md", "start_line": 1, "end_line": 1, "at": "base"}],
+			 "placed_at": "9f2c0000000000000000000000000000000000aa",
 			 "merged_from": [
 				{"id": "p1-correctness-1", "lens": "correctness", "severity": "advisory", "anchor": {"kind": ""}, "substance": {"problem": "", "impact": "", "remedy": ""}},
 				{"id": "p1-security-1", "lens": "security", "severity": "blocking", "anchor": {"kind": ""},
-				 "substance": {"problem": "A buyer can be credited.", "impact": "Money moves the wrong way.", "remedy": ""}}]}
+				 "substance": {"problem": "A buyer can be credited.", "impact": "Money moves the wrong way.", "remedy": ""},
+				 "placed_at": "41ab0000000000000000000000000000000000bb"}]}
 		],
 		"excluded": [
 			{"hunk": {"path": "gen/x_pb2.py", "old_start": 0, "old_lines": 0, "new_start": 1, "new_lines": 2}, "reason": "generated: protoc"},

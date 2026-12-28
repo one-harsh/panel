@@ -1049,6 +1049,10 @@
             "$ref": "#/components/schemas/Revision",
             "description": "The head at which the finding was first raised, whenever recorded. Another head than the one reviewed means an earlier review raised it."
           },
+          "placed_at": {
+            "$ref": "#/components/schemas/Revision",
+            "description": "The head whose lines the anchor names; raised_at when absent. Another head than the one reviewed means git could not follow the finding's code to it, so the anchor is linked, and said to be, as of that head."
+          },
           "remains_of": {
             "type": "string",
             "description": "The id of a finding in closed, withdrawn when this one was raised in its place: a different, smaller issue. While it is advisory it needs no thread of its own."
@@ -1171,6 +1175,10 @@
           },
           "substance": {
             "$ref": "#/components/schemas/Substance"
+          },
+          "placed_at": {
+            "$ref": "#/components/schemas/Revision",
+            "description": "The head whose lines the anchor names; the head reviewed when absent."
           }
         }
       },

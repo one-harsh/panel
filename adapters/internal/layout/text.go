@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"strings"
@@ -54,8 +55,8 @@ type Host struct {
 	// The address of the thread an earlier review opened, by finding id, for
 	// open and closed findings alike.
 	Threads map[string]string
-	// The address of what a finding points at, or none.
-	LinkTo     func(surfacev1.Anchor) string
+	// The address of what a finding points at, as of a head, or none.
+	LinkTo     func(surfacev1.Anchor, surfacev1.Revision) string
 	Reviewed   surfacev1.Revision
 	ReviewedAt string
 	// A sentence of the adapter's own, said with the verdict as it is written.
@@ -68,6 +69,28 @@ func (h Host) raisedEarlier(finding surfacev1.Finding) bool {
 	_, threaded := h.Threads[finding.ID]
 	raisedAt := valueOf(finding.RaisedAt)
 	return threaded || raisedAt != "" && raisedAt != h.Reviewed
+}
+
+// The head whose lines a finding's anchor names. The change as a whole names
+// no lines, so it is at every head.
+func (h Host) PlacedAt(finding surfacev1.Finding) surfacev1.Revision {
+	if finding.Anchor.Kind == surfacev1.AnchorKindChange {
+		return h.Reviewed
+	}
+	return cmp.Or(valueOf(finding.PlacedAt), valueOf(finding.RaisedAt), h.Reviewed)
+}
+
+// Git could not follow a finding's code to the head reviewed, so its anchor
+// names lines of an earlier head.
+func (h Host) Pinned(finding surfacev1.Finding) bool {
+	return h.PlacedAt(finding) != h.Reviewed
+}
+
+func (h Host) asOf(at surfacev1.Revision) string {
+	if at == "" || at == h.Reviewed {
+		return ""
+	}
+	return " as of " + code(string(at[:min(len(at), 7)]))
 }
 
 func (h Host) foundAgain(finding surfacev1.ClosedFinding) bool {
@@ -86,12 +109,12 @@ func linked(text, address string) string {
 	return "[" + text + "](" + address + ")"
 }
 
-func (p Profile) linkedPlace(anchor surfacev1.Anchor) string {
+func (p Profile) linkedPlace(anchor surfacev1.Anchor, at surfacev1.Revision) string {
 	address := ""
 	if p.host.LinkTo != nil {
-		address = p.host.LinkTo(anchor)
+		address = p.host.LinkTo(anchor, cmp.Or(at, p.host.Reviewed))
 	}
-	return linked(Place(anchor), address)
+	return linked(Place(anchor), address) + p.host.asOf(at)
 }
 
 // Only what can start Markdown structure is escaped, so a renderer shows the

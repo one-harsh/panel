@@ -1,6 +1,7 @@
 package herald
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/one-harsh/panel/internal/gate"
@@ -138,6 +139,7 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 	out := surfacev1.Finding{
 		ID: string(finding.ID), Lens: string(finding.Lens), Severity: surfacev1.FindingSeverity(finding.Severity),
 		Anchor: anchorOf(finding.Anchor), Substance: substanceOf(finding.Substance), RecursOf: optional(string(finding.RecursOf)), RaisedAt: optional(surfacev1.Revision(finding.RaisedAt)),
+		PlacedAt:  optional(surfacev1.Revision(finding.PlacedAt)),
 		RemainsOf: optional(string(finding.RemainsOf)),
 	}
 	if finding.Reopen {
@@ -154,7 +156,7 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 	for _, origin := range finding.MergedFrom {
 		out.MergedFrom = append(out.MergedFrom, surfacev1.Origin{
 			ID: string(origin.ID), Lens: string(origin.Lens), Severity: surfacev1.OriginSeverity(origin.Severity),
-			Anchor: anchorOf(origin.Anchor), Substance: substanceOf(origin.Substance),
+			Anchor: anchorOf(origin.Anchor), Substance: substanceOf(origin.Substance), PlacedAt: optional(surfacev1.Revision(cmp.Or(origin.PlacedAt, origin.RaisedAt))),
 		})
 	}
 	return out

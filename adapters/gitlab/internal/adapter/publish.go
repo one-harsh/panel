@@ -227,7 +227,7 @@ func (a *Adapter) draftThreads(ctx context.Context, params surfacev1.PublishPara
 		if _, already := drafted[finding.ID]; already {
 			continue
 		}
-		on, found := spotOf(finding, diff.Files)
+		on, found := spotOf(finding, diff.Files, host)
 		if !found {
 			continue
 		}
@@ -307,7 +307,7 @@ func (a *Adapter) summaryOf(params surfacev1.PublishParams, shown visible, marke
 func (a *Adapter) hostOf(head surfacev1.Revision, shown visible, marker string) layout.Host {
 	host := layout.Host{
 		Threaded: map[string]bool{}, Threads: map[string]string{},
-		LinkTo: a.linkAt(head), Reviewed: head, ReviewedAt: a.web + "/-/commit/" + url.PathEscape(string(head)),
+		LinkTo: a.link, Reviewed: head, ReviewedAt: a.web + "/-/commit/" + url.PathEscape(string(head)),
 	}
 	for finding, thread := range shown.threads {
 		host.Threaded[finding] = true
@@ -320,8 +320,8 @@ func (a *Adapter) hostOf(head surfacev1.Revision, shown visible, marker string) 
 	return host
 }
 
-func (a *Adapter) linkAt(head surfacev1.Revision) func(surfacev1.Anchor) string {
-	return func(anchor surfacev1.Anchor) string { return linkTo(a.web, string(head), anchor) }
+func (a *Adapter) link(anchor surfacev1.Anchor, at surfacev1.Revision) string {
+	return linkTo(a.web, string(at), anchor)
 }
 
 func linkTo(web, head string, anchor surfacev1.Anchor) string {
