@@ -125,7 +125,8 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 }
 
 func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier map[string]github.Thread, diff map[string][]github.Lines) (string, []github.LineComment, error) {
-	link := func(anchor surfacev1.Anchor) string { return linkTo(a.web, params.Change.Head, anchor) }
+	link := func(anchor surfacev1.Anchor, at surfacev1.Revision) string { return linkTo(a.web, at, anchor) }
+	reviewed := params.Change.Head
 	threaded, threads := map[string]bool{}, map[string]string{}
 	for id, thread := range earlier {
 		threads[id] = thread.URL
@@ -136,9 +137,10 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier
 			threaded[finding.ID] = true
 			continue
 		}
-		if on, ok := spotOf(finding, diff); ok {
+		host := layout.Host{Threads: threads, LinkTo: link, Reviewed: reviewed}
+		if on, ok := spotOf(finding, diff, host); ok {
 			threaded[finding.ID] = true
-			comments = append(comments, commentOn(finding, params.Review.Closed, on, layout.Host{Threads: threads, LinkTo: link}))
+			comments = append(comments, commentOn(finding, params.Review.Closed, on, host))
 		}
 	}
 	for _, risk := range params.Review.Risks {
@@ -147,7 +149,7 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier
 			continue
 		}
 		if _, opened := earlier[*risk.ID]; !opened {
-			comments = append(comments, commentOnRisk(risk, on, layout.Host{LinkTo: link}))
+			comments = append(comments, commentOnRisk(risk, on, layout.Host{LinkTo: link, Reviewed: reviewed}))
 		}
 	}
 	body, err := bodyOf(params.Review, layout.Host{

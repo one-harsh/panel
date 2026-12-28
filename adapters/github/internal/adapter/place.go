@@ -21,14 +21,19 @@ type spot struct {
 
 // On GitHub, only a comment on a line of the diff can be answered and resolved.
 // A blocking finding with no line of its own goes on the diff's first line, so
-// that a person can still answer it. An advisory one stays in the summary.
-func spotOf(finding surfacev1.Finding, diff map[string][]github.Lines) (spot, bool) {
+// that a person can still answer it. An advisory one stays in the summary. One
+// pinned to an earlier head has no line of its own in this diff.
+func spotOf(finding surfacev1.Finding, diff map[string][]github.Lines, host layout.Host) (spot, bool) {
 	if layout.AdvisoryRemains(finding) {
 		return spot{}, false
 	}
-	on, ok := nearest(finding.Anchor, diff)
-	if ok || finding.Severity != surfacev1.FindingSeverityBlocking {
-		return on, ok
+	if !host.Pinned(finding) {
+		if on, ok := nearest(finding.Anchor, diff); ok {
+			return on, true
+		}
+	}
+	if finding.Severity != surfacev1.FindingSeverityBlocking {
+		return spot{}, false
 	}
 	return firstLine(diff)
 }
@@ -73,13 +78,13 @@ func commentOn(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, on s
 	thread := layout.Thread(finding, closed, layout.GitHub.On(host))
 	return github.LineComment{
 		Path: on.path, Lines: on.lines,
-		Body: whereabouts(finding.Anchor, on, host.LinkTo(finding.Anchor)) + thread + "\n\n" + layout.ThreadMarker(finding.ID),
+		Body: whereabouts(finding.Anchor, on, host.LinkTo(finding.Anchor, host.PlacedAt(finding))) + thread + "\n\n" + layout.ThreadMarker(finding.ID),
 	}
 }
 
 func commentOnRisk(risk surfacev1.Risk, on spot, host layout.Host) github.LineComment {
 	anchor := *risk.Anchor
-	about := whereabouts(anchor, on, host.LinkTo(anchor))
+	about := whereabouts(anchor, on, host.LinkTo(anchor, host.Reviewed))
 	if anchor.Kind == surfacev1.AnchorKindFile && pathOf(anchor) == on.path {
 		about = "**About lines this change removes from the file.**\n\n"
 	}

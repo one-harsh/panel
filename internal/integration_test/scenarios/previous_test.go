@@ -683,6 +683,7 @@ func TestPrevious_AFindingFollowsItsLinesWhenLinesAreAddedAbove(t *testing.T) {
 	require.Len(t, published.Findings, 1)
 	anchor := published.Findings[0].Anchor
 	assert.Equal(t, []int{4, 5}, []int{*anchor.StartLine, *anchor.EndLine})
+	assert.Equal(t, surfacev1.Revision(followed.PlacedAt), *published.Findings[0].PlacedAt, "an adapter links it at the head reviewed")
 }
 
 func TestPrevious_ARiskWhoseLinesChangedIsTheSameWhenRaisedAgainAndClosesOtherwise(t *testing.T) {

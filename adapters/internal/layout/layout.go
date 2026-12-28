@@ -120,7 +120,7 @@ func document(report composed, trailer string, collapsed bool, profile Profile) 
 		}
 		fmt.Fprintf(&b, "\n\n## %s%s (%d)\n", group.title, apart, len(group.threads))
 		for _, thread := range group.threads {
-			fmt.Fprintf(&b, "\n### %s\n\n%s\n", profile.linkedPlace(thread.anchor), thread.body)
+			fmt.Fprintf(&b, "\n### %s\n\n%s\n", profile.linkedPlace(thread.anchor, thread.at), thread.body)
 		}
 	}
 	document := b.String()

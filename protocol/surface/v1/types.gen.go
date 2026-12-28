@@ -336,6 +336,11 @@ type Finding struct {
 	// lens among them makes it a security finding whatever its own lens.
 	MergedFrom []Origin `json:"merged_from,omitempty,omitzero"`
 
+	// The head whose lines the anchor names; raised_at when absent. Another head than
+	// the one reviewed means git could not follow the finding's code to it, so the
+	// anchor is linked, and said to be, as of that head.
+	PlacedAt *Revision `json:"placed_at,omitempty,omitzero"`
+
 	// What the change's description or a linked issue says, quoted where the finding
 	// weighs the change against it.
 	Quotes []Quote `json:"quotes,omitempty,omitzero"`
@@ -434,6 +439,9 @@ type Origin struct {
 
 	// Named as a finding's lens is.
 	Lens string `json:"lens"`
+
+	// The head whose lines the anchor names; the head reviewed when absent.
+	PlacedAt *Revision `json:"placed_at,omitempty,omitzero"`
 
 	// Severity corresponds to the JSON schema field "severity".
 	Severity OriginSeverity `json:"severity"`

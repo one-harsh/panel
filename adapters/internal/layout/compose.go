@@ -29,6 +29,7 @@ type thread struct {
 	finding  string
 	severity surfacev1.FindingSeverity
 	anchor   surfacev1.Anchor
+	at       surfacev1.Revision
 	body     string
 }
 
@@ -70,7 +71,7 @@ func compose(publication surfacev1.Publication, profile Profile) composed {
 	report := composed{summary: strings.TrimSpace(b.String()), closed: closedFindings(unthreaded, len(threaded) > 0, profile),
 		details: usagePerPersona(publication.Usage, valueOf(publication.Currency), profile)}
 	for _, finding := range findings {
-		report.threads = append(report.threads, thread{finding: finding.ID, severity: finding.Severity, anchor: finding.Anchor, body: threadOf(finding, profile) + linkBack(finding, publication.Closed, profile)})
+		report.threads = append(report.threads, thread{finding: finding.ID, severity: finding.Severity, anchor: finding.Anchor, at: profile.host.PlacedAt(finding), body: threadOf(finding, profile) + linkBack(finding, publication.Closed, profile)})
 	}
 	return report
 }
@@ -182,7 +183,7 @@ func listFindings(b *strings.Builder, findings []surfacev1.Finding, profile Prof
 		}
 		address, threaded := profile.host.Threads[finding.ID]
 		fmt.Fprintf(b, "- **%s**%s%s · %s: %s", severityOf(finding), tagged(labelsOf(finding)), since,
-			linked(Place(finding.Anchor), address), profile.inline(finding.Substance.Problem))
+			linked(Place(finding.Anchor), address)+profile.host.asOf(profile.host.PlacedAt(finding)), profile.inline(finding.Substance.Problem))
 		// An earlier review wrote its thread, which may not name a place
 		// that this review added.
 		if also := alsoRaisedOn(finding, profile); threaded && also != "" {
@@ -746,7 +747,7 @@ func alsoRaisedOn(finding surfacev1.Finding, profile Profile) string {
 			continue
 		}
 		named = append(named, origin.Anchor)
-		places = append(places, profile.linkedPlace(origin.Anchor))
+		places = append(places, profile.linkedPlace(origin.Anchor, valueOf(origin.PlacedAt)))
 	}
 	if len(places) == 0 {
 		return ""

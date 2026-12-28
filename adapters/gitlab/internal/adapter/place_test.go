@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
+	"github.com/one-harsh/panel/adapters/internal/layout"
 	"github.com/one-harsh/panel/adapters/internal/lines"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
@@ -38,24 +39,24 @@ func TestSpotOf_IsTheFindingsLinesOrItsFileOrElseAnotherLineForABlockingOne(t *t
 		"advisory, on the change as a whole": {advisory, wholeChange, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, found := spotOf(finding("f", tc.severity, tc.anchor), files)
+			got, found := spotOf(finding("f", tc.severity, tc.anchor), files, layout.Host{})
 			require.Equal(t, tc.want != nil, found)
 			if found {
 				assert.Equal(t, *tc.want, got)
 			}
 		})
 	}
-	got, found := spotOf(finding("f", blocking, wholeChange), map[string]gitlab.File{"logo.png": logo})
+	got, found := spotOf(finding("f", blocking, wholeChange), map[string]gitlab.File{"logo.png": logo}, layout.Host{})
 	assert.True(t, found)
 	assert.Equal(t, gitlab.Spot{File: logo}, got, "a diff that shows no line still has a file")
-	_, found = spotOf(finding("f", blocking, wholeChange), nil)
+	_, found = spotOf(finding("f", blocking, wholeChange), nil, layout.Host{})
 	assert.False(t, found, "a diff with no file has no place")
 
 	withdrawn := "gone"
 	for severity, threaded := range map[surfacev1.FindingSeverity]bool{blocking: true, advisory: false} {
 		remains := finding("f", severity, onFile("orders.py"))
 		remains.RemainsOf = &withdrawn
-		_, found := spotOf(remains, files)
+		_, found := spotOf(remains, files, layout.Host{})
 		assert.Equal(t, threaded, found, severity)
 	}
 }
@@ -71,4 +72,23 @@ func TestWhereabouts_AreSaidUnlessTheThreadIsOnExactlyWhatItIsAbout(t *testing.T
 	assert.Equal(t, "**About** [`ledger.py:4`](https://x).\n\n", whereabouts(onLines("ledger.py", 4, 4), on(4, 4), "https://x"))
 	assert.Equal(t, "**About** ``a`.py``.\n\n", whereabouts(onFile("a`.py"), on(3, 3), ""))
 	assert.Equal(t, "**About the change as a whole.**\n\n", whereabouts(wholeChange, on(3, 3), ""))
+}
+
+func TestSpotOf_AFindingPinnedToAnEarlierHeadHasNoLineOfItsOwn(t *testing.T) {
+	orders := gitlab.File{Path: "orders.py", Blocks: []lines.Range{{Start: 3, End: 9}}}
+	earlier := surfacev1.Revision("41ab")
+	for severity, want := range map[surfacev1.FindingSeverity]*gitlab.Spot{
+		blocking: {File: orders, Lines: lines.Range{Start: 3, End: 3}},
+		advisory: nil,
+	} {
+		pinned := finding("f", severity, onLines("orders.py", 4, 6))
+		pinned.PlacedAt = &earlier
+
+		got, found := spotOf(pinned, map[string]gitlab.File{"orders.py": orders}, layout.Host{Reviewed: "9f2c"})
+
+		require.Equal(t, want != nil, found, severity)
+		if found {
+			assert.Equal(t, *want, got, "it goes on the diff's first line, which first says what it is about")
+		}
+	}
 }

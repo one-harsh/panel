@@ -23,7 +23,7 @@ func TestSpotOf_WhatRemainsOfAWithdrawnFindingGetsAThreadOnlyWhenItBlocks(t *tes
 	withdrawn := "gone"
 	diff := map[string][]github.Lines{"orders.py": {{Start: 10, End: 20}}}
 	for severity, placed := range map[surfacev1.FindingSeverity]bool{surfacev1.FindingSeverityBlocking: true, surfacev1.FindingSeverityAdvisory: false} {
-		_, ok := spotOf(surfacev1.Finding{Severity: severity, Anchor: onLines("orders.py", 12, 14), RemainsOf: &withdrawn}, diff)
+		_, ok := spotOf(surfacev1.Finding{Severity: severity, Anchor: onLines("orders.py", 12, 14), RemainsOf: &withdrawn}, diff, layout.Host{})
 		assert.Equal(t, placed, ok, severity)
 	}
 }
@@ -44,15 +44,28 @@ func TestSpotOf_AFindingWithNoLineOfItsOwnGetsAThreadOnlyIfItBlocks(t *testing.T
 	} {
 		t.Run(name, func(t *testing.T) {
 			for severity, placed := range map[surfacev1.FindingSeverity]bool{surfacev1.FindingSeverityBlocking: true, surfacev1.FindingSeverityAdvisory: tc.own} {
-				got, ok := spotOf(surfacev1.Finding{Severity: severity, Anchor: tc.anchor}, diff)
+				got, ok := spotOf(surfacev1.Finding{Severity: severity, Anchor: tc.anchor}, diff, layout.Host{})
 				assert.Equal(t, placed, ok, severity)
 				if placed {
 					assert.Equal(t, tc.want, got, severity)
 				}
 			}
-			_, ok := spotOf(surfacev1.Finding{Severity: surfacev1.FindingSeverityBlocking, Anchor: tc.anchor}, nil)
+			_, ok := spotOf(surfacev1.Finding{Severity: surfacev1.FindingSeverityBlocking, Anchor: tc.anchor}, nil, layout.Host{})
 			assert.False(t, ok, "a diff with no line to comment on")
 		})
+	}
+}
+
+func TestSpotOf_AFindingPinnedToAnEarlierHeadHasNoLineOfItsOwn(t *testing.T) {
+	diff := map[string][]github.Lines{"orders.py": {{Start: 10, End: 20}}}
+	earlier := surfacev1.Revision("41ab")
+	for severity, placed := range map[surfacev1.FindingSeverity]bool{surfacev1.FindingSeverityBlocking: true, surfacev1.FindingSeverityAdvisory: false} {
+		got, ok := spotOf(surfacev1.Finding{Severity: severity, Anchor: onLines("orders.py", 12, 14), PlacedAt: &earlier}, diff, layout.Host{Reviewed: "9f2c"})
+
+		assert.Equal(t, placed, ok, severity)
+		if placed {
+			assert.Equal(t, spot{path: "orders.py", lines: github.Lines{Start: 10, End: 10}}, got, "it goes on the diff's first line")
+		}
 	}
 }
 
@@ -74,7 +87,7 @@ func TestCommentOnRisk_SaysWhenItsLinesWereRemoved(t *testing.T) {
 	id, anchor := "r1", onFile("a.py")
 
 	comment := commentOnRisk(surfacev1.Risk{ID: &id, Anchor: &anchor, Reason: "Drops totals"}, spot{path: "a.py", lines: github.Lines{Start: 1, End: 1}},
-		layout.Host{LinkTo: func(surfacev1.Anchor) string { return "" }})
+		layout.Host{LinkTo: func(surfacev1.Anchor, surfacev1.Revision) string { return "" }})
 
 	assert.True(t, strings.HasPrefix(comment.Body, "**About lines this change removes from the file.**\n\n**Risk for a person to weigh**"), comment.Body)
 }

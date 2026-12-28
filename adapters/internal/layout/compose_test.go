@@ -247,7 +247,9 @@ func TestCompose_ABlockingFindingFromAnEarlierReviewIsStillOpen(t *testing.T) {
 	p.Findings[0].RaisedAt = ptr(surfacev1.Revision("41ab"))
 	const said = "- **Blocking** · Security%s · `app/orders.py:2–3`: The amount is not rounded\\.\n\n"
 
+	p.Findings[0].PlacedAt = ptr(surfacev1.Revision(closedAt))
 	assert.Contains(t, compose(p, CommonMark.On(Host{Reviewed: closedAt})).summary, fmt.Sprintf(said, " · still open"))
+	p.Findings[0].PlacedAt = nil
 	assert.Contains(t, compose(p, CommonMark.On(Host{Reviewed: "41ab"})).summary, fmt.Sprintf(said, ""))
 }
 
@@ -260,7 +262,7 @@ func TestThreadOf_AMergedFindingNamesTheOtherPlacesItWasRaisedOn(t *testing.T) {
 		}
 		return f
 	}
-	linking := CommonMark.On(Host{LinkTo: func(anchor surfacev1.Anchor) string {
+	linking := CommonMark.On(Host{LinkTo: func(anchor surfacev1.Anchor, _ surfacev1.Revision) string {
 		if anchor.Kind != surfacev1.AnchorKindLines {
 			return ""
 		}

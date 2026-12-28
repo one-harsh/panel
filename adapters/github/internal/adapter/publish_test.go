@@ -129,9 +129,11 @@ func TestPublish_AFindingSitsOnItsLinesAndWhatCannotStaysInTheReview(t *testing.
 func TestCommentOn_AMergedFindingsThreadLinksToTheOtherPlacesItWasRaisedOn(t *testing.T) {
 	merged := finding("shown", onLines(orders, 4, 6))
 	merged.MergedFrom = []surfacev1.Origin{{ID: "shown", Anchor: merged.Anchor}, {ID: "other", Anchor: onLines("ledger.py", 2, 3)}}
-	link := func(anchor surfacev1.Anchor) string { return linkTo("https://github.com/acme/shop", "9f2c", anchor) }
+	link := func(anchor surfacev1.Anchor, at surfacev1.Revision) string {
+		return linkTo("https://github.com/acme/shop", at, anchor)
+	}
 
-	comment := commentOn(merged, nil, spot{path: orders, lines: github.Lines{Start: 4, End: 6}}, layout.Host{LinkTo: link})
+	comment := commentOn(merged, nil, spot{path: orders, lines: github.Lines{Start: 4, End: 6}}, layout.Host{LinkTo: link, Reviewed: "9f2c"})
 
 	assert.True(t, strings.HasSuffix(comment.Body, "\n\n**Also raised on** [`ledger.py:2–3`](https://github.com/acme/shop/blob/9f2c/ledger.py#L2-L3).\n\n"+layout.ThreadMarker("shown")), comment.Body)
 }

@@ -106,12 +106,13 @@ func TestMarkdown_TheAdaptersNoticeFollowsTheVerdictAndIsLeftOutWhenEmpty(t *tes
 	assert.True(t, strings.HasPrefix(Markdown(p, GitHub.On(Host{}), true), "# Blocked\n\nAlso incomplete.\n\nFine"))
 }
 
+func blocking(id string, anchor surfacev1.Anchor) surfacev1.Finding {
+	return surfacev1.Finding{ID: id, Severity: surfacev1.FindingSeverityBlocking, Anchor: anchor, Substance: surfacev1.Substance{Problem: id + " drifts", Impact: "x", Remedy: "y"}}
+}
+
 // Nothing is silently lost: a finding on a thread of its own is still counted
 // in the review, and one with none is still set out there.
 func TestMarkdown_AFindingOnItsOwnThreadIsCountedAndToldThere(t *testing.T) {
-	blocking := func(id string, anchor surfacev1.Anchor) surfacev1.Finding {
-		return surfacev1.Finding{ID: id, Severity: surfacev1.FindingSeverityBlocking, Anchor: anchor, Substance: surfacev1.Substance{Problem: id + " drifts", Impact: "x", Remedy: "y"}}
-	}
 	advisory := func(id string) surfacev1.Finding {
 		found := blocking(id, lines("a.py", 1, 2))
 		found.Severity = surfacev1.FindingSeverityAdvisory
@@ -121,7 +122,7 @@ func TestMarkdown_AFindingOnItsOwnThreadIsCountedAndToldThere(t *testing.T) {
 	p.Findings = []surfacev1.Finding{blocking("held", lines("a.py", 4, 6)), blocking("left", lines("b.py", 4, 6)), advisory("one"), advisory("two"), advisory("three")}
 	host := Host{
 		Threaded: map[string]bool{"held": true, "one": true, "two": true},
-		LinkTo:   func(anchor surfacev1.Anchor) string { return "https://host/" + *anchor.Path },
+		LinkTo:   func(anchor surfacev1.Anchor, _ surfacev1.Revision) string { return "https://host/" + *anchor.Path },
 		Reviewed: "9f2c000aaaa", ReviewedAt: "https://host/commit",
 	}
 
@@ -219,4 +220,24 @@ func TestClosed_AnAcceptedFindingSaysByWhomAndWhetherPanelAgrees(t *testing.T) {
 	assert.Equal(t, "**Accepted** at `9f2c000` by @\u200bann. Panel does not agree it is harmless. The author calls it rare\\.", Closed(finding, nil, GitHub))
 	finding.Concurs = ptr(true)
 	assert.Contains(t, Closed(finding, nil, GitHub), " Panel agrees it is harmless. ")
+}
+
+func TestMarkdown_AFindingIsLinkedAtTheHeadItIsPlacedAtAndSaidToBeAsOfAnEarlierOne(t *testing.T) {
+	earlier, reviewed := surfacev1.Revision("41ab2c9aaaa"), surfacev1.Revision("9f2c000aaaa")
+	pinned, followed := blocking("pinned", lines("a.py", 4, 6)), blocking("followed", lines("b.py", 7, 8))
+	pinned.PlacedAt, followed.RaisedAt, followed.PlacedAt = &earlier, &earlier, &reviewed
+	p := publication()
+	p.Findings = []surfacev1.Finding{pinned, followed}
+	host := Host{
+		LinkTo: func(anchor surfacev1.Anchor, at surfacev1.Revision) string {
+			return "https://host/" + string(at) + "/" + *anchor.Path
+		},
+		Reviewed: reviewed,
+	}
+
+	got := Markdown(p, GitHub.On(host), true)
+
+	assert.Contains(t, got, "- **Blocking** · `a.py:4–6` as of `41ab2c9`: pinned drifts\n")
+	assert.Contains(t, got, "### [`a.py:4–6`](https://host/41ab2c9aaaa/a.py) as of `41ab2c9`\n")
+	assert.Contains(t, got, "### [`b.py:7–8`](https://host/9f2c000aaaa/b.py)\n", "git followed it to the head reviewed")
 }

@@ -13,12 +13,12 @@ import (
 // A blocking finding with no changed file of its own goes on the first line the
 // diff shows, or else on its first file, so that it still has a thread. An
 // advisory one stays in the summary, as does an advisory that remains of a
-// withdrawn finding.
-func spotOf(finding surfacev1.Finding, files map[string]gitlab.File) (gitlab.Spot, bool) {
+// withdrawn finding. One pinned to an earlier head has no line of its own here.
+func spotOf(finding surfacev1.Finding, files map[string]gitlab.File, host layout.Host) (gitlab.Spot, bool) {
 	if layout.AdvisoryRemains(finding) {
 		return gitlab.Spot{}, false
 	}
-	if path := finding.Anchor.Path; path != nil {
+	if path := finding.Anchor.Path; path != nil && !host.Pinned(finding) {
 		if own, changed := files[*path]; changed {
 			on := gitlab.Spot{File: own}
 			if finding.Anchor.Kind == surfacev1.AnchorKindLines && len(own.Blocks) > 0 {
@@ -40,7 +40,7 @@ func spotOf(finding surfacev1.Finding, files map[string]gitlab.File) (gitlab.Spo
 }
 
 func threadOf(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, on gitlab.Spot, host layout.Host) string {
-	return whereabouts(finding.Anchor, on, host.LinkTo(finding.Anchor)) +
+	return whereabouts(finding.Anchor, on, host.LinkTo(finding.Anchor, host.PlacedAt(finding))) +
 		layout.Thread(finding, closed, layout.GitLab.On(host))
 }
 
