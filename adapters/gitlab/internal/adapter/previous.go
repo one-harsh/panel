@@ -19,15 +19,18 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 	unknown := 0
 	refusedFor := map[int64]bool{}
 	for _, each := range own {
-		finding, marked := layout.FindingOf(each.Body)
-		if !marked {
+		thread := surfacev1.Thread{Thread: each.ID}
+		if finding, marked := layout.FindingOf(each.Body); marked {
+			thread.Finding = &finding
+		} else if risk, marked := layout.RiskOf(each.Body); marked {
+			thread.Risk = &risk
+		} else {
 			continue
 		}
-		thread := surfacev1.Thread{Thread: each.ID, Finding: &finding}
 		if each.Resolved {
 			by, err := a.resolver(ctx, each.ResolvedBy)
 			// A resolution closes nothing unless Panel knows who made it, so one
-			// the token may not ask about leaves the finding open to be re-checked.
+			// the token may not ask about leaves the finding or risk open.
 			var refused *surfacev1.NotPermitted
 			if errors.As(err, &refused) {
 				by, err = surfacev1.ThreadResolvedByProgram, nil

@@ -183,9 +183,9 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 	staged := visible{threads: maps.Clone(before.threads)}
 	missing, untold := before.missing(params.Review.Findings), before.untold(params.Review.Closed)
 	risks, untoldRisks := before.missingRisks(params.Review.Risks), before.untoldRisks(params.Review.ClosedRisks)
-	reopening, standing := before.unreopened(params.Review.Findings, params.Change.Head, a.author)
-	for _, finding := range standing {
-		fmt.Fprintf(a.log, "panel-gitlab: someone other than the change's author resolved the thread of %s since it was read, so it is left as it is\n", finding)
+	reopening, standing := before.unreopened(reopenings(params.Review, params.Change.Head), params.Change.Head, a.author)
+	for _, id := range standing {
+		fmt.Fprintf(a.log, "panel-gitlab: someone other than the change's author resolved the thread of %s since it was read, so it is left as it is\n", id)
 	}
 	unmoved, movedToo := before.unmoved(params.Review.Findings, reopening, params.Change.Head, marker)
 	replies := slices.Concat(closingReplies(untold, params.Review.Findings, before, marker), closingRiskReplies(untoldRisks, marker),
