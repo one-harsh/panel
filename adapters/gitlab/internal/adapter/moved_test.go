@@ -54,3 +54,69 @@ func TestUntold_AReplyOnAMoveIsNotOneOnTheFindingsClosing(t *testing.T) {
 
 	assert.Len(t, shown.untold([]surfacev1.ClosedFinding{closed("fixed", surfacev1.ClosedFindingCauseFixed)}), 1)
 }
+
+func movedAndReopened() surfacev1.PublishParams {
+	yes, reason := true, "Nothing rounds it."
+	both := movedFinding("resolved")
+	both.Reopen, both.Reason = &yes, &reason
+	return publishing("Fine.", both)
+}
+
+func reopenedAndMoved(key string) string {
+	return "**Reopened**.\n\nMoved.\n\n" + reopenedMarker(head) + "\n" + markerOf(key) + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("resolved")
+}
+
+func TestPublish_AMovedFindingsThreadBeingReopenedGetsOneReplyThatSaysBoth(t *testing.T) {
+	a, host := initialized(t)
+	thread := resolvedBy(ann)
+	discussing(host, thread)
+	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+	body := "**Reopened** at `9f2c000`: this still holds. Nothing rounds it\\.\n\n" +
+		"This finding's code moved: it is now at [`tax.py:2–3`](" + mr.Web + "/-/blob/" + string(head) + "/tax.py#L2-3).\n\n" +
+		reopenedMarker(head) + "\n" + markerOf("k1") + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("resolved")
+	host.EXPECT().AddReply(ctx, "7", 42, "d1", body, false).Return(nil).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	var summary string
+	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, body string) error {
+		summary = body
+		return nil
+	}).Once()
+	host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).RunAndReturn(func(context.Context, string, int, int64) ([]gitlab.Discussion, error) {
+		return []gitlab.Discussion{opened("d1", "resolved", false, body), {ID: "summary", Note: 400, Body: summary}}, nil
+	}).Once()
+
+	_, err := a.Publish(ctx, movedAndReopened())
+
+	require.NoError(t, err)
+}
+
+func TestPublish_ARetryAfterTheReplyThatSaysBothPostsNothingNew(t *testing.T) {
+	for name, resolved := range map[string]bool{"left open": false, "left resolved": true} {
+		t.Run(name, func(t *testing.T) {
+			a, host := initialized(t)
+			params := movedAndReopened()
+			thread := resolvedBy(ann, reopenedAndMoved("k1"))
+			thread.Resolved = resolved
+			discussing(host, thread, summaryFor(t, a, params, thread))
+			if resolved {
+				host.EXPECT().Unresolve(ctx, "7", 42, "d1").Return(nil).Once()
+			}
+
+			_, err := a.Publish(ctx, params)
+
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestPublish_AThreadThisReviewOpenedIsNotToldItsFindingMoved(t *testing.T) {
+	a, host := initialized(t)
+	params := publishing("Fine.", movedFinding("moved"))
+	thread := gitlab.Discussion{ID: "d1", Note: 301, Body: threadBy("k1", "moved")}
+	discussing(host, thread, summaryFor(t, a, params, thread))
+
+	result, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+	assert.Equal(t, []surfacev1.Placement{{Finding: "moved", Thread: "d1"}}, result.Threads)
+}

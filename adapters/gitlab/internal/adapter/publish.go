@@ -184,9 +184,9 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 	for _, finding := range standing {
 		fmt.Fprintf(a.log, "panel-gitlab: someone other than the change's author resolved the thread of %s since it was read, so it is left as it is\n", finding)
 	}
+	unmoved, movedToo := before.unmoved(params.Review.Findings, reopening, params.Change.Head, marker)
 	replies := append(closingReplies(untold, params.Review.Findings, before, marker), closingRiskReplies(untoldRisks, marker)...)
-	replies = append(replies, reopeningReplies(reopening, params.Change.Head, marker)...)
-	unmoved := before.unmoved(params.Review.Findings, params.Change.Head, marker)
+	replies = append(replies, a.reopeningReplies(reopening, movedToo, params.Change.Head, marker)...)
 	if len(missing)+len(risks)+len(replies)+len(unmoved) == 0 {
 		return staged, false, nil
 	}
