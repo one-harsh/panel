@@ -33,7 +33,8 @@ func (c *Client) Collapse(ctx context.Context, thread Thread) error {
 const (
 	reviewThreads = `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){` +
 		`reviewThreads(first:100,after:$after){nodes{id isResolved resolvedBy{databaseId login} comments(first:1){nodes{id}}} pageInfo{hasNextPage endCursor}}}}}`
-	resolve = `mutation($thread:ID!){resolveReviewThread(input:{threadId:$thread}){clientMutationId}}`
+	resolve   = `mutation($thread:ID!){resolveReviewThread(input:{threadId:$thread}){clientMutationId}}`
+	unresolve = `mutation($thread:ID!){unresolveReviewThread(input:{threadId:$thread}){clientMutationId}}`
 )
 
 type node struct {
@@ -86,8 +87,31 @@ func (c *Client) reviewThreads(ctx context.Context, number int, visit func(revie
 	return &surfacev1.CouldNotRead{Message: fmt.Sprintf("GitHub lists more than %d pages of threads", transport.MaxPages)}
 }
 
-// GitHub resolves a thread by an id of its own, which only this listing gives.
 func (c *Client) Resolve(ctx context.Context, number int, thread Thread) error {
+	found, err := c.reviewThread(ctx, number, thread)
+	if err != nil || found.Resolved {
+		return err
+	}
+	return c.query(ctx, resolve, map[string]any{"thread": found.ID}, &struct{}{})
+}
+
+// Only the change's author's resolution is undone: one by another person or a
+// program stands. Says whether the thread is open now.
+func (c *Client) Unresolve(ctx context.Context, pr PullRequest, thread Thread) (bool, error) {
+	found, err := c.reviewThread(ctx, pr.number, thread)
+	switch {
+	case err != nil:
+		return false, err
+	case !found.Resolved:
+		return true, nil
+	case c.resolution(found, pr.author).By != surfacev1.ThreadResolvedByAuthor:
+		return false, nil
+	}
+	return true, c.query(ctx, unresolve, map[string]any{"thread": found.ID}, &struct{}{})
+}
+
+// GitHub resolves a thread by an id of its own, which only this listing gives.
+func (c *Client) reviewThread(ctx context.Context, number int, thread Thread) (reviewThread, error) {
 	var found *reviewThread
 	err := c.reviewThreads(ctx, number, func(each reviewThread) bool {
 		if slices.Contains(each.Comments.Nodes, node{thread.ID}) {
@@ -97,13 +121,11 @@ func (c *Client) Resolve(ctx context.Context, number int, thread Thread) error {
 	})
 	switch {
 	case err != nil:
-		return err
+		return reviewThread{}, err
 	case found == nil:
-		return &surfacev1.CouldNotRead{Message: fmt.Sprintf("GitHub lists no thread for comment %s", thread.URL)}
-	case found.Resolved:
-		return nil
+		return reviewThread{}, &surfacev1.CouldNotRead{Message: fmt.Sprintf("GitHub lists no thread for comment %s", thread.URL)}
 	}
-	return c.query(ctx, resolve, map[string]any{"thread": found.ID}, &struct{}{})
+	return *found, nil
 }
 
 type Resolution struct {

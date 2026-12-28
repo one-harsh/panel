@@ -1,0 +1,66 @@
+package adapter
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/one-harsh/panel/adapters/github/internal/github"
+	"github.com/one-harsh/panel/adapters/internal/layout"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+func reopens(finding surfacev1.Finding) bool { return finding.Reopen != nil && *finding.Reopen }
+
+// Naming the head lets a retry of this review skip a thread it told, while a
+// later review that finds the thread resolved again tells it again.
+func reopenedMarker(head surfacev1.Revision) string {
+	return "<!-- panel:reopened:" + string(head) + " -->"
+}
+
+func (a *Adapter) reopenThreads(ctx context.Context, params surfacev1.PublishParams, threads map[string]github.Thread) []error {
+	marker := reopenedMarker(params.Change.Head)
+	var due []surfacev1.Finding
+	for _, finding := range params.Review.Findings {
+		thread, found := threads[finding.ID]
+		if reopens(finding) && found && !slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, marker) }) {
+			due = append(due, finding)
+		}
+	}
+	if len(due) == 0 {
+		return nil
+	}
+	var pr github.PullRequest
+	if a.access.Resolve {
+		var err error
+		if pr, err = a.host.PullRequest(ctx, a.number); err != nil {
+			return []error{err}
+		}
+	}
+	var failed []error
+	for _, finding := range due {
+		thread := threads[finding.ID]
+		if a.access.Resolve {
+			open, err := a.host.Unresolve(ctx, pr, thread)
+			if err != nil {
+				failed = append(failed, err)
+				continue
+			}
+			if !open {
+				fmt.Fprintf(a.log, "panel-github: someone other than the change's author resolved the thread of %s since it was read, so it is left as it is\n", finding.ID)
+				continue
+			}
+		}
+		// The reply is posted last, because a thread that has one is not tried again.
+		body := layout.Reopened(finding, params.Change.Head, a.access.Resolve, layout.GitHub) + "\n\n" + marker
+		if err := a.host.Reply(ctx, a.number, thread, body); err != nil {
+			failed = append(failed, err)
+		}
+	}
+	return failed
+}
+
+func notReopened(failed ...error) error {
+	return notFinished("reopening a finding's thread: ", failed...)
+}

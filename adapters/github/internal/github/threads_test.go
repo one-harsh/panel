@@ -87,6 +87,40 @@ func TestResolve_AThreadThatIsNotListedOrIsRefusedIsAnError(t *testing.T) {
 	assert.ErrorContains(t, f.client.Resolve(context.Background(), 42, drifts), "Resource not accessible by integration")
 }
 
+func TestUnresolve_UndoesOnlyTheAuthorsResolution(t *testing.T) {
+	resolvedBy := func(by string) string {
+		return strings.Replace(threadsPage("true", "false"), `"isResolved":true`, `"isResolved":true,"resolvedBy":`+by, 1)
+	}
+	for name, tc := range map[string]struct {
+		listed     string
+		unresolves bool
+		open       bool
+	}{
+		"the author":                     {resolvedBy(`{"databaseId":7,"login":"ann"}`), true, true},
+		"another person":                 {resolvedBy(`{"databaseId":8,"login":"jo"}`), false, false},
+		"a program":                      {resolvedBy("null"), false, false},
+		"nobody, as it was opened again": {threadsPage("false", "false"), false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := opened(t)
+			answers := []string{tc.listed}
+			if tc.unresolves {
+				answers = append(answers, `{"data":{"unresolveReviewThread":{}}}`)
+			}
+			sent := asks(t, f, answers...)
+
+			open, err := f.client.Unresolve(context.Background(), PullRequest{number: 42, author: 7}, drifts)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.open, open)
+			if tc.unresolves {
+				assert.Contains(t, (*sent)[1]["query"], "unresolveReviewThread")
+				assert.Equal(t, map[string]any{"thread": "PRRT_1"}, (*sent)[1]["variables"])
+			}
+		})
+	}
+}
+
 // GitHub returns a bot's account as a User too, told apart only by its login.
 func TestResolutions_TellAPersonFromTheAuthorAndFromAProgram(t *testing.T) {
 	thread := func(comment, resolved, by string) string {
