@@ -71,8 +71,12 @@ func (h Host) raisedEarlier(finding surfacev1.Finding) bool {
 	return threaded || raisedAt != "" && raisedAt != h.Reviewed
 }
 
-// The head whose lines a finding's anchor names.
+// The head whose lines a finding's anchor names. The change as a whole names
+// no lines, so it is at every head.
 func (h Host) PlacedAt(finding surfacev1.Finding) surfacev1.Revision {
+	if finding.Anchor.Kind == surfacev1.AnchorKindChange {
+		return h.Reviewed
+	}
 	return cmp.Or(valueOf(finding.PlacedAt), valueOf(finding.RaisedAt), h.Reviewed)
 }
 

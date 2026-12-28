@@ -241,3 +241,14 @@ func TestMarkdown_AFindingIsLinkedAtTheHeadItIsPlacedAtAndSaidToBeAsOfAnEarlierO
 	assert.Contains(t, got, "### [`a.py:4–6`](https://host/41ab2c9aaaa/a.py) as of `41ab2c9`\n")
 	assert.Contains(t, got, "### [`b.py:7–8`](https://host/9f2c000aaaa/b.py)\n", "git followed it to the head reviewed")
 }
+
+func TestThread_SaysWhenItsLinesAreOfAnEarlierHead(t *testing.T) {
+	earlier, reviewed := surfacev1.Revision("41ab2c9aaaa"), surfacev1.Revision("9f2c000aaaa")
+	pinned, whole := blocking("pinned", lines("a.py", 4, 6)), blocking("whole", surfacev1.Anchor{Kind: surfacev1.AnchorKindChange})
+	pinned.PlacedAt, whole.RaisedAt = &earlier, &earlier
+	profile := GitHub.On(Host{Reviewed: reviewed})
+
+	assert.True(t, strings.HasPrefix(Thread(pinned, nil, profile), "*Lines as of `41ab2c9`: git could not follow them to this head.*\n\n"))
+	assert.Equal(t, reviewed, profile.host.PlacedAt(whole), "the change as a whole is at every head")
+	assert.False(t, strings.HasPrefix(Thread(whole, nil, profile), "*Lines"))
+}
