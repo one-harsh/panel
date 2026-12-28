@@ -361,7 +361,7 @@ func itsThread(address string) string {
 
 func settledAs(risk surfacev1.ClosedRisk, profile Profile) string {
 	if risk.Cause == surfacev1.ClosedRiskCauseNoLongerStands {
-		return "the change does not do it any more"
+		return "it is no longer raised as a risk"
 	}
 	return profile.inline(string(risk.Cause))
 }

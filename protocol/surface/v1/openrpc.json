@@ -1345,7 +1345,7 @@
             "enum": [
               "no_longer_stands"
             ],
-            "description": "Why it closed: no_longer_stands, as its code changed and the change no longer does it."
+            "description": "Why it closed: no_longer_stands, as its code changed and it is no longer raised as a risk."
           },
           "at": {
             "$ref": "#/components/schemas/Revision",

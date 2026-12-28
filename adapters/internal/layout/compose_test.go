@@ -579,7 +579,7 @@ func TestCompose_ARiskIsSaidToHaveClosedOnlyByTheReviewThatClosedIt(t *testing.T
 	}
 
 	assert.Contains(t, compose(p, CommonMark.On(Host{Reviewed: "9f2c", Threads: map[string]string{"r1": "https://host/1"}})).summary,
-		"## Risks\n\n- No longer a risk: drops totals ([its thread](https://host/1)) *— the change does not do it any more*\n"+
+		"## Risks\n\n- No longer a risk: drops totals ([its thread](https://host/1)) *— it is no longer raised as a risk*\n"+
 			"- No longer a risk: sends mail *— set\\_\\*aside\\**\n\n")
 	assert.NotContains(t, compose(p, CommonMark.On(Host{Reviewed: "aaaa"})).summary, "## Risks")
 }

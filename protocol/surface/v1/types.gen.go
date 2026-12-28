@@ -237,8 +237,8 @@ type ClosedRisk struct {
 	// The head at which the closure counted.
 	At Revision `json:"at"`
 
-	// Why it closed: no_longer_stands, as its code changed and the change no longer
-	// does it.
+	// Why it closed: no_longer_stands, as its code changed and it is no longer raised
+	// as a risk.
 	Cause ClosedRiskCause `json:"cause"`
 
 	// The id it was raised under.

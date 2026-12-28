@@ -106,7 +106,7 @@ func TestPublish_AClosedRisksThreadIsResolvedAndToldWhyOnce(t *testing.T) {
 	}
 	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{thread, told}, nil).Twice()
 	resolved := host.EXPECT().Resolve(ctx, 42, thread).Return(nil).Once()
-	host.EXPECT().Reply(ctx, 42, thread, "**No longer a risk** at `9f2c000`: the change does not do it any more.\n\n"+closedMarker).Return(nil).Once().NotBefore(resolved)
+	host.EXPECT().Reply(ctx, 42, thread, "**No longer a risk** at `9f2c000`: it is no longer raised as a risk.\n\n"+closedMarker).Return(nil).Once().NotBefore(resolved)
 
 	_, err := a.Publish(ctx, params)
 
