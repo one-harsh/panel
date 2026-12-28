@@ -14,25 +14,33 @@ const closedMarker = "<!-- panel:closed -->"
 
 func (a *Adapter) closeThreads(ctx context.Context, review surfacev1.Publication, threads map[string]github.Thread) []error {
 	var failed []error
-	for _, finding := range review.Closed {
-		thread, found := threads[finding.ID]
-		// Every review lists all the findings its change has closed, so a thread
-		// that already has Panel's reply is skipped, even if a person reopened it.
-		if !found || !layout.NeedsReply(finding) || slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, closedMarker) }) {
-			continue
+	tell := func(id, said string, stays bool) {
+		thread, found := threads[id]
+		// Every review lists all that its change has closed, so a thread that
+		// already has Panel's reply is skipped, even if a person reopened it.
+		if !found || slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, closedMarker) }) {
+			return
 		}
-		if err := a.closeThread(ctx, finding, review.Findings, thread); err != nil {
+		if err := a.closeThread(ctx, thread, said, stays); err != nil {
 			failed = append(failed, err)
 		}
+	}
+	for _, finding := range review.Closed {
+		if layout.NeedsReply(finding) {
+			// An accepted finding's thread stays open, so the accepted issue stays in view.
+			tell(finding.ID, layout.Closed(finding, review.Findings, layout.GitHub), finding.Cause == surfacev1.ClosedFindingCauseAccepted)
+		}
+	}
+	for _, risk := range review.ClosedRisks {
+		tell(risk.ID, layout.ClosedRisk(risk, layout.GitHub), false)
 	}
 	return failed
 }
 
-func (a *Adapter) closeThread(ctx context.Context, finding surfacev1.ClosedFinding, open []surfacev1.Finding, thread github.Thread) error {
+func (a *Adapter) closeThread(ctx context.Context, thread github.Thread, said string, stays bool) error {
 	var err error
 	switch {
-	// An accepted finding's thread stays open, so the accepted issue stays in view.
-	case finding.Cause == surfacev1.ClosedFindingCauseAccepted:
+	case stays:
 	case a.access.Resolve:
 		err = a.host.Resolve(ctx, a.number, thread)
 	default:
@@ -42,9 +50,9 @@ func (a *Adapter) closeThread(ctx context.Context, finding surfacev1.ClosedFindi
 		return err
 	}
 	// The reply is posted last, because a thread that has one is not tried again.
-	return a.host.Reply(ctx, a.number, thread, layout.Closed(finding, open, layout.GitHub)+"\n\n"+closedMarker)
+	return a.host.Reply(ctx, a.number, thread, said+"\n\n"+closedMarker)
 }
 
 func notClosed(failed ...error) error {
-	return notFinished("replying on a closed finding's thread: ", failed...)
+	return notFinished("closing a thread: ", failed...)
 }

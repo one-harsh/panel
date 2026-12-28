@@ -96,6 +96,23 @@ func TestPublish_AnAcceptedFindingsThreadIsToldOnceAndStaysOpen(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestPublish_AClosedRisksThreadIsResolvedAndToldWhyOnce(t *testing.T) {
+	a, host := initialized(t, github.Access{Resolve: true})
+	posting(host)
+	thread, told := github.Thread{ID: "T1", Body: "Risk\n\n" + layout.RiskMarker("r1")}, github.Thread{ID: "T2", Body: "Risk\n\n" + layout.RiskMarker("r2"), Replies: []string{closedMarker}}
+	params := publishing("Fine.")
+	for _, id := range []string{"r1", "r2", "unthreaded"} {
+		params.Review.ClosedRisks = append(params.Review.ClosedRisks, surfacev1.ClosedRisk{ID: id, Anchor: onFile(orders), Risk: "Drops totals", Cause: surfacev1.ClosedRiskCauseNoLongerStands, At: head})
+	}
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{thread, told}, nil).Twice()
+	resolved := host.EXPECT().Resolve(ctx, 42, thread).Return(nil).Once()
+	host.EXPECT().Reply(ctx, 42, thread, "**No longer a risk** at `9f2c000`: it is no longer raised as a risk.\n\n"+closedMarker).Return(nil).Once().NotBefore(resolved)
+
+	_, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+}
+
 func TestPublish_WhatRemainsOfAWithdrawnFindingIsToldOnItsThreadAndLinkedFromTheReview(t *testing.T) {
 	a, host := initialized(t, github.Access{Resolve: true})
 	withdrawn := fixed
@@ -130,7 +147,7 @@ func TestPublish_WhatRemainsOfAWithdrawnFindingIsToldOnItsThreadAndLinkedFromThe
 // The review is out by then, so Panel tries again for the reply alone.
 func TestPublish_AFixedFindingThatCannotBeToldSaysTheReviewIsOut(t *testing.T) {
 	down := &surfacev1.CouldNotRead{Message: "502", Retryable: true}
-	want := &surfacev1.CouldNotPublish{Message: "replying on a closed finding's thread: 502", Published: true, Retryable: true}
+	want := &surfacev1.CouldNotPublish{Message: "closing a thread: 502", Published: true, Retryable: true}
 	published := []github.Review{{ID: 7, Body: markerOf("k1")}}
 	for name, failing := range map[string]func(*MockHost){
 		"its threads not read": func(host *MockHost) { host.EXPECT().OwnThreads(ctx, 42).Return(nil, down).Once() },
@@ -167,10 +184,10 @@ func TestPublish_AThreadThatCannotBeClosedDoesNotStopTheNext(t *testing.T) {
 
 	_, err := a.Publish(ctx, closing())
 
-	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "replying on a closed finding's thread: 403; 502", Published: true, Retryable: true}, err,
+	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "closing a thread: 403; 502", Published: true, Retryable: true}, err,
 		"trying again can still help the second")
 }
 
 func TestNotClosed_AnyFailureSaysTheReviewIsOut(t *testing.T) {
-	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "replying on a closed finding's thread: odd", Published: true}, notClosed(errors.New("odd")))
+	assert.Equal(t, &surfacev1.CouldNotPublish{Message: "closing a thread: odd", Published: true}, notClosed(errors.New("odd")))
 }

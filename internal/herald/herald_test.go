@@ -395,6 +395,18 @@ func TestPublicationOf_ARiskTheScoutRaisedSaysWhereTheChangeDoesIt(t *testing.T)
 	assert.Nil(t, risks[2].Anchor)
 }
 
+func TestPublicationOf_AClosedRiskIsApartFromThoseThatStand(t *testing.T) {
+	path, line := "app/orders.py", 3
+	closed := review.ClosedRisk{Cause: review.RiskNoLongerStands, At: "9f2c",
+		Risk: review.RiskFlag{ID: "r1", Source: review.RiskFromScout, Reason: "Drops totals.", Citations: []review.CodeRef{{Path: path, StartLine: line, EndLine: line}}}}
+
+	publication := publicationOf(review.Artifact{ClosedRisks: []review.ClosedRisk{closed}}, "")
+
+	assert.Empty(t, publication.Risks)
+	assert.Equal(t, []surfacev1.ClosedRisk{{ID: "r1", Risk: "Drops totals.", Cause: surfacev1.ClosedRiskCauseNoLongerStands, At: "9f2c",
+		Anchor: surfacev1.Anchor{Kind: surfacev1.AnchorKindLines, Path: &path, StartLine: &line, EndLine: &line}}}, publication.ClosedRisks)
+}
+
 func TestPublicationOf_SaysWhichRisksTheRulesBlockOnAndWhichAreAboutAFinding(t *testing.T) {
 	publication := publicationOf(review.Artifact{Risks: []review.RiskFlag{
 		{Source: review.RiskFromRules, Category: review.RulesUnreadable, Reason: "the rules do not parse"},
