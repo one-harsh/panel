@@ -92,3 +92,31 @@ func TestSpotOf_AFindingPinnedToAnEarlierHeadHasNoLineOfItsOwn(t *testing.T) {
 		}
 	}
 }
+
+func TestSpotOfRisk_IsItsLinesOrItsFileOrElseTheFirstLine(t *testing.T) {
+	orders := gitlab.File{Path: "orders.py", Blocks: []lines.Range{{Start: 3, End: 9}}}
+	files := map[string]gitlab.File{"orders.py": orders}
+	for name, tc := range map[string]struct {
+		anchor surfacev1.Anchor
+		want   gitlab.Spot
+	}{
+		"its lines":         {onLines("orders.py", 4, 6), gitlab.Spot{File: orders, Lines: lines.Range{Start: 4, End: 6}}},
+		"its file":          {onFile("orders.py"), gitlab.Spot{File: orders}},
+		"an unchanged file": {onLines("ledger.py", 2, 3), gitlab.Spot{File: orders, Lines: lines.Range{Start: 3, End: 3}}},
+	} {
+		got, found := spotOfRisk(tc.anchor, files)
+		assert.True(t, found, name)
+		assert.Equal(t, tc.want, got, name)
+	}
+	_, found := spotOfRisk(onFile("orders.py"), nil)
+	assert.False(t, found, "a diff with no file has no place")
+}
+
+func TestRiskThreadOf_SaysWhenItsLinesWereRemoved(t *testing.T) {
+	id, anchor := "r1", onFile("orders.py")
+	host := layout.Host{LinkTo: func(surfacev1.Anchor, surfacev1.Revision) string { return "" }}
+
+	said := riskThreadOf(surfacev1.Risk{ID: &id, Anchor: &anchor, Reason: "Drops totals"}, nil, gitlab.Spot{File: gitlab.File{Path: "orders.py"}}, host)
+
+	assert.Equal(t, "**About lines this change removes from the file.**\n\n**Risk for a person to weigh**\n\nDrops totals", said)
+}

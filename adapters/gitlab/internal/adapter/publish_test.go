@@ -211,6 +211,44 @@ func TestPublish_AFindingWhoseThreadGitLabRefusesIsLaidOutInTheSummary(t *testin
 	assert.Contains(t, summary, "total costs money")
 }
 
+func TestPublish_ARiskTheScoutRaisedGetsOneThread(t *testing.T) {
+	a, host := initialized(t)
+	earlier, fresh, left := "r1", "r2", "r3"
+	on, removed := onLines("orders.py", 4, 6), onFile("ledger.py")
+	params := publishing("Fine.")
+	params.Review.Risks = []surfacev1.Risk{
+		{ID: &earlier, Anchor: &on, Source: surfacev1.RiskSourceScout, Reason: "Lets staff refund"},
+		{ID: &fresh, Anchor: &removed, Source: surfacev1.RiskSourceScout, Reason: "Drops totals"},
+		{ID: &left, Anchor: &on, Source: surfacev1.RiskSourceScout, Reason: "Skips the audit"},
+		{Source: surfacev1.RiskSourceRules, Reason: "a person approves the change"},
+	}
+	threads := []gitlab.Discussion{riskThread("d1", "k0", earlier, false)}
+	discussing(host, threads...)
+	draft := "Risk.\n\n" + markerOf("k1") + "\n" + layout.RiskMarker(left)
+	host.EXPECT().Drafts(ctx, "7", 42).Return([]gitlab.Draft{{ID: 5, Body: draft}}, nil).Once()
+	host.EXPECT().Diff(ctx, "7", 42).Return(diff, nil).Once()
+	body := "**About** `ledger.py`.\n\n**Risk for a person to weigh**\n\nDrops totals\n\n" + markerOf("k1") + "\n" + layout.RiskMarker(fresh)
+	host.EXPECT().AddDraft(ctx, "7", 42, body, gitlab.Spot{File: diff.Files["orders.py"], Lines: lines.Range{Start: 3, End: 3}}).Return(nil).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	var summary string
+	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, posted string) error {
+		summary = posted
+		return nil
+	}).Once()
+	host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).RunAndReturn(func(context.Context, string, int, int64) ([]gitlab.Discussion, error) {
+		return append(threads, gitlab.Discussion{ID: "d2", Note: 303, Body: draft}, gitlab.Discussion{ID: "d3", Note: 304, Body: body},
+			gitlab.Discussion{ID: "summary", Note: 400, Body: summary}), nil
+	}).Once()
+
+	got, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Threads, "a risk's thread is no finding's place")
+	assert.Contains(t, summary, "- Lets staff refund ([its thread]("+mr.Web+"/-/merge_requests/42#note_302))")
+	assert.Contains(t, summary, "- Drops totals *")
+	assert.Contains(t, summary, "- a person approves the change *")
+}
+
 func TestPublish_ARetryKeepsTheDraftsAnEarlierAttemptLeft(t *testing.T) {
 	a, host := initialized(t)
 	showing(host)

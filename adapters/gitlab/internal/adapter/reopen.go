@@ -61,5 +61,5 @@ func (a *Adapter) finishReopening(ctx context.Context, params surfacev1.PublishP
 	for _, finding := range due {
 		untold = append(untold, finding.ID)
 	}
-	return notShown("reopened", untold, now.refused)
+	return notShown("reopened findings", untold, now.refused)
 }
