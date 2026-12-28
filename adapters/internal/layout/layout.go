@@ -109,6 +109,17 @@ func ReopenedRisk(risk surfacev1.Risk, head surfacev1.Revision, reopened bool, p
 	return literal(said + "\n\n" + profile.inline(risk.Reason))
 }
 
+// What the thread of a finding with moved_from is told, linking where its code
+// is at the head reviewed. A finding with reopen is told in the same reply
+// why it still holds, and whether its thread was reopened.
+func Moved(finding surfacev1.Finding, reopened bool, profile Profile) string {
+	said := "This finding's code moved: it is now at " + profile.linkedPlace(finding.Anchor, profile.host.PlacedAt(finding)) + "."
+	if valueOf(finding.Reopen) {
+		said = Reopened(finding, profile.host.Reviewed, reopened, profile) + "\n\n" + said
+	}
+	return literal(said)
+}
+
 // What a closed risk's thread is told.
 func ClosedRisk(risk surfacev1.ClosedRisk, profile Profile) string {
 	return literal("**No longer a risk** at " + short(risk.At) + ": " + settledAs(risk, profile) + ".")

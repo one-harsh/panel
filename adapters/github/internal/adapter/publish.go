@@ -109,8 +109,10 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 		switch {
 		case slices.ContainsFunc(params.Review.ClosedRisks, layout.RiskNeedsReply) || slices.ContainsFunc(params.Review.Closed, layout.NeedsReply):
 			return surfacev1.PublishResult{}, notClosed(err)
-		case len(reopenings(params)) > 0:
+		case len(a.reopenings(params)) > 0:
 			return surfacev1.PublishResult{}, notReopened(err)
+		case slices.ContainsFunc(params.Review.Findings, codeMoved):
+			return surfacev1.PublishResult{}, notMoved(err)
 		}
 		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)
 	}
@@ -124,6 +126,9 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 	}
 	if len(failed) > 0 {
 		return surfacev1.PublishResult{}, notFinished("", failed...)
+	}
+	if err := a.tellMoves(ctx, params, threads, review); err != nil {
+		return surfacev1.PublishResult{}, err
 	}
 	placed := []surfacev1.Placement{}
 	for _, finding := range params.Review.Findings {

@@ -50,8 +50,8 @@ func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding
 		logging.Reason(reason), logging.Carried(len(previous.Findings)))
 	carried := slices.Clone(previous.Findings)
 	for i := range carried {
-		// Each review decides anew which threads it reopens.
-		carried[i].Reopen = false
+		// Each review decides anew which threads it reopens or tells of a move.
+		carried[i].Reopen, carried[i].MovedFrom = false, nil
 	}
 	c.countResolved(ctx, carried, request.Threads, request.Change.Standing.Head)
 	if err := c.follow(ctx, carried, previous.Change.Standing.Head, request.Change.Standing.Head); err != nil {

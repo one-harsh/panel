@@ -223,6 +223,29 @@ func TestReopenedRisk_SaysWhyItStillStandsThenTheRisk(t *testing.T) {
 	assert.Equal(t, "**Still holds** at `9f2c000`."+then, ReopenedRisk(risk, "9f2c0000", false, GitHub))
 }
 
+func TestMoved_LinksWhereTheCodeIsAtTheHeadAndSaysWhyAReopenedOneHolds(t *testing.T) {
+	reviewed := surfacev1.Revision("9f2c0000")
+	finding := blocking("moved", lines("app/tax.py", 2, 3))
+	finding.PlacedAt = &reviewed
+	host := Host{Reviewed: reviewed, LinkTo: func(anchor surfacev1.Anchor, at surfacev1.Revision) string {
+		return "https://host/" + string(at) + "/" + *anchor.Path
+	}}
+
+	assert.Equal(t, "This finding's code moved: it is now at [`app/tax.py:2–3`](https://host/9f2c0000/app/tax.py).", Moved(finding, true, GitHub.On(host)))
+	finding.Reopen, finding.Reason = ptr(true), ptr("Y is unchecked.")
+	assert.Equal(t, "**Reopened** at `9f2c000`: this still holds. Y is unchecked\\.\n\nThis finding's code moved: it is now at [`app/tax.py:2–3`](https://host/9f2c0000/app/tax.py).",
+		Moved(finding, true, GitHub.On(host)), "one reply says both")
+	assert.Equal(t, "**Still holds** at `9f2c000`. Y is unchecked\\.\n\nThis finding's code moved: it is now at [`app/tax.py:2–3`](https://host/9f2c0000/app/tax.py).",
+		Moved(finding, false, GitHub.On(host)), "a thread not reopened is not said to be")
+}
+
+func TestMovedMarker_NamesTheHeadAndIsToldApartFromAThreadsMarker(t *testing.T) {
+	marker := MovedMarker("9f2c0000")
+	assert.Equal(t, "<!-- panel:moved:9f2c0000 -->", marker)
+	assert.True(t, TellsMove("Moved.\n\n"+marker))
+	assert.False(t, TellsMove("Fixed.\n\n"+ThreadMarker("p1-correctness-1")))
+}
+
 func TestClosed_AnAcceptedFindingSaysByWhomAndWhetherPanelAgrees(t *testing.T) {
 	at, by, reason := surfacev1.Revision("9f2c0000"), "@ann", "The author calls it rare."
 	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseAccepted, At: &at, By: &by, Reason: &reason}

@@ -42,6 +42,9 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	if err == nil {
 		err = a.finishReopening(ctx, params, now, marker)
 	}
+	if err == nil {
+		err = a.finishMoving(params, now, marker)
+	}
 	if err != nil {
 		return surfacev1.PublishResult{}, now.failed(err)
 	}
@@ -184,8 +187,9 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 	for _, finding := range standing {
 		fmt.Fprintf(a.log, "panel-gitlab: someone other than the change's author resolved the thread of %s since it was read, so it is left as it is\n", finding)
 	}
-	replies := append(closingReplies(untold, params.Review.Findings, before, marker), closingRiskReplies(untoldRisks, marker)...)
-	replies = append(replies, reopeningReplies(reopening, params.Change.Head, marker)...)
+	unmoved, movedToo := before.unmoved(params.Review.Findings, reopening, params.Change.Head, marker)
+	replies := slices.Concat(closingReplies(untold, params.Review.Findings, before, marker), closingRiskReplies(untoldRisks, marker),
+		a.reopeningReplies(reopening, movedToo, params.Change.Head, marker), a.movingReplies(unmoved, params.Change.Head, before, marker))
 	if len(missing)+len(risks)+len(replies) == 0 {
 		return staged, false, nil
 	}

@@ -162,6 +162,10 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 	if finding.Reopen {
 		out.Reopen, out.Reason = &finding.Reopen, optional(reopenedFor(finding))
 	}
+	if finding.MovedFrom != nil {
+		movedFrom := anchorOf(*finding.MovedFrom)
+		out.MovedFrom = &movedFrom
+	}
 	for _, citation := range finding.Citations {
 		out.Citations = append(out.Citations, surfacev1.CodeRef{
 			Path: citation.Path, StartLine: citation.StartLine, EndLine: citation.EndLine, At: optional(surfacev1.CodeRefAt(citation.At)),
@@ -171,9 +175,14 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 		out.Quotes = append(out.Quotes, surfacev1.Quote{Source: surfacev1.QuoteSource(quote.Source), Reference: optional(quote.Reference), Text: quote.Text})
 	}
 	for _, origin := range finding.MergedFrom {
+		placedAt := cmp.Or(origin.PlacedAt, origin.RaisedAt)
+		// The change as a whole names no lines, so it is at every head.
+		if origin.Anchor.Kind == review.AnchorChange {
+			placedAt = ""
+		}
 		out.MergedFrom = append(out.MergedFrom, surfacev1.Origin{
 			ID: string(origin.ID), Lens: string(origin.Lens), Severity: surfacev1.OriginSeverity(origin.Severity),
-			Anchor: anchorOf(origin.Anchor), Substance: substanceOf(origin.Substance), PlacedAt: optional(surfacev1.Revision(cmp.Or(origin.PlacedAt, origin.RaisedAt))),
+			Anchor: anchorOf(origin.Anchor), Substance: substanceOf(origin.Substance), PlacedAt: optional(surfacev1.Revision(placedAt)),
 		})
 	}
 	return out

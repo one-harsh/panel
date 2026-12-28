@@ -32,11 +32,16 @@ func (v visible) unreopened(findings []surfacev1.Finding, head surfacev1.Revisio
 	return due, standing
 }
 
-// Published, a reply that does not ask for its thread resolved reopens it.
-func reopeningReplies(due []surfacev1.Finding, head surfacev1.Revision, marker string) []reply {
+// Published, a reply that does not ask for its thread resolved reopens it. Its
+// markers keep a retry from telling the reopening or the move again.
+func (a *Adapter) reopeningReplies(due []surfacev1.Finding, moved map[string]bool, head surfacev1.Revision, marker string) []reply {
 	var replies []reply
 	for _, finding := range due {
-		body := layout.Reopened(finding, head, true, layout.GitLab) + "\n\n" + reopenedMarker(head) + "\n" + marker + "\n" + layout.ThreadMarker(finding.ID)
+		said, moveTold := layout.Reopened(finding, head, true, layout.GitLab), ""
+		if moved[finding.ID] {
+			said, moveTold = layout.Moved(finding, true, a.profile(head)), "\n"+layout.MovedMarker(head)
+		}
+		body := said + "\n\n" + reopenedMarker(head) + "\n" + marker + moveTold + "\n" + layout.ThreadMarker(finding.ID)
 		replies = append(replies, reply{finding.ID, body, false})
 	}
 	return replies

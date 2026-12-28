@@ -13,7 +13,8 @@ import (
 )
 
 // Every review lists all the findings its change has closed, so a thread that
-// already has Panel's reply is skipped, even if a person reopened it.
+// already has Panel's reply on its closing is skipped, even if a person
+// reopened it.
 func (v visible) untold(closed []surfacev1.ClosedFinding) []surfacev1.ClosedFinding {
 	return slices.DeleteFunc(slices.Clone(closed), func(finding surfacev1.ClosedFinding) bool {
 		thread, threaded := v.threads[finding.ID]
@@ -32,7 +33,7 @@ func (v visible) untoldRisks(closed []surfacev1.ClosedRisk) []surfacev1.ClosedRi
 func toldClosed(thread gitlab.Discussion) bool {
 	return slices.ContainsFunc(thread.Replies, func(reply string) bool {
 		_, tells := heldIn(reply)
-		return tells && !strings.Contains(reply, reopenedPrefix)
+		return tells && !strings.Contains(reply, reopenedPrefix) && !layout.TellsMove(reply)
 	})
 }
 

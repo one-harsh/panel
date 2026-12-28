@@ -686,6 +686,29 @@ func TestPrevious_AFindingFollowsItsLinesWhenLinesAreAddedAbove(t *testing.T) {
 	assert.Equal(t, surfacev1.Revision(followed.PlacedAt), *published.Findings[0].PlacedAt, "an adapter links it at the head reviewed")
 }
 
+// Git follows an open finding's block to another file, and only the review
+// that saw the move publishes where the finding was before it.
+func TestPrevious_AFindingWhoseBlockMovedToAnotherFileIsPublishedWithWhereItWas(t *testing.T) {
+	fixture := featureBranch(t)
+	blocker, firstPath := blockedAt(t, fixture, review.LensCorrectness)
+	fixture.Write("app/orders.py", "from app.tax import total\n")
+	fixture.Write("app/tax.py", "\"\"\"Tax.\"\"\"\n\ndef total(price, quantity):\n    amount = price * quantity\n    return amount\n")
+	fixture.Commit("Move the amount to tax")
+	m := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
+		return integration_test.Rechecked(turn, nil)
+	}})
+
+	second, published := reviewLarge(t, fixture, m, "--previous", firstPath)
+
+	require.Len(t, second.Findings, 1)
+	assert.Equal(t, review.Anchor{Kind: review.AnchorLines, Path: "app/tax.py", StartLine: 4, EndLine: 5}, second.Findings[0].Anchor)
+	assert.Equal(t, &blocker.Anchor, second.Findings[0].MovedFrom)
+	require.Len(t, published.Findings, 1)
+	require.NotNil(t, published.Findings[0].MovedFrom, "the adapter is told, so it can reply on the finding's thread")
+	assert.Equal(t, "app/orders.py", *published.Findings[0].MovedFrom.Path)
+	assert.Equal(t, "app/tax.py", *published.Findings[0].Anchor.Path)
+}
+
 func TestPrevious_ARiskWhoseLinesChangedIsTheSameWhenRaisedAgainAndClosesOtherwise(t *testing.T) {
 	named := integration_test.Risk{Does: "Names the amount for every caller.", Kind: "allows", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}
 	for name, raised := range map[string]bool{"raised again": true, "not raised again": false} {
