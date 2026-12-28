@@ -1,0 +1,56 @@
+package adapter
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
+	"github.com/one-harsh/panel/adapters/internal/layout"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
+)
+
+func movedFinding(id string) surfacev1.Finding {
+	moved, earlier, at := finding(id, blocking, onLines("tax.py", 2, 3)), onLines("orders.py", 4, 6), head
+	moved.MovedFrom, moved.PlacedAt = &earlier, &at
+	return moved
+}
+
+func TestPublish_AMovedFindingsThreadStaysAndGetsOneReplyThatLeavesItAsItWas(t *testing.T) {
+	a, host := initialized(t)
+	params := publishing("Fine.", movedFinding("moved"), movedFinding("told"))
+	toldAtHead := "Moved.\n\n" + markerOf("k0") + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("told")
+	threads := []gitlab.Discussion{opened("d1", "moved", true), opened("d2", "told", false, toldAtHead)}
+	discussing(host, threads...)
+	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+	body := "This finding's code moved: it is now at [`tax.py:2–3`](" + mr.Web + "/-/blob/" + string(head) + "/tax.py#L2-3).\n\n" +
+		markerOf("k1") + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("moved")
+	host.EXPECT().AddReply(ctx, "7", 42, "d1", body, true).RunAndReturn(func(_ context.Context, _ string, _ int, _, body string, _ bool) error {
+		threads[0].Replies = append(threads[0].Replies, body)
+		return nil
+	}).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	var summary string
+	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, body string) error {
+		summary = body
+		return nil
+	}).Once()
+	host.EXPECT().DiscussionsBy(ctx, "7", 42, panel).RunAndReturn(func(context.Context, string, int, int64) ([]gitlab.Discussion, error) {
+		return append(threads, gitlab.Discussion{Note: 400, Body: summary}), nil
+	}).Once()
+
+	result, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+	assert.Equal(t, []surfacev1.Placement{{Finding: "moved", Thread: "d1"}, {Finding: "told", Thread: "d2"}}, result.Threads, "no thread is opened for the new place")
+}
+
+func TestUntold_AReplyOnAMoveIsNotOneOnTheFindingsClosing(t *testing.T) {
+	moveTold := "Moved.\n\n" + markerOf("k0") + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("fixed")
+	shown := visible{threads: map[string]gitlab.Discussion{"fixed": opened("d1", "fixed", false, moveTold)}}
+
+	assert.Len(t, shown.untold([]surfacev1.ClosedFinding{closed("fixed", surfacev1.ClosedFindingCauseFixed)}), 1)
+}

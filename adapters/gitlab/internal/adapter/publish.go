@@ -186,11 +186,12 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 	}
 	replies := append(closingReplies(untold, params.Review.Findings, before, marker), closingRiskReplies(untoldRisks, marker)...)
 	replies = append(replies, reopeningReplies(reopening, params.Change.Head, marker)...)
-	if len(missing)+len(risks)+len(replies) == 0 {
+	unmoved := before.unmoved(params.Review.Findings, params.Change.Head, marker)
+	if len(missing)+len(risks)+len(replies)+len(unmoved) == 0 {
 		return staged, false, nil
 	}
 	wanted := map[string]bool{}
-	for _, finding := range missing {
+	for _, finding := range slices.Concat(missing, unmoved) {
 		wanted[finding.ID] = true
 	}
 	for _, risk := range risks {
@@ -213,6 +214,9 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 		return visible{}, false, err
 	}
 	staged.refused = refused
+	if err := a.draftMoves(ctx, unmoved, params.Change.Head, before, drafted, marker); err != nil {
+		return visible{}, false, err
+	}
 	for _, finding := range missing {
 		if body, ok := drafted[finding.ID]; ok {
 			staged.threads[finding.ID] = gitlab.Discussion{Body: body}

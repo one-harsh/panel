@@ -1065,6 +1065,10 @@
             "$ref": "#/components/schemas/Revision",
             "description": "The head whose lines the anchor names; raised_at when absent. Another head than the one reviewed means git could not follow the finding's code to it, so the anchor is linked, and said to be, as of that head."
           },
+          "moved_from": {
+            "$ref": "#/components/schemas/Anchor",
+            "description": "Where the finding was at the earlier review, when git followed its code to another file since: set only by the review that saw the move. With threads.replies the adapter replies once on the thread an earlier review opened for the finding, which stays where it is, linking its anchor at the head reviewed; a finding with reopen too gets one reply that says both. Left out otherwise."
+          },
           "remains_of": {
             "type": "string",
             "description": "The id of a finding in closed, withdrawn when this one was raised in its place: a different, smaller issue. While it is advisory it needs no thread of its own."

@@ -24,21 +24,28 @@ func reopenedMarker(head surfacev1.Revision) string {
 }
 
 type toReopen struct {
-	id   string
-	told func(reopened bool) string
+	id     string
+	told   func(reopened bool) string
+	marker string
 }
 
-func reopenings(params surfacev1.PublishParams) []toReopen {
+func (a *Adapter) reopenings(params surfacev1.PublishParams) []toReopen {
 	head := params.Change.Head
 	var asked []toReopen
 	for _, finding := range params.Review.Findings {
-		if reopens(finding) {
-			asked = append(asked, toReopen{finding.ID, func(reopened bool) string { return layout.Reopened(finding, head, reopened, layout.GitHub) }})
+		switch {
+		case !reopens(finding):
+		// A moved finding is told in one reply both why it holds and where it went.
+		case codeMoved(finding):
+			profile := a.profile(head)
+			asked = append(asked, toReopen{finding.ID, func(reopened bool) string { return layout.Moved(finding, reopened, profile) }, "\n" + layout.MovedMarker(head)})
+		default:
+			asked = append(asked, toReopen{finding.ID, func(reopened bool) string { return layout.Reopened(finding, head, reopened, layout.GitHub) }, ""})
 		}
 	}
 	for _, risk := range params.Review.Risks {
 		if reopensRisk(risk) {
-			asked = append(asked, toReopen{*risk.ID, func(reopened bool) string { return layout.ReopenedRisk(risk, head, reopened, layout.GitHub) }})
+			asked = append(asked, toReopen{*risk.ID, func(reopened bool) string { return layout.ReopenedRisk(risk, head, reopened, layout.GitHub) }, ""})
 		}
 	}
 	return asked
@@ -47,7 +54,7 @@ func reopenings(params surfacev1.PublishParams) []toReopen {
 func (a *Adapter) reopenThreads(ctx context.Context, params surfacev1.PublishParams, threads map[string]github.Thread) []error {
 	marker := reopenedMarker(params.Change.Head)
 	var due []toReopen
-	for _, asked := range reopenings(params) {
+	for _, asked := range a.reopenings(params) {
 		thread, found := threads[asked.id]
 		if found && !slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, marker) }) {
 			due = append(due, asked)
@@ -78,7 +85,7 @@ func (a *Adapter) reopenThreads(ctx context.Context, params surfacev1.PublishPar
 			}
 		}
 		// The reply is posted last, because a thread that has one is not tried again.
-		body := asked.told(a.access.Resolve) + "\n\n" + marker
+		body := asked.told(a.access.Resolve) + "\n\n" + marker + asked.marker
 		if err := a.host.Reply(ctx, a.number, thread, body); err != nil {
 			failed = append(failed, err)
 		}

@@ -342,6 +342,14 @@ type Finding struct {
 	// lens among them makes it a security finding whatever its own lens.
 	MergedFrom []Origin `json:"merged_from,omitempty,omitzero"`
 
+	// Where the finding was at the earlier review, when git followed its code to
+	// another file since: set only by the review that saw the move. With
+	// threads.replies the adapter replies once on the thread an earlier review opened
+	// for the finding, which stays where it is, linking its anchor at the head
+	// reviewed; a finding with reopen too gets one reply that says both. Left out
+	// otherwise.
+	MovedFrom *Anchor `json:"moved_from,omitempty,omitzero"`
+
 	// The head whose lines the anchor names; raised_at when absent. Another head than
 	// the one reviewed means git could not follow the finding's code to it, so the
 	// anchor is linked, and said to be, as of that head.

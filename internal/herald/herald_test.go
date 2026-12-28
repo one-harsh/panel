@@ -517,6 +517,29 @@ func TestRiskOf_AReopenedRiskNotKnownToBeRaisedEarlierNamesNoRevision(t *testing
 	assert.Equal(t, "its lines are unchanged, so this still stands", *riskOf(risk).ReopenReason)
 }
 
+func TestFindingOf_OnlyAFindingMovedAtThisReviewSaysWhereItWas(t *testing.T) {
+	open := merged
+	assert.Nil(t, findingOf(open).MovedFrom)
+
+	open.MovedFrom = &review.Anchor{Kind: review.AnchorLines, Path: "app/billing.py", StartLine: 7, EndLine: 8}
+	start, end := 7, 8
+	path := "app/billing.py"
+	assert.Equal(t, &surfacev1.Anchor{Kind: surfacev1.AnchorKindLines, Path: &path, StartLine: &start, EndLine: &end}, findingOf(open).MovedFrom)
+}
+
+func TestFindingOf_AMemberOnTheChangeAsAWholeIsAtEveryHead(t *testing.T) {
+	finding := merged
+	finding.MergedFrom = []review.Origin{
+		{ID: "p1-correctness-1", Lens: review.LensCorrectness, Anchor: merged.Anchor, RaisedAt: reviewedBase},
+		{ID: "p2-tests-1", Lens: review.LensTests, Anchor: review.Anchor{Kind: review.AnchorChange}, RaisedAt: reviewedBase},
+	}
+
+	members := findingOf(finding).MergedFrom
+
+	assert.Equal(t, surfacev1.Revision(reviewedBase), *members[0].PlacedAt)
+	assert.Nil(t, members[1].PlacedAt, "no head is named for what names no lines")
+}
+
 func TestClosedOf_OnlyAnAcceptedFindingSaysWhetherPanelConcurs(t *testing.T) {
 	for _, concurs := range []bool{true, false} {
 		accepted := advisory

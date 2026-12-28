@@ -116,6 +116,7 @@ type comment struct {
 type reviewComment struct {
 	comment
 	InReplyTo   int64  `json:"in_reply_to_id"`
+	Review      int64  `json:"pull_request_review_id"`
 	Path        string `json:"path"`
 	Line        *int   `json:"line"`
 	StartLine   *int   `json:"start_line"`

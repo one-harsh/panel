@@ -40,9 +40,13 @@ func (c *Convener) follow(ctx context.Context, carried []review.Finding, earlier
 			continue
 		}
 		var err error
-		from := cmp.Or(finding.PlacedAt, finding.RaisedAt, earlier)
+		from, before := cmp.Or(finding.PlacedAt, finding.RaisedAt, earlier), finding.Anchor
 		if finding.Anchor, finding.PlacedAt, err = f.place(ctx, finding.ID, finding.Anchor, from, finding.PlacedAt); err != nil {
 			return err
+		}
+		if finding.Anchor.Path != before.Path {
+			f.log.Info("earlier finding's code moved to another file", logging.Finding(finding.ID))
+			finding.MovedFrom = &before
 		}
 		finding.MergedFrom = slices.Clone(finding.MergedFrom)
 		for j := range finding.MergedFrom {

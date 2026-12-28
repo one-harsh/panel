@@ -125,9 +125,11 @@ type Finding struct {
 	// Empty in older artifacts.
 	RaisedAt Revision `json:"raised_at,omitempty"`
 	// The last head git followed the anchor to; RaisedAt when empty.
-	PlacedAt Revision  `json:"placed_at,omitempty"`
-	Rechecks []Recheck `json:"rechecks,omitempty"`
-	Closure  *Closure  `json:"closure,omitempty"`
+	PlacedAt Revision `json:"placed_at,omitempty"`
+	// Set only by the review that followed it to another file.
+	MovedFrom *Anchor   `json:"moved_from,omitempty"`
+	Rechecks  []Recheck `json:"rechecks,omitempty"`
+	Closure   *Closure  `json:"closure,omitempty"`
 	// Set only by the review that found it still holding after its author
 	// resolved its thread.
 	Reopen bool `json:"reopen,omitempty"`

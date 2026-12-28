@@ -38,6 +38,8 @@ type Thread struct {
 	Comment int64
 	URL     string
 	Body    string
+	// The review that opened it.
+	Review int64
 	// Panel's own replies.
 	Replies []string
 	// Everyone else's, oldest first.
@@ -147,7 +149,7 @@ func (c *Client) OwnThreads(ctx context.Context, number int) ([]Thread, error) {
 		case said.InReplyTo != 0:
 			replies[said.InReplyTo] = append(replies[said.InReplyTo], said.Body)
 		default:
-			threads = append(threads, Thread{ID: said.NodeID, Comment: said.ID, URL: said.URL, Body: said.Body})
+			threads = append(threads, Thread{ID: said.NodeID, Comment: said.ID, URL: said.URL, Body: said.Body, Review: said.Review})
 		}
 	}
 	for i := range threads {

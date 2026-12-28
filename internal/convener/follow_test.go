@@ -27,11 +27,13 @@ func tracedTo(path string, from, to int, lines ...int) []repository.BlamedLine {
 // detection follows them when they were removed from their place.
 func TestFollow_GitPlacesAnOpenFindingAtTheHead(t *testing.T) {
 	removed := review.Hunk{Path: "app/orders.py", OldStart: 3, OldLines: 2}
+	earlierPlace := onLines("app/orders.py", 3, 4)
 	for name, tc := range map[string]struct {
-		moved  []review.Hunk
-		traced map[string][]repository.BlamedLine
-		want   review.Anchor
-		placed review.Revision
+		moved     []review.Hunk
+		traced    map[string][]repository.BlamedLine
+		want      review.Anchor
+		placed    review.Revision
+		movedFrom *review.Anchor
 	}{
 		"lines added above": {
 			moved: []review.Hunk{{Path: "app/orders.py", NewStart: 1, NewLines: 2}},
@@ -39,7 +41,7 @@ func TestFollow_GitPlacesAnOpenFindingAtTheHead(t *testing.T) {
 		},
 		"a renamed file": {
 			moved: []review.Hunk{{Path: "app/billing.py", OldPath: "app/orders.py"}},
-			want:  onLines("app/billing.py", 3, 4), placed: head,
+			want:  onLines("app/billing.py", 3, 4), placed: head, movedFrom: &earlierPlace,
 		},
 		"a block moved within its file": {
 			moved:  []review.Hunk{removed, {Path: "app/orders.py", OldStart: 9, NewStart: 8, NewLines: 2}},
@@ -52,7 +54,7 @@ func TestFollow_GitPlacesAnOpenFindingAtTheHead(t *testing.T) {
 				"app/orders.py": tracedTo("app/orders.py", 1, 1, 1),
 				"app/tax.py":    tracedTo("app/orders.py", 3, 4, 2, 3),
 			},
-			want: onLines("app/tax.py", 2, 3), placed: head,
+			want: onLines("app/tax.py", 2, 3), placed: head, movedFrom: &earlierPlace,
 		},
 		"its lines rewritten": {
 			moved:  []review.Hunk{{Path: "app/orders.py", OldStart: 3, OldLines: 2, NewStart: 3, NewLines: 2}},
@@ -78,6 +80,7 @@ func TestFollow_GitPlacesAnOpenFindingAtTheHead(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, carried[0].Anchor)
 			assert.Equal(t, tc.placed, carried[0].PlacedAt, "one git cannot follow keeps the head it was placed at")
+			assert.Equal(t, tc.movedFrom, carried[0].MovedFrom, "only a move to another file is told")
 			assert.Equal(t, tc.want, carried[0].MergedFrom[0].Anchor, "each member is followed too")
 			assert.Equal(t, tc.placed, carried[0].MergedFrom[0].PlacedAt)
 			assert.Equal(t, earlierFixed, carried[1], "a closed finding stays where it closed")

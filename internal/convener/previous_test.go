@@ -252,7 +252,7 @@ func TestCarry_OnlyAPersonOtherThanTheAuthorClosesAFindingByResolvingItsThread(t
 			reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(true, nil).Once()
 			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
 			previous := previousOf(movedOn(), earlierOpen, earlierFixed)
-			previous.Findings[0].Reopen = true
+			previous.Findings[0].Reopen, previous.Findings[0].MovedFrom = true, &review.Anchor{Kind: review.AnchorFile, Path: "app/old.py"}
 
 			carried, _, err := c.carry(t.Context(), Request{Change: change, Previous: previous, Threads: append(tc.threads, Thread{Finding: earlierFixed.ID, ResolvedBy: ResolverPerson})})
 
@@ -261,7 +261,7 @@ func TestCarry_OnlyAPersonOtherThanTheAuthorClosesAFindingByResolvingItsThread(t
 			if tc.closes {
 				want.Closure = &review.Closure{Cause: review.ClosureResolvedByPerson, By: "someone", At: head}
 			}
-			assert.Equal(t, []review.Finding{want, earlierFixed}, carried, "one already closed keeps its closure, and none is reopened yet")
+			assert.Equal(t, []review.Finding{want, earlierFixed}, carried, "one already closed keeps its closure, and none is reopened or moved yet")
 			assert.Nil(t, previous.Findings[0].Closure, "the earlier review's own artifact is left as it was")
 		})
 	}

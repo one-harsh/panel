@@ -3,6 +3,9 @@ package layout
 import (
 	"net/url"
 	"regexp"
+	"strings"
+
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 // Escaped as a query, an id holds no character that could end the comment
@@ -10,6 +13,13 @@ import (
 func ThreadMarker(finding string) string {
 	return "<!-- panel:finding:" + url.QueryEscape(finding) + " -->"
 }
+
+// Names the head, so a retry does not tell the same move twice.
+func MovedMarker(head surfacev1.Revision) string {
+	return "<!-- panel:moved:" + url.QueryEscape(string(head)) + " -->"
+}
+
+func TellsMove(body string) bool { return strings.Contains(body, "<!-- panel:moved:") }
 
 func RiskMarker(risk string) string {
 	return "<!-- panel:risk:" + url.QueryEscape(risk) + " -->"
