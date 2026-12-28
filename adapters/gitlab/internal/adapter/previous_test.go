@@ -126,4 +126,24 @@ func TestReadPrevious_AResolverTheTokenMayNotAskAboutClosesNothing(t *testing.T)
 	assert.Equal(t, []surfacev1.Thread{{Thread: "d1", Finding: ref("f1"), ResolvedBy: &program, Resolver: &jo.Username}}, got.Threads)
 }
 
+func TestReadPrevious_GivesEachRisksThreadItsRiskAndWhoResolvedIt(t *testing.T) {
+	a, host := initialized(t)
+	host.EXPECT().IsPerson(ctx, jo.ID).Return(true, nil).Once()
+	host.EXPECT().Role(ctx, "7", jo.ID).Return(gitlab.Developer, nil).Once()
+	byAuthor, byPerson, open := riskThread("d1", "k0", "r1", true), riskThread("d2", "k0", "r2", true), riskThread("d3", "k0", "r3", false)
+	byAuthor.ResolvedBy, byPerson.ResolvedBy = ann, jo
+	open.Answers = []gitlab.Answer{{By: jo, Body: "Staff may refund."}}
+	discussing(host, byAuthor, byPerson, open)
+
+	got, err := a.ReadPrevious(ctx)
+
+	require.NoError(t, err)
+	author, person := surfacev1.ThreadResolvedByAuthor, surfacev1.ThreadResolvedByPerson
+	assert.Equal(t, []surfacev1.Thread{
+		{Thread: "d1", Risk: ref("r1"), ResolvedBy: &author, Resolver: ref("ann")},
+		{Thread: "d2", Risk: ref("r2"), ResolvedBy: &person, Resolver: ref("jo")},
+		{Thread: "d3", Risk: ref("r3"), Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Staff may refund."}}},
+	}, got.Threads)
+}
+
 func ref(id string) *string { return &id }

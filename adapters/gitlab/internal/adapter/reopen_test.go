@@ -112,3 +112,87 @@ func TestPublish_AReplyThatReopenedAThreadDoesNotTellItsClosing(t *testing.T) {
 
 	require.NoError(t, err)
 }
+
+func reopeningRisk() surfacev1.PublishParams {
+	yes, id, why := true, "r1", "raised again on the code as it now is"
+	params := publishing("Fine.")
+	params.Review.Risks = []surfacev1.Risk{
+		{ID: &id, Anchor: &wholeChange, Source: surfacev1.RiskSourceScout, Reason: "Drops totals", Reopen: &yes, ReopenReason: &why},
+		{Source: surfacev1.RiskSourceRules, Reason: "the change edits the rules"},
+	}
+	return params
+}
+
+func riskResolvedBy(by gitlab.Account, replies ...string) gitlab.Discussion {
+	thread := riskThread("d1", "k0", "r1", true, replies...)
+	thread.ResolvedBy = by
+	return thread
+}
+
+func TestPublish_ARisksThreadItsAuthorResolvedIsReopenedByAReplyPublishedWithTheReview(t *testing.T) {
+	a, host := initialized(t)
+	params := reopeningRisk()
+	thread := riskResolvedBy(ann)
+	discussing(host, thread)
+	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+	body := "**Reopened** at `9f2c000`: raised again on the code as it now is.\n\nDrops totals\n\n" + reopenedMarker(head) + "\n" + markerOf("k1") + "\n" + layout.RiskMarker("r1")
+	host.EXPECT().AddReply(ctx, "7", 42, "d1", body, false).Return(nil).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).Return(nil).Once()
+	// GitLab published the reply and left the thread resolved.
+	told := riskResolvedBy(ann, body)
+	discussing(host, told, summaryFor(t, a, params, told))
+	host.EXPECT().Unresolve(ctx, "7", 42, "d1").Return(nil).Once()
+
+	_, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+}
+
+func TestPublish_ARisksThreadAnotherResolvedOrThisReviewToldIsLeftAsItIs(t *testing.T) {
+	for name, thread := range map[string]gitlab.Discussion{
+		"a person":    riskResolvedBy(jo),
+		"a push":      riskResolvedBy(gitlab.Account{}),
+		"a retry":     riskThread("d1", "k0", "r1", false, "**Reopened**.\n\n"+reopenedMarker(head)+"\n"+markerOf("k1")+"\n"+layout.RiskMarker("r1")),
+		"another run": riskResolvedBy(ann, "**Reopened**.\n\n"+reopenedMarker(head)+"\n"+markerOf("k0")+"\n"+layout.RiskMarker("r1")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, host := initialized(t)
+			params := reopeningRisk()
+			discussing(host, thread, summaryFor(t, a, params, thread))
+
+			_, err := a.Publish(ctx, params)
+
+			require.NoError(t, err, "and is not told")
+		})
+	}
+}
+
+func TestPublish_ARisksReopeningReplyGitLabRefusesOrDropsIsAFailureWorthRetryingOnlyIfDropped(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer    error
+		retryable bool
+	}{"refused": {&surfacev1.CouldNotRead{Message: "400"}, false}, "dropped": {nil, true}} {
+		t.Run(name, func(t *testing.T) {
+			a, host := initialized(t)
+			params := reopeningRisk()
+			thread := riskResolvedBy(ann)
+			summary := summaryFor(t, a, params, thread)
+			discussing(host, thread)
+			host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+			host.EXPECT().AddReply(ctx, "7", 42, thread.ID, mock.Anything, false).Return(tc.answer).Once()
+			host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+			if tc.answer != nil {
+				host.EXPECT().Comment(ctx, "7", 42, summary.Body).Return(nil).Once()
+			} else {
+				host.EXPECT().PublishDrafts(ctx, "7", 42, summary.Body).Return(nil).Once()
+			}
+			discussing(host, thread, summary)
+
+			_, err := a.Publish(ctx, params)
+
+			assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: tc.retryable,
+				Message: "GitLab does not show Panel's reply on the threads of these reopened risks: r1"}, err)
+		})
+	}
+}
