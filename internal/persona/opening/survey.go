@@ -207,7 +207,7 @@ func scoutAssignment(s Survey, unchanged []string, mapped tools.Blocks, whole bo
 		sections = append(sections, "These risks from earlier reviews were settled; raise none of them again:\n"+riskLines(s.SettledRisks))
 	}
 	if len(s.SettledToJudge) > 0 {
-		sections = append(sections, "These risks were settled, and their code may have changed since; report one again, with its id in earlier, only if what changed makes it a risk anew:\n"+riskLines(s.SettledToJudge))
+		sections = append(sections, "Of each of these risks, a person settled only what it says, on lines that may do more now. Leave out what it says, and report whatever those lines do beyond it, with its id in earlier:\n"+riskLines(s.SettledToJudge))
 	}
 	if len(unchanged) > 0 {
 		leaveOut, widened := "Leave these out of the partitions and plan the rest", "give widen and place every block"

@@ -75,7 +75,7 @@ func TestSettle_ARiskAPersonResolvedRaisesNoFlagUntilItIsRaisedAgainOnChangedLin
 	s.push("app/orders.py", "def total(price, quantity):\n    amount = quantity * price\n    return amount\n")
 	named.Earlier = first.Risks[0].ID
 	again, _, m := s.review(t, "", integration_test.Script{Risks: []integration_test.Risk{named}})
-	assert.Contains(t, m.ScoutRequests()[0].Messages[0].Content[0].Text, "only if what changed makes it a risk anew:\n- \""+id+"\"")
+	assert.Contains(t, m.ScoutRequests()[0].Messages[0].Content[0].Text, "report whatever those lines do beyond it, with its id in earlier:\n- \""+id+"\"")
 	require.Len(t, again.Risks, 1)
 	assert.NotEqual(t, first.Risks[0].ID, again.Risks[0].ID, "a new risk, with a thread of its own")
 	assert.Equal(t, first.Risks[0].ID, again.Risks[0].RecursOf)

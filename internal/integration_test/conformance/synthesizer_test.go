@@ -209,7 +209,7 @@ func TestConformance_TheSummaryWrittenAgainLeavesOutWhatStaysClosed(t *testing.T
 	assert.Equal(t, closed.ID, first.Findings[0].RecursOf)
 	second := synthesizedBy(t, given, synthesized.SummaryAgain([]review.FindingID{again.ID}))
 
-	assert.NotRegexp(t, `(?i)average|\bempty\b|zero ?division|by zero|\bclosed\b`, second.Summary)
+	assert.NotRegexp(t, `(?i)average|\bempty\b|zero ?division|by[- ]zero|\bclosed\b`, second.Summary)
 	assert.Regexp(t, `(?i)discount`, second.Summary)
 }
 
