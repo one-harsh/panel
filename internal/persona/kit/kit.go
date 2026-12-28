@@ -32,7 +32,18 @@ func NewScout(reader repository.Reader, trees tools.Trees, hunks map[string][]re
 	tree := files.New(reader, trees, reads)
 	past := history.New(reader, trees, reads)
 	planning := declare.NewPlanning(reader, trees, hunks, mapped, excluded, marked, applied, scoping, logger)
-	offered := []tools.Tool{
+	offered := readTools(tree, past)
+	if len(mapped) > 0 {
+		offered = append(offered, past.ReadBlocks(mapped))
+	}
+	return Scout{
+		Box:      tools.NewBox(append(offered, planning.SubmitPlan()), planning.Finished),
+		Planning: planning,
+	}
+}
+
+func readTools(tree *files.Toolset, past *history.Toolset) []tools.Tool {
+	return []tools.Tool{
 		tree.ReadFile(),
 		tree.Search(),
 		tree.ListDirectory(),
@@ -42,12 +53,24 @@ func NewScout(reader repository.Reader, trees tools.Trees, hunks map[string][]re
 		past.Blame(),
 		past.ShowCommit(),
 	}
-	if len(mapped) > 0 {
-		offered = append(offered, past.ReadBlocks(mapped))
-	}
-	return Scout{
-		Box:      tools.NewBox(append(offered, planning.SubmitPlan()), planning.Finished),
-		Planning: planning,
+}
+
+type Replies struct {
+	Box     *tools.Box
+	Reads   *tools.Reads
+	Answers *declare.RiskAnswers
+}
+
+// The Scout when it answers replies on its risks: it reads, and answers for
+// the risks it was given alone.
+func NewReplies(reader repository.Reader, change review.Change, base review.Revision, hunks []review.Hunk, shown map[review.RiskID]int, logger *logging.Logger) Replies {
+	reads := tools.NewReads()
+	trees := tools.Trees{Standing: change.Standing, Base: base}
+	answers := declare.NewRiskAnswers(reader, trees, reads, change, hunks, shown, logger)
+	return Replies{
+		Box:     tools.NewBox(append(readTools(files.New(reader, trees, reads), history.New(reader, trees, reads)), answers.AnswerRisk()), answers.Finished),
+		Reads:   reads,
+		Answers: answers,
 	}
 }
 
@@ -85,18 +108,7 @@ func NewRecheck(reader repository.Reader, change review.Change, base review.Revi
 func specialistWith(reader repository.Reader, trees tools.Trees, reads *tools.Reads, declarations *declare.Toolset, lens review.Lens, partition review.PartitionID, rechecking bool) Specialist {
 	tree := files.New(reader, trees, reads)
 	past := history.New(reader, trees, reads)
-	offered := []tools.Tool{
-		tree.ReadFile(),
-		tree.Search(),
-		tree.ListDirectory(),
-		tree.FindFiles(),
-		past.FileHistory(),
-		past.Diff(),
-		past.Blame(),
-		past.ShowCommit(),
-		declarations.RecordFinding(lens, partition),
-		declarations.RetractFinding(),
-	}
+	offered := append(readTools(tree, past), declarations.RecordFinding(lens, partition), declarations.RetractFinding())
 	if rechecking {
 		offered = append(offered, declarations.RecheckFinding(lens))
 	}
