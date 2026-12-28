@@ -22,8 +22,7 @@ func movedFinding(id string) surfacev1.Finding {
 func TestPublish_AMovedFindingsThreadStaysAndGetsOneReplyThatLeavesItAsItWas(t *testing.T) {
 	a, host := initialized(t)
 	params := publishing("Fine.", movedFinding("moved"), movedFinding("told"))
-	toldAtHead := "Moved.\n\n" + markerOf("k0") + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("told")
-	threads := []gitlab.Discussion{opened("d1", "moved", true), opened("d2", "told", false, toldAtHead)}
+	threads := []gitlab.Discussion{opened("d1", "moved", true), opened("d2", "told", false, movedBy("k0", "told"))}
 	discussing(host, threads...)
 	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
 	body := "This finding's code moved: it is now at [`tax.py:2–3`](" + mr.Web + "/-/blob/" + string(head) + "/tax.py#L2-3).\n\n" +
@@ -119,4 +118,54 @@ func TestPublish_AThreadThisReviewOpenedIsNotToldItsFindingMoved(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []surfacev1.Placement{{Finding: "moved", Thread: "d1"}}, result.Threads)
+}
+
+func movedBy(key, finding string) string {
+	return "Moved.\n\n" + markerOf(key) + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker(finding)
+}
+
+func TestPublish_AMoveReplyGitLabRefusesOrDropsIsAFailureWorthRetryingOnlyIfDropped(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer    error
+		retryable bool
+	}{"refused": {&surfacev1.CouldNotRead{Message: "400"}, false}, "dropped": {nil, true}} {
+		t.Run(name, func(t *testing.T) {
+			a, host := initialized(t)
+			params := publishing("Fine.", movedFinding("moved"))
+			thread := opened("d1", "moved", false)
+			summary := summaryFor(t, a, params, thread)
+			discussing(host, thread)
+			host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+			host.EXPECT().AddReply(ctx, "7", 42, "d1", mock.Anything, false).Return(tc.answer).Once()
+			host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+			if tc.answer != nil {
+				host.EXPECT().Comment(ctx, "7", 42, summary.Body).Return(nil).Once()
+			} else {
+				host.EXPECT().PublishDrafts(ctx, "7", 42, summary.Body).Return(nil).Once()
+			}
+			discussing(host, thread, summary)
+
+			_, err := a.Publish(ctx, params)
+
+			assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: tc.retryable,
+				Message: "GitLab does not show Panel's reply on the threads of these moved findings: moved"}, err)
+		})
+	}
+}
+
+func TestPublish_ARetryPostsOnlyTheMoveReplyThatIsMissing(t *testing.T) {
+	a, host := initialized(t)
+	params := publishing("Fine.", movedFinding("moved"), movedFinding("told"))
+	untold, told := opened("d1", "moved", true), opened("d2", "told", false, movedBy("k1", "told"))
+	summary := summaryFor(t, a, params, untold, told)
+	discussing(host, untold, told, summary)
+	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+	host.EXPECT().AddReply(ctx, "7", 42, "d1", mock.Anything, true).Return(nil).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	host.EXPECT().PublishDrafts(ctx, "7", 42, "").Return(nil).Once()
+	discussing(host, opened("d1", "moved", true, movedBy("k1", "moved")), told, summary)
+
+	_, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
 }

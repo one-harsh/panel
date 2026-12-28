@@ -454,7 +454,8 @@ type Origin struct {
 	// Named as a finding's lens is.
 	Lens string `json:"lens"`
 
-	// The head whose lines the anchor names; the head reviewed when absent.
+	// The head whose lines the anchor names; the head reviewed when absent, and
+	// always absent for the change as a whole, which is at every head.
 	PlacedAt *Revision `json:"placed_at,omitempty,omitzero"`
 
 	// Severity corresponds to the JSON schema field "severity".

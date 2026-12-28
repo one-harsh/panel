@@ -1,13 +1,10 @@
 package adapter
 
 import (
-	"context"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/one-harsh/panel/adapters/internal/layout"
-	"github.com/one-harsh/panel/adapters/internal/transport"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -33,24 +30,24 @@ func (v visible) unmoved(findings, reopening []surfacev1.Finding, head surfacev1
 	return alone, withReopen
 }
 
-// Adds what it drafts to drafted, by finding. A reply leaves its thread
-// resolved or open as it was.
-func (a *Adapter) draftMoves(ctx context.Context, unmoved []surfacev1.Finding, head surfacev1.Revision, before visible, drafted map[string]string, marker string) error {
+// A reply leaves its thread resolved or open as it was.
+func (a *Adapter) movingReplies(unmoved []surfacev1.Finding, head surfacev1.Revision, before visible, marker string) []reply {
+	var replies []reply
 	for _, finding := range unmoved {
-		if _, already := drafted[finding.ID]; already {
-			continue
-		}
 		body := layout.Moved(finding, false, a.profile(head)) + "\n\n" + marker + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker(finding.ID)
-		thread := before.threads[finding.ID]
-		err := a.host.AddReply(ctx, a.project, a.iid, thread.ID, body, thread.Resolved)
-		if refused(err) {
-			fmt.Fprintf(a.log, "panel-gitlab: GitLab refused the reply telling the thread of finding %s where its code moved: %s\n", finding.ID, transport.Said(err))
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		drafted[finding.ID] = body
+		replies = append(replies, reply{finding.ID, body, before.threads[finding.ID].Resolved})
 	}
-	return nil
+	return replies
+}
+
+// GitLab can drop a reply as it publishes it. A move told with a reopening is
+// checked with the reopening.
+func (a *Adapter) finishMoving(params surfacev1.PublishParams, now visible, marker string) error {
+	reopening, _ := now.unreopened(params.Review.Findings, params.Change.Head, a.author)
+	unmoved, _ := now.unmoved(params.Review.Findings, reopening, params.Change.Head, marker)
+	var untold []string
+	for _, finding := range unmoved {
+		untold = append(untold, finding.ID)
+	}
+	return notShown("moved findings", untold, now.refused)
 }

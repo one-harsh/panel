@@ -42,6 +42,9 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	if err == nil {
 		err = a.finishReopening(ctx, params, now, marker)
 	}
+	if err == nil {
+		err = a.finishMoving(params, now, marker)
+	}
 	if err != nil {
 		return surfacev1.PublishResult{}, now.failed(err)
 	}
@@ -185,13 +188,13 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 		fmt.Fprintf(a.log, "panel-gitlab: someone other than the change's author resolved the thread of %s since it was read, so it is left as it is\n", finding)
 	}
 	unmoved, movedToo := before.unmoved(params.Review.Findings, reopening, params.Change.Head, marker)
-	replies := append(closingReplies(untold, params.Review.Findings, before, marker), closingRiskReplies(untoldRisks, marker)...)
-	replies = append(replies, a.reopeningReplies(reopening, movedToo, params.Change.Head, marker)...)
-	if len(missing)+len(risks)+len(replies)+len(unmoved) == 0 {
+	replies := slices.Concat(closingReplies(untold, params.Review.Findings, before, marker), closingRiskReplies(untoldRisks, marker),
+		a.reopeningReplies(reopening, movedToo, params.Change.Head, marker), a.movingReplies(unmoved, params.Change.Head, before, marker))
+	if len(missing)+len(risks)+len(replies) == 0 {
 		return staged, false, nil
 	}
 	wanted := map[string]bool{}
-	for _, finding := range slices.Concat(missing, unmoved) {
+	for _, finding := range missing {
 		wanted[finding.ID] = true
 	}
 	for _, risk := range risks {
@@ -214,9 +217,6 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 		return visible{}, false, err
 	}
 	staged.refused = refused
-	if err := a.draftMoves(ctx, unmoved, params.Change.Head, before, drafted, marker); err != nil {
-		return visible{}, false, err
-	}
 	for _, finding := range missing {
 		if body, ok := drafted[finding.ID]; ok {
 			staged.threads[finding.ID] = gitlab.Discussion{Body: body}

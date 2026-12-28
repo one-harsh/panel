@@ -1194,7 +1194,7 @@
           },
           "placed_at": {
             "$ref": "#/components/schemas/Revision",
-            "description": "The head whose lines the anchor names; the head reviewed when absent."
+            "description": "The head whose lines the anchor names; the head reviewed when absent, and always absent for the change as a whole, which is at every head."
           }
         }
       },
