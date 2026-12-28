@@ -25,7 +25,8 @@ panel-review:
     - cp "$PANEL_GITLAB_TOKEN" /panel/event-token
     - cp "$PANEL_GITLAB_TOKEN" /panel/token
     # Prints the merge request to review, or nothing, saying why in the log.
-    - NUMBER=$(/panel/panel-gitlab --token-file /panel/event-token --event "$TRIGGER_PAYLOAD" --project "$CI_PROJECT_PATH")
+    - NUMBER=$(/panel/panel-gitlab --token-file /panel/event-token --base-url "$CI_SERVER_URL"
+      --event "$TRIGGER_PAYLOAD" --project "$CI_PROJECT_PATH")
     - if [ -z "$NUMBER" ]; then exit 0; fi
     - go -C /panel/source build -o /panel/panel ./cmd/panel
     # Panel reads the rules from the target branch, so every branch is fetched.

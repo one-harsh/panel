@@ -122,6 +122,27 @@ func TestRun_AnEventThatAsksNoReviewPrintsNothingAndSucceeds(t *testing.T) {
 	assert.Empty(t, out.String())
 }
 
+func TestRun_AnEventThatAsksForAReviewPrintsItsMergeRequestAlone(t *testing.T) {
+	payload := filepath.Join(t.TempDir(), "payload.json")
+	require.NoError(t, os.WriteFile(payload, []byte(`{"object_kind":"merge_request","user":{"id":7,"username":"ann"},"project":{"path_with_namespace":"acme/shop"},
+		"object_attributes":{"iid":42,"action":"open","state":"opened","last_commit":{"id":"9f2c"}}}`), 0o600))
+	base := NewMockRoundTripper(t)
+	for path, body := range map[string]string{
+		"/api/v4/users/7":                              `{"id":7,"bot":false}`,
+		"/api/v4/projects/acme/shop/members/all/7":     `{"id":7,"access_level":30}`,
+		"/api/v4/projects/acme/shop/merge_requests/42": `{"iid":42,"project_id":5,"state":"opened","sha":"9f2c"}`,
+	} {
+		base.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool { return r.URL.Path == path })).
+			Return(&http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil).Once()
+	}
+	var out strings.Builder
+
+	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token), "--event", payload, "--project", "acme/shop"}, strings.NewReader(""), &out, io.Discard, base)
+
+	assert.Equal(t, 0, exit)
+	assert.Equal(t, "42\n", out.String(), "a pipeline takes all of it as the number")
+}
+
 func TestRun_AnEventThatCannotBeReadFails(t *testing.T) {
 	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token), "--event", filepath.Join(t.TempDir(), "absent"), "--project", "acme/shop"}, strings.NewReader(""), io.Discard, io.Discard, NewMockRoundTripper(t))
 
