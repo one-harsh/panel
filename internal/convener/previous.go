@@ -93,21 +93,28 @@ type Reply struct {
 
 // Anyone may comment on a public repository, so only replies by the
 // change's author and those who can write to the repository count.
-func (c *Convener) countedReplies(ctx context.Context, threads []Thread) map[review.FindingID][]review.Reply {
-	counted, left := map[review.FindingID][]review.Reply{}, 0
+func (c *Convener) countedReplies(ctx context.Context, threads []Thread) (onFindings map[review.FindingID][]review.Reply, onRisks map[review.RiskID][]review.Reply) {
+	onFindings, onRisks = map[review.FindingID][]review.Reply{}, map[review.RiskID][]review.Reply{}
+	left := 0
 	for _, thread := range threads {
-		// A finding keeps its first thread, as when it is published.
-		if _, known := counted[thread.Finding]; known {
+		// A finding or a risk keeps its first thread, as when it is published.
+		_, finding := onFindings[thread.Finding]
+		_, risk := onRisks[thread.Risk]
+		if finding || risk {
 			continue
 		}
 		kept, others := ofAuthorAndWriters(thread.Replies)
-		counted[thread.Finding] = kept
+		if thread.Risk != "" {
+			onRisks[thread.Risk] = kept
+		} else {
+			onFindings[thread.Finding] = kept
+		}
 		left += others
 	}
 	if left > 0 {
-		c.logger.WithContext(ctx).Info("replies on findings' threads not read: their writers are neither the change's author nor able to write to the repository", logging.Problems(left))
+		c.logger.WithContext(ctx).Info("replies on Panel's threads not read: their writers are neither the change's author nor able to write to the repository", logging.Problems(left))
 	}
-	return counted
+	return onFindings, onRisks
 }
 
 func (c *Convener) countedComments(ctx context.Context, comments []Reply) ([]review.Reply, int) {

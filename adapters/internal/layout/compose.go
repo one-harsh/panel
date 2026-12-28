@@ -351,7 +351,7 @@ func listRisks(b *strings.Builder, publication surfacev1.Publication, profile Pr
 		fmt.Fprintf(b, "- %s%s *— %s*\n", profile.inline(risk.Reason), itsThread(address), said)
 	}
 	for _, risk := range closed {
-		fmt.Fprintf(b, "- No longer a risk: %s%s *— %s*\n", profile.inline(risk.Risk), itsThread(profile.host.Threads[risk.ID]), settledAs(risk, profile))
+		fmt.Fprintf(b, "- No longer a risk: %s%s *— %s*\n", profile.inline(risk.Risk), itsThread(profile.host.Threads[risk.ID]), settledAs(risk, profile)+whyWithdrawn(risk, profile))
 	}
 	b.WriteString("\n")
 }
@@ -379,8 +379,17 @@ func settledAs(risk surfacev1.ClosedRisk, profile Profile) string {
 		return "resolved by " + by
 	case risk.Cause == surfacev1.ClosedRiskCauseResolvedByPerson:
 		return "resolved by a person"
+	case risk.Cause == surfacev1.ClosedRiskCauseWithdrawn:
+		return "withdrawn by the Scout"
 	}
 	return profile.inline(string(risk.Cause))
+}
+
+func whyWithdrawn(risk surfacev1.ClosedRisk, profile Profile) string {
+	if risk.Reason == nil {
+		return ""
+	}
+	return ": " + profile.inline(strings.TrimSuffix(*risk.Reason, "."))
 }
 
 // Names the files and the lenses that did not finish them, so a reader knows

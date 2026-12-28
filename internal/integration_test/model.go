@@ -26,7 +26,7 @@ type Turn struct {
 // Scout places every block in one partition every lens examines, leaving out
 // the blocks its assignment says are unchanged and reviewing any file the
 // change marks as generated, each lens finds nothing, each re-check finds that
-// every earlier finding still holds, and the Synthesizer merges nothing. Widen, when given, has the default Scout widen a narrowed
+// every earlier finding still holds, and the Scout that every risk replied on does, and the Synthesizer merges nothing. Widen, when given, has the default Scout widen a narrowed
 // plan with it as the reason, placing every block. Risks are those the default Scout raises.
 type Script struct {
 	Scout       func(Turn) inference.Response
@@ -34,6 +34,7 @@ type Script struct {
 	Risks       []Risk
 	Lens        func(lens review.Lens, partition review.PartitionID, turn Turn) inference.Response
 	Recheck     func(lens review.Lens, turn Turn) inference.Response
+	Replies     func(Turn) inference.Response
 	Synthesizer func(Turn) inference.Response
 }
 
@@ -58,6 +59,7 @@ var (
 	lensAssignment    = regexp.MustCompile(`^<assignment lens="([a-z_]+)" partition="(p[0-9]+)"/>$`)
 	recheckAssignment = regexp.MustCompile(`^<assignment role="recheck" lens="([a-z_]+)"/>$`)
 	earlierFinding    = regexp.MustCompile(`(?m)^<material kind="earlier_finding">\n(\S+) \(`)
+	repliedRisk       = regexp.MustCompile(`(?m)^<material kind="risk">\n(\S+)$`)
 	blockNumber       = regexp.MustCompile(`(?m)^\[(h[0-9]+)\]$`)
 	markedFile        = regexp.MustCompile(`(?m)^(.+?): (h[0-9]+(?:, h[0-9]+)*) \(`)
 )
@@ -99,6 +101,10 @@ func NewModel(t *testing.T, script Script) *Model {
 			return script.Scout(turn), nil
 		case scout:
 			return Call("submit_plan", cleanPlan(request, script.Widen, script.Risks)), nil
+		case task == opening.RepliesTask && script.Replies != nil:
+			return script.Replies(turn), nil
+		case task == opening.RepliesTask:
+			return heldRisks(request), nil
 		case synthesizer && script.Synthesizer != nil:
 			return script.Synthesizer(turn), nil
 		case synthesizer:
@@ -167,6 +173,14 @@ func Rechecked(turn Turn, fixed map[review.FindingID]review.CodeRef) inference.R
 		calls = append(calls, ToolCall("answer-"+given[1], "recheck_finding", string(input)))
 	}
 	return Calls(append(calls, ToolCall("finish", "finish", `{}`))...)
+}
+
+func heldRisks(request inference.Request) inference.Response {
+	var calls []inference.Block
+	for _, given := range repliedRisk.FindAllStringSubmatch(request.Opening[0].Text, -1) {
+		calls = append(calls, ToolCall("answer-"+given[1], "answer_risk", `{"id":"`+given[1]+`","result":"holds","reason":"Nothing in the repository shows it."}`))
+	}
+	return Calls(calls...)
 }
 
 // The plan the default Scout submits, read from its own opening, so it holds

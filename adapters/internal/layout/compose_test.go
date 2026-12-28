@@ -598,6 +598,9 @@ func TestCompose_ARiskRaisedAgainSaysHowTheEarlierOneWasSettled(t *testing.T) {
 	assert.Equal(t, "**Risk for a person to weigh**\n\ndrops totals\n\n*Raised again: "+earlier+"*", RiskThread(risk, p.ClosedRisks, profile))
 	p.ClosedRisks[0].By = nil
 	assert.Contains(t, compose(p, profile).summary, " here was resolved by a person, and")
+	p.ClosedRisks[0].Cause, p.ClosedRisks[0].Reason = surfacev1.ClosedRiskCauseWithdrawn, ptr("The ledger keeps them.")
+	assert.Contains(t, compose(p, profile).summary, " here was withdrawn by the Scout, and")
+	assert.Equal(t, "**No longer a risk** at `41ab`: withdrawn by the Scout: The ledger keeps them.", ClosedRisk(p.ClosedRisks[0], profile))
 }
 
 // A cause this layout does not know is still said, as it came.

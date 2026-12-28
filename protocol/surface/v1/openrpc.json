@@ -1368,9 +1368,14 @@
             "type": "string",
             "enum": [
               "no_longer_stands",
-              "resolved_by_person"
+              "resolved_by_person",
+              "withdrawn"
             ],
-            "description": "Why it closed: no_longer_stands, as its code changed and it is no longer raised as a risk; resolved_by_person, as someone other than the author resolved its thread."
+            "description": "Why it closed: no_longer_stands, as its code changed and it is no longer raised as a risk; resolved_by_person, as someone other than the author resolved its thread; withdrawn, as the Scout found that a reply on its thread is right."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the Scout withdrew it: text to escape like any other."
           },
           "by": {
             "type": "string",

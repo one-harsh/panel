@@ -184,7 +184,10 @@ type reviewing struct {
 
 	carried []review.Finding
 	// By finding, those that count, oldest first.
-	replies map[review.FindingID][]review.Reply
+	replies     map[review.FindingID][]review.Reply
+	riskReplies map[review.RiskID][]review.Reply
+	// Risks whose replies were put to the Scout.
+	risksReplied int
 	// Open findings, and earlier risks, whose thread the change's author resolved.
 	resolvedByAuthor      map[review.FindingID]bool
 	risksResolvedByAuthor map[review.RiskID]bool
@@ -223,6 +226,9 @@ func (c *Convener) Review(ctx context.Context, request Request) (review.Artifact
 		return review.Artifact{}, err
 	}
 	if err := c.plan(ctx, r); err != nil {
+		return review.Artifact{}, err
+	}
+	if err := c.answerReplies(ctx, r); err != nil {
 		return review.Artifact{}, err
 	}
 	if err := c.examine(ctx, r); err != nil {
@@ -268,7 +274,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		r.earlierRisks, r.closedRisks = carriedRisks(*request.Previous), slices.Clone(request.Previous.ClosedRisks)
 		c.countResolvedRisks(ctx, r)
 	}
-	r.replies = c.countedReplies(ctx, request.Threads)
+	r.replies, r.riskReplies = c.countedReplies(ctx, request.Threads)
 	r.resolvedByAuthor = resolvedByAuthor(r.carried, request.Threads)
 	r.risksResolvedByAuthor = risksResolvedByAuthor(r.earlierRisks, request.Threads)
 	r.comments, r.commentsLeft = c.countedComments(ctx, request.Comments)
