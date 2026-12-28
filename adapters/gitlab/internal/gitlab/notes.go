@@ -103,8 +103,16 @@ func resolvedByPush(first note, later []note) bool {
 // GitLab lets a thread's own author resolve it, whatever their role.
 // https://docs.gitlab.com/api/discussions/#update-a-merge-request-thread-note
 func (c *Client) Resolve(ctx context.Context, project string, iid int, discussion string) error {
+	return c.setResolved(ctx, project, iid, discussion, true)
+}
+
+func (c *Client) Unresolve(ctx context.Context, project string, iid int, discussion string) error {
+	return c.setResolved(ctx, project, iid, discussion, false)
+}
+
+func (c *Client) setResolved(ctx context.Context, project string, iid int, discussion string, resolved bool) error {
 	path := mergeRequestOf(project, iid) + "/discussions/" + url.PathEscape(discussion)
-	return c.write(ctx, http.MethodPut, path, map[string]bool{"resolved": true}, nil)
+	return c.write(ctx, http.MethodPut, path, map[string]bool{"resolved": resolved}, nil)
 }
 
 // https://docs.gitlab.com/api/notes/#create-a-merge-request-note

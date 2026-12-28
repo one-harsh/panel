@@ -34,6 +34,7 @@ type Host interface {
 	UneditedByOthers(ctx context.Context, note, user int64) (body string, unedited bool, err error)
 	EditComment(ctx context.Context, project string, iid int, note int64, body string) error
 	Resolve(ctx context.Context, project string, iid int, discussion string) error
+	Unresolve(ctx context.Context, project string, iid int, discussion string) error
 }
 
 type Options struct {

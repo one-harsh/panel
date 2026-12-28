@@ -250,6 +250,81 @@ func publishingTo(t *testing.T, base *MockRoundTripper) *[]string {
 	return &posted
 }
 
+// GitLab can publish the reply and leave its thread resolved.
+func TestSession_AThreadItsAuthorResolvedIsReopenedAndARetryDoesOnlyWhatIsMissing(t *testing.T) {
+	ctx := context.Background()
+	const mr = project + "/merge_requests/42"
+	sending := func(method, path string) any {
+		return mock.MatchedBy(func(r *http.Request) bool { return r.Method == method && r.URL.EscapedPath() == path })
+	}
+	base := NewMockRoundTripper(t)
+	base.EXPECT().RoundTrip(asking("/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/personal_access_tokens/self")).RunAndReturn(answering(200, `{"scopes":["api"]}`)).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/user")).RunAndReturn(answering(200, `{"id":900}`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/members/all/900")).RunAndReturn(answering(404, `{"message":"404 Not found"}`)).Once()
+	panels := func(id int, body string) map[string]any {
+		return map[string]any{"id": id, "body": body, "author": map[string]int{"id": 900}}
+	}
+	first := panels(300, "Totals drift.\n\n<!-- panel:finding:f1 -->")
+	first["resolved"], first["resolved_at"], first["resolved_by"] = true, "2026-12-20T10:00:00Z", map[string]any{"id": 6, "username": "ann"}
+	var reply, summary string
+	base.EXPECT().RoundTrip(asking(mr + "/discussions")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		notes := []any{first}
+		if reply != "" {
+			notes = append(notes, panels(301, reply))
+		}
+		discussions := []any{map[string]any{"id": "d0", "notes": notes}}
+		if summary != "" {
+			discussions = append(discussions, map[string]any{"id": "d1", "notes": []any{panels(400, summary)}})
+		}
+		listed, err := json.Marshal(discussions)
+		require.NoError(t, err)
+		return answering(200, string(listed))(r)
+	}).Times(3)
+	base.EXPECT().RoundTrip(asking(mr + "/draft_notes")).RunAndReturn(answering(200, `[]`)).Once()
+	base.EXPECT().RoundTrip(sending(http.MethodPost, mr+"/draft_notes")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		var sent struct {
+			Note       string `json:"note"`
+			Discussion string `json:"in_reply_to_discussion_id"`
+			Resolve    *bool  `json:"resolve_discussion"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		assert.Equal(t, "d0", sent.Discussion)
+		assert.False(t, *sent.Resolve, "published, the reply reopens its thread")
+		assert.True(t, strings.HasPrefix(sent.Note, "**Reopened** at `9f2c000`: this still holds. Totals still drift\\."), sent.Note)
+		reply = sent.Note
+		return answering(201, `{"id":5}`)(r)
+	}).Once()
+	base.EXPECT().RoundTrip(asking(mr)).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	base.EXPECT().RoundTrip(sending(http.MethodPost, mr+"/draft_notes/bulk_publish")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		var sent struct {
+			Note string `json:"note"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		summary = sent.Note
+		return answering(204, ``)(r)
+	}).Once()
+	base.EXPECT().RoundTrip(sending(http.MethodPut, mr+"/discussions/d0")).RunAndReturn(answering(403, `{"message":"403 Forbidden"}`)).Once()
+	base.EXPECT().RoundTrip(sending(http.MethodPut, mr+"/discussions/d0")).RunAndReturn(answering(200, `{"id":"d0"}`)).Once()
+	calling := serving(t, base, io.Discard, adapter.Options{})
+	_, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+
+	yes, reason := true, "Totals still drift."
+	reopened := threaded()
+	reopened.Findings, reopened.Closed = reopened.Findings[:1], nil
+	reopened.Findings[0].Reopen, reopened.Findings[0].Reason = &yes, &reason
+	publishing := surfacev1.PublishParams{Key: "k", Change: change, Review: reopened,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
+	_, err = calling.Publish(ctx, publishing)
+	var failed *surfacev1.CouldNotPublish
+	require.ErrorAs(t, err, &failed)
+	assert.True(t, failed.Published)
+
+	_, err = calling.Publish(ctx, publishing)
+	require.NoError(t, err, "the retry only reopens the thread")
+}
+
 func TestSession_AMergeRequestGitLabDoesNotShowDoesNotStart(t *testing.T) {
 	base := NewMockRoundTripper(t)
 	base.EXPECT().RoundTrip(mock.Anything).RunAndReturn(answering(404, `{"message":"404 Project Not Found"}`)).Once()

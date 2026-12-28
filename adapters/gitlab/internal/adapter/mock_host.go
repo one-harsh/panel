@@ -1083,6 +1083,55 @@ func (_c *MockHost_UneditedByOthers_Call) RunAndReturn(run func(context.Context,
 	return _c
 }
 
+// Unresolve provides a mock function with given fields: ctx, project, iid, discussion
+func (_m *MockHost) Unresolve(ctx context.Context, project string, iid int, discussion string) error {
+	ret := _m.Called(ctx, project, iid, discussion)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Unresolve")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, string) error); ok {
+		r0 = rf(ctx, project, iid, discussion)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Unresolve_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Unresolve'
+type MockHost_Unresolve_Call struct {
+	*mock.Call
+}
+
+// Unresolve is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - discussion string
+func (_e *MockHost_Expecter) Unresolve(ctx interface{}, project interface{}, iid interface{}, discussion interface{}) *MockHost_Unresolve_Call {
+	return &MockHost_Unresolve_Call{Call: _e.mock.On("Unresolve", ctx, project, iid, discussion)}
+}
+
+func (_c *MockHost_Unresolve_Call) Run(run func(ctx context.Context, project string, iid int, discussion string)) *MockHost_Unresolve_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_Unresolve_Call) Return(_a0 error) *MockHost_Unresolve_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Unresolve_Call) RunAndReturn(run func(context.Context, string, int, string) error) *MockHost_Unresolve_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // User provides a mock function with given fields: ctx
 func (_m *MockHost) User(ctx context.Context) (int64, error) {
 	ret := _m.Called(ctx)
