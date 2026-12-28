@@ -222,7 +222,7 @@ func riskLines(risks []review.RiskFlag) string {
 		}
 		id := ""
 		if risk.ID != "" {
-			id = string(risk.ID) + ": "
+			id = rules.Quote(string(risk.ID)) + ": "
 		}
 		lines[i] = "- " + id + rules.Quote(risk.Reason) + " (" + strings.Join(at, "; ") + ")"
 	}

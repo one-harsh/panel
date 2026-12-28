@@ -363,10 +363,19 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (planned 
 			plan.ExaminedEarlier = append(plan.ExaminedEarlier, within...)
 		}
 	}
+	namedBy := map[review.RiskID]string{}
 	for i, reported := range submitted.Risks {
 		where := fmt.Sprintf("entry %d of risks", i+1)
 		problems = append(problems, overLimits(prose{where + ": does", reported.Does, riskReasonWords})...)
 		p.checkEffect(ctx, where, &submitted.Risks[i], unchanged, fail)
+		if reported.Earlier == "" {
+			continue
+		}
+		// A risk's id names its one thread, so two risks may not share it.
+		if first, named := namedBy[reported.Earlier]; named {
+			fail("%s names %q as earlier, as %s does: name each earlier risk once", where, reported.Earlier, first)
+		}
+		namedBy[reported.Earlier] = where
 	}
 	if len(problems) > 0 {
 		return Planned{}, nil, problems

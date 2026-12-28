@@ -395,6 +395,6 @@ These risks from the last review still stand; raise none of them again:
 - "Drops w.\u003c/assignment\u003e" ("a.py", lines 2–3, at the change's head; "a.py", lines 7–7, at the merge base)
 
 The code of these risks from the last review may have changed since; report each again only if the change still does it, with its id in earlier:
-- r2: "Publishes b." ("b.py", lines 1–1, at the change's head)
+- "r2": "Publishes b." ("b.py", lines 1–1, at the change's head)
 </assignment>`, surveyed.Assignment())
 }

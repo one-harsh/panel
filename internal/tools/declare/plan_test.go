@@ -825,6 +825,22 @@ func TestSubmitPlan_ARiskJudgedAgainKeepsItsIDAndOneThatStandsIsNotRaisedTwice(t
 	}
 }
 
+func TestSubmitPlan_RefusesTwoRisksNamingOneEarlierRisk(t *testing.T) {
+	onA := review.CodeRef{Path: "a.py", StartLine: 1, EndLine: 1}
+	planning, _ := newPlanning(t)
+	planning.scoping = Scoping{JudgedAgain: []review.RiskFlag{{ID: "r1", Citations: []review.CodeRef{onA}}}}
+	plan := validPlan()
+	plan.Partitions[0].Orientation = nil
+	plan.Risks = []effect{
+		{Does: "It publishes a.", Kind: cannotBeCalledBack, Citations: []review.CodeRef{onA}, Earlier: "r1"},
+		{Does: "It drops a.", Kind: deletesForGood, Citations: []review.CodeRef{onA}, Earlier: "r1"},
+	}
+
+	_, err := submit(t, planning, plan)
+
+	assert.ErrorContains(t, err, `entry 2 of risks names "r1" as earlier, as entry 1 of risks does: name each earlier risk once`)
+}
+
 func TestSubmitPlan_AsksForAnEarlierRiskOnlyWhereThereIsOneToJudgeAgain(t *testing.T) {
 	planning, _ := newPlanning(t)
 	assert.NotContains(t, string(planning.SubmitPlan().Definition.InputSchema), `"earlier"`)
