@@ -22,13 +22,14 @@ const (
 	kindDiff           kind = "diff"
 	kindMap            kind = "map"
 	kindOrientation    kind = "orientation"
-	kindNotShown       kind = "orientation_not_shown"
 	kindAssessment     kind = "assessment"
 	kindFinding        kind = "finding"
 	kindEarlierFinding kind = "earlier_finding"
 	kindClosedFinding  kind = "closed_finding"
 	kindReply          kind = "reply"
 	kindComment        kind = "comment"
+	kindRisk           kind = "risk"
+	kindRiskLines      kind = "risk_lines"
 )
 
 const (

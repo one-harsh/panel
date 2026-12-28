@@ -305,32 +305,11 @@ func partitionMaterial(p Partition) (string, []review.CodeRef, error) {
 		}
 	}
 
-	var notShown []string
-	spent, full := 0, false
-	for _, excerpt := range p.Orientation {
-		where := describeRange(excerpt.Ref)
-		if excerpt.Unread != "" {
-			notShown = append(notShown, where+": "+excerpt.Unread)
-			continue
-		}
-		if want := excerpt.Ref.EndLine - excerpt.Ref.StartLine + 1; len(excerpt.Lines) != want {
-			return "", nil, fmt.Errorf("opening: orientation %s holds %d lines, not %d", where, len(excerpt.Lines), want)
-		}
-		body := where + "\n" + tools.Numbered(excerpt.Ref.StartLine, excerpt.Lines)
-		// Past the first range that does not fit, none is shown, so which
-		// ranges are shown follows the plan's order and nothing else.
-		if full || spent+len(body) > maxOrientationBytes {
-			full = true
-			notShown = append(notShown, where+": past what the opening shows; read it with read_file")
-			continue
-		}
-		spent += len(body)
-		parts = append(parts, wrap(kindOrientation, body))
-		shown = append(shown, excerpt.Ref)
+	orientation, read, err := excerptMaterial(kindOrientation, p.Orientation)
+	if err != nil {
+		return "", nil, err
 	}
-	if len(notShown) > 0 {
-		parts = append(parts, wrap(kindNotShown, strings.Join(notShown, "\n")))
-	}
+	parts, shown = append(parts, orientation...), append(shown, read...)
 
 	assessment := "Connections: " + p.Plan.Assessment.Connections
 	if len(p.Plan.Assessment.Questions) > 0 {
@@ -343,6 +322,36 @@ func partitionMaterial(p Partition) (string, []review.CodeRef, error) {
 		parts = append(parts, wrap(kindEarlierFinding, describeEarlier(finding)))
 	}
 	return strings.Join(parts, "\n\n"), shown, nil
+}
+
+func excerptMaterial(of kind, excerpts []Excerpt) (parts []string, shown []review.CodeRef, err error) {
+	var notShown []string
+	spent, full := 0, false
+	for _, excerpt := range excerpts {
+		where := describeRange(excerpt.Ref)
+		if excerpt.Unread != "" {
+			notShown = append(notShown, where+": "+excerpt.Unread)
+			continue
+		}
+		if want := excerpt.Ref.EndLine - excerpt.Ref.StartLine + 1; len(excerpt.Lines) != want {
+			return nil, nil, fmt.Errorf("opening: %s %s holds %d lines, not %d", of, where, len(excerpt.Lines), want)
+		}
+		body := where + "\n" + tools.Numbered(excerpt.Ref.StartLine, excerpt.Lines)
+		// Past the first range that does not fit, none is shown, so which
+		// ranges are shown follows the plan's order and nothing else.
+		if full || spent+len(body) > maxOrientationBytes {
+			full = true
+			notShown = append(notShown, where+": past what the opening shows; read it with read_file")
+			continue
+		}
+		spent += len(body)
+		parts = append(parts, wrap(of, body))
+		shown = append(shown, excerpt.Ref)
+	}
+	if len(notShown) > 0 {
+		parts = append(parts, wrap(of+"_not_shown", strings.Join(notShown, "\n")))
+	}
+	return parts, shown, nil
 }
 
 func describeEarlier(f review.Finding) string {

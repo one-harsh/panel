@@ -96,6 +96,21 @@ func TestScout_ReadsBlocksOnlyOfAChangePlannedFromAMap(t *testing.T) {
 	assert.Equal(t, tools.KindRead, kind)
 }
 
+func TestReplies_ReadsAndAnswersForItsRisksAlone(t *testing.T) {
+	change := review.Change{Standing: review.Standing{Head: "head", MergeBase: "base", Target: "main"}}
+	replies := NewReplies(repository.NewMockReader(t), change, "tip", nil, map[review.RiskID]int{"r1": 1}, logging.Nop())
+
+	var names []string
+	for _, definition := range replies.Box.Definitions() {
+		names = append(names, definition.Name)
+	}
+	assert.Equal(t, []string{"read_file", "search", "list_directory", "find_files", "file_history", "diff", "blame", "show_commit", "answer_risk"}, names)
+	assert.False(t, replies.Box.Finished())
+	_, err := replies.Box.Run(t.Context(), "answer_risk", json.RawMessage(`{"id":"r1","result":"holds","reason":"Nothing keeps a copy."}`))
+	require.NoError(t, err)
+	assert.True(t, replies.Box.Finished())
+}
+
 func TestSynthesizer_HasOnlyItsDeclarationAndSubmittingEndsIt(t *testing.T) {
 	synthesizer := NewSynthesizer(nil, []review.Finding{{ID: "p1-tests-1", Lens: review.LensTests, Anchor: review.Anchor{Kind: review.AnchorChange}}}, nil, logging.Nop())
 

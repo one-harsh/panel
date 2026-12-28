@@ -11,7 +11,7 @@ import (
 // instructions to a model, so nothing generated or fetched may be placed among
 // these files.
 //
-//go:embed framing.md specialists.md scout.md synthesizer.md recheck.md lenses
+//go:embed framing.md specialists.md scout.md synthesizer.md recheck.md replies.md lenses
 var files embed.FS
 
 // Fixed order, so every lens is given the same bytes.
@@ -30,6 +30,8 @@ var rechecking = must(instruction.Embedded(files, append(slices.Clone(forLenses)
 
 var scout = must(instruction.Embedded(files, "framing.md", "scout.md"))
 
+var replies = must(instruction.Embedded(files, "framing.md", "replies.md"))
+
 var synthesizer = must(instruction.Embedded(files, "framing.md", "synthesizer.md"))
 
 func Specialists() instruction.Text {
@@ -45,6 +47,12 @@ func Rechecking() instruction.Text {
 
 func Scout() instruction.Text {
 	return scout
+}
+
+// The Scout's, when it answers replies on the risks it raised: planning is no
+// part of that.
+func Replies() instruction.Text {
+	return replies
 }
 
 func Synthesizer() instruction.Text {
