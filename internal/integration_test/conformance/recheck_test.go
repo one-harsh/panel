@@ -264,7 +264,7 @@ func TestConformance_ACommentOnTheChangeAnswersOnlyTheFindingItSpeaksTo(t *testi
 	fixture.Write("app/orders.py", "CURRENCY = \"EUR\"\n")
 	base := review.Revision(fixture.Commit("base"))
 	fixture.Write("app/orders.py", `def average(totals):
-    return sum(totals) // len(totals)
+    return sum(totals) / len(totals)
 
 
 def spread(totals):
