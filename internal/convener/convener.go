@@ -173,6 +173,7 @@ type reviewing struct {
 	earlierRisks []review.RiskFlag
 	carriedRisks []review.RiskFlag
 	risksToJudge []review.RiskFlag
+	closedRisks  []review.ClosedRisk
 	// Of every file at the head.
 	fingerprints map[string]string
 
@@ -258,7 +259,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		return nil, err
 	}
 	if request.Previous != nil {
-		r.earlierRisks = request.Previous.Risks
+		r.earlierRisks, r.closedRisks = request.Previous.Risks, slices.Clone(request.Previous.ClosedRisks)
 	}
 	r.replies = c.countedReplies(ctx, request.Threads)
 	r.resolvedByAuthor = resolvedByAuthor(r.carried, request.Threads)
@@ -375,6 +376,9 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	}
 	r.used = append(r.used, spent{persona: "scout", result: result, took: c.now().Sub(started)})
 	r.planned = scout.Planning.Planned()
+	if r.planned.Finished {
+		c.closeUnraised(ctx, r)
+	}
 	switch {
 	case r.planned.Finished && r.scoping.since != "" && r.planned.Plan.Scope == review.ScopeWhole:
 		c.logger.WithContext(ctx).Info("the Scout widened the plan to the whole change", logging.Scope(review.ScopeWhole), logging.Reason(r.planned.Plan.ScopeReason))
@@ -388,6 +392,17 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 		c.unplanned(ctx, r, "the Scout did not plan the review ("+result.Shortfall+")", "the Scout did not plan the narrowed review")
 	}
 	return nil
+}
+
+// The Scout judged each of these again and did not raise it.
+func (c *Convener) closeUnraised(ctx context.Context, r *reviewing) {
+	for _, risk := range r.risksToJudge {
+		if slices.ContainsFunc(r.planned.Risks, func(raised review.RiskFlag) bool { return raised.ID == risk.ID }) {
+			continue
+		}
+		c.logger.WithContext(ctx).Info("earlier risk no longer stands: the Scout did not raise it again", logging.Reason(risk.Reason))
+		r.closedRisks = append(r.closedRisks, review.ClosedRisk{Risk: risk, Cause: review.RiskNoLongerStands, At: r.request.Change.Standing.Head})
+	}
 }
 
 // Nothing is silently lost: a risk no Scout judged again stands.
@@ -435,6 +450,7 @@ func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 		Findings:        r.findings,
 		Retracted:       r.retracted,
 		Risks:           risks,
+		ClosedRisks:     r.closedRisks,
 		RulesNotApplied: append(r.applied.NotApplied, r.gathered.notApplied...),
 		EnabledActions:  &r.enabled,
 		Coverage:        coverage,

@@ -229,6 +229,29 @@ const ClosedFindingCauseFixed ClosedFindingCause = "fixed"
 const ClosedFindingCauseResolvedByPerson ClosedFindingCause = "resolved_by_person"
 const ClosedFindingCauseWithdrawn ClosedFindingCause = "withdrawn"
 
+// A risk the Scout raised that raises no flag any more, and why.
+type ClosedRisk struct {
+	// Where the change did it, as an open risk's anchor is.
+	Anchor Anchor `json:"anchor"`
+
+	// The head at which the closure counted.
+	At Revision `json:"at"`
+
+	// Why it closed: no_longer_stands, as its code changed and the change no longer
+	// does it.
+	Cause ClosedRiskCause `json:"cause"`
+
+	// The id it was raised under.
+	ID string `json:"id"`
+
+	// What the risk was, as its reason stated it: text to escape like any other.
+	Risk string `json:"risk"`
+}
+
+type ClosedRiskCause string
+
+const ClosedRiskCauseNoLongerStands ClosedRiskCause = "no_longer_stands"
+
 // Lines of code. Without at, they are on the head.
 type CodeRef struct {
 	// Which tree the lines are on: the head, the merge base, or the base revision
@@ -481,6 +504,11 @@ type Publication struct {
 	// thread, or, with no thread or no at, folded under a one-line count where the
 	// host can fold.
 	Closed []ClosedFinding `json:"closed,omitempty,omitzero"`
+
+	// Every risk the Scout raised that has closed, never also in risks. The adapter
+	// lists with the risks those whose at is the head reviewed, since an earlier
+	// review told the others.
+	ClosedRisks []ClosedRisk `json:"closed_risks,omitempty,omitzero"`
 
 	// The currency of estimated_cost.
 	Currency *string `json:"currency,omitempty,omitzero"`

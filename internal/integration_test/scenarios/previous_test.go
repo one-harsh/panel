@@ -685,21 +685,37 @@ func TestPrevious_AFindingFollowsItsLinesWhenLinesAreAddedAbove(t *testing.T) {
 	assert.Equal(t, []int{4, 5}, []int{*anchor.StartLine, *anchor.EndLine})
 }
 
-func TestPrevious_ARiskRaisedAgainOnChangedLinesIsTheSameRisk(t *testing.T) {
-	fixture := featureBranch(t)
-	t.Chdir(fixture.Dir)
-	firstPath, secondPath := filepath.Join(t.TempDir(), "first.json"), filepath.Join(t.TempDir(), "second.json")
+func TestPrevious_ARiskWhoseLinesChangedIsTheSameWhenRaisedAgainAndClosesOtherwise(t *testing.T) {
 	named := integration_test.Risk{Does: "Names the amount for every caller.", Kind: "allows", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}
-	reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Risks: []integration_test.Risk{named}}), "--artifact", firstPath)
-	first := writtenArtifact(t, firstPath).Risks
-	require.Len(t, first, 1)
-	fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = quantity * price\n    return amount\n")
-	fixture.Commit("Swap the factors")
-	named.Does, named.Earlier = "Names the amount for every caller, still.", first[0].ID
+	for name, raised := range map[string]bool{"raised again": true, "not raised again": false} {
+		t.Run(name, func(t *testing.T) {
+			fixture := featureBranch(t)
+			t.Chdir(fixture.Dir)
+			firstPath, secondPath := filepath.Join(t.TempDir(), "first.json"), filepath.Join(t.TempDir(), "second.json")
+			reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Risks: []integration_test.Risk{named}}), "--artifact", firstPath)
+			first := writtenArtifact(t, firstPath).Risks
+			require.Len(t, first, 1)
+			fixture.Write("app/orders.py", "def total(price, quantity):\n    amount = quantity * price\n    return amount\n")
+			fixture.Commit("Swap the factors")
+			script, still := integration_test.Script{}, named
+			if raised {
+				still.Does, still.Earlier = "Names the amount for every caller, still.", first[0].ID
+				script.Risks = []integration_test.Risk{still}
+			}
 
-	reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Risks: []integration_test.Risk{named}}), "--previous", firstPath, "--artifact", secondPath)
+			reviewAgain(t, integration_test.NewModel(t, script), "--previous", firstPath, "--artifact", secondPath)
 
-	want := first[0]
-	want.Reason = named.Does
-	assert.Equal(t, []review.RiskFlag{want}, writtenArtifact(t, secondPath).Risks)
+			second := writtenArtifact(t, secondPath)
+			if raised {
+				want := first[0]
+				want.Reason = still.Does
+				assert.Equal(t, []review.RiskFlag{want}, second.Risks)
+				assert.Empty(t, second.ClosedRisks)
+				return
+			}
+			assert.Empty(t, second.Risks)
+			assert.Equal(t, []review.ClosedRisk{{Risk: first[0], Cause: review.RiskNoLongerStands, At: second.Change.Standing.Head}}, second.ClosedRisks)
+			assert.Equal(t, review.OutcomeApprovableClean, second.Verdict.Outcome)
+		})
+	}
 }

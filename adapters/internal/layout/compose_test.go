@@ -569,6 +569,21 @@ func TestCompose_ARiskAboutAFindingLinksToItsThreadWhereItHasOne(t *testing.T) {
 		"- drops totals ([its thread](https://host/2)) *— raised by the Scout*\n", "a risk with a thread of its own")
 }
 
+func TestCompose_ARiskIsSaidToHaveClosedOnlyByTheReviewThatClosedIt(t *testing.T) {
+	p := publication()
+	p.Risks = nil
+	p.ClosedRisks = []surfacev1.ClosedRisk{
+		{ID: "r1", Risk: "drops totals", Cause: surfacev1.ClosedRiskCauseNoLongerStands, At: "9f2c"},
+		{ID: "r2", Risk: "opens refunds", Cause: surfacev1.ClosedRiskCauseNoLongerStands, At: "41ab"},
+		{ID: "r3", Risk: "sends mail", Cause: "set_*aside*", At: "9f2c"},
+	}
+
+	assert.Contains(t, compose(p, CommonMark.On(Host{Reviewed: "9f2c", Threads: map[string]string{"r1": "https://host/1"}})).summary,
+		"## Risks\n\n- No longer a risk: drops totals ([its thread](https://host/1)) *— the change does not do it any more*\n"+
+			"- No longer a risk: sends mail *— set\\_\\*aside\\**\n\n")
+	assert.NotContains(t, compose(p, CommonMark.On(Host{Reviewed: "aaaa"})).summary, "## Risks")
+}
+
 // A cause this layout does not know is still said, as it came.
 func TestCompose_AClosedFindingsUnknownCauseIsShownAsItCame(t *testing.T) {
 	p := publication()

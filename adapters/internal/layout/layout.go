@@ -73,6 +73,11 @@ func Reopened(finding surfacev1.Finding, head surfacev1.Revision, reopened bool,
 	return literal(said)
 }
 
+// What a closed risk's thread is told.
+func ClosedRisk(risk surfacev1.ClosedRisk, profile Profile) string {
+	return literal("**No longer a risk** at " + short(risk.At) + ": " + settledAs(risk, profile) + ".")
+}
+
 // Where a finding points, shown as code.
 func Place(anchor surfacev1.Anchor) string { return code(place(anchor)) }
 

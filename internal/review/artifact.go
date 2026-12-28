@@ -58,6 +58,8 @@ type Artifact struct {
 	Findings     []Finding   `json:"findings"`
 	Retracted    []Retracted `json:"retracted,omitempty"`
 	Risks        []RiskFlag  `json:"risks,omitempty"`
+	// Every risk the Scout raised that has closed, at this review or before it.
+	ClosedRisks []ClosedRisk `json:"closed_risks,omitempty"`
 	// Those turned on, whether or not one examined anything, so the next review
 	// sees one turned on since. An artifact recorded before these were holds none.
 	Lenses []Lens `json:"lenses,omitempty"`

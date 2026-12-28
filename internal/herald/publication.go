@@ -76,6 +76,10 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 	for _, risk := range artifact.Risks {
 		publication.Risks = append(publication.Risks, riskOf(risk))
 	}
+	for _, closed := range artifact.ClosedRisks {
+		publication.ClosedRisks = append(publication.ClosedRisks, surfacev1.ClosedRisk{ID: string(closed.Risk.ID), Anchor: anchorOf(whereItIs(closed.Risk)),
+			Risk: closed.Risk.Reason, Cause: surfacev1.ClosedRiskCause(closed.Cause), At: surfacev1.Revision(closed.At)})
+	}
 	for _, shortfall := range artifact.Coverage.Shortfalls {
 		publication.Shortfalls = append(publication.Shortfalls, surfacev1.Shortfall{
 			Reason: shortfall.Reason, Partition: string(shortfall.Partition), Lens: optional(string(shortfall.Lens)),

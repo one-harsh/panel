@@ -61,7 +61,7 @@ func compose(publication surfacev1.Publication, profile Profile) composed {
 	threaded, unthreaded := toldHere(publication, profile.host)
 	listFindings(&b, findings, profile)
 	countClosed(&b, threaded, profile)
-	listRisks(&b, publication.Risks, profile)
+	listRisks(&b, publication, profile)
 	listShortfalls(&b, publication.Shortfalls, profile)
 	listExcluded(&b, publication.Excluded, profile)
 	listNotApplied(&b, publication.RulesNotApplied, profile)
@@ -328,9 +328,10 @@ func countByCause(b *strings.Builder, title string, closed []surfacev1.ClosedFin
 	fmt.Fprintf(b, "%s: %s. More on %s.\n\n", title, strings.Join(causes, ", "), more)
 }
 
-func listRisks(b *strings.Builder, risks []surfacev1.Risk, profile Profile) {
-	risks = slices.DeleteFunc(slices.Clone(risks), blocks)
-	if len(risks) == 0 {
+func listRisks(b *strings.Builder, publication surfacev1.Publication, profile Profile) {
+	risks := slices.DeleteFunc(slices.Clone(publication.Risks), blocks)
+	closed := slices.DeleteFunc(slices.Clone(publication.ClosedRisks), func(risk surfacev1.ClosedRisk) bool { return risk.At != profile.host.Reviewed })
+	if len(risks)+len(closed) == 0 {
 		return
 	}
 	b.WriteString("## Risks\n\n")
@@ -342,13 +343,27 @@ func listRisks(b *strings.Builder, risks []surfacev1.Risk, profile Profile) {
 		if risk.Source == surfacev1.RiskSourceRules {
 			said = "left to a person by the rules"
 		}
-		thread := ""
-		if address := cmp.Or(profile.host.Threads[valueOf(risk.ID)], profile.host.Threads[valueOf(risk.Finding)]); address != "" {
-			thread = " (" + linked("its thread", address) + ")"
-		}
-		fmt.Fprintf(b, "- %s%s *— %s*\n", profile.inline(risk.Reason), thread, said)
+		address := cmp.Or(profile.host.Threads[valueOf(risk.ID)], profile.host.Threads[valueOf(risk.Finding)])
+		fmt.Fprintf(b, "- %s%s *— %s*\n", profile.inline(risk.Reason), itsThread(address), said)
+	}
+	for _, risk := range closed {
+		fmt.Fprintf(b, "- No longer a risk: %s%s *— %s*\n", profile.inline(risk.Risk), itsThread(profile.host.Threads[risk.ID]), settledAs(risk, profile))
 	}
 	b.WriteString("\n")
+}
+
+func itsThread(address string) string {
+	if address == "" {
+		return ""
+	}
+	return " (" + linked("its thread", address) + ")"
+}
+
+func settledAs(risk surfacev1.ClosedRisk, profile Profile) string {
+	if risk.Cause == surfacev1.ClosedRiskCauseNoLongerStands {
+		return "the change does not do it any more"
+	}
+	return profile.inline(string(risk.Cause))
 }
 
 // Names the files and the lenses that did not finish them, so a reader knows

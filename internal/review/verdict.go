@@ -25,6 +25,19 @@ type RiskFlag struct {
 	Finding   FindingID `json:"finding,omitempty"`
 }
 
+type RiskClosureCause string
+
+const (
+	RiskNoLongerStands RiskClosureCause = "no_longer_stands"
+)
+
+// A closed risk raises no flag, so it is kept apart from those that do.
+type ClosedRisk struct {
+	Risk  RiskFlag         `json:"risk"`
+	Cause RiskClosureCause `json:"cause"`
+	At    Revision         `json:"at"`
+}
+
 type Shortfall struct {
 	Partition PartitionID `json:"partition"`
 	Lens      Lens        `json:"lens,omitempty"`

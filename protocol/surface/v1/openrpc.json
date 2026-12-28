@@ -1268,6 +1268,13 @@
               "$ref": "#/components/schemas/ClosedFinding"
             }
           },
+          "closed_risks": {
+            "type": "array",
+            "description": "Every risk the Scout raised that has closed, never also in risks. The adapter lists with the risks those whose at is the head reviewed, since an earlier review told the others.",
+            "items": {
+              "$ref": "#/components/schemas/ClosedRisk"
+            }
+          },
           "usage": {
             "type": "array",
             "items": {
@@ -1307,6 +1314,42 @@
             "items": {
               "$ref": "#/components/schemas/RuleNotApplied"
             }
+          }
+        }
+      },
+      "ClosedRisk": {
+        "type": "object",
+        "description": "A risk the Scout raised that raises no flag any more, and why.",
+        "required": [
+          "id",
+          "anchor",
+          "risk",
+          "cause",
+          "at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id it was raised under."
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/Anchor",
+            "description": "Where the change did it, as an open risk's anchor is."
+          },
+          "risk": {
+            "type": "string",
+            "description": "What the risk was, as its reason stated it: text to escape like any other."
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "no_longer_stands"
+            ],
+            "description": "Why it closed: no_longer_stands, as its code changed and the change no longer does it."
+          },
+          "at": {
+            "$ref": "#/components/schemas/Revision",
+            "description": "The head at which the closure counted."
           }
         }
       },
