@@ -132,6 +132,9 @@ func riskOf(risk review.RiskFlag) surfacev1.Risk {
 func reopenedRiskFor(risk review.RiskFlag) string {
 	switch risk.Reopen {
 	case review.RiskReopenUnchanged:
+		if risk.RaisedAt == "" {
+			return "its lines are unchanged, so this still stands"
+		}
 		return "its lines are unchanged since " + string(risk.RaisedAt[:min(len(risk.RaisedAt), 7)]) + ", so this still stands"
 	case review.RiskReopenRaisedAgain:
 		return "raised again on the code as it now is"

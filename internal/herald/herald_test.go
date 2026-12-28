@@ -510,6 +510,13 @@ func TestRiskOf_AReopenedRiskSaysWhyItStillStands(t *testing.T) {
 	}
 }
 
+func TestRiskOf_AReopenedRiskNotKnownToBeRaisedEarlierNamesNoRevision(t *testing.T) {
+	risk := review.RiskFlag{ID: "r1", Source: review.RiskFromScout, Reason: "Drops totals.", Reopen: review.RiskReopenUnchanged,
+		Citations: []review.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2}}}
+
+	assert.Equal(t, "its lines are unchanged, so this still stands", *riskOf(risk).ReopenReason)
+}
+
 func TestClosedOf_OnlyAnAcceptedFindingSaysWhetherPanelConcurs(t *testing.T) {
 	for _, concurs := range []bool{true, false} {
 		accepted := advisory
