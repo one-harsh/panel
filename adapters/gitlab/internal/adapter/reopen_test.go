@@ -167,3 +167,32 @@ func TestPublish_ARisksThreadAnotherResolvedOrThisReviewToldIsLeftAsItIs(t *test
 		})
 	}
 }
+
+func TestPublish_ARisksReopeningReplyGitLabRefusesOrDropsIsAFailureWorthRetryingOnlyIfDropped(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer    error
+		retryable bool
+	}{"refused": {&surfacev1.CouldNotRead{Message: "400"}, false}, "dropped": {nil, true}} {
+		t.Run(name, func(t *testing.T) {
+			a, host := initialized(t)
+			params := reopeningRisk()
+			thread := riskResolvedBy(ann)
+			summary := summaryFor(t, a, params, thread)
+			discussing(host, thread)
+			host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+			host.EXPECT().AddReply(ctx, "7", 42, thread.ID, mock.Anything, false).Return(tc.answer).Once()
+			host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+			if tc.answer != nil {
+				host.EXPECT().Comment(ctx, "7", 42, summary.Body).Return(nil).Once()
+			} else {
+				host.EXPECT().PublishDrafts(ctx, "7", 42, summary.Body).Return(nil).Once()
+			}
+			discussing(host, thread, summary)
+
+			_, err := a.Publish(ctx, params)
+
+			assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: tc.retryable,
+				Message: "GitLab does not show Panel's reply on the threads of these reopened risks: r1"}, err)
+		})
+	}
+}
