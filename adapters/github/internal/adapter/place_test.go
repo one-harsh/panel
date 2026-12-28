@@ -86,7 +86,7 @@ func TestWhereabouts_AreSaidOnlyWhereTheCommentIsNotOnAllTheFindingIsAbout(t *te
 func TestCommentOnRisk_SaysWhenItsLinesWereRemoved(t *testing.T) {
 	id, anchor := "r1", onFile("a.py")
 
-	comment := commentOnRisk(surfacev1.Risk{ID: &id, Anchor: &anchor, Reason: "Drops totals"}, spot{path: "a.py", lines: github.Lines{Start: 1, End: 1}},
+	comment := commentOnRisk(surfacev1.Risk{ID: &id, Anchor: &anchor, Reason: "Drops totals"}, nil, spot{path: "a.py", lines: github.Lines{Start: 1, End: 1}},
 		layout.Host{LinkTo: func(surfacev1.Anchor, surfacev1.Revision) string { return "" }})
 
 	assert.True(t, strings.HasPrefix(comment.Body, "**About lines this change removes from the file.**\n\n**Risk for a person to weigh**"), comment.Body)

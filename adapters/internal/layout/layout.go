@@ -1,8 +1,11 @@
 package layout
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
@@ -27,8 +30,17 @@ func pinnedAt(finding surfacev1.Finding, profile Profile) string {
 	return "*Lines" + profile.host.asOf(profile.host.PlacedAt(finding)) + ": git could not follow them to this head.*\n\n"
 }
 
-func RiskThread(risk surfacev1.Risk, profile Profile) string {
-	return literal("**Risk for a person to weigh**\n\n" + profile.inline(risk.Reason))
+func RiskThread(risk surfacev1.Risk, closed []surfacev1.ClosedRisk, profile Profile) string {
+	said := "**Risk for a person to weigh**\n\n" + profile.inline(risk.Reason)
+	if again := raisedAgain(risk, closed, profile); again != "" {
+		said += "\n\n*Raised again: " + again + "*"
+	}
+	return literal(said)
+}
+
+// A thread a person resolved needs no reply: the host shows who resolved it.
+func RiskNeedsReply(risk surfacev1.ClosedRisk) bool {
+	return risk.Cause != surfacev1.ClosedRiskCauseResolvedByPerson
 }
 
 // A thread a person resolved needs no reply: the host shows who resolved it.
@@ -80,6 +92,21 @@ func Reopened(finding surfacev1.Finding, head surfacev1.Revision, reopened bool,
 		said += " " + profile.inline(reason)
 	}
 	return literal(said)
+}
+
+// What the thread of a risk with reopen is told at the head reviewed, then the
+// risk as it now reads. A thread the adapter could not reopen is not said to be
+// reopened.
+func ReopenedRisk(risk surfacev1.Risk, head surfacev1.Revision, reopened bool, profile Profile) string {
+	why := valueOf(risk.ReopenReason)
+	said := "**Still holds** at " + short(head) + "."
+	if reopened {
+		said = "**Reopened** at " + short(head) + ": " + profile.inline(cmp.Or(why, "this still stands")) + "."
+	} else if why != "" {
+		r, size := utf8.DecodeRuneInString(why)
+		said += " " + profile.inline(string(unicode.ToUpper(r))+why[size:]) + "."
+	}
+	return literal(said + "\n\n" + profile.inline(risk.Reason))
 }
 
 // What a closed risk's thread is told.

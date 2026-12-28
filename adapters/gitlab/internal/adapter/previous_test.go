@@ -33,12 +33,12 @@ func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoWroteThem(t *te
 
 	require.NoError(t, err)
 	assert.Equal(t, []surfacev1.Thread{
-		{Thread: "d1", Finding: "f1", Replies: []surfacev1.Reply{
+		{Thread: "d1", Finding: ref("f1"), Replies: []surfacev1.Reply{
 			{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}, {By: "jo", Role: surfacev1.RoleWriter, Body: "Does it?"},
 			{By: "kim", Role: surfacev1.RoleOther, Body: "No."}, {By: "project_7_bot", Role: surfacev1.RoleOther, Body: "Tests pass."},
 			{Role: surfacev1.RoleOther, Body: "Gone."}}},
-		{Thread: "d2", Finding: "f2", Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Agreed."}}},
-		{Thread: "d3", Finding: "f3"},
+		{Thread: "d2", Finding: ref("f2"), Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Agreed."}}},
+		{Thread: "d3", Finding: ref("f3")},
 	}, got.Threads)
 }
 
@@ -65,7 +65,7 @@ func TestReadPrevious_OnlyAPersonOtherThanTheAuthorCountsAsAPerson(t *testing.T)
 			got, err := a.ReadPrevious(ctx)
 
 			require.NoError(t, err)
-			want := surfacev1.Thread{Thread: "d1", Finding: "f1", ResolvedBy: &tc.want}
+			want := surfacev1.Thread{Thread: "d1", Finding: ref("f1"), ResolvedBy: &tc.want}
 			if tc.by.Username != "" {
 				want.Resolver = &tc.by.Username
 			}
@@ -108,7 +108,7 @@ func TestReadPrevious_OnlyTheRepliesOfAWriterTheTokenMayNotAskAboutAreLeftOut(t 
 	got, err := a.ReadPrevious(ctx)
 
 	require.NoError(t, err)
-	assert.Equal(t, []surfacev1.Thread{{Thread: "d1", Finding: "f1", Replies: []surfacev1.Reply{
+	assert.Equal(t, []surfacev1.Thread{{Thread: "d1", Finding: ref("f1"), Replies: []surfacev1.Reply{
 		{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}}}}, got.Threads)
 }
 
@@ -123,5 +123,7 @@ func TestReadPrevious_AResolverTheTokenMayNotAskAboutClosesNothing(t *testing.T)
 
 	require.NoError(t, err)
 	program := surfacev1.ThreadResolvedByProgram
-	assert.Equal(t, []surfacev1.Thread{{Thread: "d1", Finding: "f1", ResolvedBy: &program, Resolver: &jo.Username}}, got.Threads)
+	assert.Equal(t, []surfacev1.Thread{{Thread: "d1", Finding: ref("f1"), ResolvedBy: &program, Resolver: &jo.Username}}, got.Threads)
 }
+
+func ref(id string) *string { return &id }

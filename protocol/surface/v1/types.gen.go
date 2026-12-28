@@ -237,8 +237,13 @@ type ClosedRisk struct {
 	// The head at which the closure counted.
 	At Revision `json:"at"`
 
+	// Who resolved its thread, where the host gives a name. Text from the host:
+	// escaped like any other wherever the adapter renders it.
+	By *string `json:"by,omitempty,omitzero"`
+
 	// Why it closed: no_longer_stands, as its code changed and it is no longer raised
-	// as a risk.
+	// as a risk; resolved_by_person, as someone other than the author resolved its
+	// thread.
 	Cause ClosedRiskCause `json:"cause"`
 
 	// The id it was raised under.
@@ -251,6 +256,7 @@ type ClosedRisk struct {
 type ClosedRiskCause string
 
 const ClosedRiskCauseNoLongerStands ClosedRiskCause = "no_longer_stands"
+const ClosedRiskCauseResolvedByPerson ClosedRiskCause = "resolved_by_person"
 
 // Lines of code. Without at, they are on the head.
 type CodeRef struct {
@@ -628,7 +634,7 @@ type ReadRecordResult struct {
 	Record *string `json:"record,omitempty,omitzero"`
 }
 
-// What someone replied on a finding's thread. Material.
+// What someone replied on a thread of Panel's. Material.
 type Reply struct {
 	// Body corresponds to the JSON schema field "body".
 	Body string `json:"body"`
@@ -666,6 +672,20 @@ type Risk struct {
 
 	// Reason corresponds to the JSON schema field "reason".
 	Reason string `json:"reason"`
+
+	// The id of the closed risk this one raises again, once its code changed. It has
+	// a thread of its own, linked to that one's.
+	RecursOf *string `json:"recurs_of,omitempty,omitzero"`
+
+	// True when the change's author resolved the risk's thread and the risk still
+	// stands. With threads.resolving the adapter reopens that thread while its author
+	// is still the one who resolved it, and with threads.replies replies there once
+	// with reopen_reason and the risk's reason. Left out otherwise.
+	Reopen *bool `json:"reopen,omitempty,omitzero"`
+
+	// With reopen, and only then: why the risk still stands. Text to escape like any
+	// other risk text.
+	ReopenReason *string `json:"reopen_reason,omitempty,omitzero"`
 
 	// Source corresponds to the JSON schema field "source".
 	Source RiskSource `json:"source"`
@@ -739,10 +759,10 @@ type Substance struct {
 	Remedy string `json:"remedy"`
 }
 
-// A thread Panel opened for a finding.
+// A thread Panel opened for a finding or for a risk the Scout raised.
 type Thread struct {
 	// The id of the finding it holds.
-	Finding string `json:"finding"`
+	Finding *string `json:"finding,omitempty,omitzero"`
 
 	// What people replied on it, oldest first, and never what Panel said there. Left
 	// out when nobody has.
@@ -751,12 +771,15 @@ type Thread struct {
 	// Who resolved it, left out while it is unresolved: the change's author; another
 	// person; or a program, such as a bot, Panel itself or the host on its own. One
 	// the host does not name is a program, since only a person's resolution closes a
-	// finding.
+	// finding or settles a risk.
 	ResolvedBy *ThreadResolvedBy `json:"resolved_by,omitempty,omitzero"`
 
 	// The name on the host of whoever resolved it, where the host gives one. Text
 	// from the host: escaped like any other wherever it is rendered.
 	Resolver *string `json:"resolver,omitempty,omitzero"`
+
+	// The id of the risk it holds.
+	Risk *string `json:"risk,omitempty,omitzero"`
 
 	// The host's identifier for the thread, as publish names it.
 	Thread string `json:"thread"`

@@ -1,8 +1,10 @@
 package convener
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules/exclusion"
+	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
 const (
@@ -802,6 +805,103 @@ func TestNarrow_AnEarlierRiskStandsOnlyWhileNothingTouchedItsLines(t *testing.T)
 			}
 		})
 	}
+}
+
+func TestCarriedRisks_ReopenNothingAndKnowAtLeastTheLastHeadTheirLinesStoodAt(t *testing.T) {
+	recorded, unrecorded := scoutRisk("It drops w."), scoutRisk("It drops x.")
+	recorded.RaisedAt, recorded.Reopen, unrecorded.Reopen = head, review.RiskReopenUnchanged, review.RiskReopenRaisedAgain
+	fromRules := review.RiskFlag{Source: review.RiskFromRules, Reason: "worked out afresh"}
+	previous := review.Artifact{Change: review.Change{Standing: review.Standing{Head: earlierHead}}, Risks: []review.RiskFlag{recorded, unrecorded, fromRules}}
+
+	risks := carriedRisks(previous)
+
+	recorded.Reopen, unrecorded.Reopen, unrecorded.RaisedAt = "", "", earlierHead
+	assert.Equal(t, []review.RiskFlag{recorded, unrecorded, fromRules}, risks)
+	assert.Equal(t, review.RiskReopenUnchanged, previous.Risks[0].Reopen, "the previous review is left as it was")
+}
+
+func TestRisksResolvedByAuthor_OnlyTheFirstThreadOfARiskThatItsAuthorResolved(t *testing.T) {
+	risk := func(id review.RiskID) review.RiskFlag { return review.RiskFlag{ID: id, Source: review.RiskFromScout} }
+	threads := []Thread{
+		{Risk: "r1", ResolvedBy: ResolverAuthor}, {Risk: "r2"}, {Risk: "r2", ResolvedBy: ResolverAuthor},
+		{Risk: "r3", ResolvedBy: ResolverPerson}, {Risk: "r4", ResolvedBy: ResolverProgram}, {Finding: "r5", ResolvedBy: ResolverAuthor},
+	}
+
+	resolved := risksResolvedByAuthor([]review.RiskFlag{risk("r1"), risk("r2"), risk("r3"), risk("r4"), risk("r5"), {Source: review.RiskFromRules}}, threads)
+
+	assert.Equal(t, map[review.RiskID]bool{"r1": true}, resolved)
+}
+
+func TestReopenRisks_ARiskWhoseAuthorResolvedItsThreadIsReopenedOnlyWhileItIsKnownToStand(t *testing.T) {
+	risk := func(id review.RiskID) review.RiskFlag { return review.RiskFlag{ID: id, Source: review.RiskFromScout} }
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
+	r := &reviewing{
+		carriedRisks:          []review.RiskFlag{risk("unchanged"), risk("unjudged"), risk("unresolved"), {Source: review.RiskFromRules}},
+		unjudged:              []review.RiskFlag{risk("unjudged")},
+		planned:               declare.Planned{Risks: []review.RiskFlag{risk("again"), {Source: review.RiskFromScout, RecursOf: "settled"}, risk("unresolved again")}},
+		risksResolvedByAuthor: map[review.RiskID]bool{"unchanged": true, "unjudged": true, "again": true, "settled": true},
+	}
+
+	c.reopenRisks(t.Context(), r)
+
+	reopened := map[review.RiskID]review.RiskReopen{}
+	for _, risk := range slices.Concat(r.carriedRisks, r.planned.Risks) {
+		if risk.Reopen != "" {
+			reopened[cmp.Or(risk.ID, risk.RecursOf)] = risk.Reopen
+		}
+	}
+	assert.Equal(t, map[review.RiskID]review.RiskReopen{"unchanged": review.RiskReopenUnchanged, "again": review.RiskReopenRaisedAgain}, reopened)
+}
+
+func TestCountResolvedRisks_OnlyAPersonOtherThanTheAuthorSettlesARisk(t *testing.T) {
+	open := scoutRisk("It drops w.")
+	open.ID = "r1"
+	fromRules := review.RiskFlag{Source: review.RiskFromRules, Reason: "worked out afresh"}
+	resolved := func(by Resolver) Thread { return Thread{Risk: open.ID, ResolvedBy: by, Name: "someone"} }
+	for name, tc := range map[string]struct {
+		threads []Thread
+		settles bool
+	}{
+		"a person":                  {[]Thread{resolved(ResolverPerson)}, true},
+		"the author":                {[]Thread{resolved(ResolverAuthor)}, false},
+		"a program":                 {[]Thread{resolved(ResolverProgram)}, false},
+		"a person, on a later one":  {[]Thread{resolved(""), resolved(ResolverPerson)}, false},
+		"a person, on a finding's":  {[]Thread{{Finding: "e1", ResolvedBy: ResolverPerson}}, false},
+		"there is no thread for it": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
+			r := &reviewing{request: Request{Change: change, Threads: tc.threads}, earlierRisks: []review.RiskFlag{fromRules, open}}
+
+			c.countResolvedRisks(t.Context(), r)
+
+			if tc.settles {
+				assert.Equal(t, []review.RiskFlag{fromRules}, r.earlierRisks)
+				assert.Equal(t, []review.ClosedRisk{{Risk: open, Cause: review.RiskResolvedByPerson, By: "someone", At: head}}, r.closedRisks)
+			} else {
+				assert.Equal(t, []review.RiskFlag{fromRules, open}, r.earlierRisks)
+				assert.Empty(t, r.closedRisks)
+			}
+		})
+	}
+}
+
+// One raised again is known by the risk that raised it, open or closed, and one
+// that no longer stands can be raised as new.
+func TestSettled_IsWhatIsNotToBeRaisedAgain(t *testing.T) {
+	closed := func(id, recursOf review.RiskID, cause review.RiskClosureCause) review.ClosedRisk {
+		return review.ClosedRisk{Risk: review.RiskFlag{ID: id, RecursOf: recursOf}, Cause: cause}
+	}
+	r := &reviewing{
+		earlierRisks: []review.RiskFlag{{ID: "r4", RecursOf: "r1"}},
+		closedRisks: []review.ClosedRisk{closed("r1", "", review.RiskResolvedByPerson), closed("r2", "", review.RiskResolvedByPerson),
+			closed("r3", "r2", review.RiskResolvedByPerson), closed("r5", "", review.RiskNoLongerStands)},
+	}
+
+	settled := r.settled()
+
+	require.Len(t, settled, 1)
+	assert.Equal(t, review.RiskID("r3"), settled[0].Risk.ID)
 }
 
 // The merge base may have moved, and either earlier revision may be gone.

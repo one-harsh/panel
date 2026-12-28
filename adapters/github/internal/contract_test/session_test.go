@@ -286,7 +286,7 @@ func TestSession_AClosedFindingsThreadIsToldOnceAndPanelsReplyIsNeverReadBack(t 
 			host.EXPECT().Resolutions(mock.Anything, pr).Return(nil, nil).Once()
 			previous, err := calling.ReadPrevious(ctx)
 			require.NoError(t, err)
-			assert.Equal(t, []surfacev1.Thread{{Thread: "PRRC_1", Finding: "f0"}}, previous.Threads)
+			assert.Equal(t, []surfacev1.Thread{{Thread: "PRRC_1", Finding: &raised.Findings[0].ID}}, previous.Threads)
 		})
 	}
 }

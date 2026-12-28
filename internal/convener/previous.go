@@ -68,8 +68,10 @@ const (
 	ResolverProgram Resolver = "program"
 )
 
+// Panel opens one for a finding or for a risk, never for both.
 type Thread struct {
 	Finding review.FindingID
+	Risk    review.RiskID
 	// Empty while the thread is unresolved.
 	ResolvedBy Resolver
 	Name       string
@@ -189,6 +191,85 @@ func (c *Convener) reopen(ctx context.Context, r *reviewing) {
 	}
 }
 
+// Each review decides anew which threads it reopens. A risk recorded with no
+// head it was raised at has its lines unchanged since the last review at least.
+func carriedRisks(previous review.Artifact) []review.RiskFlag {
+	risks := slices.Clone(previous.Risks)
+	for i := range risks {
+		risks[i].Reopen = ""
+		if risks[i].Source == review.RiskFromScout && risks[i].RaisedAt == "" {
+			risks[i].RaisedAt = previous.Change.Standing.Head
+		}
+	}
+	return risks
+}
+
+func risksResolvedByAuthor(risks []review.RiskFlag, threads []Thread) map[review.RiskID]bool {
+	resolved := map[review.RiskID]bool{}
+	for _, risk := range risks {
+		// A risk keeps its first thread, as when it is published.
+		at := slices.IndexFunc(threads, func(thread Thread) bool { return risk.ID != "" && thread.Risk == risk.ID })
+		if at >= 0 && threads[at].ResolvedBy == ResolverAuthor {
+			resolved[risk.ID] = true
+		}
+	}
+	return resolved
+}
+
+// The author resolving a risk's thread settles nothing, so one that still
+// stands has its thread reopened. One no Scout judged again is not known to.
+func (c *Convener) reopenRisks(ctx context.Context, r *reviewing) {
+	log := c.logger.WithContext(ctx)
+	for i := range r.carriedRisks {
+		risk := &r.carriedRisks[i]
+		switch {
+		case !r.risksResolvedByAuthor[risk.ID]:
+		case slices.ContainsFunc(r.unjudged, func(unjudged review.RiskFlag) bool { return unjudged.ID == risk.ID }):
+			log.Info("earlier risk's thread stays resolved: no Scout judged it again", logging.Reason(risk.Reason))
+		default:
+			risk.Reopen = review.RiskReopenUnchanged
+			log.Info("earlier risk's thread is reopened: its author resolved it, and its lines are unchanged", logging.Reason(risk.Reason))
+		}
+	}
+	for i := range r.planned.Risks {
+		if risk := &r.planned.Risks[i]; risk.ID != "" && r.risksResolvedByAuthor[risk.ID] {
+			risk.Reopen = review.RiskReopenRaisedAgain
+			log.Info("earlier risk's thread is reopened: its author resolved it, and the Scout raised it again", logging.Reason(risk.Reason))
+		}
+	}
+}
+
+// The author's word settles nothing, so only another person's resolution counts.
+func (c *Convener) countResolvedRisks(ctx context.Context, r *reviewing) {
+	log := c.logger.WithContext(ctx)
+	var open []review.RiskFlag
+	for _, risk := range r.earlierRisks {
+		// A risk keeps its first thread, as when it is published.
+		at := slices.IndexFunc(r.request.Threads, func(thread Thread) bool { return risk.ID != "" && thread.Risk == risk.ID })
+		if at < 0 || r.request.Threads[at].ResolvedBy != ResolverPerson {
+			open = append(open, risk)
+			continue
+		}
+		log.Info("earlier risk settled: a person other than the author resolved its thread", logging.Reason(risk.Reason))
+		r.closedRisks = append(r.closedRisks, review.ClosedRisk{Risk: risk, Cause: review.RiskResolvedByPerson, By: r.request.Threads[at].Name, At: r.request.Change.Standing.Head})
+	}
+	r.earlierRisks = open
+}
+
+// Which closed risks are not to be raised again while their lines are
+// unchanged. One raised again since is known by the risk that did.
+func (r *reviewing) settled() []*review.ClosedRisk {
+	var settled []*review.ClosedRisk
+	for i, closed := range r.closedRisks {
+		again := func(risk review.RiskFlag) bool { return risk.RecursOf == closed.Risk.ID }
+		if closed.Cause != review.RiskNoLongerStands && !slices.ContainsFunc(r.earlierRisks, again) &&
+			!slices.ContainsFunc(r.closedRisks, func(other review.ClosedRisk) bool { return again(other.Risk) }) {
+			settled = append(settled, &r.closedRisks[i])
+		}
+	}
+	return settled
+}
+
 // Exported so a front end can check a record it read from a surface: an unusable
 // record there means a full review, while here it is an error.
 func Carriable(previous review.Artifact, change review.Change) error {
@@ -283,8 +364,11 @@ func (c *Convener) narrow(ctx context.Context, r *reviewing) error {
 // by its lines counts as changed throughout, unless its fingerprint says it is
 // the same.
 func (c *Convener) carryRisksIntoWhole(ctx context.Context, r *reviewing) error {
-	cited := map[string]bool{}
-	for _, risk := range r.earlierRisks {
+	cited, earlier := map[string]bool{}, slices.Clone(r.earlierRisks)
+	for _, closed := range r.settled() {
+		earlier = append(earlier, closed.Risk)
+	}
+	for _, risk := range earlier {
 		for _, ref := range risk.Citations {
 			cited[ref.Path] = true
 		}
@@ -341,14 +425,9 @@ func wholeFiles(paths map[string]bool) []review.Hunk {
 // lines changed is judged again, and so is one the change no longer reaches, as
 // when the target has taken it in.
 func (c *Convener) carryRisks(ctx context.Context, r *reviewing, examined, moved, atBase []review.Hunk) {
-	// HLD-Deviation (a risk settled on its thread does not stand): what is said
-	// or done on a risk's thread is not read yet, so none can be settled.
 	log := c.logger.WithContext(ctx)
 	before, baseBefore := reversed(moved), reversed(atBase)
-	for _, risk := range r.earlierRisks {
-		if risk.Source != review.RiskFromScout {
-			continue
-		}
+	carried := func(risk review.RiskFlag) (now review.RiskFlag, unchanged bool) {
 		concerned := concernedBy(risk, examined)
 		changed := len(concerned) == 0 || slices.ContainsFunc(concerned, func(h review.Hunk) bool { return touched(h, before) })
 		changed = changed || slices.ContainsFunc(risk.Citations, func(ref review.CodeRef) bool {
@@ -358,12 +437,28 @@ func (c *Convener) carryRisks(ctx context.Context, r *reviewing, examined, moved
 		if r.scoping.since == "" {
 			changed = changed || slices.ContainsFunc(risk.Citations, func(ref review.CodeRef) bool { return len(tools.Cited(ref, r.hunks)) == 0 })
 		}
-		if changed {
-			log.Info("earlier risk is judged again: its lines changed since", logging.Reason(risk.Reason))
-			r.risksToJudge = append(r.risksToJudge, risk)
-		} else {
+		return risk, !changed
+	}
+	for _, risk := range r.earlierRisks {
+		if risk.Source != review.RiskFromScout {
+			continue
+		}
+		if now, unchanged := carried(risk); unchanged {
 			log.Info("earlier risk stands: its lines are unchanged since", logging.Reason(risk.Reason))
-			r.carriedRisks = append(r.carriedRisks, risk)
+			r.carriedRisks = append(r.carriedRisks, now)
+		} else {
+			log.Info("earlier risk is judged again: its lines changed since", logging.Reason(risk.Reason))
+			r.risksToJudge = append(r.risksToJudge, now)
+		}
+	}
+	for _, closed := range r.settled() {
+		now, unchanged := carried(closed.Risk)
+		closed.Risk = now
+		if unchanged {
+			r.settledRisks = append(r.settledRisks, now)
+		} else {
+			log.Info("a settled risk may be raised again: its lines changed since", logging.Reason(now.Reason))
+			r.settledToJudge = append(r.settledToJudge, now)
 		}
 	}
 }

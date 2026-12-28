@@ -638,14 +638,14 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 			firstPath, secondPath := filepath.Join(t.TempDir(), "first.json"), filepath.Join(t.TempDir(), "second.json")
 			reviewAgain(t, integration_test.NewModel(t, integration_test.Script{Risks: []integration_test.Risk{first}}), "--artifact", firstPath)
 			firstRisks := writtenArtifact(t, firstPath).Risks
-			require.Equal(t, []review.RiskFlag{recorded(first)}, withoutIDs(t, firstRisks))
+			require.Equal(t, []review.RiskFlag{recorded(first)}, withoutIDsOrHeads(t, firstRisks))
 			tc.move(fixture)
 			m := integration_test.NewModel(t, integration_test.Script{Risks: tc.raised})
 
 			reviewAgain(t, m, "--previous", firstPath, "--artifact", secondPath)
 
 			second := writtenArtifact(t, secondPath)
-			assert.Equal(t, tc.want, withoutIDs(t, second.Risks))
+			assert.Equal(t, tc.want, withoutIDsOrHeads(t, second.Risks))
 			if tc.told == standing {
 				assert.Equal(t, firstRisks[0].ID, second.Risks[0].ID, "a risk that stands is found again on its thread")
 			}
@@ -709,7 +709,7 @@ func TestPrevious_ARiskWhoseLinesChangedIsTheSameWhenRaisedAgainAndClosesOtherwi
 			second := writtenArtifact(t, secondPath)
 			if raised {
 				want := first[0]
-				want.Reason = still.Does
+				want.Reason, want.RaisedAt = still.Does, second.Change.Standing.Head
 				assert.Equal(t, []review.RiskFlag{want}, second.Risks)
 				assert.Empty(t, second.ClosedRisks)
 				return

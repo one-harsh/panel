@@ -23,11 +23,14 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 	}
 	threads, roles := []surfacev1.Thread{}, map[github.Account]surfacev1.Role{}
 	for _, each := range own {
-		finding, marked := layout.FindingOf(each.Body)
-		if !marked {
+		thread := surfacev1.Thread{Thread: each.ID}
+		if finding, marked := layout.FindingOf(each.Body); marked {
+			thread.Finding = &finding
+		} else if risk, marked := layout.RiskOf(each.Body); marked {
+			thread.Risk = &risk
+		} else {
 			continue
 		}
-		thread := surfacev1.Thread{Thread: each.ID, Finding: finding}
 		if resolution, resolved := resolutions[each.ID]; resolved {
 			thread.ResolvedBy = &resolution.By
 			if resolution.Login != "" {

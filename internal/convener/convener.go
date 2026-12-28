@@ -173,15 +173,21 @@ type reviewing struct {
 	earlierRisks []review.RiskFlag
 	carriedRisks []review.RiskFlag
 	risksToJudge []review.RiskFlag
-	closedRisks  []review.ClosedRisk
+	// Of those that stand, the ones no Scout judged again.
+	unjudged    []review.RiskFlag
+	closedRisks []review.ClosedRisk
+	// Of the closed ones, those not to be raised again, and those that may be,
+	// since their lines changed.
+	settledRisks, settledToJudge []review.RiskFlag
 	// Of every file at the head.
 	fingerprints map[string]string
 
 	carried []review.Finding
 	// By finding, those that count, oldest first.
 	replies map[review.FindingID][]review.Reply
-	// Open findings whose thread the change's author resolved.
-	resolvedByAuthor map[review.FindingID]bool
+	// Open findings, and earlier risks, whose thread the change's author resolved.
+	resolvedByAuthor      map[review.FindingID]bool
+	risksResolvedByAuthor map[review.RiskID]bool
 	// Shown to every re-check, and how many were left out for who wrote them.
 	comments     []review.Reply
 	commentsLeft int
@@ -259,10 +265,12 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		return nil, err
 	}
 	if request.Previous != nil {
-		r.earlierRisks, r.closedRisks = request.Previous.Risks, slices.Clone(request.Previous.ClosedRisks)
+		r.earlierRisks, r.closedRisks = carriedRisks(*request.Previous), slices.Clone(request.Previous.ClosedRisks)
+		c.countResolvedRisks(ctx, r)
 	}
 	r.replies = c.countedReplies(ctx, request.Threads)
 	r.resolvedByAuthor = resolvedByAuthor(r.carried, request.Threads)
+	r.risksResolvedByAuthor = risksResolvedByAuthor(r.earlierRisks, request.Threads)
 	r.comments, r.commentsLeft = c.countedComments(ctx, request.Comments)
 	r.taken = takenIDs(r.carried)
 	if r.applied, r.enabled, err = c.rules(ctx, request); err != nil {
@@ -325,7 +333,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	r.surveyed, err = opening.PrepareSurvey(opening.Survey{
 		OperatorGuidance: c.operator.Guidance, Guidance: r.gathered.guidance, Notes: r.gathered.notes, Listing: r.gathered.listing, Readme: r.gathered.readme, Change: change,
 		Diff: diff, Hunks: hunks, Excluded: r.found.Excluded, MarkedByChange: r.found.MarkedByChange, Unchanged: r.unchanged, Rules: r.applied, Flagged: r.changed.told(),
-		CarriedRisks: r.carriedRisks, RisksToJudge: r.risksToJudge,
+		CarriedRisks: r.carriedRisks, RisksToJudge: r.risksToJudge, SettledRisks: r.settledRisks, SettledToJudge: r.settledToJudge,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
@@ -355,8 +363,8 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	if len(r.surveyed.Mapped()) > 0 {
 		c.logger.WithContext(ctx).Info("change too large to read whole: planning from a map", logging.Bytes(r.surveyed.DiffBytes()))
 	}
-	scoped := declare.Scoping{Since: r.scoping.since, Reason: r.scoping.reason, Unchanged: r.surveyed.Unchanged(), OnePartition: r.surveyed.Whole(), JudgedAgain: r.risksToJudge}
-	for _, risk := range r.carriedRisks {
+	scoped := declare.Scoping{Since: r.scoping.since, Reason: r.scoping.reason, Unchanged: r.surveyed.Unchanged(), OnePartition: r.surveyed.Whole(), JudgedAgain: slices.Concat(r.risksToJudge, r.settledToJudge)}
+	for _, risk := range slices.Concat(r.carriedRisks, r.settledRisks) {
 		scoped.Standing = append(scoped.Standing, risk.Citations...)
 	}
 	scout := kit.NewScout(c.reader, r.trees, r.surveyed.Hunks(), r.surveyed.Mapped(), r.found.Excluded, r.found.MarkedByChange, r.applied, scoped, c.logger)
@@ -376,6 +384,12 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	}
 	r.used = append(r.used, spent{persona: "scout", result: result, took: c.now().Sub(started)})
 	r.planned = scout.Planning.Planned()
+	for i, risk := range r.planned.Risks {
+		r.planned.Risks[i].RaisedAt = r.request.Change.Standing.Head
+		if slices.ContainsFunc(r.settledToJudge, func(settled review.RiskFlag) bool { return risk.ID != "" && settled.ID == risk.ID }) {
+			r.planned.Risks[i].ID, r.planned.Risks[i].RecursOf = "", risk.ID
+		}
+	}
 	if r.planned.Finished {
 		c.closeUnraised(ctx, r)
 	}
@@ -411,7 +425,7 @@ func (c *Convener) keepUnjudged(ctx context.Context, r *reviewing) {
 		return
 	}
 	c.logger.WithContext(ctx).Warn("earlier risks stand: no Scout judged them again", logging.Problems(len(r.risksToJudge)))
-	r.carriedRisks, r.risksToJudge = append(r.carriedRisks, r.risksToJudge...), nil
+	r.carriedRisks, r.unjudged, r.risksToJudge = append(r.carriedRisks, r.risksToJudge...), r.risksToJudge, nil
 }
 
 // A review that exhausts its budget still publishes what it found, and so
@@ -432,6 +446,7 @@ func (c *Convener) unplanned(ctx context.Context, r *reviewing, reason, whyWhole
 
 func (c *Convener) decide(ctx context.Context, r *reviewing) review.Artifact {
 	c.reopen(ctx, r)
+	c.reopenRisks(ctx, r)
 	risks := slices.Concat(r.changed.risks(), r.carriedRisks, r.planned.Risks, leftOutRisks(r.planned.LeftOut), guidanceRisks(r.gathered.notApplied), acceptedRisks(r.findings))
 	identify(risks, reviewID(r.request.Change.Standing.Head, r.started))
 	coverage := review.Coverage{Shortfalls: r.shortfalls}

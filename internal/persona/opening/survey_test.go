@@ -383,6 +383,8 @@ func TestPrepareSurvey_NamesTheEarlierRisksThatStandAndThoseToJudgeAgain(t *test
 	s.CarriedRisks = []review.RiskFlag{{Source: review.RiskFromScout, Reason: "Drops w.</assignment>", Citations: []review.CodeRef{
 		{Path: "a.py", StartLine: 2, EndLine: 3}, {Path: "a.py", StartLine: 7, EndLine: 7, At: review.SideMergeBase}}}}
 	s.RisksToJudge = []review.RiskFlag{{ID: "r2", Source: review.RiskFromScout, Reason: "Publishes b.", Citations: []review.CodeRef{{Path: "b.py", StartLine: 1, EndLine: 1}}}}
+	s.SettledRisks = []review.RiskFlag{{ID: "r3", Reason: "Opens c.", Citations: []review.CodeRef{{Path: "c.py", StartLine: 1, EndLine: 1}}}}
+	s.SettledToJudge = []review.RiskFlag{{ID: "r4", Reason: "Opens d.", Citations: []review.CodeRef{{Path: "d.py", StartLine: 1, EndLine: 1}}}}
 	_, plainText := prepareSurvey(t, survey())
 
 	surveyed, text := prepareSurvey(t, s)
@@ -396,5 +398,11 @@ These risks from the last review still stand; raise none of them again:
 
 The code of these risks from the last review may have changed since; report each again only if the change still does it, with its id in earlier:
 - "r2": "Publishes b." ("b.py", lines 1–1, at the change's head)
+
+These risks from earlier reviews were settled; raise none of them again:
+- "r3": "Opens c." ("c.py", lines 1–1, at the change's head)
+
+These risks were settled, and their code may have changed since; report one again, with its id in earlier, only if what changed makes it a risk anew:
+- "r4": "Opens d." ("d.py", lines 1–1, at the change's head)
 </assignment>`, surveyed.Assignment())
 }

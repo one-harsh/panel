@@ -104,7 +104,9 @@ func TestPublish_AClosedRisksThreadIsResolvedAndToldWhyOnce(t *testing.T) {
 	for _, id := range []string{"r1", "r2", "unthreaded"} {
 		params.Review.ClosedRisks = append(params.Review.ClosedRisks, surfacev1.ClosedRisk{ID: id, Anchor: onFile(orders), Risk: "Drops totals", Cause: surfacev1.ClosedRiskCauseNoLongerStands, At: head})
 	}
-	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{thread, told}, nil).Twice()
+	params.Review.ClosedRisks = append(params.Review.ClosedRisks, surfacev1.ClosedRisk{ID: "r3", Anchor: onFile(orders), Risk: "Drops totals", Cause: surfacev1.ClosedRiskCauseResolvedByPerson, At: head})
+	resolvedByPerson := github.Thread{ID: "T3", Body: "Risk\n\n" + layout.RiskMarker("r3")}
+	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{thread, told, resolvedByPerson}, nil).Twice()
 	resolved := host.EXPECT().Resolve(ctx, 42, thread).Return(nil).Once()
 	host.EXPECT().Reply(ctx, 42, thread, "**No longer a risk** at `9f2c000`: it is no longer raised as a risk.\n\n"+closedMarker).Return(nil).Once().NotBefore(resolved)
 
