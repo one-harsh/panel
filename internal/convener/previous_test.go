@@ -249,6 +249,7 @@ func TestCarry_OnlyAPersonOtherThanTheAuthorClosesAFindingByResolvingItsThread(t
 			reader.EXPECT().IsAncestor(mock.Anything, earlierHead, head).Return(true, nil).Once()
 			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
 			previous := previousOf(movedOn(), earlierOpen, earlierFixed)
+			previous.Findings[0].Reopen = true
 
 			carried, _, err := c.carry(t.Context(), Request{Change: change, Previous: previous, Threads: append(tc.threads, Thread{Finding: earlierFixed.ID, ResolvedBy: ResolverPerson})})
 
@@ -257,8 +258,56 @@ func TestCarry_OnlyAPersonOtherThanTheAuthorClosesAFindingByResolvingItsThread(t
 			if tc.closes {
 				want.Closure = &review.Closure{Cause: review.ClosureResolvedByPerson, By: "someone", At: head}
 			}
-			assert.Equal(t, []review.Finding{want, earlierFixed}, carried, "one already closed keeps its closure")
+			assert.Equal(t, []review.Finding{want, earlierFixed}, carried, "one already closed keeps its closure, and none is reopened yet")
 			assert.Nil(t, previous.Findings[0].Closure, "the earlier review's own artifact is left as it was")
+		})
+	}
+}
+
+func TestResolvedByAuthor_OnlyTheFirstThreadOfAnOpenFindingThatItsAuthorResolved(t *testing.T) {
+	later, byProgram := earlierOpen, earlierOpen
+	later.ID, byProgram.ID = "later", "program"
+	threads := []Thread{
+		{Finding: earlierOpen.ID, ResolvedBy: ResolverAuthor}, {Finding: earlierFixed.ID, ResolvedBy: ResolverAuthor},
+		{Finding: later.ID}, {Finding: later.ID, ResolvedBy: ResolverAuthor}, {Finding: byProgram.ID, ResolvedBy: ResolverProgram},
+	}
+
+	resolved := resolvedByAuthor([]review.Finding{earlierOpen, earlierFixed, later, byProgram}, threads)
+
+	assert.Equal(t, map[review.FindingID]bool{earlierOpen.ID: true}, resolved)
+}
+
+func TestReopen_AFindingWhoseAuthorResolvedItsThreadIsReopenedOnlyWhileItHolds(t *testing.T) {
+	holding := func(id string, at review.Revision) review.Finding {
+		finding := raised(id, review.LensCorrectness)
+		finding.Rechecks = []review.Recheck{{Lens: review.LensCorrectness, Result: review.RecheckHolds, At: at}}
+		return finding
+	}
+	closed := holding("closed", head)
+	closed.Closure = &review.Closure{Cause: review.ClosureAccepted}
+	for name, tc := range map[string]struct {
+		since    review.Revision
+		reopened []review.FindingID
+	}{
+		"the change moved, and only one was re-checked at its head": {earlierHead, []review.FindingID{"held"}},
+		"the change has not moved, so none needed a re-check":       {head, []review.FindingID{"held", "earlier"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000)
+			r := afterPlanCarrying(review.Plan{})
+			r.scoping = scoping{since: tc.since}
+			r.findings = []review.Finding{holding("held", head), holding("earlier", earlierHead), holding("unresolved", head), closed}
+			r.resolvedByAuthor = map[review.FindingID]bool{"held": true, "earlier": true, "closed": true}
+
+			c.reopen(t.Context(), r)
+
+			var reopened []review.FindingID
+			for _, finding := range r.findings {
+				if finding.Reopen {
+					reopened = append(reopened, finding.ID)
+				}
+			}
+			assert.Equal(t, tc.reopened, reopened)
 		})
 	}
 }

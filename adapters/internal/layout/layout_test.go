@@ -202,6 +202,14 @@ func TestThread_AnIssueRaisedAgainNamesTheEarlierFindingAndHowItClosed(t *testin
 	assert.True(t, strings.HasSuffix(Thread(again, closed, GitHub.On(host)), "\n\n*Raised again: an earlier finding on* [`a.py:4–6`](https://host/thread) *was resolved by a person*"))
 }
 
+func TestReopened_SaysTheThreadIsReopenedOnlyWhereItIs(t *testing.T) {
+	finding := advisory()
+	finding.Reason = ptr("Ask @ann <!-- why.")
+
+	assert.Equal(t, "**Reopened** at `9f2c000`: this still holds. Ask @\u200bann "+GitHub.inline("<!-- why."), Reopened(finding, "9f2c0000", true, GitHub))
+	assert.Equal(t, "**Still holds** at `9f2c000`. Ask @\u200bann "+GitHub.inline("<!-- why."), Reopened(finding, "9f2c0000", false, GitHub))
+}
+
 func TestClosed_AnAcceptedFindingSaysByWhomAndWhetherPanelAgrees(t *testing.T) {
 	at, by, reason := surfacev1.Revision("9f2c0000"), "@ann", "The author calls it rare."
 	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseAccepted, At: &at, By: &by, Reason: &reason}

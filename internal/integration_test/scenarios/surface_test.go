@@ -572,14 +572,24 @@ func TestSurface_AFindingWhoseThreadAnotherPersonResolvedIsClosedAtTheNextReview
 		assert.Equal(t, []any{string(first.Findings[0].ID), "resolved_by_person", "someone"}, []any{closed["id"], closed["cause"], closed["by"]})
 	})
 
-	t.Run("the change's author", func(t *testing.T) {
-		_, first, code, stderr, artifactPath := review2(t, resolvedBy("author"))
+	for who, reopened := range map[string]bool{"the change's author": true, "a program": false} {
+		t.Run(who, func(t *testing.T) {
+			h, first, code, stderr, artifactPath := review2(t, resolvedBy(map[bool]string{true: "author", false: "program"}[reopened]))
 
-		require.Equal(t, 0, code, stderr)
-		second := writtenArtifact(t, artifactPath)
-		assert.Equal(t, review.OutcomeApprovableWithAdvisories, second.Verdict.Outcome)
-		assert.Equal(t, []review.Finding{stillHolding(first.Findings[0], string(second.Change.Standing.Head))}, second.Findings, "it is re-checked, and still open")
-	})
+			require.Equal(t, 0, code, stderr)
+			second := writtenArtifact(t, artifactPath)
+			assert.Equal(t, review.OutcomeApprovableWithAdvisories, second.Verdict.Outcome)
+			want := stillHolding(first.Findings[0], string(second.Change.Standing.Head))
+			want.Reopen = reopened
+			assert.Equal(t, []review.Finding{want}, second.Findings, "it is re-checked, and still open")
+			published := h.sent("publish")[0]["review"].(map[string]any)["findings"].([]any)[0].(map[string]any)
+			if reopened {
+				assert.Equal(t, []any{true, integration_test.StillThere}, []any{published["reopen"], published["reason"]}, "its thread is reopened with the re-check's reason")
+			} else {
+				assert.NotContains(t, published, "reopen", "a thread a program resolved is left as it is")
+			}
+		})
+	}
 
 	t.Run("nobody, and its thread is gone", func(t *testing.T) {
 		h, first, code, stderr, artifactPath := review2(t, func(review.FindingID) answer { return result(`{"threads":[]}`) })
@@ -605,6 +615,37 @@ func TestSurface_AFindingWhoseThreadAnotherPersonResolvedIsClosedAtTheNextReview
 		assert.Contains(t, stderr, "reading Panel's threads back from the surface")
 		assert.NotContains(t, h.asked(), "publish")
 	})
+}
+
+// Over unchanged code only holds is possible, so no persona runs for it.
+func TestSurface_AnUnmovedChangeReopensAThreadItsAuthorResolvedWithNoPersonaRun(t *testing.T) {
+	fixture, settingsPath, record, first := raisedOnHost(t, func(lens review.Lens) inference.Response {
+		if lens == review.LensCorrectness {
+			return found("advisory", "app/orders.py", 1, 3)
+		}
+		return integration_test.Call("finish", `{}`)
+	})
+	require.Len(t, first.Findings, 1)
+	change := changeOn(fixture)
+	h := hostAnswering(t, map[string]answer{
+		surfacev1.MethodInitialize:   result(`{"version":"1.0-draft","capabilities":{"reads":{"issues":true},"record":true,"threads":{"lines":true,"replies":true},"previous_review":true}}`),
+		surfacev1.MethodReadChange:   readChange(change),
+		surfacev1.MethodReadRecord:   kept(record),
+		surfacev1.MethodReadPrevious: result(`{"threads":[{"thread":"T1","finding":"` + string(first.Findings[0].ID) + `","resolved_by":"author","resolver":"ann"}]}`),
+		surfacev1.MethodStillStands:  stands(change),
+		surfacev1.MethodPublish:      result(`{"threads":[]}`),
+	})
+	artifactPath := filepath.Join(t.TempDir(), "second.json")
+
+	code, _, stderr := reviewOnHost(t, settingsPath, inference.NewMockProvider(t), h, "--artifact", artifactPath)
+
+	require.Equal(t, 0, code, stderr)
+	second := writtenArtifact(t, artifactPath)
+	assert.Empty(t, second.Usage)
+	require.Len(t, second.Findings, 1)
+	assert.True(t, second.Findings[0].Reopen)
+	published := h.sent("publish")[0]["review"].(map[string]any)["findings"].([]any)[0].(map[string]any)
+	assert.Equal(t, []any{true, first.Findings[0].Substance.Problem}, []any{published["reopen"], published["reason"]}, "never re-checked, it is reopened with its own problem")
 }
 
 func TestSurface_ARepliedFindingIsWeighedAtTheNextReview(t *testing.T) {

@@ -42,12 +42,13 @@ func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error
 				return nil, err
 			}
 			findings = append(findings, finding)
-			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched, Replies: r.said(finding.ID)})
+			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched, Replies: r.said(finding.ID),
+				ResolvedByAuthor: r.resolvedByAuthor[finding.ID]})
 		}
 		if len(findings) == 0 {
 			continue
 		}
-		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings, r.comments, r.replies)
+		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings, r.comments, r.replies, r.resolvedByAuthor)
 		if err != nil {
 			return nil, fmt.Errorf("convener: %w", err)
 		}

@@ -119,7 +119,7 @@ func TestRecheck_AMergedFindingOneLensStillHoldsStaysOpen(t *testing.T) {
 
 	head := second.Change.Standing.Head
 	open := blocker
-	open.Rechecks = []review.Recheck{isFixed(review.LensCorrectness, head), {Lens: review.LensTests, Result: review.RecheckHolds, At: head}}
+	open.Rechecks = []review.Recheck{isFixed(review.LensCorrectness, head), {Lens: review.LensTests, Result: review.RecheckHolds, Reason: integration_test.StillThere, At: head}}
 	assert.Equal(t, []review.Finding{open}, second.Findings)
 	assert.Equal(t, review.OutcomeBlocked, second.Verdict.Outcome)
 	require.Len(t, published.Findings, 1)

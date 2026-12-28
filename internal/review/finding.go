@@ -128,6 +128,9 @@ type Finding struct {
 	PlacedAt Revision  `json:"placed_at,omitempty"`
 	Rechecks []Recheck `json:"rechecks,omitempty"`
 	Closure  *Closure  `json:"closure,omitempty"`
+	// Set only by the review that found it still holding after its author
+	// resolved its thread.
+	Reopen bool `json:"reopen,omitempty"`
 }
 
 // What a Specialist took back before it first finished: kept, so a finding
