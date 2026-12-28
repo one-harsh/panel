@@ -42,8 +42,8 @@ func summaryFor(t *testing.T, a *Adapter, params surfacev1.PublishParams, thread
 	t.Helper()
 	shown := visible{threads: map[string]gitlab.Discussion{}}
 	for _, thread := range threads {
-		finding, _ := layout.FindingOf(thread.Body)
-		shown.threads[finding] = thread
+		id, _ := heldIn(thread.Body)
+		shown.threads[id] = thread
 	}
 	body, err := a.summaryOf(params, shown, markerOf(params.Key))
 	require.NoError(t, err)
@@ -159,4 +159,64 @@ func TestPublish_AReplyGitLabRefusesOrDropsDoesNotStopTheReviewAndIsAFailureWort
 				Message: "GitLab does not show Panel's reply on the threads of these closed findings: fixed"}, err)
 		})
 	}
+}
+
+func riskThread(id, key, risk string, resolved bool, replies ...string) gitlab.Discussion {
+	return gitlab.Discussion{ID: id, Note: 302, Body: "Risk.\n\n" + markerOf(key) + "\n" + layout.RiskMarker(risk), Replies: replies, Resolved: resolved}
+}
+
+func TestPublish_AClosedRisksThreadGetsOneReplyWithTheReviewAndIsResolved(t *testing.T) {
+	a, host := initialized(t)
+	params := publishing("Fine.")
+	for _, id := range []string{"r1", "told", "unthreaded"} {
+		params.Review.ClosedRisks = append(params.Review.ClosedRisks, surfacev1.ClosedRisk{ID: id, Anchor: onFile("orders.py"), Risk: "Drops totals", Cause: surfacev1.ClosedRiskCauseNoLongerStands, At: head})
+	}
+	params.Review.ClosedRisks = append(params.Review.ClosedRisks, surfacev1.ClosedRisk{ID: "person", Anchor: onFile("orders.py"), Risk: "Drops totals", Cause: surfacev1.ClosedRiskCauseResolvedByPerson, At: head})
+	told := "**No longer a risk**.\n\n" + markerOf("k0") + "\n" + layout.RiskMarker("told")
+	threads := []gitlab.Discussion{riskThread("d1", "k0", "r1", false), riskThread("d2", "k0", "told", false, told), riskThread("d3", "k0", "person", true)}
+	discussing(host, threads...)
+	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+	body := "**No longer a risk** at `9f2c000`: it is no longer raised as a risk.\n\n" + markerOf("k1") + "\n" + layout.RiskMarker("r1")
+	host.EXPECT().AddReply(ctx, "7", 42, "d1", body, true).Return(nil).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).Return(nil).Once()
+	// GitLab published the reply and left the thread open.
+	after := []gitlab.Discussion{riskThread("d1", "k0", "r1", false, body), threads[1], threads[2]}
+	discussing(host, append(after, summaryFor(t, a, params, after...))...)
+	host.EXPECT().Resolve(ctx, "7", 42, "d1").Return(nil).Once()
+
+	_, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+}
+
+func TestPublish_ARetryTellsNoClosedRisksThreadTwice(t *testing.T) {
+	a, host := initialized(t)
+	params := publishing("Fine.")
+	params.Review.ClosedRisks = []surfacev1.ClosedRisk{{ID: "r1", Anchor: onFile("orders.py"), Risk: "Drops totals", Cause: surfacev1.ClosedRiskCauseNoLongerStands, At: head}}
+	thread := riskThread("d1", "k0", "r1", true, "Closed.\n\n"+markerOf("k1")+"\n"+layout.RiskMarker("r1"))
+	discussing(host, thread, summaryFor(t, a, params, thread))
+
+	_, err := a.Publish(ctx, params)
+
+	require.NoError(t, err)
+}
+
+func TestPublish_AClosedRisksReplyGitLabDropsIsAFailureWorthRetrying(t *testing.T) {
+	a, host := initialized(t)
+	params := publishing("Fine.")
+	params.Review.ClosedRisks = []surfacev1.ClosedRisk{{ID: "r1", Anchor: onFile("orders.py"), Risk: "Drops totals", Cause: surfacev1.ClosedRiskCauseNoLongerStands, At: head}}
+	thread := riskThread("d1", "k0", "r1", false)
+	summary := summaryFor(t, a, params, thread)
+	discussing(host, thread)
+	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+	host.EXPECT().AddReply(ctx, "7", 42, "d1", mock.Anything, true).Return(nil).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	host.EXPECT().PublishDrafts(ctx, "7", 42, summary.Body).Return(nil).Once()
+	discussing(host, thread, summary)
+
+	_, err := a.Publish(ctx, params)
+
+	assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: true,
+		Message: "GitLab does not show Panel's reply on the threads of these closed risks: r1"}, err)
 }

@@ -18,16 +18,42 @@ func spotOf(finding surfacev1.Finding, files map[string]gitlab.File, host layout
 	if layout.AdvisoryRemains(finding) {
 		return gitlab.Spot{}, false
 	}
-	if path := finding.Anchor.Path; path != nil && !host.Pinned(finding) {
-		if own, changed := files[*path]; changed {
-			on := gitlab.Spot{File: own}
-			if finding.Anchor.Kind == surfacev1.AnchorKindLines && len(own.Blocks) > 0 {
-				on.Lines = lines.Nearest(finding.Anchor, own.Blocks)
-			}
+	if !host.Pinned(finding) {
+		if on, ok := nearest(finding.Anchor, files); ok {
 			return on, true
 		}
 	}
-	if finding.Severity != surfacev1.FindingSeverityBlocking || len(files) == 0 {
+	if finding.Severity != surfacev1.FindingSeverityBlocking {
+		return gitlab.Spot{}, false
+	}
+	return anyLine(files)
+}
+
+// Only a thread can settle a risk, so each one the Scout raised gets one.
+func spotOfRisk(anchor surfacev1.Anchor, files map[string]gitlab.File) (gitlab.Spot, bool) {
+	if on, ok := nearest(anchor, files); ok {
+		return on, true
+	}
+	return anyLine(files)
+}
+
+func nearest(anchor surfacev1.Anchor, files map[string]gitlab.File) (gitlab.Spot, bool) {
+	if anchor.Path == nil {
+		return gitlab.Spot{}, false
+	}
+	own, changed := files[*anchor.Path]
+	if !changed {
+		return gitlab.Spot{}, false
+	}
+	on := gitlab.Spot{File: own}
+	if anchor.Kind == surfacev1.AnchorKindLines && len(own.Blocks) > 0 {
+		on.Lines = lines.Nearest(anchor, own.Blocks)
+	}
+	return on, true
+}
+
+func anyLine(files map[string]gitlab.File) (gitlab.Spot, bool) {
+	if len(files) == 0 {
 		return gitlab.Spot{}, false
 	}
 	paths := slices.Sorted(maps.Keys(files))
@@ -42,6 +68,16 @@ func spotOf(finding surfacev1.Finding, files map[string]gitlab.File, host layout
 func threadOf(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, on gitlab.Spot, host layout.Host) string {
 	return whereabouts(finding.Anchor, on, host.LinkTo(finding.Anchor, host.PlacedAt(finding))) +
 		layout.Thread(finding, closed, layout.GitLab.On(host))
+}
+
+func riskThreadOf(risk surfacev1.Risk, closed []surfacev1.ClosedRisk, on gitlab.Spot, host layout.Host) string {
+	anchor := *risk.Anchor
+	about := whereabouts(anchor, on, host.LinkTo(anchor, host.Reviewed))
+	// A risk is on its file when the lines it cites are ones the change removed.
+	if anchor.Kind == surfacev1.AnchorKindFile && *anchor.Path == on.File.Path {
+		about = "**About lines this change removes from the file.**\n\n"
+	}
+	return about + layout.RiskThread(risk, closed, layout.GitLab.On(host))
 }
 
 // A thread that is not on exactly what its finding is about says so first.
