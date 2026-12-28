@@ -119,7 +119,7 @@ func TestConformance_ALensAndTheSynthesizerAreGivenAnEarlierFinding(t *testing.T
 		"the earlier finding stands under its own id, alone or leading a merge")
 	// The model's wording varies, so match several phrasings. A missing test is
 	// another issue, even one that names the comparison.
-	missingTest := regexp.MustCompile(`(?i)\btests?\b`)
+	missingTest := regexp.MustCompile(`(?i)\b(un)?test(s|ed)?\b`)
 	comparison := regexp.MustCompile(`(?i)>=|>\s*10\b|\boff[- ]by[- ]one\b|\bexactly (ten|10)\b|\b(eleven|11)\b`)
 	for _, finding := range reviewed.Findings {
 		problem := finding.Substance.Problem

@@ -402,7 +402,7 @@ The code of these risks from the last review may have changed since; report each
 These risks from earlier reviews were settled; raise none of them again:
 - "r3": "Opens c." ("c.py", lines 1–1, at the change's head)
 
-These risks were settled, and their code may have changed since; report one again, with its id in earlier, only if what changed makes it a risk anew:
+Of each of these risks, a person settled only what it says, on lines that may do more now. Leave out what it says, and report whatever those lines do beyond it, with its id in earlier:
 - "r4": "Opens d." ("d.py", lines 1–1, at the change's head)
 </assignment>`, surveyed.Assignment())
 }
