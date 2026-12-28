@@ -236,7 +236,9 @@ func (p *Planning) applyRules(ctx context.Context, effects []effect, partitions 
 	for i, e := range effects {
 		does := strings.TrimSpace(e.Does)
 		ruled := ruleOn(e, effects)
-		if ruled.risk && (!e.anew || p.stands(e)) {
+		// A risk named as an earlier one is the Scout's judgment of that risk
+		// again, so it is taken wherever it is cited.
+		if ruled.risk && e.Earlier == "" && (!e.anew || p.stands(e)) {
 			notTaken = append(notTaken, i)
 			continue
 		}

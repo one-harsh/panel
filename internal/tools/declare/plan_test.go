@@ -756,6 +756,7 @@ func TestSubmitPlan_ANarrowedPlanTakesARiskOnlyFromTheBlocksItExaminesAnew(t *te
 	for name, tc := range map[string]struct {
 		cites       []review.CodeRef
 		judgedAgain []review.CodeRef
+		earlier     review.RiskID
 		widen       string
 		taken       bool
 	}{
@@ -763,6 +764,7 @@ func TestSubmitPlan_ANarrowedPlanTakesARiskOnlyFromTheBlocksItExaminesAnew(t *te
 		"on an unchanged block and a changed one":          {cites: []review.CodeRef{onB, onA}, taken: true},
 		"on an unchanged block, when widened":              {cites: []review.CodeRef{onB}, widen: "It swaps the transport.", taken: true},
 		"on an unchanged block an earlier risk also cites": {cites: []review.CodeRef{onB}, judgedAgain: []review.CodeRef{onB, onA}, taken: true},
+		"named as an earlier risk citing elsewhere":        {cites: []review.CodeRef{onB}, judgedAgain: []review.CodeRef{onA}, earlier: "r1", taken: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			planning := narrowedPlanning(t, "h2")
@@ -772,14 +774,14 @@ func TestSubmitPlan_ANarrowedPlanTakesARiskOnlyFromTheBlocksItExaminesAnew(t *te
 			if tc.widen == "" {
 				plan.Partitions = plan.Partitions[:1]
 			}
-			plan.Risks = append(plan.Risks, effect{Does: "It publishes b.", Kind: cannotBeCalledBack, Citations: tc.cites})
+			plan.Risks = append(plan.Risks, effect{Does: "It publishes b.", Kind: cannotBeCalledBack, Citations: tc.cites, Earlier: tc.earlier})
 
 			accepted, err := submit(t, planning, plan)
 
 			require.NoError(t, err)
 			want := []review.RiskFlag{{Source: review.RiskFromScout, Reason: "It drops the orders table.", Citations: []review.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2}}}}
 			if tc.taken {
-				want = append(want, review.RiskFlag{Source: review.RiskFromScout, Reason: "It publishes b.", Citations: tc.cites})
+				want = append(want, review.RiskFlag{ID: tc.earlier, Source: review.RiskFromScout, Reason: "It publishes b.", Citations: tc.cites})
 			}
 			assert.Equal(t, want, planning.Planned().Risks)
 			assert.Equal(t, !tc.taken, strings.Contains(accepted, " Risk 2 is not taken: its lines are unchanged since the last review."))
