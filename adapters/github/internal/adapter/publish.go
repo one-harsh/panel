@@ -106,14 +106,24 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 	}
 	own, err := a.host.OwnThreads(ctx, a.number)
 	if err != nil {
-		if len(params.Review.ClosedRisks) > 0 || slices.ContainsFunc(params.Review.Closed, layout.NeedsReply) {
+		switch {
+		case len(params.Review.ClosedRisks) > 0 || slices.ContainsFunc(params.Review.Closed, layout.NeedsReply):
 			return surfacev1.PublishResult{}, notClosed(err)
+		case slices.ContainsFunc(params.Review.Findings, reopens):
+			return surfacev1.PublishResult{}, notReopened(err)
 		}
 		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)
 	}
 	threads := byMarker(own)
-	if failed := a.closeThreads(ctx, params.Review, threads); len(failed) > 0 {
-		return surfacev1.PublishResult{}, notClosed(failed...)
+	var failed []error
+	if closing := a.closeThreads(ctx, params.Review, threads); len(closing) > 0 {
+		failed = append(failed, notClosed(closing...))
+	}
+	if reopening := a.reopenThreads(ctx, params, threads); len(reopening) > 0 {
+		failed = append(failed, notReopened(reopening...))
+	}
+	if len(failed) > 0 {
+		return surfacev1.PublishResult{}, notFinished("", failed...)
 	}
 	placed := []surfacev1.Placement{}
 	for _, finding := range params.Review.Findings {

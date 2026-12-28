@@ -291,6 +291,42 @@ func TestSession_AClosedFindingsThreadIsToldOnceAndPanelsReplyIsNeverReadBack(t 
 	}
 }
 
+func TestSession_AThreadItsAuthorResolvedIsReopenedAndToldOnceAtAHead(t *testing.T) {
+	ctx := context.Background()
+	host := adapter.NewMockHost(t)
+	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{Resolve: true}, nil).Once()
+	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Twice()
+	calling := served(t, host)
+	initialized, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+	assert.True(t, *initialized.Capabilities.Threads.Resolving)
+
+	yes, reason := true, "Totals still drift."
+	reopened := review
+	reopened.Findings = []surfacev1.Finding{review.Findings[1]}
+	reopened.Findings[0].Reopen, reopened.Findings[0].Reason = &yes, &reason
+	thread := github.Thread{ID: "PRRC_1", Comment: 1, URL: "https://github.com/acme/shop/pull/42#discussion_r1",
+		Body: "Nothing covers rounding.\n\n<!-- panel:finding:f2 -->"}
+	host.EXPECT().OwnReviews(mock.Anything, 42).Return(nil, nil).Twice()
+	host.EXPECT().Diff(mock.Anything, 42).Return(map[string][]github.Lines{path: {{Start: 1, End: 9}}}, nil).Twice()
+	host.EXPECT().OwnThreads(mock.Anything, 42).RunAndReturn(func(context.Context, int) ([]github.Thread, error) {
+		return []github.Thread{thread}, nil
+	}).Times(4)
+	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything, []github.LineComment(nil)).Return(7, nil).Twice()
+	unresolved := host.EXPECT().Unresolve(mock.Anything, pr, thread).Return(true, nil).Once()
+	host.EXPECT().Reply(mock.Anything, 42, thread, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ github.Thread, body string) error {
+		assert.True(t, strings.HasPrefix(body, "**Reopened** at `9f2c000`: this still holds. Totals still drift\\."), body)
+		thread.Replies = append(thread.Replies, body)
+		return nil
+	}).Once().NotBefore(unresolved)
+
+	for _, key := range []string{"a", "b"} {
+		_, err := calling.Publish(ctx, surfacev1.PublishParams{Key: key, Change: change, Review: reopened,
+			Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
+		require.NoError(t, err)
+	}
+}
+
 func TestSession_AReadNotDeclaredNeverCrosses(t *testing.T) {
 	ctx := context.Background()
 	host := adapter.NewMockHost(t)
