@@ -29,7 +29,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 | `reads` | issues, discussion and checks in `read_change` | adapters whose host has them |
 | `threads` | a finding's or a risk's own thread on lines, on a file, or about the whole change; replies; resolving and reopening | adapters whose host has threads |
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
-| `previous_review` | Panel's threads, the replies on each and who resolved it, returned at the next review by `read_previous` | adapters whose host keeps Panel's threads |
+| `previous_review` | Panel's threads, for findings and for risks, the replies on each and who resolved it, returned at the next review by `read_previous` | adapters whose host keeps Panel's threads |
 | `record` | Panel's record of the review, kept by `publish`, and returned at the next review by `read_record` | adapters whose host has a place only Panel's identity can write |
 | `acknowledge` | marking the message that asked for the review: `acknowledge` | adapters whose host can mark one |
 | `conversation` | `read_message` and `answer` (a draft) | adapters on which Panel can be addressed |
@@ -110,7 +110,9 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 - links a risk with a `finding` to that finding's thread, where it has one;
 - with `threads`, gives each risk that has an `id`, which only one the Scout raised has, a thread of its own, carrying that id, at its `anchor`; where the host has no thread there, it is placed as a blocking finding is. It opens no second thread for a risk that has one. The review still lists every risk, linked to its thread once an earlier review has opened it;
 - lists with the risks, apart from those that stand, each of `closed_risks` whose `at` is the head reviewed, saying why it closed: an earlier review told the others;
-- with `threads.replies`, replies once on the thread of each of `closed_risks`, saying why it closed, and with `threads.resolving` resolves that thread. As with `closed`, one already replied on is left as it is;
+- says, with a risk that has `recurs_of`, that it raises again the one in `closed_risks` it names and how that one was settled, linking its thread where it has one;
+- with `threads.replies`, replies once on the thread of each risk with `reopen`, at the head reviewed, with its `reopen_reason` and then its `reason`: the change's author resolved that thread and the risk still stands. With `threads.resolving` it reopens the thread first, as for a finding with `reopen`;
+- with `threads.replies`, replies once on the thread of each of `closed_risks` that nobody resolved, saying why it closed, and with `threads.resolving` resolves that thread. As with `closed`, one already replied on is left as it is;
 - tells, apart from the open ones, the findings in `closed` whose closure counted at the head reviewed: an earlier review told the others. One a risk's `finding` names, with no thread, is told at every review, so whoever is asked to approve can read its problem. One with a thread is counted by its cause, with its `anchor` linked to the thread. One with no thread is folded under a one-line count where the host can fold, which says "more" when others are counted by cause: at its `anchor`, as an open finding is placed, with its cause, the head its closure counted at, who closed it where the closure records it, and its `problem`, escaped like any other text. One that records no head is laid out so too, whether or not it has a thread. One whose `found_again` is the head reviewed is told as well, whichever review it closed at, as found again and left closed since its code has not changed;
 - with `threads`, gives each finding a thread at its lines or file where it can, carrying the finding's `id` so a later review finds it. A finding with no such place gets a thread about the whole change with `threads.whole_change`. Without it, a blocking one gets a thread on another line of the diff, which first says what the finding is about, and an advisory one is laid out in the summary alone, as is an advisory with `remains_of`, which may link to the thread of the withdrawn finding it names;
 - says, with a finding that has `recurs_of`, that it raises an issue again, naming where the finding in `closed` points and how it closed, and linking its thread where it has one;
@@ -137,20 +139,21 @@ It holds everything Panel recorded of the review, some of which the review does 
 
 ### `read_previous`
 
-The threads Panel opened for findings in earlier reviews of the change, each with the replies on it and who resolved it, asked for when `previous_review` is declared and Panel holds a usable record of an earlier review.
+The threads Panel opened for findings and risks in earlier reviews of the change, each with the replies on it and who resolved it, asked for when `previous_review` is declared and Panel holds a usable record of an earlier review.
 
 ```jsonc
 → {}
-← { "threads": [ { "thread": string, "finding": string,
+← { "threads": [ { "thread": string,
+                   "finding": string,                               // or "risk": string, never both
                    "resolved_by": "author" | "person" | "program",  // left out while unresolved
                    "resolver": string,                              // the name, where the host gives one
                    "replies": [ { "by": string, "role": "author" | "writer" | "other",
                                   "body": string } ] } ] }          // left out when nobody has replied
 ```
 
-- Every thread Panel's own identity opened that carries a finding's id, whichever review opened it, oldest first. It is told by that identity, never by what a comment says: anyone can copy a finding's id into one.
-- A finding closes when a `person` resolved its thread, someone other than the change's author, and Panel does not re-check it. One the `author` or a `program` resolved stays open (HLD: *Finding lifecycle*).
-- `program` is a bot, Panel itself, or the host on its own, such as GitLab resolving an outdated thread after a push. A thread whose resolver the host does not name is one too, so an adapter in doubt never closes a finding.
+- Every thread Panel's own identity opened that carries a finding's or a risk's id, whichever review opened it, oldest first. It is told by that identity, never by what a comment says: anyone can copy an id into one.
+- A finding closes when a `person` resolved its thread, someone other than the change's author, and Panel does not re-check it. One the `author` or a `program` resolved stays open (HLD: *Finding lifecycle*). A `person` settles a risk the same way, and it raises no flag while its code is unchanged; while one the `author` resolved still stands, Panel has its thread reopened (HLD: *Risk*).
+- `program` is a bot, Panel itself, or the host on its own, such as GitLab resolving an outdated thread after a push. A thread whose resolver the host does not name is one too, so an adapter in doubt never closes a finding or settles a risk.
 - A host that could not be read is `CouldNotRead`, never a thread left out, and fails the review before any persona runs.
 
 - `replies` are what people wrote on the thread, oldest first, and never what Panel said. A re-check weighs those of the change's `author` and of a `writer`, someone else who can write to the repository. The rest are counted in the log and reach no persona. A program is `other`, and so is anyone the adapter cannot place.
@@ -186,7 +189,7 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 → {"jsonrpc":"2.0","id":4,"method":"read_record","params":{}}
 ← {"jsonrpc":"2.0","id":4,"result":{"record":"1.H4sI…"}}
 → {"jsonrpc":"2.0","id":5,"method":"read_previous","params":{}}
-← {"jsonrpc":"2.0","id":5,"result":{"threads":[{"thread":"PRRT_kw…","finding":"41ab2c9-p1-tests-1","resolved_by":"person","resolver":"jo","replies":[{"by":"ann","role":"author","body":"The rounding is tested in…"}]}]}}
+← {"jsonrpc":"2.0","id":5,"result":{"threads":[{"thread":"PRRT_kw…","finding":"41ab2c9-p1-tests-1","resolved_by":"person","resolver":"jo","replies":[{"by":"ann","role":"author","body":"The rounding is tested in…"}]},{"thread":"PRRT_kx…","risk":"41ab2c9d07be-risk-1","resolved_by":"author","resolver":"ann"},{"thread":"PRRT_ky…","risk":"41ab2c9d07be-risk-3","resolved_by":"person","resolver":"jo"}]}}
    … the review runs …
 → {"jsonrpc":"2.0","id":6,"method":"still_stands","params":{"change":{…}}}
 ← {"jsonrpc":"2.0","id":6,"result":{"stands":true,"now":{…}}}
@@ -194,10 +197,10 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 ← {"jsonrpc":"2.0","id":7,"result":{"threads":[{"finding":"f1","thread":"PRRT_kw…"}]}}
 ```
 
-A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. A re-review publishes an earlier finding since closed in `closed`, never in `findings`, a blocking one accepted without Panel concurring as a risk too, and one still open whose thread its author resolved with `reopen`:
+A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. A re-review publishes an earlier finding since closed in `closed`, never in `findings`, a blocking one accepted without Panel concurring as a risk too, and a finding still open and a risk still standing whose threads their author resolved with `reopen`:
 
 ```jsonc
-→ {"jsonrpc":"2.0","id":4,"method":"publish","params":{…,"review":{…,"risks":[{"source":"rules","category":"accepted_without_concurrence","reason":"the blocking finding on orders.py:3–4 was accepted by ann, …","finding":"41ab2c9-p1-correctness-1"},{"id":"41ab2c9d07be-risk-1","anchor":{"kind":"lines","path":"refunds.py","start_line":12,"end_line":20},"source":"scout","reason":"Lets support staff refund any order."}],"findings":[{"id":"41ab2c9-p1-security-1","raised_at":"41ab2c9…","placed_at":"9f2c…","reopen":true,"reason":"Amounts still reach the log.",…}],"closed":[{"id":"41ab2c9-p1-tests-1","anchor":{"kind":"file","path":"tests/test_orders.py"},"problem":"Rounding is not tested.","cause":"fixed","at":"9f2c…","reason":"A test now covers rounding."},{"id":"41ab2c9-p1-correctness-1","anchor":{"kind":"lines","path":"orders.py","start_line":3,"end_line":4},"problem":"Totals drift.","cause":"accepted","at":"9f2c…","by":"ann","concurs":false,"reason":"The author calls it rare."},{"id":"3c07d1a-p1-security-1","anchor":{"kind":"file","path":"orders.py"},"problem":"Amounts are logged.","cause":"withdrawn","at":"41ab…","by":"Panel","found_again":"9f2c…"}],"closed_risks":[{"id":"41ab2c9d07be-risk-2","anchor":{"kind":"file","path":"export.py"},"risk":"Sends orders to a new recipient.","cause":"no_longer_stands","at":"9f2c…"}]},…}}
+→ {"jsonrpc":"2.0","id":4,"method":"publish","params":{…,"review":{…,"risks":[{"source":"rules","category":"accepted_without_concurrence","reason":"the blocking finding on orders.py:3–4 was accepted by ann, …","finding":"41ab2c9-p1-correctness-1"},{"id":"41ab2c9d07be-risk-1","anchor":{"kind":"lines","path":"refunds.py","start_line":12,"end_line":20},"source":"scout","reason":"Lets support staff refund any order.","reopen":true,"reopen_reason":"its lines are unchanged since 41ab2c9, so this still stands"}],"findings":[{"id":"41ab2c9-p1-security-1","raised_at":"41ab2c9…","placed_at":"9f2c…","reopen":true,"reason":"Amounts still reach the log.",…}],"closed":[{"id":"41ab2c9-p1-tests-1","anchor":{"kind":"file","path":"tests/test_orders.py"},"problem":"Rounding is not tested.","cause":"fixed","at":"9f2c…","reason":"A test now covers rounding."},{"id":"41ab2c9-p1-correctness-1","anchor":{"kind":"lines","path":"orders.py","start_line":3,"end_line":4},"problem":"Totals drift.","cause":"accepted","at":"9f2c…","by":"ann","concurs":false,"reason":"The author calls it rare."},{"id":"3c07d1a-p1-security-1","anchor":{"kind":"file","path":"orders.py"},"problem":"Amounts are logged.","cause":"withdrawn","at":"41ab…","by":"Panel","found_again":"9f2c…"}],"closed_risks":[{"id":"41ab2c9d07be-risk-2","anchor":{"kind":"file","path":"export.py"},"risk":"Sends orders to a new recipient.","cause":"no_longer_stands","at":"9f2c…"},{"id":"41ab2c9d07be-risk-3","anchor":{"kind":"file","path":"totals.py"},"risk":"Drops the weekly totals.","cause":"resolved_by_person","by":"jo","at":"9f2c…"}]},…}}
 ```
 
 What an adapter must get right:

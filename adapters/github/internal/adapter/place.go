@@ -82,7 +82,7 @@ func commentOn(finding surfacev1.Finding, closed []surfacev1.ClosedFinding, on s
 	}
 }
 
-func commentOnRisk(risk surfacev1.Risk, on spot, host layout.Host) github.LineComment {
+func commentOnRisk(risk surfacev1.Risk, closed []surfacev1.ClosedRisk, on spot, host layout.Host) github.LineComment {
 	anchor := *risk.Anchor
 	about := whereabouts(anchor, on, host.LinkTo(anchor, host.Reviewed))
 	if anchor.Kind == surfacev1.AnchorKindFile && pathOf(anchor) == on.path {
@@ -90,7 +90,7 @@ func commentOnRisk(risk surfacev1.Risk, on spot, host layout.Host) github.LineCo
 	}
 	return github.LineComment{
 		Path: on.path, Lines: on.lines,
-		Body: about + layout.RiskThread(risk, layout.GitHub.On(host)) + "\n\n" + layout.RiskMarker(*risk.ID),
+		Body: about + layout.RiskThread(risk, closed, layout.GitHub.On(host)) + "\n\n" + layout.RiskMarker(*risk.ID),
 	}
 }
 

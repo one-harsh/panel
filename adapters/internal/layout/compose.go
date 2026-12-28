@@ -344,6 +344,9 @@ func listRisks(b *strings.Builder, publication surfacev1.Publication, profile Pr
 		if risk.Source == surfacev1.RiskSourceRules {
 			said = "left to a person by the rules"
 		}
+		if again := raisedAgain(risk, publication.ClosedRisks, profile); again != "" {
+			said += " again: " + again
+		}
 		address := cmp.Or(profile.host.Threads[valueOf(risk.ID)], profile.host.Threads[valueOf(risk.Finding)])
 		fmt.Fprintf(b, "- %s%s *— %s*\n", profile.inline(risk.Reason), itsThread(address), said)
 	}
@@ -360,9 +363,22 @@ func itsThread(address string) string {
 	return " (" + linked("its thread", address) + ")"
 }
 
+func raisedAgain(risk surfacev1.Risk, closed []surfacev1.ClosedRisk, profile Profile) string {
+	at := slices.IndexFunc(closed, func(earlier surfacev1.ClosedRisk) bool { return earlier.ID == valueOf(risk.RecursOf) })
+	if at < 0 {
+		return ""
+	}
+	return linked("an earlier risk", profile.host.Threads[closed[at].ID]) + " here was " + settledAs(closed[at], profile) + ", and its code changed since"
+}
+
 func settledAs(risk surfacev1.ClosedRisk, profile Profile) string {
-	if risk.Cause == surfacev1.ClosedRiskCauseNoLongerStands {
+	switch by := profile.inline(valueOf(risk.By)); {
+	case risk.Cause == surfacev1.ClosedRiskCauseNoLongerStands:
 		return "it is no longer raised as a risk"
+	case risk.Cause == surfacev1.ClosedRiskCauseResolvedByPerson && by != "":
+		return "resolved by " + by
+	case risk.Cause == surfacev1.ClosedRiskCauseResolvedByPerson:
+		return "resolved by a person"
 	}
 	return profile.inline(string(risk.Cause))
 }

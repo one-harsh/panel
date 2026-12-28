@@ -71,7 +71,7 @@ The rules already flag this change for a person; raise none of these again:
 	assert.Equal(t, reasons, riskReasons(publication.publication()), "every risk crosses to the terminal, with its reason")
 }
 
-func withoutIDs(t *testing.T, risks []review.RiskFlag) []review.RiskFlag {
+func withoutIDsOrHeads(t *testing.T, risks []review.RiskFlag) []review.RiskFlag {
 	t.Helper()
 	bare := slices.Clone(risks)
 	for i := range bare {
@@ -80,7 +80,8 @@ func withoutIDs(t *testing.T, risks []review.RiskFlag) []review.RiskFlag {
 		} else {
 			assert.Empty(t, bare[i].ID, "a risk from the rules gets no thread")
 		}
-		bare[i].ID = ""
+		assert.Equal(t, bare[i].Source == review.RiskFromScout, bare[i].RaisedAt != "", "only a risk the Scout raised has a head it was raised at")
+		bare[i].ID, bare[i].RaisedAt = "", ""
 	}
 	return bare
 }
@@ -114,7 +115,7 @@ func TestReview_TheRulesDecideWhichReportedEffectsNeedAPerson(t *testing.T) {
 
 			artifact := runReview(t, m.Provider, fixture, standing)
 
-			assert.Equal(t, tc.risks, withoutIDs(t, artifact.Risks))
+			assert.Equal(t, tc.risks, withoutIDsOrHeads(t, artifact.Risks))
 			assert.Equal(t, tc.outcome, artifact.Verdict.Outcome)
 			assert.Equal(t, tc.asked != "", slices.Contains(artifact.Plan.Partitions[0].Assessment.Questions, tc.asked))
 			var opening strings.Builder

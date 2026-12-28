@@ -156,7 +156,8 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	previous, err := calling.ReadPrevious(ctx)
 	require.NoError(t, err)
 	require.Len(t, previous.Threads, 4)
-	assert.Equal(t, surfacev1.Thread{Thread: "d1", Finding: "f1", Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds once."}}}, previous.Threads[0])
+	f1 := "f1"
+	assert.Equal(t, surfacev1.Thread{Thread: "d1", Finding: &f1, Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds once."}}}, previous.Threads[0])
 
 	answered, err := json.Marshal([]any{initialized, read, stands, merged, kept, previous, refused.Error(), unread.Error(), *posted})
 	require.NoError(t, err)

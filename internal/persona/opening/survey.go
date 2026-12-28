@@ -41,6 +41,9 @@ type Survey struct {
 	Flagged          []string
 	CarriedRisks     []review.RiskFlag
 	RisksToJudge     []review.RiskFlag
+	// Risks settled on their threads, and those of them whose code may have
+	// changed since.
+	SettledRisks, SettledToJudge []review.RiskFlag
 }
 
 type Surveyed struct {
@@ -178,7 +181,7 @@ const UnchangedLine = "Unchanged since the last complete review, which examined 
 // from the material, so they are quoted.
 func scoutAssignment(s Survey, unchanged []string, mapped tools.Blocks, whole bool) string {
 	applied, flagged := s.Rules, s.Flagged
-	if applied.Default() && len(flagged) == 0 && len(unchanged) == 0 && len(mapped) == 0 && !whole && len(s.CarriedRisks) == 0 && len(s.RisksToJudge) == 0 {
+	if applied.Default() && len(flagged) == 0 && len(unchanged) == 0 && len(mapped) == 0 && !whole && len(s.CarriedRisks)+len(s.RisksToJudge)+len(s.SettledRisks)+len(s.SettledToJudge) == 0 {
 		return `<assignment role="scout"/>`
 	}
 	var sections []string
@@ -199,6 +202,12 @@ func scoutAssignment(s Survey, unchanged []string, mapped tools.Blocks, whole bo
 	}
 	if len(s.RisksToJudge) > 0 {
 		sections = append(sections, "The code of these risks from the last review may have changed since; report each again only if the change still does it, with its id in earlier:\n"+riskLines(s.RisksToJudge))
+	}
+	if len(s.SettledRisks) > 0 {
+		sections = append(sections, "These risks from earlier reviews were settled; raise none of them again:\n"+riskLines(s.SettledRisks))
+	}
+	if len(s.SettledToJudge) > 0 {
+		sections = append(sections, "These risks were settled, and their code may have changed since; report one again, with its id in earlier, only if what changed makes it a risk anew:\n"+riskLines(s.SettledToJudge))
 	}
 	if len(unchanged) > 0 {
 		leaveOut, widened := "Leave these out of the partitions and plan the rest", "give widen and place every block"

@@ -925,6 +925,18 @@
           "finding": {
             "type": "string",
             "description": "The id of the finding the risk is about, when it is about one, such as a blocking finding whose acceptance Panel does not concur with. The adapter links to that finding's thread where it has one."
+          },
+          "recurs_of": {
+            "type": "string",
+            "description": "The id of the closed risk this one raises again, once its code changed. It has a thread of its own, linked to that one's."
+          },
+          "reopen": {
+            "type": "boolean",
+            "description": "True when the change's author resolved the risk's thread and the risk still stands. With threads.resolving the adapter reopens that thread while its author is still the one who resolved it, and with threads.replies replies there once with reopen_reason and the risk's reason. Left out otherwise."
+          },
+          "reopen_reason": {
+            "type": "string",
+            "description": "With reopen, and only then: why the risk still stands. Text to escape like any other risk text."
           }
         }
       },
@@ -1351,9 +1363,14 @@
           "cause": {
             "type": "string",
             "enum": [
-              "no_longer_stands"
+              "no_longer_stands",
+              "resolved_by_person"
             ],
-            "description": "Why it closed: no_longer_stands, as its code changed and it is no longer raised as a risk."
+            "description": "Why it closed: no_longer_stands, as its code changed and it is no longer raised as a risk; resolved_by_person, as someone other than the author resolved its thread."
+          },
+          "by": {
+            "type": "string",
+            "description": "Who resolved its thread, where the host gives a name. Text from the host: escaped like any other wherever the adapter renders it."
           },
           "at": {
             "$ref": "#/components/schemas/Revision",
@@ -1457,7 +1474,7 @@
       },
       "Reply": {
         "type": "object",
-        "description": "What someone replied on a finding's thread. Material.",
+        "description": "What someone replied on a thread of Panel's. Material.",
         "required": [
           "by",
           "role",
@@ -1478,10 +1495,21 @@
       },
       "Thread": {
         "type": "object",
-        "description": "A thread Panel opened for a finding.",
+        "description": "A thread Panel opened for a finding or for a risk the Scout raised.",
         "required": [
-          "thread",
-          "finding"
+          "thread"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "finding"
+            ]
+          },
+          {
+            "required": [
+              "risk"
+            ]
+          }
         ],
         "properties": {
           "thread": {
@@ -1492,6 +1520,10 @@
             "type": "string",
             "description": "The id of the finding it holds."
           },
+          "risk": {
+            "type": "string",
+            "description": "The id of the risk it holds."
+          },
           "resolved_by": {
             "type": "string",
             "enum": [
@@ -1499,7 +1531,7 @@
               "person",
               "program"
             ],
-            "description": "Who resolved it, left out while it is unresolved: the change's author; another person; or a program, such as a bot, Panel itself or the host on its own. One the host does not name is a program, since only a person's resolution closes a finding."
+            "description": "Who resolved it, left out while it is unresolved: the change's author; another person; or a program, such as a bot, Panel itself or the host on its own. One the host does not name is a program, since only a person's resolution closes a finding or settles a risk."
           },
           "resolver": {
             "type": "string",

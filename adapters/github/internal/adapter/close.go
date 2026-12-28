@@ -32,7 +32,9 @@ func (a *Adapter) closeThreads(ctx context.Context, review surfacev1.Publication
 		}
 	}
 	for _, risk := range review.ClosedRisks {
-		tell(risk.ID, layout.ClosedRisk(risk, layout.GitHub), false)
+		if layout.RiskNeedsReply(risk) {
+			tell(risk.ID, layout.ClosedRisk(risk, layout.GitHub), false)
+		}
 	}
 	return failed
 }

@@ -211,6 +211,18 @@ func TestReopened_SaysTheThreadIsReopenedOnlyWhereItIs(t *testing.T) {
 	assert.Equal(t, "**Still holds** at `9f2c000`. Ask @\u200bann "+GitHub.inline("<!-- why."), Reopened(finding, "9f2c0000", false, GitHub))
 }
 
+func TestReopenedRisk_SaysWhyItStillStandsThenTheRisk(t *testing.T) {
+	why := "its lines are unchanged since 41ab2c9, so this still stands"
+	risk := surfacev1.Risk{Source: surfacev1.RiskSourceScout, Reason: "Drops @ann's totals.", ReopenReason: &why}
+	then := "\n\n" + GitHub.inline(risk.Reason)
+
+	assert.Equal(t, "**Reopened** at `9f2c000`: "+GitHub.inline(why)+"."+then, ReopenedRisk(risk, "9f2c0000", true, GitHub))
+	assert.Equal(t, "**Still holds** at `9f2c000`. "+GitHub.inline("I"+why[1:])+"."+then, ReopenedRisk(risk, "9f2c0000", false, GitHub))
+	risk.ReopenReason = nil
+	assert.Equal(t, "**Reopened** at `9f2c000`: this still stands."+then, ReopenedRisk(risk, "9f2c0000", true, GitHub))
+	assert.Equal(t, "**Still holds** at `9f2c000`."+then, ReopenedRisk(risk, "9f2c0000", false, GitHub))
+}
+
 func TestClosed_AnAcceptedFindingSaysByWhomAndWhetherPanelAgrees(t *testing.T) {
 	at, by, reason := surfacev1.Revision("9f2c0000"), "@ann", "The author calls it rare."
 	finding := surfacev1.ClosedFinding{Cause: surfacev1.ClosedFindingCauseAccepted, At: &at, By: &by, Reason: &reason}

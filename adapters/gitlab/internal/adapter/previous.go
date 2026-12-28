@@ -23,7 +23,7 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 		if !marked {
 			continue
 		}
-		thread := surfacev1.Thread{Thread: each.ID, Finding: finding}
+		thread := surfacev1.Thread{Thread: each.ID, Finding: &finding}
 		if each.Resolved {
 			by, err := a.resolver(ctx, each.ResolvedBy)
 			// A resolution closes nothing unless Panel knows who made it, so one

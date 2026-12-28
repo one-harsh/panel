@@ -49,7 +49,7 @@ type Scoping struct {
 	// The earlier risks to be judged again. Raised again, one is not new, so it
 	// may rest on a block unchanged since.
 	JudgedAgain []review.RiskFlag
-	// The lines of the earlier risks that still stand.
+	// The lines of the earlier risks that still stand, or are settled.
 	Standing []review.CodeRef
 	// Panel places every block itself, in one partition.
 	OnePartition bool

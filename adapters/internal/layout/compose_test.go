@@ -586,6 +586,20 @@ func TestCompose_ARiskIsSaidToHaveClosedOnlyByTheReviewThatClosedIt(t *testing.T
 	assert.NotContains(t, compose(p, CommonMark.On(Host{Reviewed: "aaaa"})).summary, "## Risks")
 }
 
+func TestCompose_ARiskRaisedAgainSaysHowTheEarlierOneWasSettled(t *testing.T) {
+	p := publication()
+	risk := surfacev1.Risk{ID: ptr("r2"), RecursOf: ptr("r1"), Source: surfacev1.RiskSourceScout, Reason: "drops totals"}
+	p.Risks = []surfacev1.Risk{risk}
+	p.ClosedRisks = []surfacev1.ClosedRisk{{ID: "r1", Risk: "drops totals", Cause: surfacev1.ClosedRiskCauseResolvedByPerson, By: ptr("jo"), At: "41ab"}}
+	profile := CommonMark.On(Host{Reviewed: "9f2c", Threads: map[string]string{"r1": "https://host/1"}})
+	const earlier = "[an earlier risk](https://host/1) here was resolved by jo, and its code changed since"
+
+	assert.Contains(t, compose(p, profile).summary, "## Risks\n\n- drops totals *— raised by the Scout again: "+earlier+"*\n\n")
+	assert.Equal(t, "**Risk for a person to weigh**\n\ndrops totals\n\n*Raised again: "+earlier+"*", RiskThread(risk, p.ClosedRisks, profile))
+	p.ClosedRisks[0].By = nil
+	assert.Contains(t, compose(p, profile).summary, " here was resolved by a person, and")
+}
+
 // A cause this layout does not know is still said, as it came.
 func TestCompose_AClosedFindingsUnknownCauseIsShownAsItCame(t *testing.T) {
 	p := publication()

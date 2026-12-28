@@ -168,8 +168,8 @@ func TestServe_OnlyAnAdapterThatKeepsThreadsIsAskedForThem(t *testing.T) {
 			PreviousReview: yes(), Record: yes(), Threads: &surfacev1.CapabilitiesThreads{Lines: yes(), Replies: yes()}}}, nil).Once()
 		return adapter
 	}
-	keeper := NewMockThreadKeeper(t)
-	keeper.EXPECT().ReadPrevious(mock.Anything).Return(surfacev1.ReadPreviousResult{Threads: []surfacev1.Thread{{Thread: "T1", Finding: "f1"}}}, nil).Once()
+	keeper, finding := NewMockThreadKeeper(t), "f1"
+	keeper.EXPECT().ReadPrevious(mock.Anything).Return(surfacev1.ReadPreviousResult{Threads: []surfacev1.Thread{{Thread: "T1", Finding: &finding}}}, nil).Once()
 
 	answers := served(t, struct {
 		Adapter

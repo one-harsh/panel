@@ -79,7 +79,7 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 	}
 	for _, closed := range artifact.ClosedRisks {
 		publication.ClosedRisks = append(publication.ClosedRisks, surfacev1.ClosedRisk{ID: string(closed.Risk.ID), Anchor: anchorOf(whereItIs(closed.Risk)),
-			Risk: closed.Risk.Reason, Cause: surfacev1.ClosedRiskCause(closed.Cause), At: surfacev1.Revision(closed.At)})
+			Risk: closed.Risk.Reason, Cause: surfacev1.ClosedRiskCause(closed.Cause), By: optional(closed.By), At: surfacev1.Revision(closed.At)})
 	}
 	for _, shortfall := range artifact.Coverage.Shortfalls {
 		publication.Shortfalls = append(publication.Shortfalls, surfacev1.Shortfall{
@@ -117,12 +117,26 @@ func publicationOf(artifact review.Artifact, trailer string) surfacev1.Publicati
 }
 
 func riskOf(risk review.RiskFlag) surfacev1.Risk {
-	out := surfacev1.Risk{Source: surfacev1.RiskSource(risk.Source), Category: optional(risk.Category), Reason: risk.Reason, Blocks: optional(gate.Blocks(risk)), Finding: optional(string(risk.Finding))}
+	out := surfacev1.Risk{Source: surfacev1.RiskSource(risk.Source), Category: optional(risk.Category), Reason: risk.Reason, Blocks: optional(gate.Blocks(risk)), Finding: optional(string(risk.Finding)), RecursOf: optional(string(risk.RecursOf))}
 	if risk.ID != "" {
 		anchor := anchorOf(whereItIs(risk))
 		out.ID, out.Anchor = optional(string(risk.ID)), &anchor
 	}
+	if reason := reopenedRiskFor(risk); reason != "" {
+		reopen := true
+		out.Reopen, out.ReopenReason = &reopen, &reason
+	}
 	return out
+}
+
+func reopenedRiskFor(risk review.RiskFlag) string {
+	switch risk.Reopen {
+	case review.RiskReopenUnchanged:
+		return "its lines are unchanged since " + string(risk.RaisedAt[:min(len(risk.RaisedAt), 7)]) + ", so this still stands"
+	case review.RiskReopenRaisedAgain:
+		return "raised again on the code as it now is"
+	}
+	return ""
 }
 
 // Lines the change removed have no place at the head but their file.

@@ -492,6 +492,24 @@ func TestFindingOf_AReopenedFindingSaysWhyItStillHolds(t *testing.T) {
 	assert.Equal(t, "Nothing tests Y yet. Y is unchecked.", *reopened.Reason, "what each lens said at its last re-check")
 }
 
+func TestRiskOf_AReopenedRiskSaysWhyItStillStands(t *testing.T) {
+	risk := review.RiskFlag{ID: "r1", Source: review.RiskFromScout, Reason: "Drops totals.", RaisedAt: closedAt,
+		Citations: []review.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2}}}
+	assert.Nil(t, riskOf(risk).Reopen)
+	assert.Nil(t, riskOf(risk).ReopenReason)
+
+	for reopen, want := range map[review.RiskReopen]string{
+		review.RiskReopenUnchanged:   "its lines are unchanged since " + closedAt[:7] + ", so this still stands",
+		review.RiskReopenRaisedAgain: "raised again on the code as it now is",
+	} {
+		risk.Reopen = reopen
+		reopened := riskOf(risk)
+		assert.True(t, *reopened.Reopen)
+		assert.Equal(t, want, *reopened.ReopenReason)
+		assert.Equal(t, "Drops totals.", reopened.Reason)
+	}
+}
+
 func TestClosedOf_OnlyAnAcceptedFindingSaysWhetherPanelConcurs(t *testing.T) {
 	for _, concurs := range []bool{true, false} {
 		accepted := advisory

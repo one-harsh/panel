@@ -107,7 +107,7 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 	own, err := a.host.OwnThreads(ctx, a.number)
 	if err != nil {
 		switch {
-		case len(params.Review.ClosedRisks) > 0 || slices.ContainsFunc(params.Review.Closed, layout.NeedsReply):
+		case slices.ContainsFunc(params.Review.ClosedRisks, layout.RiskNeedsReply) || slices.ContainsFunc(params.Review.Closed, layout.NeedsReply):
 			return surfacev1.PublishResult{}, notClosed(err)
 		case slices.ContainsFunc(params.Review.Findings, reopens):
 			return surfacev1.PublishResult{}, notReopened(err)
@@ -159,7 +159,7 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier
 			continue
 		}
 		if _, opened := earlier[*risk.ID]; !opened {
-			comments = append(comments, commentOnRisk(risk, on, layout.Host{LinkTo: link, Reviewed: reviewed}))
+			comments = append(comments, commentOnRisk(risk, params.Review.ClosedRisks, on, layout.Host{Threads: threads, LinkTo: link, Reviewed: reviewed}))
 		}
 	}
 	body, err := bodyOf(params.Review, layout.Host{

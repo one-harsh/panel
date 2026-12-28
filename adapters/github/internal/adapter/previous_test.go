@@ -11,7 +11,7 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T) {
+func TestReadPrevious_GivesEachThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	author, jo := github.Account{ID: 7, Login: "ann"}, github.Account{ID: 8, Login: "jo"}
@@ -22,21 +22,25 @@ func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoResolvedIt(t *t
 		{ID: "PRRC_2", Body: "Untested." + layout.ThreadMarker("f2"), Answers: []github.Answer{{By: jo, Body: "Agreed."}}},
 		{ID: "PRRC_3", Body: "Slow." + layout.ThreadMarker("f3"), Replies: []string{"**Accepted**." + closedMarker}},
 		{ID: "PRRC_4", Body: "A comment that holds no finding."},
+		{ID: "PRRC_5", Body: "Drops totals." + layout.RiskMarker("r1"), Answers: []github.Answer{{By: jo, Body: "Kept in the ledger."}}},
 	}, nil).Once()
 	host.EXPECT().Resolutions(ctx, pr).Return(map[string]github.Resolution{
 		"PRRC_1": {By: surfacev1.ThreadResolvedByPerson, Login: "reviewer"},
 		"PRRC_2": {By: surfacev1.ThreadResolvedByProgram},
+		"PRRC_5": {By: surfacev1.ThreadResolvedByPerson, Login: "reviewer"},
 	}, nil).Once()
 
 	got, err := a.ReadPrevious(ctx)
 
 	require.NoError(t, err)
+	f1, f2, f3, r1 := "f1", "f2", "f3", "r1"
 	person, program, name := surfacev1.ThreadResolvedByPerson, surfacev1.ThreadResolvedByProgram, "reviewer"
 	assert.Equal(t, []surfacev1.Thread{
-		{Thread: "PRRC_1", Finding: "f1", ResolvedBy: &person, Resolver: &name,
+		{Thread: "PRRC_1", Finding: &f1, ResolvedBy: &person, Resolver: &name,
 			Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}, {By: "jo", Role: surfacev1.RoleWriter, Body: "Does it?"}}},
-		{Thread: "PRRC_2", Finding: "f2", ResolvedBy: &program, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Agreed."}}},
-		{Thread: "PRRC_3", Finding: "f3"},
+		{Thread: "PRRC_2", Finding: &f2, ResolvedBy: &program, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Agreed."}}},
+		{Thread: "PRRC_3", Finding: &f3},
+		{Thread: "PRRC_5", Risk: &r1, ResolvedBy: &person, Resolver: &name, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Kept in the ledger."}}},
 	}, got.Threads)
 }
 

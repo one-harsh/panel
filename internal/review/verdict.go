@@ -23,18 +23,34 @@ type RiskFlag struct {
 	// review while they are unchanged.
 	Citations []CodeRef `json:"citations,omitempty"`
 	Finding   FindingID `json:"finding,omitempty"`
+	// The settled risk this one raises again, once its lines changed.
+	RecursOf RiskID `json:"recurs_of,omitempty"`
+	// The head the Scout last raised it at: carried since, it stands on lines
+	// unchanged since then.
+	RaisedAt Revision   `json:"raised_at,omitempty"`
+	Reopen   RiskReopen `json:"reopen,omitempty"`
 }
+
+// Why a risk whose thread only the change's author resolved still stands.
+type RiskReopen string
+
+const (
+	RiskReopenUnchanged   RiskReopen = "unchanged"
+	RiskReopenRaisedAgain RiskReopen = "raised_again"
+)
 
 type RiskClosureCause string
 
 const (
-	RiskNoLongerStands RiskClosureCause = "no_longer_stands"
+	RiskNoLongerStands   RiskClosureCause = "no_longer_stands"
+	RiskResolvedByPerson RiskClosureCause = "resolved_by_person"
 )
 
 // A closed risk raises no flag, so it is kept apart from those that do.
 type ClosedRisk struct {
 	Risk  RiskFlag         `json:"risk"`
 	Cause RiskClosureCause `json:"cause"`
+	By    string           `json:"by,omitempty"`
 	At    Revision         `json:"at"`
 }
 
