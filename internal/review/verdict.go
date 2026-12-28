@@ -44,6 +44,7 @@ type RiskClosureCause string
 const (
 	RiskNoLongerStands   RiskClosureCause = "no_longer_stands"
 	RiskResolvedByPerson RiskClosureCause = "resolved_by_person"
+	RiskWithdrawn        RiskClosureCause = "withdrawn"
 )
 
 // A closed risk raises no flag, so it is kept apart from those that do.
@@ -51,7 +52,10 @@ type ClosedRisk struct {
 	Risk  RiskFlag         `json:"risk"`
 	Cause RiskClosureCause `json:"cause"`
 	By    string           `json:"by,omitempty"`
-	At    Revision         `json:"at"`
+	// Why the Scout withdrew it, and the lines that show it.
+	Reason    string    `json:"reason,omitempty"`
+	Citations []CodeRef `json:"citations,omitempty"`
+	At        Revision  `json:"at"`
 }
 
 type Shortfall struct {

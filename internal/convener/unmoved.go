@@ -87,7 +87,7 @@ func (c *Convener) keepPlan(ctx context.Context, r *reviewing) {
 		}
 	}
 	r.planned = declare.Planned{Plan: plan, Finished: true}
-	c.logger.WithContext(ctx).Info("no Scout is run: the change has not moved, so its last plan and risks stand",
+	c.logger.WithContext(ctx).Info("the change is not planned again: it has not moved, so its last plan and risks stand",
 		logging.PreviousHead(r.scoping.since), logging.Unchanged(len(plan.ExaminedEarlier)))
 }
 
@@ -121,6 +121,9 @@ func (r *reviewing) toWeigh(open []review.Finding) (weighed []review.Finding, to
 		said = append(said, fmt.Sprintf("No open finding was re-checked (0 of %d): %s, and none has a reply for Panel to weigh.", len(open), same))
 	default:
 		said = append(said, fmt.Sprintf("Open findings with a reply were sent to a re-check: %d of %d.", len(weighed), len(open)))
+	}
+	if r.risksReplied > 0 {
+		said = append(said, fmt.Sprintf("Risks with a reply were put to the Scout: %d.", r.risksReplied))
 	}
 	if slices.ContainsFunc(r.carried, func(f review.Finding) bool { return f.Closure != nil && len(r.replies[f.ID]) > 0 }) {
 		said = append(said, "Replies on closed findings were not weighed.")

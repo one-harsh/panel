@@ -243,11 +243,14 @@ type ClosedRisk struct {
 
 	// Why it closed: no_longer_stands, as its code changed and it is no longer raised
 	// as a risk; resolved_by_person, as someone other than the author resolved its
-	// thread.
+	// thread; withdrawn, as the Scout found that a reply on its thread is right.
 	Cause ClosedRiskCause `json:"cause"`
 
 	// The id it was raised under.
 	ID string `json:"id"`
+
+	// Why the Scout withdrew it: text to escape like any other.
+	Reason *string `json:"reason,omitempty,omitzero"`
 
 	// What the risk was, as its reason stated it: text to escape like any other.
 	Risk string `json:"risk"`
@@ -257,6 +260,7 @@ type ClosedRiskCause string
 
 const ClosedRiskCauseNoLongerStands ClosedRiskCause = "no_longer_stands"
 const ClosedRiskCauseResolvedByPerson ClosedRiskCause = "resolved_by_person"
+const ClosedRiskCauseWithdrawn ClosedRiskCause = "withdrawn"
 
 // Lines of code. Without at, they are on the head.
 type CodeRef struct {

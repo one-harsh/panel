@@ -318,12 +318,15 @@ func TestReopen_AFindingWhoseAuthorResolvedItsThreadIsReopenedOnlyWhileItHolds(t
 func TestCountedReplies_OnlyThoseOfTheAuthorAndOfWritersCount(t *testing.T) {
 	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
 
-	counted := c.countedReplies(t.Context(), []Thread{
+	counted, onRisks := c.countedReplies(t.Context(), []Thread{
 		{Finding: "e1", Replies: []Reply{{By: "ann", Role: ReplyRoleAuthor, Body: "a"}, {By: "passer-by", Role: "other", Body: "b"}, {By: "jo", Role: ReplyRoleWriter, Body: "c"}}},
 		{Finding: "e1", Replies: []Reply{{By: "ann", Role: ReplyRoleAuthor, Body: "on a later thread"}}},
+		{Risk: "r1", Replies: []Reply{{By: "jo", Role: ReplyRoleWriter, Body: "d"}}},
+		{Risk: "r1", Replies: []Reply{{By: "jo", Role: ReplyRoleWriter, Body: "on a later thread"}}},
 	})
 
 	assert.Equal(t, map[review.FindingID][]review.Reply{"e1": {{By: "ann", ByAuthor: true, Body: "a"}, {By: "jo", Body: "c"}}}, counted)
+	assert.Equal(t, map[review.RiskID][]review.Reply{"r1": {{By: "jo", Body: "d"}}}, onRisks)
 }
 
 func TestCountedComments_ABareCommandAndAStrangersAreLeftOut(t *testing.T) {

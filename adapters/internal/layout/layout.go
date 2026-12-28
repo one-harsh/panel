@@ -122,7 +122,7 @@ func Moved(finding surfacev1.Finding, reopened bool, profile Profile) string {
 
 // What a closed risk's thread is told.
 func ClosedRisk(risk surfacev1.ClosedRisk, profile Profile) string {
-	return literal("**No longer a risk** at " + short(risk.At) + ": " + settledAs(risk, profile) + ".")
+	return literal("**No longer a risk** at " + short(risk.At) + ": " + settledAs(risk, profile) + whyWithdrawn(risk, profile) + ".")
 }
 
 // Where a finding points, shown as code.
