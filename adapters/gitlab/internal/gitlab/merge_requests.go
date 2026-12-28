@@ -18,22 +18,24 @@ type MergeRequest struct {
 	// The target project's id, which stays the same when it is renamed.
 	Project string
 	// The target project's page.
-	Web    string
-	Author int64
+	Web       string
+	Author    int64
+	Reviewers []Account
 }
 
 // project is a path, such as group/subgroup/project, or an id.
 // https://docs.gitlab.com/api/merge_requests/#retrieve-a-merge-request
 func (c *Client) MergeRequest(ctx context.Context, project string, iid int) (MergeRequest, error) {
 	var got struct {
-		ProjectID   int64   `json:"project_id"`
-		State       string  `json:"state"`
-		Title       string  `json:"title"`
-		Description string  `json:"description"`
-		SHA         string  `json:"sha"`
-		Target      string  `json:"target_branch"`
-		WebURL      string  `json:"web_url"`
-		Author      Account `json:"author"`
+		ProjectID   int64     `json:"project_id"`
+		State       string    `json:"state"`
+		Title       string    `json:"title"`
+		Description string    `json:"description"`
+		SHA         string    `json:"sha"`
+		Target      string    `json:"target_branch"`
+		WebURL      string    `json:"web_url"`
+		Author      Account   `json:"author"`
+		Reviewers   []Account `json:"reviewers"`
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d", url.PathEscape(project), iid)
 	if err := c.get(ctx, path, nil, &got); err != nil {
@@ -57,6 +59,7 @@ func (c *Client) MergeRequest(ctx context.Context, project string, iid int) (Mer
 		Author:  got.Author.ID,
 		// The title is part of what the author claims, and may be all there is.
 		Description: got.Title,
+		Reviewers:   got.Reviewers,
 	}
 	if got.Description != "" {
 		mr.Description += "\n\n" + got.Description

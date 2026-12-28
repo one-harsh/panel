@@ -3,13 +3,15 @@ package gitlab
 import (
 	"encoding/json"
 	"fmt"
+
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 type Event struct {
 	Kind         string
-	Project      int64
 	ProjectPath  string
 	MergeRequest int
+	Head         surfacev1.Revision
 	Action       string
 	Open         bool
 	Draft        bool
@@ -37,7 +39,6 @@ func ReadEvent(payload []byte) (Event, error) {
 		Kind    string  `json:"object_kind"`
 		User    Account `json:"user"`
 		Project struct {
-			ID   int64  `json:"id"`
 			Path string `json:"path_with_namespace"`
 		} `json:"project"`
 		Attributes struct {
@@ -46,6 +47,9 @@ func ReadEvent(payload []byte) (Event, error) {
 			State  string `json:"state"`
 			Draft  bool   `json:"draft"`
 			OldRev string `json:"oldrev"`
+			Last   struct {
+				ID string `json:"id"`
+			} `json:"last_commit"`
 		} `json:"object_attributes"`
 		Changes struct {
 			Reviewers *ReviewersChange `json:"reviewers"`
@@ -61,9 +65,9 @@ func ReadEvent(payload []byte) (Event, error) {
 	draft := got.Changes.Draft
 	return Event{
 		Kind:         got.Kind,
-		Project:      got.Project.ID,
 		ProjectPath:  got.Project.Path,
 		MergeRequest: got.Attributes.IID,
+		Head:         surfacev1.Revision(got.Attributes.Last.ID),
 		Action:       got.Attributes.Action,
 		Open:         got.Attributes.State == "opened",
 		Draft:        got.Attributes.Draft,

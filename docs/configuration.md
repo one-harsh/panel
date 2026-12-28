@@ -313,12 +313,12 @@ Panel leaves out issues and internal comments that some readers of the merge req
 1. **Add the job** to `.gitlab-ci.yml` on the default branch, with the commit of Panel it builds.
 2. **Add the settings** as `.gitlab/panel.yaml`, with the adapter's command as the job runs it: `[/panel/panel-gitlab, --token-file, /panel/token]`.
 3. **Add two CI/CD variables,** both protected and masked: `PANEL_GITLAB_TOKEN`, of type File, holding the access token, and `REVIEW_API_KEY`, the model provider's key. Protected keeps them from pipelines on unprotected branches, where a merge request's own `.gitlab-ci.yml` runs, so keep the default branch protected.
-4. **Create a pipeline trigger token,** as a member who may run pipelines on the default branch. The job runs as that member.
+4. **Create a pipeline trigger token,** as a member who may run pipelines on the default branch. The job runs as that member. Keep the token as secret as a key, since holding it lets one start reviews.
 5. **Add a webhook** for merge request events alone, to `https://gitlab.com/api/v4/projects/<project id>/ref/<default branch>/trigger/pipeline?token=<trigger token>`, with the token masked in its URL. Comment events are not needed, and each would start a pipeline.
 
 Every merge request event starts a pipeline. One that asks for no review ends once the adapter is built, and its log says why.
 
-**The job holds both keys, so never build or run the merge request's code in it.** Anyone with the trigger token can start the job with an event of their own, so keep it as secret as the keys.
+**The job holds both keys, so never build or run the merge request's code in it.**
 
 ## Other adapters
 

@@ -15,8 +15,11 @@ import (
 func event(attributes, changes string) []byte {
 	return []byte(`{"object_kind":"merge_request","user":{"id":6,"username":"ann"},
 		"project":{"id":7,"path_with_namespace":"acme/tools/shop"},
-		"object_attributes":{"iid":5,"state":"opened",` + attributes + `},"changes":{` + changes + `}}`)
+		"object_attributes":{"iid":5,"state":"opened","last_commit":{"id":"` + string(head) + `"},` + attributes + `},"changes":{` + changes + `}}`)
 }
+
+// Merge request !5 as GitLab shows it, with the event's head and Panel asked to review.
+var standing = gitlab.MergeRequest{Open: true, Head: head, Reviewers: []gitlab.Account{{ID: 8}, {ID: panel}}}
 
 const (
 	panelAdded     = `"reviewers":{"previous":[],"current":[{"id":900,"re_requested":false}]}`
@@ -43,7 +46,8 @@ func TestAsksReview_AnOpeningPushReadinessOrRequestByADeveloperIsReviewed(t *tes
 				host.EXPECT().User(ctx).Return(panel, nil).Once()
 			}
 			host.EXPECT().IsPerson(ctx, ann.ID).Return(true, nil).Once()
-			host.EXPECT().Role(ctx, "7", ann.ID).Return(gitlab.Developer, nil).Once()
+			host.EXPECT().Role(ctx, shop, ann.ID).Return(gitlab.Developer, nil).Once()
+			host.EXPECT().MergeRequest(ctx, shop, 5).Return(standing, nil).Once()
 
 			iid, err := New(host, io.Discard, Options{}).AsksReview(ctx, tc.payload, shop)
 
@@ -111,7 +115,10 @@ func TestAsksReview_OnlyAPersonWhoMayPushStartsAReview(t *testing.T) {
 			host.EXPECT().User(ctx).Return(panel, nil).Once()
 			host.EXPECT().IsPerson(ctx, ann.ID).Return(tc.person, nil).Once()
 			if tc.person {
-				host.EXPECT().Role(ctx, "7", ann.ID).Return(tc.role, nil).Once()
+				host.EXPECT().Role(ctx, shop, ann.ID).Return(tc.role, nil).Once()
+			}
+			if tc.iid > 0 {
+				host.EXPECT().MergeRequest(ctx, shop, 5).Return(standing, nil).Once()
 			}
 
 			iid, err := New(host, io.Discard, Options{}).AsksReview(ctx, event(`"action":"update"`, panelAdded), shop)
@@ -135,7 +142,60 @@ func TestAsksReview_WhatCannotBeReadOrAskedFails(t *testing.T) {
 
 	host = NewMockHost(t)
 	host.EXPECT().IsPerson(ctx, ann.ID).Return(true, nil).Once()
-	host.EXPECT().Role(ctx, "7", ann.ID).Return(0, down).Once()
+	host.EXPECT().Role(ctx, shop, ann.ID).Return(0, down).Once()
 	_, err = New(host, io.Discard, Options{}).AsksReview(ctx, event(`"action":"open"`, ""), shop)
 	assert.ErrorIs(t, err, down)
+
+	host = NewMockHost(t)
+	host.EXPECT().IsPerson(ctx, ann.ID).Return(true, nil).Once()
+	host.EXPECT().Role(ctx, shop, ann.ID).Return(gitlab.Developer, nil).Once()
+	host.EXPECT().MergeRequest(ctx, shop, 5).Return(gitlab.MergeRequest{}, down).Once()
+	_, err = New(host, io.Discard, Options{}).AsksReview(ctx, event(`"action":"open"`, ""), shop)
+	assert.ErrorIs(t, err, down)
+}
+
+func TestAsksReview_TheRoleIsLookedUpOnThePipelinesProjectNotThePayloadsID(t *testing.T) {
+	payload := []byte(`{"object_kind":"merge_request","user":{"id":6,"username":"ann"},
+		"project":{"id":99,"path_with_namespace":"acme/tools/shop"},
+		"object_attributes":{"iid":5,"state":"opened","action":"open","last_commit":{"id":"` + string(head) + `"}}}`)
+	host := NewMockHost(t)
+	host.EXPECT().IsPerson(ctx, ann.ID).Return(true, nil).Once()
+	host.EXPECT().Role(ctx, shop, ann.ID).Return(gitlab.Developer, nil).Once()
+	host.EXPECT().MergeRequest(ctx, shop, 5).Return(standing, nil).Once()
+
+	iid, err := New(host, io.Discard, Options{}).AsksReview(ctx, payload, shop)
+
+	require.NoError(t, err)
+	assert.Equal(t, 5, iid)
+}
+
+func TestAsksReview_AnEventGitLabDoesNotBearOutIsNoReview(t *testing.T) {
+	closed, pushedSince, panelRemoved := standing, standing, standing
+	closed.Open = false
+	pushedSince.Head = moved
+	panelRemoved.Reviewers = []gitlab.Account{{ID: 8}}
+	for name, tc := range map[string]struct {
+		payload    []byte
+		asksPanels bool
+		now        gitlab.MergeRequest
+	}{
+		"closed since":                  {event(`"action":"open"`, ""), false, closed},
+		"pushed to since":               {event(`"action":"update","oldrev":"f18e"`, ""), false, pushedSince},
+		"Panel's review request undone": {event(`"action":"update"`, panelAdded), true, panelRemoved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := NewMockHost(t)
+			if tc.asksPanels {
+				host.EXPECT().User(ctx).Return(panel, nil).Once()
+			}
+			host.EXPECT().IsPerson(ctx, ann.ID).Return(true, nil).Once()
+			host.EXPECT().Role(ctx, shop, ann.ID).Return(gitlab.Developer, nil).Once()
+			host.EXPECT().MergeRequest(ctx, shop, 5).Return(tc.now, nil).Once()
+
+			iid, err := New(host, io.Discard, Options{}).AsksReview(ctx, tc.payload, shop)
+
+			require.NoError(t, err)
+			assert.Zero(t, iid)
+		})
+	}
 }

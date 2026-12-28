@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
@@ -36,7 +35,7 @@ func (a *Adapter) AsksReview(ctx context.Context, payload []byte, project string
 		return a.noReview("this %q event on merge request !%d is no opening, push or request for Panel's review", event.Action, iid)
 	}
 	// Reviews cost money, so only a person who may push to the project starts one.
-	a.project = strconv.FormatInt(event.Project, 10)
+	a.project = project
 	who, err := a.lookUp(ctx, event.By)
 	if err != nil {
 		return 0, err
@@ -44,9 +43,27 @@ func (a *Adapter) AsksReview(ctx context.Context, payload []byte, project string
 	if !who.person || who.level < gitlab.Developer {
 		return a.noReview("merge request !%d %s by %q, who is not a person with at least the Developer role", iid, asked, event.By.Username)
 	}
+	// The event comes from anyone holding the trigger token, so only what GitLab
+	// itself confirms is trusted: a made-up event can at most start a review of
+	// the merge request as it really stands.
+	mr, err := a.host.MergeRequest(ctx, project, iid)
+	if err != nil {
+		return 0, err
+	}
+	if !mr.Open {
+		return a.noReview("GitLab says merge request !%d is not open", iid)
+	}
+	if mr.Head != event.Head {
+		return a.noReview("GitLab says merge request !%d's head is %s, not the event's %q", iid, mr.Head, event.Head)
+	}
+	if asked == panelRequested && !slices.ContainsFunc(mr.Reviewers, func(r gitlab.Account) bool { return r.ID == a.user }) {
+		return a.noReview("GitLab does not list Panel's account among merge request !%d's reviewers", iid)
+	}
 	fmt.Fprintf(a.log, "panel-gitlab: merge request !%d %s by %q, so Panel reviews it\n", iid, asked, event.By.Username)
 	return iid, nil
 }
+
+const panelRequested = "had Panel's review requested"
 
 // What the event did that asks for a review, or empty.
 func (a *Adapter) asked(ctx context.Context, event gitlab.Event) (string, error) {
@@ -69,8 +86,9 @@ func (a *Adapter) asked(ctx context.Context, event gitlab.Event) (string, error)
 	if err != nil {
 		return "", err
 	}
+	a.user = user
 	if requested(event.Reviewers, user) {
-		return "had Panel's review requested", nil
+		return panelRequested, nil
 	}
 	return "", nil
 }
