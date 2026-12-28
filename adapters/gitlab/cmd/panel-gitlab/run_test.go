@@ -37,6 +37,7 @@ func TestRun_MisuseIsSaidOnceAndNeverQuotesACredential(t *testing.T) {
 		"an empty token file":            {[]string{"--token-file", tokenFile(t, "\n")}, "--token-file: the file does not hold"},
 		"more than a token in it":        {[]string{"--token-file", tokenFile(t, "TOKEN="+token+"\nother")}, "--token-file: the file does not hold"},
 		"an instance in the clear":       {[]string{"--token-file", tokenFile(t, token), "--base-url", "http://gitlab.example.com"}, "--base-url: "},
+		"an event without its project":   {[]string{"--token-file", tokenFile(t, token), "--event", "payload.json"}, "--event and --project go together"},
 		"a credential in the instance":   {[]string{"--token-file", tokenFile(t, token), "--base-url", "https://panel:" + token + "@gitlab.example.com"}, "--base-url: "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -108,4 +109,21 @@ func TestRun_ReachesTheInstanceNamedAndGitLabsOwnOtherwise(t *testing.T) {
 		assert.Equal(t, 0, exit, "a call that fails is answered, and the session ends as any other")
 		assert.Contains(t, out.String(), "unreachable")
 	}
+}
+
+func TestRun_AnEventThatAsksNoReviewPrintsNothingAndSucceeds(t *testing.T) {
+	payload := filepath.Join(t.TempDir(), "payload.json")
+	require.NoError(t, os.WriteFile(payload, []byte(`{"object_kind":"note"}`), 0o600))
+	var out strings.Builder
+
+	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token), "--event", payload, "--project", "acme/shop"}, strings.NewReader(""), &out, io.Discard, NewMockRoundTripper(t))
+
+	assert.Equal(t, 0, exit)
+	assert.Empty(t, out.String())
+}
+
+func TestRun_AnEventThatCannotBeReadFails(t *testing.T) {
+	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token), "--event", filepath.Join(t.TempDir(), "absent"), "--project", "acme/shop"}, strings.NewReader(""), io.Discard, io.Discard, NewMockRoundTripper(t))
+
+	assert.Equal(t, exitFailed, exit)
 }

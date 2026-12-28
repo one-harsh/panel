@@ -1,0 +1,42 @@
+# An example job for .gitlab-ci.yml, in which Panel reviews a project's merge
+# requests. The project's webhook starts it through a pipeline trigger, on the
+# default branch, with the event in TRIGGER_PAYLOAD. A merge request's own
+# pipelines never run it, so a merge request cannot change the job that holds
+# the keys.
+#
+# This job has the access token and the model's API key, so it must never build,
+# run or test code from the merge request. The merge request's commits are only
+# fetched, for Panel to read.
+panel-review:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "trigger"
+  image: golang:1.26
+  timeout: 40m
+  variables:
+    # Panel needs the merge base, which can be any earlier commit.
+    GIT_DEPTH: "0"
+    PANEL_COMMIT: <a commit of Panel you have chosen>
+  script:
+    - umask 077
+    - git clone --quiet https://github.com/one-harsh/panel.git /panel/source
+    - git -C /panel/source checkout --quiet "$PANEL_COMMIT"
+    - go -C /panel/source/adapters/gitlab build -o /panel/panel-gitlab ./cmd/panel-gitlab
+    # The adapter deletes the token file it reads, so each run has its own copy.
+    - cp "$PANEL_GITLAB_TOKEN" /panel/event-token
+    - cp "$PANEL_GITLAB_TOKEN" /panel/token
+    # Prints the merge request to review, or nothing, saying why in the log.
+    - NUMBER=$(/panel/panel-gitlab --token-file /panel/event-token --event "$TRIGGER_PAYLOAD" --project "$CI_PROJECT_PATH")
+    - if [ -z "$NUMBER" ]; then exit 0; fi
+    - go -C /panel/source build -o /panel/panel ./cmd/panel
+    # Panel reads the rules from the target branch, so every branch is fetched.
+    # Git cannot fetch into a branch that is checked out, hence the detach.
+    - git checkout --quiet --detach
+    - git fetch --quiet --no-tags origin '+refs/heads/*:refs/heads/*' "+refs/merge-requests/$NUMBER/head:refs/panel/head"
+    # .gitlab/panel.yaml runs the adapter with --token-file /panel/token.
+    - /panel/panel review --surface gitlab --repository "$CI_PROJECT_PATH" --change "$NUMBER"
+      --settings .gitlab/panel.yaml --artifact "$CI_PROJECT_DIR/review.json"
+  # Saved even if publishing fails, so that a finished review is not lost.
+  artifacts:
+    when: always
+    access: developer
+    paths: [review.json]
