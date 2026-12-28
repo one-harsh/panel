@@ -23,7 +23,6 @@ type scoping struct {
 	reason string
 	// Only files the earlier review examined can have been examined there.
 	earlier review.Plan
-	risks   []review.RiskFlag
 }
 
 // What Panel cannot read is never taken as absent: a previous review that does
@@ -58,7 +57,7 @@ func (c *Convener) carry(ctx context.Context, request Request) ([]review.Finding
 	if err := c.follow(ctx, carried, previous.Change.Standing.Head, request.Change.Standing.Head); err != nil {
 		return nil, scoping{}, err
 	}
-	return carried, scoping{since: since, reason: reason, earlier: previous.Plan, risks: previous.Risks}, nil
+	return carried, scoping{since: since, reason: reason, earlier: previous.Plan}, nil
 }
 
 type Resolver string
@@ -273,32 +272,98 @@ func (c *Convener) narrow(ctx context.Context, r *reviewing) error {
 		return nil
 	}
 	r.unchanged = unchanged
-	c.carryRisks(ctx, r, moved)
+	c.carryRisks(ctx, r, hunksOf(r.scoping.earlier), moved, nil)
 	log.Info("plan narrowed to what changed since the earlier review", logging.Scope(review.ScopeDelta),
 		logging.PreviousHead(r.scoping.since), logging.Unchanged(len(unchanged)))
 	return nil
 }
 
+// The heads of a review of the whole change and of the one before it may share
+// no history, and the merge base may have moved. A file that cannot be compared
+// by its lines counts as changed throughout, unless its fingerprint says it is
+// the same.
+func (c *Convener) carryRisksIntoWhole(ctx context.Context, r *reviewing) error {
+	cited := map[string]bool{}
+	for _, risk := range r.earlierRisks {
+		for _, ref := range risk.Citations {
+			cited[ref.Path] = true
+		}
+	}
+	if len(cited) == 0 {
+		return nil
+	}
+	before, now := r.request.Previous.Change.Standing, r.request.Change.Standing
+	moved, held, err := c.movedBetween(ctx, before.Head, now.Head)
+	if err != nil {
+		return err
+	}
+	if !held {
+		changed, recorded := r.changedByFingerprint(before.Head)
+		if !recorded {
+			changed = cited
+		}
+		moved = wholeFiles(changed)
+	}
+	var atBase []review.Hunk
+	if before.MergeBase != now.MergeBase {
+		if atBase, held, err = c.movedBetween(ctx, before.MergeBase, now.MergeBase); err != nil {
+			return err
+		}
+		if !held {
+			atBase = wholeFiles(cited)
+		}
+	}
+	c.carryRisks(ctx, r, hunksOf(r.request.Previous.Plan), moved, atBase)
+	return nil
+}
+
+func (c *Convener) movedBetween(ctx context.Context, from, to review.Revision) (moved []review.Hunk, held bool, err error) {
+	if _, err := c.reader.Resolve(ctx, string(from)); errors.Is(err, repository.ErrUnknownRef) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, fmt.Errorf("convener: what the previous review stood on: %w", err)
+	}
+	if moved, err = c.reader.Hunks(ctx, from, to); err != nil {
+		return nil, false, fmt.Errorf("convener: what changed since the earlier review: %w", err)
+	}
+	return moved, true, nil
+}
+
+func wholeFiles(paths map[string]bool) []review.Hunk {
+	var hunks []review.Hunk
+	for path := range paths {
+		hunks = append(hunks, review.Hunk{Path: path})
+	}
+	return hunks
+}
+
 // A risk the Scout raised stands while what it concerns is unchanged; one whose
-// lines changed is judged again.
-func (c *Convener) carryRisks(ctx context.Context, r *reviewing, moved []review.Hunk) {
-	// HLD-Deviation (a risk settled on its thread does not stand): risks have no
-	// threads yet, so none can be settled.
+// lines changed is judged again, and so is one the change no longer reaches, as
+// when the target has taken it in.
+func (c *Convener) carryRisks(ctx context.Context, r *reviewing, examined, moved, atBase []review.Hunk) {
+	// HLD-Deviation (a risk settled on its thread does not stand): what is said
+	// or done on a risk's thread is not read yet, so none can be settled.
 	log := c.logger.WithContext(ctx)
-	examined, before := hunksOf(r.scoping.earlier), reversed(moved)
-	for _, risk := range r.scoping.risks {
+	before, baseBefore := reversed(moved), reversed(atBase)
+	for _, risk := range r.earlierRisks {
 		if risk.Source != review.RiskFromScout {
 			continue
 		}
 		concerned := concernedBy(risk, examined)
-		risk.Citations = atHead(risk.Citations, moved)
-		changed := slices.ContainsFunc(concerned, func(h review.Hunk) bool { return touched(h, before) })
-		if len(concerned) > 0 && !changed {
-			log.Info("earlier risk stands: its lines are unchanged since", logging.Reason(risk.Reason))
-			r.carriedRisks = append(r.carriedRisks, risk)
-		} else {
+		changed := len(concerned) == 0 || slices.ContainsFunc(concerned, func(h review.Hunk) bool { return touched(h, before) })
+		changed = changed || slices.ContainsFunc(risk.Citations, func(ref review.CodeRef) bool {
+			return ref.At == review.SideMergeBase && touched(linesOf(ref), baseBefore)
+		})
+		risk.Citations = following(following(risk.Citations, "", moved), review.SideMergeBase, atBase)
+		if r.scoping.since == "" {
+			changed = changed || slices.ContainsFunc(risk.Citations, func(ref review.CodeRef) bool { return len(tools.Cited(ref, r.hunks)) == 0 })
+		}
+		if changed {
 			log.Info("earlier risk is judged again: its lines changed since", logging.Reason(risk.Reason))
 			r.risksToJudge = append(r.risksToJudge, risk)
+		} else {
+			log.Info("earlier risk stands: its lines are unchanged since", logging.Reason(risk.Reason))
+			r.carriedRisks = append(r.carriedRisks, risk)
 		}
 	}
 }
@@ -312,7 +377,7 @@ func concernedBy(risk review.RiskFlag, hunks []review.Hunk) []review.Hunk {
 			concerned = append(concerned, tools.Cited(ref, hunks)...)
 			continue
 		}
-		concerned = append(concerned, review.Hunk{Path: ref.Path, NewStart: ref.StartLine, NewLines: ref.EndLine - ref.StartLine + 1})
+		concerned = append(concerned, linesOf(ref))
 	}
 	return concerned
 }
@@ -341,12 +406,11 @@ func reversed(moved []review.Hunk) []review.Hunk {
 	return before
 }
 
-// Lines added or removed above a citation shift it. The merge base is the same
-// in both reviews, so a citation there stays.
-func atHead(citations []review.CodeRef, moved []review.Hunk) []review.CodeRef {
+// Lines added or removed above a citation shift it.
+func following(citations []review.CodeRef, side review.Side, moved []review.Hunk) []review.CodeRef {
 	now := slices.Clone(citations)
 	for i, ref := range citations {
-		if ref.At == review.SideMergeBase {
+		if ref.At != side {
 			continue
 		}
 		for _, m := range moved {

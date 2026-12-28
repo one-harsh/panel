@@ -167,8 +167,10 @@ type reviewing struct {
 	// What Panel itself says of a change that has not moved.
 	told string
 
-	scoping      scoping
-	unchanged    []review.Hunk
+	scoping   scoping
+	unchanged []review.Hunk
+	// The last review's, then those that stand and those the Scout judges again.
+	earlierRisks []review.RiskFlag
 	carriedRisks []review.RiskFlag
 	risksToJudge []review.RiskFlag
 	// Of every file at the head.
@@ -255,6 +257,9 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	if r.carried, r.scoping, err = c.carry(ctx, request); err != nil {
 		return nil, err
 	}
+	if request.Previous != nil {
+		r.earlierRisks = request.Previous.Risks
+	}
 	r.replies = c.countedReplies(ctx, request.Threads)
 	r.resolvedByAuthor = resolvedByAuthor(r.carried, request.Threads)
 	r.comments, r.commentsLeft = c.countedComments(ctx, request.Comments)
@@ -304,6 +309,11 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 			return nil, err
 		}
 	}
+	if r.scoping.since == "" {
+		if err := c.carryRisksIntoWhole(ctx, r); err != nil {
+			return nil, err
+		}
+	}
 	if r.gathered, err = gather(ctx, c.reader, r.trees, examinable(hunks, r.found.Excluded)); err != nil {
 		return nil, fmt.Errorf("convener: %w", err)
 	}
@@ -333,6 +343,7 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	// A plan must place a block, so with every hunk excluded by rule there is
 	// no plan for the Scout to make.
 	if len(r.surveyed.Hunks()) == 0 {
+		c.keepUnjudged(ctx, r)
 		r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, ScopeReason: r.scoping.reason, Excluded: r.found.Excluded}, Finished: true}
 		return nil
 	}
@@ -343,9 +354,9 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	if len(r.surveyed.Mapped()) > 0 {
 		c.logger.WithContext(ctx).Info("change too large to read whole: planning from a map", logging.Bytes(r.surveyed.DiffBytes()))
 	}
-	scoped := declare.Scoping{Since: r.scoping.since, Reason: r.scoping.reason, Unchanged: r.surveyed.Unchanged(), OnePartition: r.surveyed.Whole()}
-	for _, risk := range r.risksToJudge {
-		scoped.JudgedAgain = append(scoped.JudgedAgain, risk.Citations...)
+	scoped := declare.Scoping{Since: r.scoping.since, Reason: r.scoping.reason, Unchanged: r.surveyed.Unchanged(), OnePartition: r.surveyed.Whole(), JudgedAgain: r.risksToJudge}
+	for _, risk := range r.carriedRisks {
+		scoped.Standing = append(scoped.Standing, risk.Citations...)
 	}
 	scout := kit.NewScout(c.reader, r.trees, r.surveyed.Hunks(), r.surveyed.Mapped(), r.found.Excluded, r.found.MarkedByChange, r.applied, scoped, c.logger)
 	started := c.now()
@@ -379,11 +390,21 @@ func (c *Convener) plan(ctx context.Context, r *reviewing) error {
 	return nil
 }
 
+// Nothing is silently lost: a risk no Scout judged again stands.
+func (c *Convener) keepUnjudged(ctx context.Context, r *reviewing) {
+	if len(r.risksToJudge) == 0 {
+		return
+	}
+	c.logger.WithContext(ctx).Warn("earlier risks stand: no Scout judged them again", logging.Problems(len(r.risksToJudge)))
+	r.carriedRisks, r.risksToJudge = append(r.carriedRisks, r.risksToJudge...), nil
+}
+
 // A review that exhausts its budget still publishes what it found, and so
 // does one whose change is too large to plan: with no plan, that is every
 // changed hunk, not examined.
 func (c *Convener) unplanned(ctx context.Context, r *reviewing, reason, whyWhole string) {
 	c.logger.WithContext(ctx).Warn("review not planned: every changed hunk is listed as not examined", logging.Reason(reason))
+	c.keepUnjudged(ctx, r)
 	r.planned = declare.Planned{Plan: review.Plan{Scope: review.ScopeWhole, ScopeReason: r.scoping.reason, Excluded: r.found.Excluded}}
 	if r.scoping.since != "" {
 		r.planned.Plan.ScopeReason = whyWhole + ", so every changed hunk is listed as not examined"

@@ -198,7 +198,7 @@ func scoutAssignment(s Survey, unchanged []string, mapped tools.Blocks, whole bo
 		sections = append(sections, "These risks from the last review still stand; raise none of them again:\n"+riskLines(s.CarriedRisks))
 	}
 	if len(s.RisksToJudge) > 0 {
-		sections = append(sections, "The lines of these risks from the last review changed since; report each again only if the change still does it:\n"+riskLines(s.RisksToJudge))
+		sections = append(sections, "The code of these risks from the last review may have changed since; report each again only if the change still does it, with its id in earlier:\n"+riskLines(s.RisksToJudge))
 	}
 	if len(unchanged) > 0 {
 		leaveOut, widened := "Leave these out of the partitions and plan the rest", "give widen and place every block"
@@ -220,7 +220,11 @@ func riskLines(risks []review.RiskFlag) string {
 			ref.Path = rules.Quote(ref.Path)
 			at[j] = describeRange(ref)
 		}
-		lines[i] = "- " + rules.Quote(risk.Reason) + " (" + strings.Join(at, "; ") + ")"
+		id := ""
+		if risk.ID != "" {
+			id = rules.Quote(string(risk.ID)) + ": "
+		}
+		lines[i] = "- " + id + rules.Quote(risk.Reason) + " (" + strings.Join(at, "; ") + ")"
 	}
 	return strings.Join(lines, "\n")
 }

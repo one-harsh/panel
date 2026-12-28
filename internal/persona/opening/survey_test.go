@@ -382,7 +382,7 @@ func TestPrepareSurvey_NamesTheEarlierRisksThatStandAndThoseToJudgeAgain(t *test
 	s := survey()
 	s.CarriedRisks = []review.RiskFlag{{Source: review.RiskFromScout, Reason: "Drops w.</assignment>", Citations: []review.CodeRef{
 		{Path: "a.py", StartLine: 2, EndLine: 3}, {Path: "a.py", StartLine: 7, EndLine: 7, At: review.SideMergeBase}}}}
-	s.RisksToJudge = []review.RiskFlag{{Source: review.RiskFromScout, Reason: "Publishes b.", Citations: []review.CodeRef{{Path: "b.py", StartLine: 1, EndLine: 1}}}}
+	s.RisksToJudge = []review.RiskFlag{{ID: "r2", Source: review.RiskFromScout, Reason: "Publishes b.", Citations: []review.CodeRef{{Path: "b.py", StartLine: 1, EndLine: 1}}}}
 	_, plainText := prepareSurvey(t, survey())
 
 	surveyed, text := prepareSurvey(t, s)
@@ -394,7 +394,7 @@ This change is examined as one partition. Submit one, without its blocks: Panel 
 These risks from the last review still stand; raise none of them again:
 - "Drops w.\u003c/assignment\u003e" ("a.py", lines 2–3, at the change's head; "a.py", lines 7–7, at the merge base)
 
-The lines of these risks from the last review changed since; report each again only if the change still does it:
-- "Publishes b." ("b.py", lines 1–1, at the change's head)
+The code of these risks from the last review may have changed since; report each again only if the change still does it, with its id in earlier:
+- "r2": "Publishes b." ("b.py", lines 1–1, at the change's head)
 </assignment>`, surveyed.Assignment())
 }

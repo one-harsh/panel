@@ -46,9 +46,11 @@ type Scoping struct {
 	Since     review.Revision
 	Reason    string
 	Unchanged []string
-	// Where the earlier risks to be judged again were. Raised again, one is not
-	// new, so it may rest on a block unchanged since.
-	JudgedAgain []review.CodeRef
+	// The earlier risks to be judged again. Raised again, one is not new, so it
+	// may rest on a block unchanged since.
+	JudgedAgain []review.RiskFlag
+	// The lines of the earlier risks that still stand.
+	Standing []review.CodeRef
 	// Panel places every block itself, in one partition.
 	OnePartition bool
 }
@@ -160,7 +162,7 @@ func (p *Planning) SubmitPlan() tools.Tool {
 				`"source":{"type":"string","description":"For exclude: the changed file it is generated from."}},` +
 				`"required":["path","decision"],"additionalProperties":false}},` +
 				`"widen":{"type":"string","description":"Only when your assignment names blocks unchanged since an earlier review, and the rest changes what the change sets out to do or how its parts connect: how, in one sentence. Every block is then placed. Left out otherwise."},` +
-				`"risks":` + risksSchema() + `},` +
+				`"risks":` + risksSchema(len(p.scoping.JudgedAgain) > 0) + `},` +
 				`"required":["intent","partitions","risks"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {
@@ -192,7 +194,7 @@ func (p *Planning) SubmitPlan() tools.Tool {
 			}
 			for _, i := range notTaken {
 				p.logger.WithContext(ctx).Info("risk not taken: its lines are unchanged since the earlier review", logging.Reason(strings.TrimSpace(submitted.Risks[i].Does)))
-				accepted += fmt.Sprintf(" Risk %d is not taken: its lines are unchanged since the last complete review.", i+1)
+				accepted += fmt.Sprintf(" Risk %d is not taken: its lines are unchanged since the last review.", i+1)
 			}
 			return accepted, nil
 		},
@@ -361,10 +363,19 @@ func (p *Planning) check(ctx context.Context, submitted submittedPlan) (planned 
 			plan.ExaminedEarlier = append(plan.ExaminedEarlier, within...)
 		}
 	}
+	namedBy := map[review.RiskID]string{}
 	for i, reported := range submitted.Risks {
 		where := fmt.Sprintf("entry %d of risks", i+1)
 		problems = append(problems, overLimits(prose{where + ": does", reported.Does, riskReasonWords})...)
 		p.checkEffect(ctx, where, &submitted.Risks[i], unchanged, fail)
+		if reported.Earlier == "" {
+			continue
+		}
+		// A risk's id names its one thread, so two risks may not share it.
+		if first, named := namedBy[reported.Earlier]; named {
+			fail("%s names %q as earlier, as %s does: name each earlier risk once", where, reported.Earlier, first)
+		}
+		namedBy[reported.Earlier] = where
 	}
 	if len(problems) > 0 {
 		return Planned{}, nil, problems

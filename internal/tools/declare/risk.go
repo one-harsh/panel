@@ -34,6 +34,7 @@ type effect struct {
 	Reachable      *review.CodeRef  `json:"reachable,omitempty"`
 	ReliedOn       *review.CodeRef  `json:"relied_on,omitempty"`
 	AlreadyDecided *quotation       `json:"already_decided,omitempty"`
+	Earlier        review.RiskID    `json:"earlier,omitempty"`
 
 	// Read from the diff, never from the Scout: whether the citations reach
 	// lines the change removes or edits, and lines a risk may be raised from.
@@ -102,7 +103,11 @@ func factSchema(description string, quoted bool) string {
 		`"at":{"type":"string",` + at + `}` + quote + `},"required":[` + required + `],"additionalProperties":false}`
 }
 
-func risksSchema() string {
+func risksSchema(judgedAgain bool) string {
+	earlier := ""
+	if judgedAgain {
+		earlier = `,"earlier":{"type":"string","description":"The id of the risk your assignment gives to judge again, when this is that risk. Left out otherwise."}`
+	}
 	return `{"type":"array","description":"What the change does that may need a person's approval, with the facts its kind asks for; an empty list when there is nothing. Panel's rules decide which is a risk.","items":{"type":"object","properties":{` +
 		`"does":{"type":"string","description":"What the change does, and to what, in one short sentence."},` +
 		`"kind":{"type":"string","enum":["deletes_for_good","takes_away","allows","cannot_be_called_back"]},` +
@@ -110,7 +115,7 @@ func risksSchema() string {
 		`"copy_kept":` + factSchema("For deletes_for_good: where everything deleted is also kept.", false) + `,` +
 		`"reachable":` + factSchema("For deletes_for_good: where people outside the project could reach what is deleted.", false) + `,` +
 		`"relied_on":` + factSchema("For takes_away: where the repository promises this very thing to those who use it, or names who outside it relies on it.", false) + `,` +
-		`"already_decided":` + factSchema("For any kind: where a document already decided this very thing, in lines this change leaves alone.", true) + `},` +
+		`"already_decided":` + factSchema("For any kind: where a document already decided this very thing, in lines this change leaves alone.", true) + earlier + `},` +
 		`"required":["does","kind","citations"],"additionalProperties":false}}`
 }
 
@@ -121,6 +126,9 @@ func (p *Planning) checkEffect(ctx context.Context, where string, e *effect, unc
 		fail("%s does not say what the change does", where)
 	}
 	p.checkCitations(where, e, unchanged, fail)
+	if e.Earlier != "" && !slices.ContainsFunc(p.scoping.JudgedAgain, func(risk review.RiskFlag) bool { return risk.ID == e.Earlier }) {
+		fail("%s names %q as earlier, which is not a risk to judge again: leave it out", where, e.Earlier)
+	}
 	if !slices.Contains(effectKinds, e.Kind) {
 		fail("%s: kind must be deletes_for_good, takes_away, allows or cannot_be_called_back, not %q", where, e.Kind)
 		return
@@ -168,7 +176,9 @@ func (p *Planning) checkCitations(where string, e *effect, unchanged map[string]
 			reached = true
 			e.removes = e.removes || slices.ContainsFunc(cited, hasOldLines)
 			e.anew = e.anew || !unchanged[number] ||
-				slices.ContainsFunc(p.scoping.JudgedAgain, func(again review.CodeRef) bool { return len(tools.Cited(again, within)) > 0 })
+				slices.ContainsFunc(p.scoping.JudgedAgain, func(again review.RiskFlag) bool {
+					return slices.ContainsFunc(again.Citations, func(ref review.CodeRef) bool { return len(tools.Cited(ref, within)) > 0 })
+				})
 		}
 		if !reached {
 			fail("%s cites %s, which is not among the changed lines under review: cite lines the change adds or edits, or at merge_base, lines it removes",
@@ -226,13 +236,15 @@ func (p *Planning) applyRules(ctx context.Context, effects []effect, partitions 
 	for i, e := range effects {
 		does := strings.TrimSpace(e.Does)
 		ruled := ruleOn(e, effects)
-		if ruled.risk && !e.anew {
+		// A risk named as an earlier one is the Scout's judgment of that risk
+		// again, so it is taken wherever it is cited.
+		if ruled.risk && e.Earlier == "" && (!e.anew || p.stands(e)) {
 			notTaken = append(notTaken, i)
 			continue
 		}
 		if ruled.risk {
 			log.Info("the rules make a reported effect a risk", logging.Rule(ruled.rule), logging.Reason(does))
-			risks = append(risks, review.RiskFlag{Source: review.RiskFromScout, Reason: does, Citations: e.Citations})
+			risks = append(risks, review.RiskFlag{ID: e.Earlier, Source: review.RiskFromScout, Reason: does, Citations: e.Citations})
 			continue
 		}
 		asked := &partitions[holding(partitions, e.Citations)]
@@ -240,6 +252,15 @@ func (p *Planning) applyRules(ctx context.Context, effects []effect, partitions 
 		asked.Assessment.Questions = append(asked.Assessment.Questions, strings.TrimSuffix(does, ".")+" (at "+describe(e.Citations)+"). "+ruled.question)
 	}
 	return risks, notTaken
+}
+
+// A risk reported only on lines where one already stands is that risk again.
+func (p *Planning) stands(e effect) bool {
+	return e.Earlier == "" && !slices.ContainsFunc(e.Citations, func(cited review.CodeRef) bool {
+		return !slices.ContainsFunc(p.scoping.Standing, func(ref review.CodeRef) bool {
+			return ref.Path == cited.Path && ref.At == cited.At && ref.StartLine <= cited.EndLine && cited.StartLine <= ref.EndLine
+		})
+	})
 }
 
 func holding(partitions []review.Partition, citations []review.CodeRef) int {

@@ -43,7 +43,7 @@ func TestPlan_AnUnmovedChangeKeepsItsLastPlanAndItsScoutsJudgements(t *testing.T
 			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 500_000)
 			r := afterUnmoved()
 			r.hunks, r.found = []review.Hunk{editOrders, addY, newClient, newTest}, exclusion.Found{Excluded: tc.found}
-			r.scoping.risks = []review.RiskFlag{dropsY, leftOut, fromRules}
+			r.earlierRisks = []review.RiskFlag{dropsY, leftOut, fromRules}
 			r.scoping.earlier = review.Plan{Intent: "Name the amount.", Product: "Orders.", Excluded: []review.Exclusion{byRule, byScout},
 				Partitions: []review.Partition{{ID: "p1", Hunks: []review.Hunk{editOrders}}}, ExaminedEarlier: []review.Hunk{newTest}}
 
@@ -204,7 +204,8 @@ func TestUnmoved_AFileTheRulesNoLongerExcludeIsStillToExamine(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := afterPlan(review.Plan{}, time.Time{})
 			r.hunks, r.found = []review.Hunk{tc.hunk}, tc.found
-			r.scoping = scoping{since: r.request.Change.Standing.Head, earlier: review.Plan{Excluded: generated}, risks: tc.risks}
+			r.scoping = scoping{since: r.request.Change.Standing.Head, earlier: review.Plan{Excluded: generated}}
+			r.earlierRisks = tc.risks
 
 			assert.Equal(t, tc.unmoved, r.unmoved())
 		})
