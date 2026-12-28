@@ -142,6 +142,13 @@ func TestResolve_ResolvesTheWholeThread(t *testing.T) {
 	assert.NoError(t, client.Resolve(context.Background(), "7", 42, "d1"))
 }
 
+func TestUnresolve_OpensTheWholeThreadAgain(t *testing.T) {
+	client, rt := reaching(t)
+	rt.EXPECT().RoundTrip(sending(t, http.MethodPut, reviewed+"/discussions/d1", `{"resolved":false}`)).RunAndReturn(replying(200, `{"id":"d1"}`, nil)).Once()
+
+	assert.NoError(t, client.Unresolve(context.Background(), "7", 42, "d1"))
+}
+
 func TestEditComment_ReplacesWhatThatCommentSays(t *testing.T) {
 	client, rt := reaching(t)
 	rt.EXPECT().RoundTrip(sending(t, http.MethodPut, notes+"/301", `{"body":"# Needs a person"}`)).RunAndReturn(replying(200, `{"id":301}`, nil)).Once()

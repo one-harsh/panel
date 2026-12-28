@@ -19,7 +19,7 @@ func (v visible) untold(closed []surfacev1.ClosedFinding) []surfacev1.ClosedFind
 		thread, threaded := v.threads[finding.ID]
 		return !threaded || !layout.NeedsReply(finding) || slices.ContainsFunc(thread.Replies, func(reply string) bool {
 			_, tells := layout.FindingOf(reply)
-			return tells
+			return tells && !strings.Contains(reply, reopenedPrefix)
 		})
 	})
 }
@@ -31,25 +31,37 @@ func leavesResolved(finding surfacev1.ClosedFinding, thread gitlab.Discussion) b
 	return finding.Cause != surfacev1.ClosedFindingCauseAccepted || thread.Resolved
 }
 
-// Returns the findings whose reply GitLab refused.
-func (a *Adapter) draftReplies(ctx context.Context, untold []surfacev1.ClosedFinding, open []surfacev1.Finding, before visible, drafted map[string]string, marker string) ([]string, error) {
-	var refusedFor []string
+type reply struct {
+	finding, body string
+	resolve       bool
+}
+
+func closingReplies(untold []surfacev1.ClosedFinding, open []surfacev1.Finding, before visible, marker string) []reply {
+	var replies []reply
 	for _, finding := range untold {
-		if _, already := drafted[finding.ID]; already {
+		body := layout.Closed(finding, open, layout.GitLab) + "\n\n" + marker + "\n" + layout.ThreadMarker(finding.ID)
+		replies = append(replies, reply{finding.ID, body, leavesResolved(finding, before.threads[finding.ID])})
+	}
+	return replies
+}
+
+// Returns the findings whose reply GitLab refused.
+func (a *Adapter) draftReplies(ctx context.Context, replies []reply, before visible, drafted map[string]string) ([]string, error) {
+	var refusedFor []string
+	for _, each := range replies {
+		if _, already := drafted[each.finding]; already {
 			continue
 		}
-		body := layout.Closed(finding, open, layout.GitLab) + "\n\n" + marker + "\n" + layout.ThreadMarker(finding.ID)
-		thread := before.threads[finding.ID]
-		err := a.host.AddReply(ctx, a.project, a.iid, thread.ID, body, leavesResolved(finding, thread))
+		err := a.host.AddReply(ctx, a.project, a.iid, before.threads[each.finding].ID, each.body, each.resolve)
 		if refused(err) {
-			fmt.Fprintf(a.log, "panel-gitlab: GitLab refused the reply on the thread of finding %s: %s\n", finding.ID, transport.Said(err))
-			refusedFor = append(refusedFor, finding.ID)
+			fmt.Fprintf(a.log, "panel-gitlab: GitLab refused the reply on the thread of finding %s: %s\n", each.finding, transport.Said(err))
+			refusedFor = append(refusedFor, each.finding)
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		drafted[finding.ID] = body
+		drafted[each.finding] = each.body
 	}
 	return refusedFor, nil
 }
@@ -59,8 +71,7 @@ func (a *Adapter) draftReplies(ctx context.Context, untold []surfacev1.ClosedFin
 func (a *Adapter) finishClosing(ctx context.Context, closed []surfacev1.ClosedFinding, now visible, marker string) error {
 	for _, finding := range closed {
 		thread := now.threads[finding.ID]
-		replied := slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, marker) })
-		if !replied || thread.Resolved || !leavesResolved(finding, thread) {
+		if !repliedWith(thread, marker) || thread.Resolved || !leavesResolved(finding, thread) {
 			continue
 		}
 		if err := a.host.Resolve(ctx, a.project, a.iid, thread.ID); err != nil {
@@ -68,14 +79,22 @@ func (a *Adapter) finishClosing(ctx context.Context, closed []surfacev1.ClosedFi
 		}
 	}
 	var untold []string
-	refusedOne := false
 	for _, finding := range now.untold(closed) {
 		untold = append(untold, finding.ID)
-		refusedOne = refusedOne || slices.Contains(now.refused, finding.ID)
 	}
-	if len(untold) > 0 {
-		// A reply GitLab refused is refused again, so trying again cannot finish.
-		return &surfacev1.CouldNotRead{Retryable: !refusedOne, Message: "GitLab does not show Panel's reply on the threads of these closed findings: " + strings.Join(untold, ", ")}
+	return notShown("closed", untold, now.refused)
+}
+
+func repliedWith(thread gitlab.Discussion, marker string) bool {
+	return slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, marker) })
+}
+
+func notShown(findings string, untold, refused []string) error {
+	if len(untold) == 0 {
+		return nil
 	}
-	return nil
+	// A reply GitLab refused is refused again, so trying again cannot finish.
+	refusedOne := slices.ContainsFunc(untold, func(finding string) bool { return slices.Contains(refused, finding) })
+	return &surfacev1.CouldNotRead{Retryable: !refusedOne,
+		Message: "GitLab does not show Panel's reply on the threads of these " + findings + " findings: " + strings.Join(untold, ", ")}
 }

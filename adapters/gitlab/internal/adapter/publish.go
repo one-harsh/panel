@@ -39,6 +39,9 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	if err == nil {
 		err = a.finishClosing(ctx, params.Review.Closed, now, marker)
 	}
+	if err == nil {
+		err = a.finishReopening(ctx, params, now, marker)
+	}
 	if err != nil {
 		return surfacev1.PublishResult{}, now.failed(err)
 	}
@@ -63,7 +66,7 @@ type visible struct {
 	// Whether any of this review is there: GitLab can publish its threads and
 	// replies and then fail on the summary.
 	published bool
-	// Closed findings whose reply GitLab refused in this attempt.
+	// Findings whose reply GitLab refused in this attempt.
 	refused []string
 }
 
@@ -168,15 +171,20 @@ func (a *Adapter) correctSummary(ctx context.Context, params surfacev1.PublishPa
 func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, before visible, marker string) (visible, bool, error) {
 	staged := visible{threads: maps.Clone(before.threads)}
 	missing, untold := before.missing(params.Review.Findings), before.untold(params.Review.Closed)
-	if len(missing)+len(untold) == 0 {
+	reopening, standing := before.unreopened(params.Review.Findings, params.Change.Head, a.author)
+	for _, finding := range standing {
+		fmt.Fprintf(a.log, "panel-gitlab: someone other than the change's author resolved the thread of %s since it was read, so it is left as it is\n", finding)
+	}
+	replies := append(closingReplies(untold, params.Review.Findings, before, marker), reopeningReplies(reopening, params.Change.Head, marker)...)
+	if len(missing)+len(replies) == 0 {
 		return staged, false, nil
 	}
 	wanted := map[string]bool{}
 	for _, finding := range missing {
 		wanted[finding.ID] = true
 	}
-	for _, finding := range untold {
-		wanted[finding.ID] = true
+	for _, each := range replies {
+		wanted[each.finding] = true
 	}
 	drafted, err := a.keepDrafts(ctx, wanted, marker)
 	if err != nil {
@@ -187,7 +195,7 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 			return visible{}, false, err
 		}
 	}
-	refused, err := a.draftReplies(ctx, untold, params.Review.Findings, before, drafted, marker)
+	refused, err := a.draftReplies(ctx, replies, before, drafted)
 	if err != nil {
 		return visible{}, false, err
 	}
