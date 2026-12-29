@@ -44,6 +44,8 @@
 
 **Revisit if** an edge's needs cannot be met without breaking its protocol again and again; installing extensions proves a barrier that shipping them alongside Panel does not remove; or the model provider comes to need what only a process boundary gives, such as a credential the rest of Panel must not hold.
 
+**Revised by:** DL-007
+
 ## DL-004: A refused claim counts only while its code stays unread (2026-12-17)
 
 **Context.** A claim resting on code its Specialist did not read is refused, and the Specialist is told to read that code and record the finding again. Most do. Keeping every refusal as a shortfall made a review incomplete even when its Specialist read the code and recorded the same finding, or read it and saw nothing wrong.
@@ -87,3 +89,17 @@
 **Costs.** A surface without such a record reconciles nothing, so its earlier findings are raised again. A caller that lets a change's author shape the artifact it hands in gives up the bound.
 
 **Revisit if** a surface that matters offers no record only Panel can write.
+
+## DL-007: A companion may speak a private protocol (2026-12-29)
+
+**Context.** DL-003 keeps the model provider as a seam inside Panel. Some providers can also be reached through an account login that their own program holds and refreshes, a credential the rest of Panel must not hold.
+
+**Options.** Support only providers reached through the seam; run personas through a separate program behind a public protocol, as an extension is; ship that program with Panel, behind a private protocol.
+
+**Decision.** A companion: a program released with Panel that runs whole personas, behind a private protocol. Every other provider is still reached through the seam. An extension's protocol stays public, even when the extension ships with Panel. The limits on authority apply to both.
+
+**Why.** The credential stays with the program that owns it. Both sides ship together, so the protocol can change as Panel learns what running a persona this way needs.
+
+**Costs.** A companion must be on the same release as Panel. Nobody else can build one against a stable contract. Provider-specific knowledge can now live in a companion as well as in the provider seam.
+
+**Revisit if** someone outside Panel needs to build a companion, or operators cannot keep the releases together.

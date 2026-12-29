@@ -132,7 +132,7 @@ Personas and the Convener read surfaces; only the Herald writes to them. A revie
 
 ## 3.3 External dependencies
 
-- **Model provider** — reached through a provider-neutral seam.
+- **Model provider** — reached through a provider-neutral seam, or through a companion (3.5).
 - **Code host** — reached only through its surface adapter.
 - **Sandbox** — optional and operator-provided, as an extension (3.5); runs the code under review with no credential inside it.
 
@@ -147,7 +147,11 @@ Panel keeps nothing durable of its own.
 
 ## 3.5 Extensions
 
-Panel meets what lies outside it — a code host, a sandbox — through extensions: programs of their own, each behind a versioned protocol that is a public contract like the artifact (4.8). An extension is given only the authority its work needs, such as a code host's credential for that host's adapter and none at all for a sandbox, and the rest of Panel never acts with it: nothing a persona reads, nor anything Panel itself logs or publishes, nor any protocol message, carries it. What an extension returns is material (2.2), and one that fails or does not answer has failed at what it was asked (10.1). The model provider is the exception: a seam inside Panel (3.3), because one wire protocol reaches many providers and a review's many calls to it are where its time is spent (DL-003).
+Panel meets what lies outside it — a code host, a sandbox — through extensions: programs of their own, each behind a versioned protocol that is a public contract like the artifact (4.8), even when the extension ships with Panel.
+
+The model provider is reached through a seam inside Panel (3.3), because one wire protocol reaches many providers and a review's many calls to it are where its time is spent (DL-003). The exception is a companion: a program released with Panel that runs whole personas and holds the provider's credential itself. It is not an extension, and may speak a private protocol (DL-007). Panel still runs its personas' tools and checks what they declare.
+
+Extensions and companions are given only the authority their work needs, such as a code host's credential for that host's adapter and none at all for a sandbox, and the rest of Panel never acts with it: nothing a persona reads, nor anything Panel itself logs or publishes, nor any protocol message, carries it. What an extension returns is material (2.2). An extension or companion that fails or does not answer has failed at what it was asked (10.1).
 
 ---
 
