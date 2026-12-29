@@ -471,14 +471,26 @@ func TestComplete_SaysWhatKindOfFailureEndedTheRequest(t *testing.T) {
 }
 
 func TestComplete_ARequestCancelledByItsCallerIsNotAProviderFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
 	sender := NewMockSender(t)
 	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, context.Canceled)
 
-	_, err := New(sender, logging.Nop()).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+	_, err := New(sender, logging.Nop()).Complete(ctx, inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
 
 	var failed *inference.Error
 	assert.False(t, errors.As(err, &failed))
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestComplete_AResponseThatNeverStartedIsTriedAgain(t *testing.T) {
+	sender := NewMockSender(t)
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, context.DeadlineExceeded).Once()
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(message(t, answered), nil).Once()
+
+	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	require.NoError(t, err)
 }
 
 func TestComplete_AsksForTheEffortItIsGivenAndLeavesItToTheProviderOtherwise(t *testing.T) {

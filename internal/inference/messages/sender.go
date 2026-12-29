@@ -5,6 +5,8 @@ import (
 
 	sdk "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
+
+	"github.com/one-harsh/panel/internal/inference"
 )
 
 var _ Sender = (*client)(nil)
@@ -21,7 +23,7 @@ type client struct {
 func NewSender(config Config) Sender {
 	// The provider retries only what these retries leave out, so the SDK's
 	// retries are pinned rather than left to its defaults.
-	settings := []option.RequestOption{option.WithAPIKey(config.APIKey), option.WithMaxRetries(2)}
+	settings := []option.RequestOption{option.WithAPIKey(config.APIKey), option.WithMaxRetries(2), option.WithHTTPClient(inference.NewHTTPClient())}
 	if config.BaseURL != "" {
 		settings = append(settings, option.WithBaseURL(config.BaseURL))
 	}

@@ -473,7 +473,10 @@ func TestComplete_SaysWhatKindOfFailureEndedTheRequest(t *testing.T) {
 }
 
 func TestComplete_ARequestCancelledByItsCallerIsNotAProviderFailure(t *testing.T) {
-	_, err := New(failing(t, context.Canceled), Options{}, logging.Nop()).Complete(t.Context(), plain)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := New(failing(t, context.Canceled), Options{}, logging.Nop()).Complete(ctx, plain)
 
 	var failed *inference.Error
 	assert.False(t, errors.As(err, &failed))
@@ -484,6 +487,15 @@ var errMidStream = errors.New("the response failed: server_error: try again")
 
 func TestComplete_AFailureMidStreamIsTriedAgain(t *testing.T) {
 	sender := failing(t, errMidStream)
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(answer(t, answered), nil).Once()
+
+	_, err := quick(New(sender, Options{}, logging.Nop())).Complete(t.Context(), plain)
+
+	require.NoError(t, err)
+}
+
+func TestComplete_AResponseThatNeverStartedIsTriedAgain(t *testing.T) {
+	sender := failing(t, context.DeadlineExceeded)
 	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(answer(t, answered), nil).Once()
 
 	_, err := quick(New(sender, Options{}, logging.Nop())).Complete(t.Context(), plain)

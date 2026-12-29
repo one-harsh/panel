@@ -88,7 +88,7 @@ func (p *Provider) send(ctx context.Context, params sdk.MessageNewParams) (*sdk.
 			spent.CacheCreationInputTokens += message.Usage.CacheCreationInputTokens
 			spent.OutputTokens += message.Usage.OutputTokens
 		}
-		classified := classify(err)
+		classified := classify(ctx, err)
 		if attempt >= p.retry.attempts || !retriedHere(classified) {
 			var failed *inference.Error
 			if errors.As(classified, &failed) {
@@ -128,8 +128,10 @@ func retriedHere(err error) bool {
 	}
 }
 
-func classify(err error) error {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+func classify(ctx context.Context, err error) error {
+	// A response that never started also reads as a deadline exceeded, so only
+	// the caller's own context says that the caller gave up.
+	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return err
 	}
 	var failed *sdk.Error

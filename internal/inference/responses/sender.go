@@ -8,6 +8,8 @@ import (
 	openai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
 	sdk "github.com/openai/openai-go/v4/responses"
+
+	"github.com/one-harsh/panel/internal/inference"
 )
 
 var _ Sender = (*client)(nil)
@@ -24,7 +26,7 @@ type client struct {
 func NewSender(config Config) Sender {
 	// The provider retries only what these retries leave out, so the SDK's
 	// retries are pinned rather than left to its defaults.
-	settings := []option.RequestOption{option.WithAPIKey(config.APIKey), option.WithMaxRetries(2)}
+	settings := []option.RequestOption{option.WithAPIKey(config.APIKey), option.WithMaxRetries(2), option.WithHTTPClient(inference.NewHTTPClient())}
 	if config.BaseURL != "" {
 		settings = append(settings, option.WithBaseURL(config.BaseURL))
 	}
