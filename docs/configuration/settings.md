@@ -1,0 +1,134 @@
+# Settings
+
+A working example:
+
+```yaml
+providers:
+  graphn:
+    api: messages
+    base_url: https://model.graphn.ai
+    credential_env: MODEL_API_KEY
+model:
+  name: glm-5.3
+  provider: graphn
+  effort: medium
+  prices: {fresh: 1.40, stored: 1.40, reused: 0.14, output: 4.40}
+budget:
+  token_cap: 800000
+  time_limit: 25m
+```
+
+Panel stops with an error if a required setting is missing, or if it finds one it does not know.
+
+- [The model](#the-model)
+- [The budget](#the-budget)
+- [Rules for every repository](#rules-for-every-repository)
+- [Acting on the verdict](#acting-on-the-verdict)
+- [Code hosts](#code-hosts)
+- [Everything else](#everything-else)
+
+## The model
+
+| Setting | | What it is |
+|---|---|---|
+| `providers.<name>.api` | Required | The protocol the endpoint speaks: `messages` or `responses` |
+| `providers.<name>.credential_env` | Required | The environment variable that holds the API key. The key itself never goes in the file |
+| `providers.<name>.base_url` | | The endpoint's address |
+| `providers.<name>.cache_lifetime` | `5m`, or `30m` for `responses` | How long the endpoint keeps what Panel stored for reuse. It must be longer than a minute |
+| `providers.<name>.max_output_tokens` | `128000` | The most the endpoint writes in one reply, reasoning included |
+| `model.name` | Required | The model every reviewer uses |
+| `model.provider` | Required | One of the names under `providers` |
+| `model.effort` | The provider's own | How long the model reasons: `low`, `medium` or `high` |
+| `model.prices` | | Prices per million tokens: `fresh`, `stored`, `reused` and `output`, in dollars unless `currency` says otherwise. Without them a review's cost is recorded as unknown |
+
+### OpenAI and the Responses API
+
+With `api: responses` and no `base_url`, Panel reaches OpenAI:
+
+```yaml
+providers:
+  openai:
+    api: responses
+    credential_env: OPENAI_API_KEY
+```
+
+- **Price:** OpenAI charges 1.25 times the `fresh` price to store input for 30 minutes, so set `stored` to that. A `cache_lifetime` over 30 minutes asks for 12 hours, which costs more.
+- **Privacy:** the endpoint keeps nothing of a review. Panel sends each reviewer's reasoning back itself.
+- **Transcripts:** with `transcripts` on, Panel asks for summaries of the model's reasoning. OpenAI gives them only to a verified organization, and refuses every request from any other.
+
+## The budget
+
+| Setting | | What it is |
+|---|---|---|
+| `budget.token_cap` | Required | The most tokens one review may use |
+| `budget.time_limit` | None | The longest one review may take, such as `25m`. Set it below any limit around it, such as a CI job's |
+
+A review that runs out is still published. It is marked incomplete, says what was not examined, and is never approvable. Reviewers stop a little early to report what they found, which can take a review slightly past the token cap.
+
+## Rules for every repository
+
+```yaml
+rules:
+  lenses:
+    off: [tests]
+    released: [intent_and_scope]
+  never_skip:
+    - {paths: ["auth/**"], lenses: [security]}
+  exclude:
+    - {paths: ["vendor/**"], reason: third-party code}
+  risk:
+    - {paths: ["**/*.sql"], reason: changes the database}
+  guidance: Treat a change to a public API as breaking unless its description says otherwise.
+```
+
+| Setting | What it does |
+|---|---|
+| `rules.lenses.off` | Lenses no review uses. The lenses are `correctness`, `security`, `intent_and_scope` and `tests` |
+| `rules.lenses.released` | Lenses a repository may turn off for itself. It cannot turn off any other |
+| `rules.never_skip` | Lenses that must always examine matching files |
+| `rules.exclude` | Files no review reads. The review lists each one it left out |
+| `rules.risk` | Files a change to which always needs a person's approval |
+| `rules.guidance` | Prose every reviewer follows |
+
+**Paths** start at the repository's root. `*` and `?` match within a directory, and `**` matches across directories: `app/**` is everything under `app/`, and `**/*.sql` is every SQL file. A pattern that starts with `!` or contains `\` is refused.
+
+## Acting on the verdict
+
+Every review states its verdict. Panel can also act on it: approve a change, request changes, or fail a check. Only [GitHub](github.md#when-panel-acts-on-its-verdict) has this so far.
+
+```yaml
+repositories:
+  acme/shop:
+    acting: on
+guests:
+  acting: off
+```
+
+| Setting | | What it does |
+|---|---|---|
+| `repositories.<name>.acting` | `off` | Whether Panel approves an approvable change and fails its check on a blocked one. `repository` leaves the choice to the repository's own rules |
+| `guests.acting` | `off` | The same, for every repository not named above |
+| `rules.request_changes.enabled` | `true` | Whether Panel requests changes on a blocked change. For a repository not named above, this also needs `acting` |
+| `rules.request_changes.tunable` | `true` | Whether a repository may change that for itself |
+
+A change that needs a person, or whose review is incomplete, is neither approved nor failed.
+
+## Code hosts
+
+Panel publishes to a code host through an adapter, a separate program. The pages for [GitHub](github.md) and [GitLab](gitlab.md) show each one set up.
+
+| Setting | | What it is |
+|---|---|---|
+| `surfaces.<name>.command` | Required | The adapter's program, by absolute path, and its arguments |
+| `surfaces.<name>.timeout` | Required | How long each call to it may take, at most `10m` |
+| `surfaces.<name>.acknowledge` | `true` | Mark the comment that asked for a review, once the review has started |
+| `surfaces.<name>.environment` | | The environment variables it is given, by name |
+
+An adapter gets only the variables listed here, and never the model's API key. Panel masks their values in what the adapter logs. The settings choose which program runs, so keep them where only the operator can write.
+
+## Everything else
+
+| Setting | What it does |
+|---|---|
+| `transcripts.directory` | Keep a transcript of each review here. It holds the code under review, and only its owner can read it |
+| `trailer` | One line of Markdown, at most 200 characters, that ends every review |

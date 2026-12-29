@@ -58,7 +58,7 @@ cd panel
 task build
 ```
 
-Save this as `panel.yaml`, outside the repository you want reviewed. It is the setup Panel is tested with. Any endpoint that speaks the Messages or the [Responses](docs/configuration.md#the-model) API can take its place.
+Save this as `panel.yaml`, outside the repository you want reviewed. It is the setup Panel is tested with. Any endpoint that speaks the Messages or the [Responses](docs/configuration/settings.md#openai-and-the-responses-api) API can take its place.
 
 ```yaml
 providers:
@@ -87,7 +87,7 @@ Panel compares the branch with `main` and prints the review. It changes nothing 
 
 ## Learn more
 
-- [Configuration](docs/configuration.md): settings, a repository's own rules, and reviewing on GitHub
+- [Configuration](docs/configuration/README.md): settings, a repository's own rules, and reviewing on GitHub and GitLab
 - [Design](docs/HLD.md): how Panel works, and why
 - [Contributing](CONTRIBUTING.md), including how to report a security issue
 
