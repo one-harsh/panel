@@ -932,11 +932,33 @@
           },
           "reopen": {
             "type": "boolean",
-            "description": "True when the change's author resolved the risk's thread and the risk still stands. With threads.resolving the adapter reopens that thread while its author is still the one who resolved it, and with threads.replies replies there once with reopen_reason and the risk's reason. Left out otherwise."
+            "description": "True when the change's author resolved the risk's thread and the risk still stands. With threads.resolving the adapter reopens that thread while its author is still the one who resolved it, and with threads.replies replies there once with reopen_reason, the reason of any answer and the risk's reason. Left out otherwise."
           },
           "reopen_reason": {
             "type": "string",
             "description": "With reopen, and only then: why the risk still stands. Text to escape like any other risk text."
+          },
+          "answer": {
+            "$ref": "#/components/schemas/RiskAnswer",
+            "description": "Given when the last reply Panel weighs on the risk's thread has no answer yet and the risk still stands. With threads.replies the adapter replies there once with it, in the same reply as reopen when both are given."
+          }
+        }
+      },
+      "RiskAnswer": {
+        "type": "object",
+        "description": "Panel's answer to the replies on a risk that still stands.",
+        "required": [
+          "to",
+          "reason"
+        ],
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "Panel's own name for the reply it answers. The adapter keeps it with the answer, unread, and read_previous returns it in answered."
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the replies leave unanswered. Text to escape like any other risk text."
           }
         }
       },
@@ -1551,6 +1573,13 @@
             "description": "What people replied on it, oldest first, and never what Panel said there. Left out when nobody has.",
             "items": {
               "$ref": "#/components/schemas/Reply"
+            }
+          },
+          "answered": {
+            "type": "array",
+            "description": "The to of each answer Panel has posted on it, as publish gave it. Left out when there is none.",
+            "items": {
+              "type": "string"
             }
           }
         }

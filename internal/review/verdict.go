@@ -29,6 +29,14 @@ type RiskFlag struct {
 	// unchanged since then.
 	RaisedAt Revision   `json:"raised_at,omitempty"`
 	Reopen   RiskReopen `json:"reopen,omitempty"`
+	// Set only at the review that answers a new reply on its thread.
+	Answer *RiskAnswer `json:"answer,omitempty"`
+}
+
+type RiskAnswer struct {
+	// Panel's own name for the reply, never the host's.
+	To     string `json:"to"`
+	Reason string `json:"reason"`
 }
 
 // Why a risk whose thread only the change's author resolved still stands.

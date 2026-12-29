@@ -510,6 +510,14 @@ func TestRiskOf_AReopenedRiskSaysWhyItStillStands(t *testing.T) {
 	}
 }
 
+func TestRiskOf_AnAnswerNamesTheReplyItAnswers(t *testing.T) {
+	risk := review.RiskFlag{ID: "r1", Reason: "Drops totals.", Citations: []review.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2}}}
+	assert.Nil(t, riskOf(risk).Answer)
+
+	risk.Answer = &review.RiskAnswer{To: "1", Reason: "Nothing keeps them."}
+	assert.Equal(t, &surfacev1.RiskAnswer{To: "1", Reason: "Nothing keeps them."}, riskOf(risk).Answer)
+}
+
 func TestRiskOf_AReopenedRiskNotKnownToBeRaisedEarlierNamesNoRevision(t *testing.T) {
 	risk := review.RiskFlag{ID: "r1", Source: review.RiskFromScout, Reason: "Drops totals.", Reopen: review.RiskReopenUnchanged,
 		Citations: []review.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2}}}

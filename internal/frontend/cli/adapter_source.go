@@ -114,7 +114,7 @@ func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) 
 	}
 	var threads []convener.Thread
 	for _, each := range read.Threads {
-		var thread convener.Thread
+		thread := convener.Thread{Answered: each.Answered}
 		if each.Finding != nil {
 			thread.Finding = review.FindingID(*each.Finding)
 		}

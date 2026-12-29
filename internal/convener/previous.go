@@ -76,6 +76,8 @@ type Thread struct {
 	ResolvedBy Resolver
 	Name       string
 	Replies    []Reply
+	// The replies Panel has answered on it, by the names Panel gave them.
+	Answered []string
 }
 
 type ReplyRole string
@@ -198,12 +200,13 @@ func (c *Convener) reopen(ctx context.Context, r *reviewing) {
 	}
 }
 
-// Each review decides anew which threads it reopens. A risk recorded with no
-// head it was raised at has its lines unchanged since the last review at least.
+// Each review decides anew which threads it reopens and answers. A risk recorded
+// with no head it was raised at has its lines unchanged since the last review at
+// least.
 func carriedRisks(previous review.Artifact) []review.RiskFlag {
 	risks := slices.Clone(previous.Risks)
 	for i := range risks {
-		risks[i].Reopen = ""
+		risks[i].Reopen, risks[i].Answer = "", nil
 		if risks[i].Source == review.RiskFromScout && risks[i].RaisedAt == "" {
 			risks[i].RaisedAt = previous.Change.Standing.Head
 		}
