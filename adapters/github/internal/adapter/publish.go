@@ -171,7 +171,7 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier
 		Notice:   notice,
 		Threaded: threaded, Threads: threads, LinkTo: link,
 		Reviewed: params.Change.Head, ReviewedAt: a.web + "/commit/" + url.PathEscape(string(params.Change.Head)),
-	}, markerOf(params.Key))
+	}, reviewedMarker(params.Change.Head)+"\n"+markerOf(params.Key))
 	return body, comments, err
 }
 

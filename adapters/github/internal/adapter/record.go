@@ -85,8 +85,25 @@ func spread(visible, record string) (summary, text string, fits bool) {
 	return "", "", false
 }
 
-// The record is on the commit that was reviewed, not on the current head.
-// GitHub stores that commit id with the review and keeps it after a force-push.
+func reviewedMarker(head surfacev1.Revision) string {
+	return fmt.Sprintf("<!-- panel:reviewed:%s -->", head)
+}
+
+// At the very end, so that no text the review quotes can pass for it.
+var reviewedIn = regexp.MustCompile(`<!-- panel:reviewed:([0-9a-f]+) -->\r?\n<!-- panel:review:[0-9a-f]{64} -->$`)
+
+// The record is on the commit that was reviewed. GitHub moves an approval to the
+// new head when a rebase leaves the diff the same, so the commit GitHub gives is
+// used only for a review that does not name its own. Others can edit a review, so
+// the commit it names only says where to look: the check run found there has to
+// be this review's.
+func reviewedHead(review github.Review) surfacev1.Revision {
+	if named := reviewedIn.FindStringSubmatch(review.Body); named != nil {
+		return surfacev1.Revision(named[1])
+	}
+	return review.Head
+}
+
 func (a *Adapter) ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error) {
 	reviews, err := a.host.OwnReviews(ctx, a.number)
 	if err != nil {
@@ -99,7 +116,8 @@ func (a *Adapter) ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, e
 		return surfacev1.ReadRecordResult{}, nil
 	}
 	last := reviews[len(reviews)-1]
-	runs, err := a.host.OwnCheckRuns(ctx, last.Head)
+	reviewed := reviewedHead(last)
+	runs, err := a.host.OwnCheckRuns(ctx, reviewed)
 	var refused *github.Refused
 	if errors.As(err, &refused) {
 		// TODO: confirm that GitHub returns this error for a deleted commit.
@@ -115,12 +133,12 @@ func (a *Adapter) ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, e
 		}
 		record, whole := gather(run.Summary, run.Text)
 		if !whole {
-			fmt.Fprintf(a.log, "panel-github: the check run of Panel's last review, at %s, holds no whole record\n", last.Head)
+			fmt.Fprintf(a.log, "panel-github: the check run of Panel's last review, at %s, holds no whole record\n", reviewed)
 			return surfacev1.ReadRecordResult{}, nil
 		}
 		return surfacev1.ReadRecordResult{Record: &record}, nil
 	}
-	fmt.Fprintf(a.log, "panel-github: no check run keeps a record of Panel's last review, at %s\n", last.Head)
+	fmt.Fprintf(a.log, "panel-github: no check run keeps a record of Panel's last review, at %s\n", reviewed)
 	return surfacev1.ReadRecordResult{}, nil
 }
 
