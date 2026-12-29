@@ -90,16 +90,16 @@
 
 **Revisit if** a surface that matters offers no record only Panel can write.
 
-## DL-007: Independent releases need a public contract (2026-12-29)
+## DL-007: A companion may speak a private protocol (2026-12-29)
 
-**Context.** DL-003 puts the model provider seam inside Panel. A part that runs a persona may need a process of its own to keep a credential or to be installed separately. It can still be released with Panel.
+**Context.** DL-003 keeps the model provider as a seam inside Panel. Some providers can also be reached through an account login that their own program holds and refreshes, a credential the rest of Panel must not hold.
 
-**Options.** Keep persona execution in one process, publish a contract for every exchange between programs, or require a public contract where either side can be released independently.
+**Options.** Support only providers reached through the seam; run personas through a separate program behind a public protocol, as an extension is; ship that program with Panel, behind a private protocol.
 
-**Decision.** Extensions keep their public, versioned protocols. Parts released together with Panel may use private protocols. The limits on each part's authority apply in either case.
+**Decision.** A companion: a program released with Panel that runs whole personas, behind a private protocol. Every other provider is still reached through the seam. An extension's protocol stays public, even when the extension ships with Panel. The limits on authority apply to both.
 
-**Why.** An independent implementer needs a contract to rely on. When both sides ship together, Panel can change them together as it learns what a persona needs.
+**Why.** The credential stays with the program that owns it. Both sides ship together, so the protocol can change as Panel learns what running a persona this way needs.
 
-**Costs.** An operator who installs a part that uses a private protocol must keep it on the same release as Panel. An independent implementation needs a public contract first.
+**Costs.** A companion must be on the same release as Panel. Nobody else can build one against a stable contract. Provider-specific knowledge can now live in a companion as well as in the provider seam.
 
-**Revisit if** someone needs to release a part independently or operators cannot keep the releases together.
+**Revisit if** someone outside Panel needs to build a companion, or operators cannot keep the releases together.

@@ -84,7 +84,7 @@ The HLD carries each rule and its violation test:
 
 The artifact is a versioned public contract that publication, merge policies and other harnesses build against. A change that would break one of them is a new artifact version, never a silent edit.
 
-Only surface adapters know a code host, and only the provider seam knows a model provider. Contract leaks to catch in review: a host's or provider's name, field, identifier or concept in the artifact, the orchestration, the personas' inputs or the configuration schema; a verdict that consults host-specific state; a persona whose behavior depends on which host or front end started it.
+Only surface adapters know a code host, and only the provider seam and companions know a model provider. Contract leaks to catch in review: a host's or provider's name, field, identifier or concept in the artifact, the orchestration, the personas' inputs or the configuration schema; a verdict that consults host-specific state; a persona whose behavior depends on which host or front end started it.
 
 ## Surface protocol (binding)
 
