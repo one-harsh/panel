@@ -13,9 +13,10 @@ providers:
     # holds until a long reply shows its real ceiling.
     max_output_tokens: 32000
 model:
-  # Chosen on the seeded set over the cheaper deepseek-v4.1-flash, which
-  # finished slower in practice: it wrote more and was refused more.
-  name: glm-5.3
+  # On the seeded set it does as well as glm-5.3 and is about a third faster.
+  # The cheaper deepseek-v4.1-flash finished slower than glm-5.3: it wrote more
+  # and was refused more.
+  name: glm-5.4
   provider: graphn
   # Per million tokens, in USD, from GraphN's pricing. GraphN lists no
   # separate price for a cache write, so a stored token is priced as fresh.
@@ -30,13 +31,14 @@ surfaces:
     timeout: 2m
 budget:
   # GLM reasons at length even at medium effort, and its reasoning is charged
-  # as output: at 400,000 a lens ran out in 3 of its first 11 reviews.
+  # as output: on glm-5.3 at 400,000, a lens ran out in 3 of its first 11
+  # reviews.
   token_cap: 800000
   # The review job stops at 40 minutes; building Panel and posting the review
   # take about a minute and a half, so a review that runs long ends here
   # instead, incomplete but published.
   time_limit: 35m
-trailer: powered by GLM 5.3 on [GraphN](https://graphn.ai)
+trailer: powered by GLM 5.4 on [GraphN](https://graphn.ai)
 repositories:
   one-harsh/panel:
     acting: on

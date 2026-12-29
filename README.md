@@ -67,7 +67,7 @@ providers:
     base_url: https://model.graphn.ai
     credential_env: MODEL_API_KEY
 model:
-  name: glm-5.3
+  name: glm-5.4
   provider: graphn
   effort: medium
   prices: {fresh: 1.40, stored: 1.40, reused: 0.14, output: 4.40}
