@@ -33,7 +33,7 @@ func (v visible) untoldRisks(closed []surfacev1.ClosedRisk) []surfacev1.ClosedRi
 func toldClosed(thread gitlab.Discussion) bool {
 	return slices.ContainsFunc(thread.Replies, func(reply string) bool {
 		_, tells := heldIn(reply)
-		return tells && !strings.Contains(reply, reopenedPrefix) && !layout.TellsMove(reply)
+		return tells && !strings.Contains(reply, reopenedPrefix) && !layout.TellsMove(reply) && len(layout.Answered([]string{reply})) == 0
 	})
 }
 
@@ -107,17 +107,14 @@ func (a *Adapter) finishClosing(ctx context.Context, review surfacev1.Publicatio
 			return err
 		}
 	}
-	var untold, untoldRisks []string
+	var untold []string
 	for _, finding := range now.untold(review.Closed) {
 		untold = append(untold, finding.ID)
 	}
 	for _, risk := range now.untoldRisks(review.ClosedRisks) {
-		untoldRisks = append(untoldRisks, risk.ID)
+		untold = append(untold, risk.ID)
 	}
-	if err := notShown("closed findings", untold, now.refused); err != nil {
-		return err
-	}
-	return notShown("closed risks", untoldRisks, now.refused)
+	return notShown("closed findings and risks", untold, now.refused)
 }
 
 func repliedWith(thread gitlab.Discussion, marker string) bool {

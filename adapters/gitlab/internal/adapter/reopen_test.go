@@ -192,7 +192,28 @@ func TestPublish_ARisksReopeningReplyGitLabRefusesOrDropsIsAFailureWorthRetrying
 			_, err := a.Publish(ctx, params)
 
 			assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: tc.retryable,
-				Message: "GitLab does not show Panel's reply on the threads of these reopened risks: r1"}, err)
+				Message: "GitLab does not show Panel's reply on the threads of these reopened findings and risks: r1"}, err)
 		})
 	}
+}
+
+func TestPublish_AFindingsRefusedReplyDoesNotHideARisksDroppedOne(t *testing.T) {
+	a, host := initialized(t)
+	params := reopening()
+	params.Review.Risks = reopeningRisk().Review.Risks
+	finding, risk := resolvedBy(ann), riskResolvedBy(ann)
+	risk.ID = "d2"
+	summary := summaryFor(t, a, params, finding, risk)
+	discussing(host, finding, risk)
+	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+	host.EXPECT().AddReply(ctx, "7", 42, "d1", mock.Anything, false).Return(&surfacev1.CouldNotRead{Message: "400"}).Once()
+	host.EXPECT().AddReply(ctx, "7", 42, "d2", mock.Anything, false).Return(nil).Once()
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	host.EXPECT().PublishDrafts(ctx, "7", 42, summary.Body).Return(nil).Once()
+	discussing(host, finding, risk, summary)
+
+	_, err := a.Publish(ctx, params)
+
+	assert.Equal(t, &surfacev1.CouldNotPublish{Published: true,
+		Message: "GitLab does not show Panel's reply on the threads of these reopened findings and risks: resolved, r1"}, err)
 }

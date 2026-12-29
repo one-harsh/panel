@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
+	"github.com/one-harsh/panel/adapters/internal/layout"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -133,6 +134,7 @@ func TestReadPrevious_GivesEachRisksThreadItsRiskAndWhoResolvedIt(t *testing.T) 
 	byAuthor, byPerson, open := riskThread("d1", "k0", "r1", true), riskThread("d2", "k0", "r2", true), riskThread("d3", "k0", "r3", false)
 	byAuthor.ResolvedBy, byPerson.ResolvedBy = ann, jo
 	open.Answers = []gitlab.Answer{{By: jo, Body: "Staff may refund."}}
+	open.Replies = []string{"**Still a risk**.\n\n" + layout.AnsweredMarker("first") + "\n" + layout.RiskMarker("r3")}
 	discussing(host, byAuthor, byPerson, open)
 
 	got, err := a.ReadPrevious(ctx)
@@ -142,7 +144,7 @@ func TestReadPrevious_GivesEachRisksThreadItsRiskAndWhoResolvedIt(t *testing.T) 
 	assert.Equal(t, []surfacev1.Thread{
 		{Thread: "d1", Risk: ref("r1"), ResolvedBy: &author, Resolver: ref("ann")},
 		{Thread: "d2", Risk: ref("r2"), ResolvedBy: &person, Resolver: ref("jo")},
-		{Thread: "d3", Risk: ref("r3"), Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Staff may refund."}}},
+		{Thread: "d3", Risk: ref("r3"), Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Staff may refund."}}, Answered: []string{"first"}},
 	}, got.Threads)
 }
 
