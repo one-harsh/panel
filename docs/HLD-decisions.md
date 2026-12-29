@@ -44,6 +44,8 @@
 
 **Revisit if** an edge's needs cannot be met without breaking its protocol again and again; installing extensions proves a barrier that shipping them alongside Panel does not remove; or the model provider comes to need what only a process boundary gives, such as a credential the rest of Panel must not hold.
 
+**Revised by:** DL-007
+
 ## DL-004: A refused claim counts only while its code stays unread (2026-12-17)
 
 **Context.** A claim resting on code its Specialist did not read is refused, and the Specialist is told to read that code and record the finding again. Most do. Keeping every refusal as a shortfall made a review incomplete even when its Specialist read the code and recorded the same finding, or read it and saw nothing wrong.
@@ -87,3 +89,17 @@
 **Costs.** A surface without such a record reconciles nothing, so its earlier findings are raised again. A caller that lets a change's author shape the artifact it hands in gives up the bound.
 
 **Revisit if** a surface that matters offers no record only Panel can write.
+
+## DL-007: Independent releases need a public contract (2026-12-29)
+
+**Context.** DL-003 puts the model provider seam inside Panel. A part that runs a persona may need a process of its own to keep a credential or to be installed separately. It can still be released with Panel.
+
+**Options.** Keep persona execution in one process, publish a contract for every exchange between programs, or require a public contract where either side can be released independently.
+
+**Decision.** Extensions keep their public, versioned protocols. Parts released together with Panel may use private protocols. The limits on each part's authority apply in either case.
+
+**Why.** An independent implementer needs a contract to rely on. When both sides ship together, Panel can change them together as it learns what a persona needs.
+
+**Costs.** An operator who installs a part that uses a private protocol must keep it on the same release as Panel. An independent implementation needs a public contract first.
+
+**Revisit if** someone needs to release a part independently or operators cannot keep the releases together.

@@ -147,7 +147,9 @@ Panel keeps nothing durable of its own.
 
 ## 3.5 Extensions
 
-Panel meets what lies outside it — a code host, a sandbox — through extensions: programs of their own, each behind a versioned protocol that is a public contract like the artifact (4.8). An extension is given only the authority its work needs, such as a code host's credential for that host's adapter and none at all for a sandbox, and the rest of Panel never acts with it: nothing a persona reads, nor anything Panel itself logs or publishes, nor any protocol message, carries it. What an extension returns is material (2.2), and one that fails or does not answer has failed at what it was asked (10.1). The model provider is the exception: a seam inside Panel (3.3), because one wire protocol reaches many providers and a review's many calls to it are where its time is spent (DL-003).
+Panel reaches code hosts and sandboxes through extensions. An extension can be built and released independently of Panel. Its protocol is a public, versioned contract like the artifact (4.8). Parts released together with Panel may communicate through private protocols (DL-007).
+
+Each part is given only the authority its work needs, such as a code host's credential for that host's adapter and none at all for a sandbox, and the rest of Panel never acts with it. Nothing a persona reads, nor anything Panel itself logs or publishes, nor any protocol message between parts carries that credential. What an extension returns is material (2.2), and one that fails or does not answer has failed at what it was asked (10.1).
 
 ---
 
