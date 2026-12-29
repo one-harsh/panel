@@ -9,7 +9,7 @@ providers:
     base_url: https://model.graphn.ai
     credential_env: MODEL_API_KEY
 model:
-  name: glm-5.3
+  name: glm-5.4
   provider: graphn
   effort: medium
   prices: {fresh: 1.40, stored: 1.40, reused: 0.14, output: 4.40}
@@ -38,7 +38,7 @@ Panel stops with an error if a required setting is missing, or if it finds one i
 | `providers.<name>.max_output_tokens` | `128000` | The most the endpoint writes in one reply, reasoning included |
 | `model.name` | Required | The model every reviewer uses |
 | `model.provider` | Required | One of the names under `providers` |
-| `model.effort` | The provider's own | How long the model reasons: `low`, `medium` or `high` |
+| `model.effort` | The provider's own | How long the model reasons: `low`, `medium` or `high`, passed to the endpoint as given. Panel accepts no other effort |
 | `model.prices` | | Prices per million tokens: `fresh`, `stored`, `reused` and `output`, in dollars unless `currency` says otherwise. Without them a review's cost is recorded as unknown |
 
 ### OpenAI and the Responses API
