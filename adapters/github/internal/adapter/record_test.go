@@ -211,6 +211,39 @@ func TestReadRecord_IsTheLastReviewsWhicheverHeadItWasOf(t *testing.T) {
 	}
 }
 
+// lastHead is where a rebase that left the diff the same moved the approval.
+func TestReadRecord_IsFoundWhereTheReviewWasMadeOnceGitHubMovesTheApproval(t *testing.T) {
+	a, host := published(t)
+	var body string
+	posting(host).Run(func(sent mock.Arguments) { body = sent.String(4) })
+	var kept github.CheckRun
+	host.EXPECT().CreateCheckRun(ctx, mock.Anything).RunAndReturn(func(_ context.Context, run github.CheckRun) error {
+		kept = run
+		return nil
+	}).Once()
+	_, err := a.Publish(ctx, recorded("1.H4sI"))
+	require.NoError(t, err)
+
+	for name, stored := range map[string]string{"as sent": body, "with other line ends": strings.ReplaceAll(body, "\n", "\r\n")} {
+		t.Run(name, func(t *testing.T) {
+			host.EXPECT().OwnReviews(ctx, 42).Return([]github.Review{{ID: 7, Head: lastHead, Body: stored, Approves: true}}, nil).Once()
+			host.EXPECT().OwnCheckRuns(ctx, head).Return([]github.CheckRun{kept}, nil).Once()
+
+			read, err := a.ReadRecord(ctx)
+
+			require.NoError(t, err)
+			require.NotNil(t, read.Record)
+			assert.Equal(t, "1.H4sI", *read.Record)
+		})
+	}
+}
+
+func TestReviewedHead_IsReadOnlyFromTheEndOfTheReview(t *testing.T) {
+	quoted := "It quotes " + reviewedMarker(head) + "\n" + markerOf("k0") + ".\n" + markerOf("k1")
+
+	assert.Equal(t, lastHead, reviewedHead(github.Review{Head: lastHead, Body: quoted}))
+}
+
 func TestReadRecord_ReturnsNoneRatherThanAnyButTheLastReviewsWholeOne(t *testing.T) {
 	last := []github.Review{{ID: 6, Head: head, Body: markerOf("k0")}, {ID: 7, Head: lastHead, Body: markerOf("k1")}}
 	whole := checkRunOf(t, 7, "k1", "1.H4sI")
