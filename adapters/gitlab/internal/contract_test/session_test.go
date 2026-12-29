@@ -326,6 +326,77 @@ func TestSession_AThreadItsAuthorResolvedIsReopenedAndARetryDoesOnlyWhatIsMissin
 	require.NoError(t, err, "the retry only reopens the thread")
 }
 
+func TestSession_AnAnswerOnARisksThreadThatGitLabDropsIsPostedByTheRetryAndReadBack(t *testing.T) {
+	ctx := context.Background()
+	const mr = project + "/merge_requests/42"
+	posting := func(path string) any {
+		return mock.MatchedBy(func(r *http.Request) bool { return r.Method == http.MethodPost && r.URL.EscapedPath() == path })
+	}
+	base := NewMockRoundTripper(t)
+	base.EXPECT().RoundTrip(asking("/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/personal_access_tokens/self")).RunAndReturn(answering(200, `{"scopes":["api"]}`)).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/user")).RunAndReturn(answering(200, `{"id":900}`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/members/all/900")).RunAndReturn(answering(404, `{"message":"404 Not found"}`)).Once()
+	note := func(id, by int, body string) map[string]any {
+		return map[string]any{"id": id, "body": body, "author": map[string]any{"id": by, "username": "ann"}}
+	}
+	discussions := []any{map[string]any{"id": "d0", "notes": []any{note(300, 900, "Deletes orders.\n\n<!-- panel:risk:r1 -->"), note(301, 6, "We have backups.")}}}
+	base.EXPECT().RoundTrip(asking(mr + "/discussions")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		listed, err := json.Marshal(discussions)
+		require.NoError(t, err)
+		return answering(200, string(listed))(r)
+	})
+	base.EXPECT().RoundTrip(asking(mr + "/draft_notes")).RunAndReturn(answering(200, `[]`)).Twice()
+	var reply string
+	base.EXPECT().RoundTrip(posting(mr + "/draft_notes")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		var sent struct {
+			Note       string `json:"note"`
+			Discussion string `json:"in_reply_to_discussion_id"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		assert.Equal(t, "d0", sent.Discussion)
+		assert.True(t, strings.HasPrefix(sent.Note, "**Still a risk** at `9f2c000`. Nothing shows a backup\\."), sent.Note)
+		reply = sent.Note
+		return answering(201, `{"id":5}`)(r)
+	}).Twice()
+	base.EXPECT().RoundTrip(asking(mr)).RunAndReturn(answering(200, mergeRequest("opened"))).Twice()
+	published := 0
+	base.EXPECT().RoundTrip(posting(mr + "/draft_notes/bulk_publish")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		var sent struct {
+			Note string `json:"note"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		if published++; published == 1 {
+			discussions = append(discussions, map[string]any{"id": "d1", "notes": []any{note(400, 900, sent.Note)}})
+		} else {
+			assert.Empty(t, sent.Note, "the summary is out already")
+			first := discussions[0].(map[string]any)
+			first["notes"] = append(first["notes"].([]any), note(401, 900, reply))
+		}
+		return answering(204, ``)(r)
+	}).Twice()
+	calling := serving(t, base, io.Discard, adapter.Options{})
+	_, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+
+	id, anchor := "r1", surfacev1.Anchor{Kind: surfacev1.AnchorKindChange}
+	standing := review
+	standing.Risks = []surfacev1.Risk{{ID: &id, Anchor: &anchor, Source: surfacev1.RiskSourceScout, Reason: "Deletes orders", Answer: &surfacev1.RiskAnswer{To: "first", Reason: "Nothing shows a backup."}}}
+	publishing := surfacev1.PublishParams{Key: "k", Change: change, Review: standing,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
+	_, err = calling.Publish(ctx, publishing)
+	assert.True(t, surfacev1.Retryable(err), "GitLab dropped the answer")
+	_, err = calling.Publish(ctx, publishing)
+	require.NoError(t, err)
+	_, err = calling.Publish(ctx, publishing)
+	require.NoError(t, err, "answered once")
+
+	previous, err := calling.ReadPrevious(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []surfacev1.Thread{{Thread: "d0", Risk: &id, Answered: []string{"first"},
+		Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "We have backups."}}}}, previous.Threads)
+}
+
 func TestSession_AMergeRequestGitLabDoesNotShowDoesNotStart(t *testing.T) {
 	base := NewMockRoundTripper(t)
 	base.EXPECT().RoundTrip(mock.Anything).RunAndReturn(answering(404, `{"message":"404 Project Not Found"}`)).Once()

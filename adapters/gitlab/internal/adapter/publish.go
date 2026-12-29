@@ -45,6 +45,9 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	if err == nil {
 		err = a.finishMoving(params, now, marker)
 	}
+	if err == nil {
+		err = finishAnswering(params, now)
+	}
 	if err != nil {
 		return surfacev1.PublishResult{}, now.failed(err)
 	}
@@ -189,7 +192,8 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 	}
 	unmoved, movedToo := before.unmoved(params.Review.Findings, reopening, params.Change.Head, marker)
 	replies := slices.Concat(closingReplies(untold, params.Review.Findings, before, marker), closingRiskReplies(untoldRisks, marker),
-		a.reopeningReplies(reopening, movedToo, params.Change.Head, marker), a.movingReplies(unmoved, params.Change.Head, before, marker))
+		a.reopeningReplies(reopening, movedToo, params.Change.Head, marker), a.movingReplies(unmoved, params.Change.Head, before, marker),
+		answeringReplies(before.unanswered(params.Review.Risks, params.Change.Head), params.Change.Head, before, marker))
 	if len(missing)+len(risks)+len(replies) == 0 {
 		return staged, false, nil
 	}

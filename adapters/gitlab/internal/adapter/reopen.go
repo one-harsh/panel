@@ -20,7 +20,7 @@ func reopensRisk(risk surfacev1.Risk) bool {
 }
 
 type toReopen struct {
-	id, told, idMarker string
+	id, told, markers string
 }
 
 func reopenings(review surfacev1.Publication, head surfacev1.Revision) []toReopen {
@@ -32,7 +32,11 @@ func reopenings(review surfacev1.Publication, head surfacev1.Revision) []toReope
 	}
 	for _, risk := range review.Risks {
 		if reopensRisk(risk) {
-			asked = append(asked, toReopen{*risk.ID, layout.ReopenedRisk(risk, head, true, layout.GitLab), layout.RiskMarker(*risk.ID)})
+			markers := layout.RiskMarker(*risk.ID)
+			if risk.Answer != nil {
+				markers = layout.AnsweredMarker(risk.Answer.To) + "\n" + markers
+			}
+			asked = append(asked, toReopen{*risk.ID, layout.ReopenedRisk(risk, head, true, layout.GitLab), markers})
 		}
 	}
 	return asked
@@ -64,7 +68,7 @@ func (a *Adapter) reopeningReplies(due []toReopen, moved map[string]surfacev1.Fi
 		if finding, movedToo := moved[each.id]; movedToo {
 			said, moveTold = layout.Moved(finding, true, a.profile(head)), "\n"+layout.MovedMarker(head)
 		}
-		body := said + "\n\n" + reopenedMarker(head) + "\n" + marker + moveTold + "\n" + each.idMarker
+		body := said + "\n\n" + reopenedMarker(head) + "\n" + marker + moveTold + "\n" + each.markers
 		replies = append(replies, reply{each.id, body, false})
 	}
 	return replies
@@ -86,16 +90,9 @@ func (a *Adapter) finishReopening(ctx context.Context, params surfacev1.PublishP
 		}
 	}
 	due, _ := now.unreopened(asked, params.Change.Head, a.author)
-	var untold, untoldRisks []string
+	var untold []string
 	for _, each := range due {
-		if _, risk := layout.RiskOf(each.idMarker); risk {
-			untoldRisks = append(untoldRisks, each.id)
-		} else {
-			untold = append(untold, each.id)
-		}
+		untold = append(untold, each.id)
 	}
-	if err := notShown("reopened findings", untold, now.refused); err != nil {
-		return err
-	}
-	return notShown("reopened risks", untoldRisks, now.refused)
+	return notShown("reopened findings and risks", untold, now.refused)
 }

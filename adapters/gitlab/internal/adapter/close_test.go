@@ -156,7 +156,7 @@ func TestPublish_AReplyGitLabRefusesOrDropsDoesNotStopTheReviewAndIsAFailureWort
 			_, err := a.Publish(ctx, params)
 
 			assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: tc.retryable,
-				Message: "GitLab does not show Panel's reply on the threads of these closed findings: fixed"}, err)
+				Message: "GitLab does not show Panel's reply on the threads of these closed findings and risks: fixed"}, err)
 		})
 	}
 }
@@ -218,5 +218,5 @@ func TestPublish_AClosedRisksReplyGitLabDropsIsAFailureWorthRetrying(t *testing.
 	_, err := a.Publish(ctx, params)
 
 	assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: true,
-		Message: "GitLab does not show Panel's reply on the threads of these closed risks: r1"}, err)
+		Message: "GitLab does not show Panel's reply on the threads of these closed findings and risks: r1"}, err)
 }
