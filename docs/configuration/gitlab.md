@@ -1,0 +1,76 @@
+# GitLab
+
+Panel reviews a merge request through `panel-gitlab`, a separate program. It is still being built: it posts reviews, but does not yet approve or block a merge.
+
+- [Set it up](#set-it-up)
+- [Run it in GitLab CI](#run-it-in-gitlab-ci)
+- [What Panel posts](#what-panel-posts)
+- [What Panel leaves out](#what-panel-leaves-out)
+
+## Set it up
+
+**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Give the account the Reporter role on the project. Reviews appear under its name.
+
+**2. Add the adapter to the [settings](settings.md):**
+
+```yaml
+surfaces:
+  gitlab:
+    command: [/opt/panel/bin/panel-gitlab, --token-file, /run/panel/token]
+    timeout: 2m
+```
+
+If the instance is not GitLab.com, add its address to the command: `--base-url, "https://gitlab.example.com"`.
+
+**The adapter deletes the token file once it has read it,** so give each run a fresh copy.
+
+**3. Review a merge request,** from a checkout that has its head, its merge base and its target branch:
+
+```sh
+panel review --settings panel.yaml --surface gitlab \
+  --repository group/project --change 42
+```
+
+## Run it in GitLab CI
+
+[An example job](../../adapters/gitlab/panel-review.gitlab-ci.yml) reviews a merge request when:
+
+- it is opened, reopened or marked ready;
+- commits are pushed to it;
+- someone requests a review from Panel's account, which is also how a draft gets one.
+
+Only a person with at least the Developer role starts a review. The job runs on the default branch, started by a webhook, so a merge request cannot change the job that holds the keys. To set it up:
+
+1. **Add the job** to `.gitlab-ci.yml` on the default branch, with the commit of Panel it builds.
+2. **Add the settings** as `.gitlab/panel.yaml`, set up as above but with the job's own paths: `[/panel/panel-gitlab, --token-file, /panel/token]`.
+3. **Keep the default branch protected, and add two CI/CD variables,** both protected and masked. Pipelines on unprotected branches, where a merge request's own `.gitlab-ci.yml` runs, then cannot read them.
+   - `PANEL_GITLAB_TOKEN`, of type File: the access token.
+   - `REVIEW_API_KEY`: the model provider's key.
+4. **Forbid pipeline variables.** In *Settings > CI/CD > Variables*, set *Minimum role to use pipeline variables* to `no_one_allowed`. Otherwise whoever holds the trigger token from the next step can use variables of their own to take both keys.
+5. **Create a pipeline trigger token,** as a member who may run pipelines on the default branch. The job runs as that member. Keep the token secret, since whoever holds it can start pipelines.
+6. **Add a webhook** for merge request events alone, with the token masked in its URL:
+
+   ```
+   https://<your GitLab instance>/api/v4/projects/<project id>/ref/<default branch>/trigger/pipeline?token=<trigger token>
+   ```
+
+**The job holds both keys, so never build or run the merge request's code in it.**
+
+- **Every merge request event starts a pipeline.** One that asks for no review ends once the adapter is built, and its log says why.
+- **Wait for a running review to finish** before you ask for another of the same commit, or both may open the same threads.
+
+## What Panel posts
+
+- **One summary comment.** It also hides Panel's record of the review, which anyone who can read the merge request can read, and which emails about the comment can show as text. Panel removes the record once a later review is out. If anyone else edits the comment first, the next review covers the whole change.
+- **A thread for each finding,** on its lines, or on the nearest place the diff shows. A thread that is not on exactly what its finding is about says so first. The summary sets out an advisory finding about no changed file, and any finding whose thread GitLab does not take.
+- **A reply when a finding is fixed or withdrawn,** in the same thread, which Panel then resolves.
+
+**If the project merges only once every thread is resolved,** it waits for Panel's too, advisory ones included.
+
+**Use the account for nothing else.** GitLab publishes all of an account's draft comments together, so Panel does not publish a review with new threads or replies while the account has a draft that someone else wrote.
+
+## What Panel leaves out
+
+Panel leaves out issues and internal comments that some readers of the merge request cannot see. `--include-confidential`, in the adapter's command, takes them in.
+
+Everyone who can read the merge request can then read those issues, because Panel's record holds their full text, and a finding may quote either.

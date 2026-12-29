@@ -74,7 +74,8 @@ func reach(args []string, errOut io.Writer, base http.RoundTripper) (*gitlab.Cli
 	flags.StringVar(&event.project, "project", "", "with --event, the project whose pipeline runs, such as group/project")
 	flags.BoolVar(&options.IncludeConfidential, "include-confidential", false, "also read what some readers of the merge request cannot see: internal comments,\n"+
 		"and issues that are confidential, in another project, or limited to the project's members.\n"+
-		"A finding may quote them, and everyone who can read the merge request sees it")
+		"A finding may quote them, and everyone who can read the merge request sees it.\n"+
+		"Panel's record there also holds the full text of the issues")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			flags.SetOutput(errOut)
