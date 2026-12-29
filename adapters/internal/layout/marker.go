@@ -25,6 +25,26 @@ func RiskMarker(risk string) string {
 	return "<!-- panel:risk:" + url.QueryEscape(risk) + " -->"
 }
 
+// In Panel's answer to a reply on a risk: the name of the reply it answers.
+func AnsweredMarker(to string) string {
+	return "<!-- panel:answered:" + url.QueryEscape(to) + " -->"
+}
+
+var answeredMarker = regexp.MustCompile(`<!-- panel:answered:(\S+) -->`)
+
+// The names Panel's own replies on a thread hold, oldest first.
+func Answered(replies []string) []string {
+	var answered []string
+	for _, reply := range replies {
+		if held := answeredMarker.FindStringSubmatch(reply); held != nil {
+			if to, err := url.QueryUnescape(held[1]); err == nil {
+				answered = append(answered, to)
+			}
+		}
+	}
+	return answered
+}
+
 // Only at the end of a comment, since a proposal above it can quote one.
 var threadMarker = regexp.MustCompile(`<!-- panel:(finding|risk):(\S+) -->\s*$`)
 

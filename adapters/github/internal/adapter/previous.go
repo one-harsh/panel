@@ -23,7 +23,7 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 	}
 	threads, roles := []surfacev1.Thread{}, map[github.Account]surfacev1.Role{}
 	for _, each := range own {
-		thread := surfacev1.Thread{Thread: each.ID}
+		thread := surfacev1.Thread{Thread: each.ID, Answered: layout.Answered(each.Replies)}
 		if finding, marked := layout.FindingOf(each.Body); marked {
 			thread.Finding = &finding
 		} else if risk, marked := layout.RiskOf(each.Body); marked {

@@ -29,6 +29,11 @@ type toReopen struct {
 	marker string
 }
 
+// A thread that is already told at the head is not reopened there again.
+func toldReopened(thread github.Thread, head surfacev1.Revision) bool {
+	return slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, reopenedMarker(head)) })
+}
+
 func (a *Adapter) reopenings(params surfacev1.PublishParams) []toReopen {
 	head := params.Change.Head
 	var asked []toReopen
@@ -45,18 +50,21 @@ func (a *Adapter) reopenings(params surfacev1.PublishParams) []toReopen {
 	}
 	for _, risk := range params.Review.Risks {
 		if reopensRisk(risk) {
-			asked = append(asked, toReopen{*risk.ID, func(reopened bool) string { return layout.ReopenedRisk(risk, head, reopened, layout.GitHub) }, ""})
+			marker := ""
+			if risk.Answer != nil {
+				marker = "\n" + layout.AnsweredMarker(risk.Answer.To)
+			}
+			asked = append(asked, toReopen{*risk.ID, func(reopened bool) string { return layout.ReopenedRisk(risk, head, reopened, layout.GitHub) }, marker})
 		}
 	}
 	return asked
 }
 
 func (a *Adapter) reopenThreads(ctx context.Context, params surfacev1.PublishParams, threads map[string]github.Thread) []error {
-	marker := reopenedMarker(params.Change.Head)
 	var due []toReopen
 	for _, asked := range a.reopenings(params) {
 		thread, found := threads[asked.id]
-		if found && !slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, marker) }) {
+		if found && !toldReopened(thread, params.Change.Head) {
 			due = append(due, asked)
 		}
 	}
@@ -85,7 +93,7 @@ func (a *Adapter) reopenThreads(ctx context.Context, params surfacev1.PublishPar
 			}
 		}
 		// The reply is posted last, because a thread that has one is not tried again.
-		body := asked.told(a.access.Resolve) + "\n\n" + marker + asked.marker
+		body := asked.told(a.access.Resolve) + "\n\n" + reopenedMarker(params.Change.Head) + asked.marker
 		if err := a.host.Reply(ctx, a.number, thread, body); err != nil {
 			failed = append(failed, err)
 		}

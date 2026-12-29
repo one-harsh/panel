@@ -1,7 +1,10 @@
 package scenarios
 
 import (
+	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -131,6 +134,10 @@ func TestSettle_TheScoutWithdrawsARiskOnlyForAReplyItCanShowIsRight(t *testing.T
 	assert.Empty(t, m.Requests(opening.RepliesTask), "a stranger's reply is not put to the Scout")
 
 	held, published, m := s.review(t, reply("author"), integration_test.Script{})
+	require.Len(t, held.Risks, 1)
+	require.NotNil(t, held.Risks[0].Answer)
+	assert.Equal(t, "Nothing in the repository shows it.", held.Risks[0].Answer.Reason)
+	held.Risks[0].Answer = nil
 	assert.Equal(t, first.Risks, held.Risks, "it stands under the same id")
 	assert.Equal(t, review.OutcomeNeedsPerson, held.Verdict.Outcome)
 	assert.Contains(t, published["summary"], "Risks with a reply were put to the Scout: 1.")
@@ -161,6 +168,83 @@ func TestSettle_TheScoutWithdrawsARiskOnlyForAReplyItCanShowIsRight(t *testing.T
 	assert.Empty(t, later.Risks)
 	assert.Equal(t, closed, later.ClosedRisks)
 	assert.Empty(t, m.Requests(opening.RepliesTask), "a settled risk is not answered again")
+}
+
+func TestSettle_AReplyThatDoesNotSettleARiskIsAnsweredOnceUntilAnotherComes(t *testing.T) {
+	fixture, _, _ := onTheHost(t)
+	s := &settling{fixture: fixture}
+	first, _, _ := s.review(t, "", integration_test.Script{Risks: []integration_test.Risk{
+		{Does: "Names the amount for every caller.", Kind: "allows", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}}})
+	require.Len(t, first.Risks, 1)
+	pushes, answered := 0, []string{}
+	answer := func(replies string) map[string]any {
+		t.Helper()
+		held, err := json.Marshal(answered)
+		require.NoError(t, err)
+		pushes++
+		s.push("tests/test_orders.py", fmt.Sprintf("def test_total():\n    assert total(2, %d) == %d\n", pushes, 2*pushes))
+		_, published, m := s.review(t, `{"thread":"T1","risk":"`+string(first.Risks[0].ID)+`","replies":[`+replies+`],"answered":`+string(held)+`}`, integration_test.Script{})
+		require.Len(t, m.Requests(opening.RepliesTask), 1)
+		given, _ := published["risks"].([]any)[0].(map[string]any)["answer"].(map[string]any)
+		if given != nil {
+			answered = append(answered, given["to"].(string))
+		}
+		return given
+	}
+
+	const one, stranger, another = `{"by":"ann","role":"author","body":"It is fine."}`, `,{"by":"passer-by","role":"other","body":"Is it?"}`, `,{"by":"jo","role":"writer","body":"It is fine."}`
+	given := answer(one)
+	require.NotNil(t, given)
+	assert.Equal(t, "Nothing in the repository shows it.", given["reason"])
+	assert.Nil(t, answer(one), "a push with no new reply")
+	assert.Nil(t, answer(one+stranger), "a reply Panel does not weigh")
+	assert.NotNil(t, answer(one+stranger+another))
+	assert.Nil(t, answer(one+stranger+another))
+}
+
+// The Scout first raises the risk again on its changed lines, then finds that
+// the push made the old reply right.
+func TestSettle_APushCanMakeAnEarlierReplyRight(t *testing.T) {
+	fixture, _, _ := onTheHost(t)
+	s := &settling{fixture: fixture}
+	named := integration_test.Risk{Does: "Names the amount for every caller.", Kind: "allows", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}
+	first, _, _ := s.review(t, "", integration_test.Script{Risks: []integration_test.Risk{named}})
+	require.Len(t, first.Risks, 1)
+	id := first.Risks[0].ID
+	s.push("app/orders.py", "def total(price, quantity):\n    amount = quantity * price\n    return amount\n")
+	named.Does, named.Earlier = "Names the amount for every caller, still.", id
+
+	moved, published, _ := s.review(t, `{"thread":"T1","risk":"`+string(id)+`","replies":[{"by":"jo","role":"author","body":"Only total reads it."}]}`,
+		integration_test.Script{Risks: []integration_test.Risk{named}, Replies: func(integration_test.Turn) inference.Response {
+			return integration_test.Call("answer_risk", `{"id":"`+string(id)+`","result":"withdrawn","reason":"Only total reads it.","citations":[{"path":"app/orders.py","start_line":2,"end_line":2}]}`)
+		}})
+
+	assert.Empty(t, moved.Risks)
+	require.Len(t, moved.ClosedRisks, 1)
+	closed := moved.ClosedRisks[0]
+	assert.Equal(t, []any{id, named.Does, review.RiskWithdrawn, moved.Change.Standing.Head}, []any{closed.Risk.ID, closed.Risk.Reason, closed.Cause, closed.At})
+	assert.Equal(t, string(id), published["closed_risks"].([]any)[0].(map[string]any)["id"], "so its thread is the one told")
+}
+
+func TestSettle_AReplyTooLongToShowCannotWithdrawARisk(t *testing.T) {
+	fixture, _, _ := onTheHost(t)
+	s := &settling{fixture: fixture}
+	first, _, _ := s.review(t, "", integration_test.Script{Risks: []integration_test.Risk{
+		{Does: "Names the amount for every caller.", Kind: "allows", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}}})
+	require.Len(t, first.Risks, 1)
+	id := string(first.Risks[0].ID)
+
+	second, _, _ := s.review(t, `{"thread":"T1","risk":"`+id+`","replies":[{"by":"jo","role":"author","body":"`+strings.Repeat("a", 100_000)+`"}]}`,
+		integration_test.Script{Replies: func(turn integration_test.Turn) inference.Response {
+			if turn.Number == 1 {
+				return integration_test.Call("answer_risk", `{"id":"`+id+`","result":"withdrawn","reason":"It is fine.","citations":[{"path":"app/orders.py","start_line":2,"end_line":2}]}`)
+			}
+			return integration_test.Call("answer_risk", `{"id":"`+id+`","result":"holds","reason":"The reply is too long to read."}`)
+		}})
+
+	assert.Empty(t, second.ClosedRisks)
+	require.Len(t, second.Risks, 1)
+	assert.Equal(t, "The reply is too long to read.", second.Risks[0].Answer.Reason)
 }
 
 // Nothing is silently lost: a risk stands while its replies are unanswered.

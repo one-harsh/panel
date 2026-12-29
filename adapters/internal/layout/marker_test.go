@@ -34,3 +34,8 @@ func TestThreadMarker_GivesTheFindingBackWhateverItsIdHolds(t *testing.T) {
 	_, ok = FindingOf(ThreadMarker("quoted") + "\n\nand more")
 	assert.False(t, ok, "a marker a finding quotes is not its own")
 }
+
+func TestAnswered_IsEveryNameAsGivenInOrder(t *testing.T) {
+	assert.Equal(t, []string{"a --> b", "c"}, Answered([]string{"**Reopened**.", "No.\n\n" + AnsweredMarker("a --> b") + "\n" + RiskMarker("r1"), AnsweredMarker("c")}))
+	assert.Empty(t, Answered(nil))
+}

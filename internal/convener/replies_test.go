@@ -10,6 +10,7 @@ import (
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
 // Nothing is silently lost: a risk stands, and the review says why it was not
@@ -41,6 +42,38 @@ func TestAnswerReplies_WithNothingLeftToSpendTheRisksStandAndTheReviewFallsShort
 			assert.Equal(t, []review.RiskFlag{carried}, r.carriedRisks)
 			assert.Equal(t, []review.RiskFlag{again, fresh}, r.planned.Risks)
 			assert.Equal(t, []review.Shortfall{{Reason: "replies on risks were not answered, so the risks stay open: " + tc.reason}}, r.shortfalls)
+		})
+	}
+}
+
+func TestSettle_OnlyTheLastReplyThatCountsIsAnsweredAndOnlyOnce(t *testing.T) {
+	first, again, other := review.Reply{By: "ann", ByAuthor: true, Body: "It is kept."}, review.Reply{By: "ann", ByAuthor: true, Body: "It is kept."}, review.Reply{By: "jo", Body: "It is kept."}
+	name := func(replies ...review.Reply) string { return nameOfLast(replies) }
+	for title, tc := range map[string]struct {
+		replies  []review.Reply
+		answered []string
+		to       string
+	}{
+		"never answered":                  {replies: []review.Reply{first}, to: name(first)},
+		"answered":                        {replies: []review.Reply{first}, answered: []string{name(first)}},
+		"the same said again since":       {replies: []review.Reply{first, again}, answered: []string{name(first)}, to: name(first, again)},
+		"the same said by another since":  {replies: []review.Reply{first, other}, answered: []string{name(first)}, to: name(other)},
+		"answered, and an earlier is not": {replies: []review.Reply{first, other}, answered: []string{name(other)}},
+	} {
+		t.Run(title, func(t *testing.T) {
+			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
+			r := afterPlan(review.Plan{}, time.Time{})
+			r.request.Threads = []Thread{{Finding: "f1"}, {Risk: "r1", Answered: tc.answered}, {Risk: "r1"}}
+			r.riskReplies = map[review.RiskID][]review.Reply{"r1": tc.replies}
+			r.carriedRisks = []review.RiskFlag{{ID: "r1"}, {ID: "r2"}}
+
+			c.settle(t.Context(), r, map[review.RiskID]declare.RiskAnswer{"r1": {Result: review.RecheckHolds, Reason: "Nothing keeps it."}})
+
+			want := []review.RiskFlag{{ID: "r1"}, {ID: "r2"}}
+			if tc.to != "" {
+				want[0].Answer = &review.RiskAnswer{To: tc.to, Reason: "Nothing keeps it."}
+			}
+			assert.Equal(t, want, r.carriedRisks)
 		})
 	}
 }

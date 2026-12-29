@@ -126,6 +126,9 @@ func riskOf(risk review.RiskFlag) surfacev1.Risk {
 		reopen := true
 		out.Reopen, out.ReopenReason = &reopen, &reason
 	}
+	if risk.Answer != nil {
+		out.Answer = &surfacev1.RiskAnswer{To: risk.Answer.To, Reason: risk.Answer.Reason}
+	}
 	return out
 }
 

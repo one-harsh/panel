@@ -3,6 +3,7 @@ package convener
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"slices"
 
@@ -73,16 +74,19 @@ func (c *Convener) answerReplies(ctx context.Context, r *reviewing) error {
 		unanswered(cmp.Or(result.Shortfall, "the Scout left one without an answer"))
 		return nil
 	}
-	c.withdraw(ctx, r, scout.Answers.Answered())
+	c.settle(ctx, r, scout.Answers.Answered())
 	return nil
 }
 
-func (c *Convener) withdraw(ctx context.Context, r *reviewing, answers map[review.RiskID]declare.RiskAnswer) {
+func (c *Convener) settle(ctx context.Context, r *reviewing, answers map[review.RiskID]declare.RiskAnswer) {
 	standing := func(risks []review.RiskFlag) []review.RiskFlag {
 		var left []review.RiskFlag
 		for _, risk := range risks {
 			answer := answers[risk.ID]
 			if answer.Result != review.RecheckWithdrawn {
+				if answer.Result == review.RecheckHolds {
+					risk.Answer = c.answerTo(ctx, r, risk, answer.Reason)
+				}
 				left = append(left, risk)
 				continue
 			}
@@ -93,4 +97,31 @@ func (c *Convener) withdraw(ctx context.Context, r *reviewing, answers map[revie
 		return left
 	}
 	r.carriedRisks, r.planned.Risks = standing(r.carriedRisks), standing(r.planned.Risks)
+}
+
+// Each answer is published once, so one that has been posted is not given
+// again, however many reviews find that the risk still holds.
+func (c *Convener) answerTo(ctx context.Context, r *reviewing, risk review.RiskFlag, reason string) *review.RiskAnswer {
+	last := nameOfLast(r.riskReplies[risk.ID])
+	// A risk keeps its first thread, as when it is published.
+	at := slices.IndexFunc(r.request.Threads, func(thread Thread) bool { return thread.Risk == risk.ID })
+	if at >= 0 && slices.Contains(r.request.Threads[at].Answered, last) {
+		c.logger.WithContext(ctx).Info("risk still holds: nobody has replied since Panel's answer, so its thread is not answered again", logging.Reason(reason))
+		return nil
+	}
+	c.logger.WithContext(ctx).Info("risk still holds: the reply on it is answered", logging.Reason(reason))
+	return &review.RiskAnswer{To: last, Reason: reason}
+}
+
+// The host's id for a reply stays out of the artifact, so a reply is named by
+// what it says, and by how many before it say the same.
+func nameOfLast(replies []review.Reply) string {
+	last, same := replies[len(replies)-1], 0
+	for _, reply := range replies {
+		if reply.By == last.By && reply.Body == last.Body {
+			same++
+		}
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%s", same, last.By, last.Body))
+	return fmt.Sprintf("%x", sum[:8])
 }

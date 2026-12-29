@@ -221,6 +221,9 @@ func TestReopenedRisk_SaysWhyItStillStandsThenTheRisk(t *testing.T) {
 	risk.ReopenReason = nil
 	assert.Equal(t, "**Reopened** at `9f2c000`: this still stands."+then, ReopenedRisk(risk, "9f2c0000", true, GitHub))
 	assert.Equal(t, "**Still holds** at `9f2c000`."+then, ReopenedRisk(risk, "9f2c0000", false, GitHub))
+	risk.Answer = &surfacev1.RiskAnswer{To: "1", Reason: "Ask @ann <!-- why."}
+	assert.Equal(t, "**Reopened** at `9f2c000`: this still stands. "+GitHub.inline(risk.Answer.Reason)+then, ReopenedRisk(risk, "9f2c0000", true, GitHub))
+	assert.Equal(t, "**Still a risk** at `9f2c000`. "+GitHub.inline(risk.Answer.Reason), AnsweredRisk(*risk.Answer, "9f2c0000", GitHub))
 }
 
 func TestMoved_LinksWhereTheCodeIsAtTheHeadAndSaysWhyAReopenedOneHolds(t *testing.T) {

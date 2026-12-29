@@ -22,7 +22,8 @@ func TestReadPrevious_GivesEachThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T
 		{ID: "PRRC_2", Body: "Untested." + layout.ThreadMarker("f2"), Answers: []github.Answer{{By: jo, Body: "Agreed."}}},
 		{ID: "PRRC_3", Body: "Slow." + layout.ThreadMarker("f3"), Replies: []string{"**Accepted**." + closedMarker}},
 		{ID: "PRRC_4", Body: "A comment that holds no finding."},
-		{ID: "PRRC_5", Body: "Drops totals." + layout.RiskMarker("r1"), Answers: []github.Answer{{By: jo, Body: "Kept in the ledger."}}},
+		{ID: "PRRC_5", Body: "Drops totals." + layout.RiskMarker("r1"), Answers: []github.Answer{{By: jo, Body: "Kept in the ledger."}},
+			Replies: []string{"**Reopened**." + reopenedMarker("41ab"), "**Still a risk**." + layout.AnsweredMarker("first")}},
 	}, nil).Once()
 	host.EXPECT().Resolutions(ctx, pr).Return(map[string]github.Resolution{
 		"PRRC_1": {By: surfacev1.ThreadResolvedByPerson, Login: "reviewer"},
@@ -40,7 +41,7 @@ func TestReadPrevious_GivesEachThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T
 			Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}, {By: "jo", Role: surfacev1.RoleWriter, Body: "Does it?"}}},
 		{Thread: "PRRC_2", Finding: &f2, ResolvedBy: &program, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Agreed."}}},
 		{Thread: "PRRC_3", Finding: &f3},
-		{Thread: "PRRC_5", Risk: &r1, ResolvedBy: &person, Resolver: &name, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Kept in the ledger."}}},
+		{Thread: "PRRC_5", Risk: &r1, ResolvedBy: &person, Resolver: &name, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Kept in the ledger."}}, Answered: []string{"first"}},
 	}, got.Threads)
 }
 

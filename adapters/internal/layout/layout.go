@@ -94,9 +94,9 @@ func Reopened(finding surfacev1.Finding, head surfacev1.Revision, reopened bool,
 	return literal(said)
 }
 
-// What the thread of a risk with reopen is told at the head reviewed, then the
-// risk as it now reads. A thread the adapter could not reopen is not said to be
-// reopened.
+// What the thread of a risk with reopen is told at the head reviewed, with
+// Panel's answer to a reply on it where there is one, then the risk as it now
+// reads. A thread the adapter could not reopen is not said to be reopened.
 func ReopenedRisk(risk surfacev1.Risk, head surfacev1.Revision, reopened bool, profile Profile) string {
 	why := valueOf(risk.ReopenReason)
 	said := "**Still holds** at " + short(head) + "."
@@ -105,6 +105,9 @@ func ReopenedRisk(risk surfacev1.Risk, head surfacev1.Revision, reopened bool, p
 	} else if why != "" {
 		r, size := utf8.DecodeRuneInString(why)
 		said += " " + profile.inline(string(unicode.ToUpper(r))+why[size:]) + "."
+	}
+	if risk.Answer != nil {
+		said += " " + profile.inline(risk.Answer.Reason)
 	}
 	return literal(said + "\n\n" + profile.inline(risk.Reason))
 }
@@ -118,6 +121,11 @@ func Moved(finding surfacev1.Finding, reopened bool, profile Profile) string {
 		said = Reopened(finding, profile.host.Reviewed, reopened, profile) + "\n\n" + said
 	}
 	return literal(said)
+}
+
+// What the thread of a risk is told when a reply on it does not settle it.
+func AnsweredRisk(answer surfacev1.RiskAnswer, head surfacev1.Revision, profile Profile) string {
+	return literal("**Still a risk** at " + short(head) + ". " + profile.inline(answer.Reason))
 }
 
 // What a closed risk's thread is told.

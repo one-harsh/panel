@@ -667,6 +667,11 @@ type Risk struct {
 	// alone when the change only removed lines.
 	Anchor *Anchor `json:"anchor,omitempty,omitzero"`
 
+	// Given when the last reply Panel weighs on the risk's thread has no answer yet
+	// and the risk still stands. With threads.replies the adapter replies there once
+	// with it, in the same reply as reopen when both are given.
+	Answer *RiskAnswer `json:"answer,omitempty,omitzero"`
+
 	// The rules block the change on this risk, whatever its findings. Absent means
 	// they do not.
 	Blocks *bool `json:"blocks,omitempty,omitzero"`
@@ -693,7 +698,8 @@ type Risk struct {
 	// True when the change's author resolved the risk's thread and the risk still
 	// stands. With threads.resolving the adapter reopens that thread while its author
 	// is still the one who resolved it, and with threads.replies replies there once
-	// with reopen_reason and the risk's reason. Left out otherwise.
+	// with reopen_reason, the reason of any answer and the risk's reason. Left out
+	// otherwise.
 	Reopen *bool `json:"reopen,omitempty,omitzero"`
 
 	// With reopen, and only then: why the risk still stands. Text to escape like any
@@ -702,6 +708,16 @@ type Risk struct {
 
 	// Source corresponds to the JSON schema field "source".
 	Source RiskSource `json:"source"`
+}
+
+// Panel's answer to the replies on a risk that still stands.
+type RiskAnswer struct {
+	// What the replies leave unanswered. Text to escape like any other risk text.
+	Reason string `json:"reason"`
+
+	// Panel's own name for the reply it answers. The adapter keeps it with the
+	// answer, unread, and read_previous returns it in answered.
+	To string `json:"to"`
 }
 
 type RiskSource string
@@ -774,6 +790,10 @@ type Substance struct {
 
 // A thread Panel opened for a finding or for a risk the Scout raised.
 type Thread struct {
+	// The to of each answer Panel has posted on it, as publish gave it. Left out when
+	// there is none.
+	Answered []string `json:"answered,omitempty,omitzero"`
+
 	// The id of the finding it holds.
 	Finding *string `json:"finding,omitempty,omitzero"`
 
