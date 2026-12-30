@@ -29,6 +29,8 @@ tasks:
       - task: ci:test
       - task: ci:lint
       - task: ci:build
+      - rm -rf dist
+      - task: release:archive
 
   dco:check:
     desc: Verify every commit in DCO_BASE..HEAD carries a Signed-off-by trailer
@@ -338,10 +340,9 @@ tasks:
       - cd dist && shasum -a 256 *.tar.gz > checksums.txt
 
   release:archive:
-    desc: Build the archive of one platform into dist/ (PLATFORM=linux/amd64)
-    requires:
-      vars: [PLATFORM]
+    desc: Build and check the archive of one platform, this machine's unless PLATFORM=os/arch names another, into dist/
     vars:
+      PLATFORM: '{{.PLATFORM | default (printf "%s/%s" OS ARCH)}}'
       NAME: panel_{{.VERSION}}_{{.PLATFORM | replace "/" "_"}}
       OUT: '{{.ROOT_DIR}}/dist/{{.NAME}}'
       MODULE_OF: '{{"{{with .Module}}{{.Path}} {{.Dir}}{{end}}"}}'
@@ -355,19 +356,19 @@ tasks:
       - for: [terminal, github, gitlab]
         cmd: go -C adapters/{{.ITEM}} build -trimpath -ldflags "-s -w" -o {{.OUT}}/ ./cmd/panel-{{.ITEM}}
       # The licenses of the code built in ask for their text to come with it.
-      - |
-        set -euo pipefail
-        cp LICENSE {{.OUT}}/
-        mkdir -p {{.OUT}}/licenses/go
-        cp "$(go env GOROOT)/LICENSE" {{.OUT}}/licenses/go/
-        for module in . adapters/terminal adapters/github adapters/gitlab; do
-          go -C "$module" list -deps -f '{{.MODULE_OF}}' ./cmd/...
-        done | sort -u | grep -v '^github.com/one-harsh/panel' | while read -r path dir; do
-          mkdir -p "{{.OUT}}/licenses/$path"
-          find "$dir" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' \) -exec cp {} "{{.OUT}}/licenses/$path/" \;
-          rmdir "{{.OUT}}/licenses/$path" 2>/dev/null && { echo "$path has no license file" >&2; exit 1; }
-          chmod -R u+w "{{.OUT}}/licenses/$path"
-        done
+      - set: [errexit, nounset, pipefail]
+        cmd: |
+          cp LICENSE {{.OUT}}/
+          mkdir -p {{.OUT}}/licenses/go
+          cp "$(go env GOROOT)/LICENSE" {{.OUT}}/licenses/go/
+          for module in . adapters/terminal adapters/github adapters/gitlab; do
+            go -C "$module" list -deps -f '{{.MODULE_OF}}' ./cmd/...
+          done | sort -u | grep -vE '^(github.com/one-harsh/panel|$)' | while read -r path dir; do
+            mkdir -p "{{.OUT}}/licenses/$path"
+            find "$dir" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' \) -exec cp {} "{{.OUT}}/licenses/$path/" \;
+            rmdir "{{.OUT}}/licenses/$path" 2>/dev/null && { echo "$path has no license file" >&2; exit 1; }
+            chmod -R u+w "{{.OUT}}/licenses/$path"
+          done
       - cd {{.OUT}} && tar -czf ../{{.NAME}}.tar.gz *
       - rm -r {{.OUT}}
       - task: release:archive:check

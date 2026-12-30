@@ -14,18 +14,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Check that the tag is on main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_REF_NAME" --jq .status)
-          case "$status" in
-            identical|behind) ;;
-            *) echo "$GITHUB_REF_NAME is not on main ($status)" >&2; exit 1 ;;
-          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that the commit is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD FETCH_HEAD || { echo "$GITHUB_REF_NAME is not on main" >&2; exit 1; }
       # No cache: what another workflow saved must not end up in a release.
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
