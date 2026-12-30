@@ -40,16 +40,12 @@ func TestInitialize_ACheckIsOfferedOnlyWhereItCouldBeSetAndCount(t *testing.T) {
 		host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
 		host.EXPECT().User(ctx).Return(panel, nil).Once()
 		host.EXPECT().Role(ctx, "7", panel).Return(tc.role, nil).Once()
+		host.EXPECT().Approvals(ctx, "7", 42).Return(gitlab.Approvals{}, nil).Maybe()
 
 		got, err := New(host, io.Discard, Options{}).Initialize(ctx, asked)
 
 		require.NoError(t, err, name)
-		var want *surfacev1.CapabilitiesActions
-		if tc.offered {
-			yes := true
-			want = &surfacev1.CapabilitiesActions{Check: &yes}
-		}
-		assert.Equal(t, want, got.Capabilities.Actions, name)
+		assert.Equal(t, tc.offered, *got.Capabilities.Actions.Check, name)
 	}
 }
 

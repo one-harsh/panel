@@ -25,16 +25,8 @@ func (a *Adapter) maySetCheck(mr gitlab.MergeRequest, role int) bool {
 	return true
 }
 
-func (a *Adapter) setCheck(ctx context.Context, params surfacev1.PublishParams, summary int64) error {
+func (a *Adapter) setCheck(ctx context.Context, params surfacev1.PublishParams, mr gitlab.MergeRequest, summary int64) error {
 	if !a.checks {
-		return nil
-	}
-	mr, err := a.host.MergeRequest(ctx, a.project, a.iid)
-	if err != nil {
-		return err
-	}
-	if mr.Head != params.Change.Head {
-		fmt.Fprintf(a.log, "panel-gitlab: the merge request moved to %s, so the check of %s is left as it is\n", mr.Head, params.Change.Head)
 		return nil
 	}
 	shown, err := a.host.Status(ctx, a.project, checkName, mr.Pipeline)

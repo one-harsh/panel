@@ -56,13 +56,14 @@ func reading(t *testing.T, options Options, restricted bool) ([]surfacev1.Issue,
 }
 
 func TestInitialize_DeclaresIssuesOnlyWhereTheTokensUserSeesThemAll(t *testing.T) {
-	yes := true
+	yes, no := true, false
 	for role, reads := range map[int]*surfacev1.CapabilitiesReads{0: {Discussion: &yes}, 10: {Discussion: &yes}, 15: {Issues: &yes, Discussion: &yes}, 20: {Issues: &yes, Discussion: &yes}} {
 		got, err := withRole(t, role, nil)
 
 		require.NoError(t, err)
 		assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
-			Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes}}, got, role)
+			Reads: reads, Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes,
+			Actions: &surfacev1.CapabilitiesActions{Approve: &no, RequestChanges: &no, Check: &no}}}, got, role)
 	}
 }
 
@@ -72,6 +73,8 @@ func TestInitialize_ARoleTheTokenMayNotAskForIsAPermissionMissing(t *testing.T) 
 	require.NoError(t, err)
 	assert.Nil(t, got.Capabilities.Reads)
 	assert.Nil(t, got.Capabilities.PreviousReview)
+	no := false
+	assert.Equal(t, &surfacev1.CapabilitiesActions{Approve: &no, RequestChanges: &no, Check: &no}, got.Capabilities.Actions)
 }
 
 func TestInitialize_ARoleThatCouldNotBeReadIsAFailureNotAMissingPermission(t *testing.T) {

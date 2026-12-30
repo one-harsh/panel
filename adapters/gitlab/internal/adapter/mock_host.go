@@ -125,6 +125,171 @@ func (_c *MockHost_AddReply_Call) RunAndReturn(run func(context.Context, string,
 	return _c
 }
 
+// Approvals provides a mock function with given fields: ctx, project, iid
+func (_m *MockHost) Approvals(ctx context.Context, project string, iid int) (gitlab.Approvals, error) {
+	ret := _m.Called(ctx, project, iid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Approvals")
+	}
+
+	var r0 gitlab.Approvals
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) (gitlab.Approvals, error)); ok {
+		return rf(ctx, project, iid)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) gitlab.Approvals); ok {
+		r0 = rf(ctx, project, iid)
+	} else {
+		r0 = ret.Get(0).(gitlab.Approvals)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = rf(ctx, project, iid)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Approvals_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Approvals'
+type MockHost_Approvals_Call struct {
+	*mock.Call
+}
+
+// Approvals is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+func (_e *MockHost_Expecter) Approvals(ctx interface{}, project interface{}, iid interface{}) *MockHost_Approvals_Call {
+	return &MockHost_Approvals_Call{Call: _e.mock.On("Approvals", ctx, project, iid)}
+}
+
+func (_c *MockHost_Approvals_Call) Run(run func(ctx context.Context, project string, iid int)) *MockHost_Approvals_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_Approvals_Call) Return(_a0 gitlab.Approvals, _a1 error) *MockHost_Approvals_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Approvals_Call) RunAndReturn(run func(context.Context, string, int) (gitlab.Approvals, error)) *MockHost_Approvals_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Approve provides a mock function with given fields: ctx, project, iid, head
+func (_m *MockHost) Approve(ctx context.Context, project string, iid int, head surfacev1.Revision) error {
+	ret := _m.Called(ctx, project, iid, head)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Approve")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, surfacev1.Revision) error); ok {
+		r0 = rf(ctx, project, iid, head)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Approve_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Approve'
+type MockHost_Approve_Call struct {
+	*mock.Call
+}
+
+// Approve is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - head surfacev1.Revision
+func (_e *MockHost_Expecter) Approve(ctx interface{}, project interface{}, iid interface{}, head interface{}) *MockHost_Approve_Call {
+	return &MockHost_Approve_Call{Call: _e.mock.On("Approve", ctx, project, iid, head)}
+}
+
+func (_c *MockHost_Approve_Call) Run(run func(ctx context.Context, project string, iid int, head surfacev1.Revision)) *MockHost_Approve_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(surfacev1.Revision))
+	})
+	return _c
+}
+
+func (_c *MockHost_Approve_Call) Return(_a0 error) *MockHost_Approve_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Approve_Call) RunAndReturn(run func(context.Context, string, int, surfacev1.Revision) error) *MockHost_Approve_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ChangeRequestsBlock provides a mock function with given fields: ctx, path, iid
+func (_m *MockHost) ChangeRequestsBlock(ctx context.Context, path string, iid int) (bool, error) {
+	ret := _m.Called(ctx, path, iid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ChangeRequestsBlock")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) (bool, error)); ok {
+		return rf(ctx, path, iid)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) bool); ok {
+		r0 = rf(ctx, path, iid)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = rf(ctx, path, iid)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_ChangeRequestsBlock_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ChangeRequestsBlock'
+type MockHost_ChangeRequestsBlock_Call struct {
+	*mock.Call
+}
+
+// ChangeRequestsBlock is a helper method to define mock.On call
+//   - ctx context.Context
+//   - path string
+//   - iid int
+func (_e *MockHost_Expecter) ChangeRequestsBlock(ctx interface{}, path interface{}, iid interface{}) *MockHost_ChangeRequestsBlock_Call {
+	return &MockHost_ChangeRequestsBlock_Call{Call: _e.mock.On("ChangeRequestsBlock", ctx, path, iid)}
+}
+
+func (_c *MockHost_ChangeRequestsBlock_Call) Run(run func(ctx context.Context, path string, iid int)) *MockHost_ChangeRequestsBlock_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_ChangeRequestsBlock_Call) Return(_a0 bool, _a1 error) *MockHost_ChangeRequestsBlock_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_ChangeRequestsBlock_Call) RunAndReturn(run func(context.Context, string, int) (bool, error)) *MockHost_ChangeRequestsBlock_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ClosingIssues provides a mock function with given fields: ctx, project, iid
 func (_m *MockHost) ClosingIssues(ctx context.Context, project string, iid int) ([]gitlab.Issue, error) {
 	ret := _m.Called(ctx, project, iid)
@@ -573,6 +738,65 @@ func (_c *MockHost_EditComment_Call) RunAndReturn(run func(context.Context, stri
 	return _c
 }
 
+// HasRequestedChanges provides a mock function with given fields: ctx, path, iid, user
+func (_m *MockHost) HasRequestedChanges(ctx context.Context, path string, iid int, user int64) (bool, error) {
+	ret := _m.Called(ctx, path, iid, user)
+
+	if len(ret) == 0 {
+		panic("no return value specified for HasRequestedChanges")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) (bool, error)); ok {
+		return rf(ctx, path, iid, user)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) bool); ok {
+		r0 = rf(ctx, path, iid, user)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int, int64) error); ok {
+		r1 = rf(ctx, path, iid, user)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_HasRequestedChanges_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'HasRequestedChanges'
+type MockHost_HasRequestedChanges_Call struct {
+	*mock.Call
+}
+
+// HasRequestedChanges is a helper method to define mock.On call
+//   - ctx context.Context
+//   - path string
+//   - iid int
+//   - user int64
+func (_e *MockHost_Expecter) HasRequestedChanges(ctx interface{}, path interface{}, iid interface{}, user interface{}) *MockHost_HasRequestedChanges_Call {
+	return &MockHost_HasRequestedChanges_Call{Call: _e.mock.On("HasRequestedChanges", ctx, path, iid, user)}
+}
+
+func (_c *MockHost_HasRequestedChanges_Call) Run(run func(ctx context.Context, path string, iid int, user int64)) *MockHost_HasRequestedChanges_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(int64))
+	})
+	return _c
+}
+
+func (_c *MockHost_HasRequestedChanges_Call) Return(_a0 bool, _a1 error) *MockHost_HasRequestedChanges_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_HasRequestedChanges_Call) RunAndReturn(run func(context.Context, string, int, int64) (bool, error)) *MockHost_HasRequestedChanges_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // IsPerson provides a mock function with given fields: ctx, user
 func (_m *MockHost) IsPerson(ctx context.Context, user int64) (bool, error) {
 	ret := _m.Called(ctx, user)
@@ -899,6 +1123,54 @@ func (_c *MockHost_Reply_Call) Return(_a0 error) *MockHost_Reply_Call {
 }
 
 func (_c *MockHost_Reply_Call) RunAndReturn(run func(context.Context, string, int, string, string) error) *MockHost_Reply_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RequestChanges provides a mock function with given fields: ctx, path, iid
+func (_m *MockHost) RequestChanges(ctx context.Context, path string, iid int) error {
+	ret := _m.Called(ctx, path, iid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RequestChanges")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) error); ok {
+		r0 = rf(ctx, path, iid)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_RequestChanges_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RequestChanges'
+type MockHost_RequestChanges_Call struct {
+	*mock.Call
+}
+
+// RequestChanges is a helper method to define mock.On call
+//   - ctx context.Context
+//   - path string
+//   - iid int
+func (_e *MockHost_Expecter) RequestChanges(ctx interface{}, path interface{}, iid interface{}) *MockHost_RequestChanges_Call {
+	return &MockHost_RequestChanges_Call{Call: _e.mock.On("RequestChanges", ctx, path, iid)}
+}
+
+func (_c *MockHost_RequestChanges_Call) Run(run func(ctx context.Context, path string, iid int)) *MockHost_RequestChanges_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_RequestChanges_Call) Return(_a0 error) *MockHost_RequestChanges_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_RequestChanges_Call) RunAndReturn(run func(context.Context, string, int) error) *MockHost_RequestChanges_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1345,6 +1617,102 @@ func (_c *MockHost_User_Call) Return(_a0 int64, _a1 error) *MockHost_User_Call {
 }
 
 func (_c *MockHost_User_Call) RunAndReturn(run func(context.Context) (int64, error)) *MockHost_User_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// WithdrawApproval provides a mock function with given fields: ctx, project, iid
+func (_m *MockHost) WithdrawApproval(ctx context.Context, project string, iid int) error {
+	ret := _m.Called(ctx, project, iid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for WithdrawApproval")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) error); ok {
+		r0 = rf(ctx, project, iid)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_WithdrawApproval_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WithdrawApproval'
+type MockHost_WithdrawApproval_Call struct {
+	*mock.Call
+}
+
+// WithdrawApproval is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+func (_e *MockHost_Expecter) WithdrawApproval(ctx interface{}, project interface{}, iid interface{}) *MockHost_WithdrawApproval_Call {
+	return &MockHost_WithdrawApproval_Call{Call: _e.mock.On("WithdrawApproval", ctx, project, iid)}
+}
+
+func (_c *MockHost_WithdrawApproval_Call) Run(run func(ctx context.Context, project string, iid int)) *MockHost_WithdrawApproval_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_WithdrawApproval_Call) Return(_a0 error) *MockHost_WithdrawApproval_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_WithdrawApproval_Call) RunAndReturn(run func(context.Context, string, int) error) *MockHost_WithdrawApproval_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// WithdrawChangeRequest provides a mock function with given fields: ctx, path, iid
+func (_m *MockHost) WithdrawChangeRequest(ctx context.Context, path string, iid int) error {
+	ret := _m.Called(ctx, path, iid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for WithdrawChangeRequest")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) error); ok {
+		r0 = rf(ctx, path, iid)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_WithdrawChangeRequest_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WithdrawChangeRequest'
+type MockHost_WithdrawChangeRequest_Call struct {
+	*mock.Call
+}
+
+// WithdrawChangeRequest is a helper method to define mock.On call
+//   - ctx context.Context
+//   - path string
+//   - iid int
+func (_e *MockHost_Expecter) WithdrawChangeRequest(ctx interface{}, path interface{}, iid interface{}) *MockHost_WithdrawChangeRequest_Call {
+	return &MockHost_WithdrawChangeRequest_Call{Call: _e.mock.On("WithdrawChangeRequest", ctx, path, iid)}
+}
+
+func (_c *MockHost_WithdrawChangeRequest_Call) Run(run func(ctx context.Context, path string, iid int)) *MockHost_WithdrawChangeRequest_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_WithdrawChangeRequest_Call) Return(_a0 error) *MockHost_WithdrawChangeRequest_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_WithdrawChangeRequest_Call) RunAndReturn(run func(context.Context, string, int) error) *MockHost_WithdrawChangeRequest_Call {
 	_c.Call.Return(run)
 	return _c
 }

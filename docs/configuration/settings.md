@@ -118,7 +118,7 @@ rules:
 
 ## Acting on the verdict
 
-Every review states its verdict. Panel can also act on it: approve a change, request changes, or fail a check. [GitHub](github.md#when-panel-acts-on-its-verdict) has all three. [GitLab](gitlab.md#block-a-merge) has only the check so far.
+Every review states its verdict. Panel can also act on it: approve a change, request changes, or fail a check. [GitHub](github.md#when-panel-acts-on-its-verdict) and [GitLab](gitlab.md#block-a-merge) have all three, though GitLab counts the first two only on its paid plans.
 
 ```yaml
 repositories:
