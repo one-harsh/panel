@@ -135,6 +135,39 @@ jobs:
       - name: task ci:build
         run: task ci:build
 
+  archives:
+    name: archive (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: task release:archive
+        run: task release:archive PLATFORM=${{ matrix.platform }}
+
+  release:
+    name: release
+    if: ${{ always() }}
+    needs: [archives]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every archive to build and pass its checks
+        env:
+          ARCHIVES_RESULT: ${{ needs.archives.result }}
+        run: test "$ARCHIVES_RESULT" = success
+
   # Costs money on every run, so only a merge to main runs it, never a pull
   # request, and only once every other lane has passed.
   conformance:

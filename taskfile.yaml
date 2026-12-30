@@ -29,6 +29,8 @@ tasks:
       - task: ci:test
       - task: ci:lint
       - task: ci:build
+      - rm -rf dist
+      - task: release:archive
 
   dco:check:
     desc: Verify every commit in DCO_BASE..HEAD carries a Signed-off-by trailer
@@ -327,6 +329,68 @@ tasks:
       - mkdir -p bin
       - CGO_ENABLED=0 go -C adapters/gitlab build -o ../../bin/panel-gitlab ./cmd/panel-gitlab
 
+  release:archives:
+    desc: Build Panel's programs for each platform a release covers into dist/, as archives with a checksum file
+    cmds:
+      - rm -rf dist
+      - for: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64]
+        task: release:archive
+        vars:
+          PLATFORM: '{{.ITEM}}'
+      - cd dist && shasum -a 256 *.tar.gz > checksums.txt
+
+  release:archive:
+    desc: Build and check the archive of one platform, this machine's unless PLATFORM=os/arch names another, into dist/
+    vars:
+      PLATFORM: '{{.PLATFORM | default (printf "%s/%s" OS ARCH)}}'
+      NAME: panel_{{.VERSION}}_{{.PLATFORM | replace "/" "_"}}
+      OUT: '{{.ROOT_DIR}}/dist/{{.NAME}}'
+      MODULE_OF: '{{"{{with .Module}}{{.Path}} {{.Dir}}{{end}}"}}'
+    env:
+      CGO_ENABLED: "0"
+      GOOS: '{{splitList "/" .PLATFORM | first}}'
+      GOARCH: '{{splitList "/" .PLATFORM | last}}'
+    cmds:
+      - mkdir -p {{.OUT}}
+      - go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o {{.OUT}}/ ./cmd/panel ./cmd/panel-codex
+      - for: [terminal, github, gitlab]
+        cmd: go -C adapters/{{.ITEM}} build -trimpath -ldflags "-s -w" -o {{.OUT}}/ ./cmd/panel-{{.ITEM}}
+      # The licenses of the code built in ask for their text to come with it.
+      - set: [errexit, nounset, pipefail]
+        cmd: |
+          cp LICENSE {{.OUT}}/
+          mkdir -p {{.OUT}}/licenses/go
+          cp "$(go env GOROOT)/LICENSE" {{.OUT}}/licenses/go/
+          for module in . adapters/terminal adapters/github adapters/gitlab; do
+            go -C "$module" list -deps -f '{{.MODULE_OF}}' ./cmd/...
+          done | sort -u | grep -vE '^(github.com/one-harsh/panel|$)' | while read -r path dir; do
+            mkdir -p "{{.OUT}}/licenses/$path"
+            find "$dir" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' \) -exec cp {} "{{.OUT}}/licenses/$path/" \;
+            rmdir "{{.OUT}}/licenses/$path" 2>/dev/null && { echo "$path has no license file" >&2; exit 1; }
+            chmod -R u+w "{{.OUT}}/licenses/$path"
+          done
+      - cd {{.OUT}} && tar -czf ../{{.NAME}}.tar.gz *
+      - rm -r {{.OUT}}
+      - task: release:archive:check
+        vars:
+          PLATFORM: '{{.PLATFORM}}'
+          NAME: '{{.NAME}}'
+          OUT: '{{.OUT}}'
+
+  release:archive:check:
+    internal: true
+    cmds:
+      - mkdir {{.OUT}}
+      # tar fails when a file it is asked for is not in the archive.
+      - tar -xzf {{.OUT}}.tar.gz -C {{.OUT}} panel panel-codex panel-terminal panel-github panel-gitlab LICENSE licenses
+      # Programs for another platform cannot run here.
+      - |
+        if [ "{{.PLATFORM}}" = "{{OS}}/{{ARCH}}" ]; then
+          got=$({{.OUT}}/panel --version)
+          [ "$got" = "panel {{.VERSION}}" ] || { echo "the archive's panel --version prints $got, not {{.VERSION}}" >&2; exit 1; }
+        fi
+      - rm -r {{.OUT}}
+
   run:
     desc: Build panel and its adapters, and run panel (pass arguments after --)
     deps: [build]
@@ -346,4 +410,4 @@ tasks:
   clean:
     desc: Remove build artifacts
     cmds:
-      - rm -rf bin/ coverage.out coverage.filtered.out coverage.protocol.out coverage.adapters.out coverage.terminal.out coverage.github.out coverage.gitlab.out
+      - rm -rf bin/ dist/ coverage.out coverage.filtered.out coverage.protocol.out coverage.adapters.out coverage.terminal.out coverage.github.out coverage.gitlab.out
