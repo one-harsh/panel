@@ -39,8 +39,6 @@ func (t *companionTranscript) start(instructions string) {
 }
 
 func (t *companionTranscript) observe(event companion.Event) {
-	// Tool results can contain entire files. Skip buffering them
-	// when the operator has disabled transcripts.
 	if t.sink == nil {
 		return
 	}
@@ -58,6 +56,8 @@ func (t *companionTranscript) observe(event companion.Event) {
 }
 
 func (t *companionTranscript) answered(result inference.Block) {
+	// Tool results can contain entire files. Skip buffering them
+	// when the operator has disabled transcripts.
 	if t.sink == nil {
 		return
 	}

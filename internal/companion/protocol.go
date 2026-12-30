@@ -14,7 +14,9 @@ type Assignment struct {
 }
 
 // Each reply advances one assignment to its next tool call, cumulative usage
-// or end. Only Panel can say whether the persona finished.
+// or end. When the assignment asks for a transcript, a reply can also carry the
+// instructions the companion added, the model's text or a reasoning summary.
+// Only Panel can say whether the persona finished.
 type Event struct {
 	Instructions string              `json:",omitempty"`
 	Text         string              `json:",omitempty"`
