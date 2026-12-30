@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
 	"github.com/one-harsh/panel/adapters/internal/layout"
@@ -22,7 +23,12 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 		return surfacev1.ReadPreviousResult{}, asRead(err)
 	}
 	threads, roles := []surfacev1.Thread{}, map[github.Account]surfacev1.Role{}
+	edited := 0
 	for _, each := range own {
+		if each.Edited {
+			edited++
+			continue
+		}
 		thread := surfacev1.Thread{Thread: each.ID, Answered: layout.Answered(each.Replies)}
 		if finding, marked := layout.FindingOf(each.Body); marked {
 			thread.Finding = &finding
@@ -48,6 +54,9 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 			thread.Replies = append(thread.Replies, surfacev1.Reply{By: answer.By.Login, Role: role, Body: answer.Body})
 		}
 		threads = append(threads, thread)
+	}
+	if edited > 0 {
+		fmt.Fprintf(a.log, "panel-github: left out %d of Panel's threads, because someone edited the comment that opened each\n", edited)
 	}
 	return surfacev1.ReadPreviousResult{Threads: threads}, nil
 }

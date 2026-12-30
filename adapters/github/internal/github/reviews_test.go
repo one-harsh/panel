@@ -121,11 +121,26 @@ func TestOwnThreads_AreTheAppsAloneNamedByTheirFirstComments(t *testing.T) {
 		{"id":2,"node_id":"PRRC_2","user":{"id":900},"body":"Fixed.","in_reply_to_id":1},
 		{"id":4,"node_id":"PRRC_4","user":{"id":5,"login":"jo"},"body":"Thanks.","in_reply_to_id":1},
 		{"id":5,"node_id":"PRRC_5","user":null,"body":"Gone.","in_reply_to_id":1},
-		{"id":3,"node_id":"PRRC_3","user":{"id":5},"body":"Drifts."}
+		{"id":3,"node_id":"PRRC_3","user":{"id":5},"body":"Drifts."},
+		{"id":6,"node_id":"PRRC_6","user":{"id":900},"body":"Changed by jo.","pull_request_review_id":7}
 	]`, nil)
+	f.on(http.MethodPost, "/graphql", 200, `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
+		{"id":"PRRT_1","comments":{"nodes":[{"id":"PRRC_1","lastEditedAt":null}]}},
+		{"id":"PRRT_6","comments":{"nodes":[{"id":"PRRC_6","lastEditedAt":"2026-12-20T10:00:00Z"}]}}]}}}}}`, nil)
 
 	threads, err := f.client.OwnThreads(context.Background(), 42)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Thread{{ID: "PRRC_1", Comment: 1, Replies: []string{"Fixed."}, Answers: []Answer{{By: Account{ID: 5, Login: "jo"}, Body: "Thanks."}, {Body: "Gone."}}, URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: "Drifts.", Review: 7}}, threads)
+	assert.Equal(t, []Thread{{ID: "PRRC_1", Comment: 1, Replies: []string{"Fixed."}, Answers: []Answer{{By: Account{ID: 5, Login: "jo"}, Body: "Thanks."}, {Body: "Gone."}}, URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: "Drifts.", Review: 7},
+		{ID: "PRRC_6", Comment: 6, Body: "Changed by jo.", Review: 7, Edited: true}}, threads)
+}
+
+func TestOwnThreads_AreAnErrorWhenGitHubDoesNotSayWhichWereEdited(t *testing.T) {
+	f := opened(t)
+	f.on(http.MethodGet, pullPath+"/comments", 200, `[{"id":1,"node_id":"PRRC_1","user":{"id":900},"body":"Drifts."}]`, nil)
+	f.on(http.MethodPost, "/graphql", 502, ``, nil)
+
+	_, err := f.client.OwnThreads(context.Background(), 42)
+
+	assert.ErrorAs(t, err, new(*surfacev1.CouldNotRead))
 }

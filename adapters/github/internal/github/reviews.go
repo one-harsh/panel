@@ -40,6 +40,8 @@ type Thread struct {
 	Body    string
 	// The review that opened it.
 	Review int64
+	// Whether anyone edited Body since Panel posted it.
+	Edited bool
 	// Panel's own replies.
 	Replies []string
 	// Everyone else's, oldest first.
@@ -152,7 +154,15 @@ func (c *Client) OwnThreads(ctx context.Context, number int) ([]Thread, error) {
 			threads = append(threads, Thread{ID: said.NodeID, Comment: said.ID, URL: said.URL, Body: said.Body, Review: said.Review})
 		}
 	}
+	if len(threads) == 0 {
+		return nil, nil
+	}
+	edited, err := c.editedThreads(ctx, number)
+	if err != nil {
+		return nil, err
+	}
 	for i := range threads {
+		threads[i].Edited = edited[threads[i].ID]
 		threads[i].Replies, threads[i].Answers = replies[threads[i].Comment], answers[threads[i].Comment]
 	}
 	return threads, nil

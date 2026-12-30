@@ -128,6 +128,17 @@ func AnsweredRisk(answer surfacev1.RiskAnswer, head surfacev1.Revision, profile 
 	return literal("**Still a risk** at " + short(head) + ". " + profile.inline(answer.Reason))
 }
 
+// What a thread is told once someone else edited its comment. fresh is the
+// comment that opens the thread now used instead, at address.
+func Continued(fresh, address string) string {
+	kind := "finding"
+	if _, risk := RiskOf(fresh); risk {
+		kind = "risk"
+	}
+	return "Someone edited this comment, so I no longer rely on this thread. The " + kind + " continues [here](" + address + "). " +
+		"I'm leaving this one open so the earlier discussion stays easy to find. The author or a maintainer can resolve it.\n\n" + ContinuedMarker
+}
+
 // What a closed risk's thread is told.
 func ClosedRisk(risk surfacev1.ClosedRisk, profile Profile) string {
 	return literal("**No longer a risk** at " + short(risk.At) + ": " + settledAs(risk, profile) + whyWithdrawn(risk, profile) + ".")

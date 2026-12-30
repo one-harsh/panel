@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +28,8 @@ type Discussion struct {
 	Resolved bool
 	// Empty when GitLab resolved the thread itself, or names nobody.
 	ResolvedBy Account
+	// Whether someone other than its author last edited Body.
+	Edited bool
 }
 
 type Answer struct {
@@ -44,6 +48,11 @@ type note struct {
 	ResolvedAt time.Time `json:"resolved_at"`
 	Internal   *bool     `json:"internal"`
 	Position   *position `json:"position"`
+}
+
+// An account, as GraphQL names it.
+type graphID struct {
+	ID string `json:"id"`
 }
 
 type discussion struct {
@@ -84,7 +93,70 @@ func (c *Client) DiscussionsBy(ctx context.Context, project string, iid int, aut
 		}
 		own = append(own, began)
 	}
+	if len(own) == 0 {
+		return nil, nil
+	}
+	edited, err := c.editedByOthers(ctx, project, iid)
+	if err != nil {
+		return nil, err
+	}
+	for i := range own {
+		own[i].Edited = edited[own[i].Note]
+	}
 	return own, nil
+}
+
+const editors = `query($project: ID!, $iid: String!, $after: String) { projects(ids: [$project]) { nodes { mergeRequest(iid: $iid) { ` +
+	`notes(filter: ONLY_COMMENTS, first: 100, after: $after) { nodes { id author { id } lastEditedBy { id } } pageInfo { hasNextPage endCursor } } } } } }`
+
+// The comments that GitLab does not show only their author edited. Only GraphQL
+// says who edited one.
+// https://docs.gitlab.com/api/graphql/reference/objects/#note
+func (c *Client) editedByOthers(ctx context.Context, project string, iid int) (map[int64]bool, error) {
+	edited := map[int64]bool{}
+	var after *string
+	for range transport.MaxPages {
+		var got struct {
+			Projects struct {
+				Nodes []struct {
+					MergeRequest *struct {
+						Notes struct {
+							Nodes []struct {
+								ID     string   `json:"id"`
+								Author *graphID `json:"author"`
+								Editor *graphID `json:"lastEditedBy"`
+							} `json:"nodes"`
+							PageInfo struct {
+								HasNextPage bool   `json:"hasNextPage"`
+								EndCursor   string `json:"endCursor"`
+							} `json:"pageInfo"`
+						} `json:"notes"`
+					} `json:"mergeRequest"`
+				} `json:"nodes"`
+			} `json:"projects"`
+		}
+		err := c.query(ctx, editors, map[string]any{"project": "gid://gitlab/Project/" + project, "iid": strconv.Itoa(iid), "after": after}, &got)
+		if err != nil {
+			return nil, err
+		}
+		if len(got.Projects.Nodes) == 0 || got.Projects.Nodes[0].MergeRequest == nil {
+			return nil, &surfacev1.CouldNotRead{Message: "GitLab does not say who edited the merge request's comments"}
+		}
+		listed := got.Projects.Nodes[0].MergeRequest.Notes
+		for _, each := range listed.Nodes {
+			// Named by kind too, as gid://gitlab/DiffNote/301.
+			id, err := strconv.ParseInt(path.Base(each.ID), 10, 64)
+			if err != nil {
+				return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("GitLab names a comment %q", transport.Bounded(each.ID))}
+			}
+			edited[id] = each.Author == nil || each.Editor != nil && *each.Editor != *each.Author
+		}
+		if !listed.PageInfo.HasNextPage {
+			return edited, nil
+		}
+		after = &listed.PageInfo.EndCursor
+	}
+	return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("GitLab lists more than %d pages of comments", transport.MaxPages)}
 }
 
 // A project can have GitLab resolve a thread when a push changes its lines.
@@ -132,6 +204,12 @@ func (c *Client) Comment(ctx context.Context, project string, iid int, body stri
 	return nil
 }
 
+// https://docs.gitlab.com/api/discussions/#add-note-to-an-existing-merge-request-thread
+func (c *Client) Reply(ctx context.Context, project string, iid int, discussion, body string) error {
+	path := mergeRequestOf(project, iid) + "/discussions/" + url.PathEscape(discussion) + "/notes"
+	return c.write(ctx, http.MethodPost, path, map[string]string{"body": body}, nil)
+}
+
 // https://docs.gitlab.com/api/notes/#update-a-merge-request-note
 func (c *Client) EditComment(ctx context.Context, project string, iid int, note int64, body string) error {
 	return c.write(ctx, http.MethodPut, fmt.Sprintf("%s/notes/%d", mergeRequestOf(project, iid), note), map[string]string{"body": body}, nil)
@@ -143,22 +221,19 @@ func (c *Client) EditComment(ctx context.Context, project string, iid int, note 
 // the token cannot read users, so the author has to be named too.
 // https://docs.gitlab.com/api/graphql/reference/objects/#note
 func (c *Client) UneditedByOthers(ctx context.Context, note, user int64) (body string, unedited bool, err error) {
-	type account struct {
-		ID string `json:"id"`
-	}
 	var got struct {
 		Note *struct {
 			Body   string   `json:"body"`
-			Author *account `json:"author"`
-			Editor *account `json:"lastEditedBy"`
+			Author *graphID `json:"author"`
+			Editor *graphID `json:"lastEditedBy"`
 		} `json:"note"`
 	}
 	err = c.query(ctx, `query($id: NoteID!) { note(id: $id) { body author { id } lastEditedBy { id } } }`,
-		map[string]string{"id": fmt.Sprintf("gid://gitlab/Note/%d", note)}, &got)
+		map[string]any{"id": fmt.Sprintf("gid://gitlab/Note/%d", note)}, &got)
 	if err != nil || got.Note == nil {
 		return "", false, err
 	}
-	own := account{ID: fmt.Sprintf("gid://gitlab/User/%d", user)}
+	own := graphID{ID: fmt.Sprintf("gid://gitlab/User/%d", user)}
 	if got.Note.Author == nil || *got.Note.Author != own || got.Note.Editor != nil && *got.Note.Editor != own {
 		return "", false, nil
 	}
@@ -166,7 +241,7 @@ func (c *Client) UneditedByOthers(ctx context.Context, note, user int64) (body s
 }
 
 // https://docs.gitlab.com/api/graphql/
-func (c *Client) query(ctx context.Context, query string, variables map[string]string, into any) error {
+func (c *Client) query(ctx context.Context, query string, variables map[string]any, into any) error {
 	var answer struct {
 		Data   json.RawMessage `json:"data"`
 		Errors []struct {

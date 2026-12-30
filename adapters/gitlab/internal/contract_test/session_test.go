@@ -84,6 +84,27 @@ func asking(path string) any {
 	})
 }
 
+// Panel's comments, each edited by nobody or, for those given, by another user.
+func editorsOf(base *MockRoundTripper, edited ...int) *MockRoundTripper_RoundTrip_Call {
+	return base.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
+		if r.URL.EscapedPath() != "/git/api/graphql" {
+			return false
+		}
+		sent, err := r.GetBody()
+		if err != nil {
+			return false
+		}
+		asked, err := io.ReadAll(sent)
+		return err == nil && strings.Contains(string(asked), "notes(filter: ONLY_COMMENTS")
+	})).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		notes := []string{}
+		for _, id := range edited {
+			notes = append(notes, fmt.Sprintf(`{"id":"gid://gitlab/DiffNote/%d","author":{"id":"gid://gitlab/User/900"},"lastEditedBy":{"id":"gid://gitlab/User/12"}}`, id))
+		}
+		return answering(200, `{"data":{"projects":{"nodes":[{"mergeRequest":{"notes":{"nodes":[`+strings.Join(notes, ",")+`],"pageInfo":{}}}}]}}}`)(r)
+	})
+}
+
 func mergeRequest(state string) string {
 	return `{"project_id":7,"state":"` + state + `","title":"Round amounts","description":"Round every amount.","author":{"id":6},"sha":"` + string(head) + `","target_branch":"main","web_url":"https://example.test/git/acme/tools/shop/-/merge_requests/42"}`
 }
@@ -238,6 +259,7 @@ func publishingTo(t *testing.T, base *MockRoundTripper) *[]string {
 		}
 		return answering(200, discussing(discussions...))(r)
 	}).Times(4)
+	editorsOf(base).Times(5)
 	base.EXPECT().RoundTrip(posting("/git/api/graphql")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
 		var summary struct {
 			Note string `json:"note"`
@@ -282,6 +304,7 @@ func TestSession_AThreadItsAuthorResolvedIsReopenedAndARetryDoesOnlyWhatIsMissin
 		require.NoError(t, err)
 		return answering(200, string(listed))(r)
 	}).Times(3)
+	editorsOf(base).Times(3)
 	base.EXPECT().RoundTrip(asking(mr + "/draft_notes")).RunAndReturn(answering(200, `[]`)).Once()
 	base.EXPECT().RoundTrip(sending(http.MethodPost, mr+"/draft_notes")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
 		var sent struct {
@@ -346,6 +369,7 @@ func TestSession_AnAnswerOnARisksThreadThatGitLabDropsIsPostedByTheRetryAndReadB
 		require.NoError(t, err)
 		return answering(200, string(listed))(r)
 	})
+	editorsOf(base)
 	base.EXPECT().RoundTrip(asking(mr + "/draft_notes")).RunAndReturn(answering(200, `[]`)).Twice()
 	var reply string
 	base.EXPECT().RoundTrip(posting(mr + "/draft_notes")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
@@ -395,6 +419,78 @@ func TestSession_AnAnswerOnARisksThreadThatGitLabDropsIsPostedByTheRetryAndReadB
 	require.NoError(t, err)
 	assert.Equal(t, []surfacev1.Thread{{Thread: "d0", Risk: &id, Answered: []string{"first"},
 		Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "We have backups."}}}}, previous.Threads)
+}
+
+func TestSession_AnEditedThreadSettlesNothingAndIsToldOnceWhereItsRiskContinues(t *testing.T) {
+	ctx := context.Background()
+	const mr = project + "/merge_requests/42"
+	posting := func(path string) any {
+		return mock.MatchedBy(func(r *http.Request) bool { return r.Method == http.MethodPost && r.URL.EscapedPath() == path })
+	}
+	base := NewMockRoundTripper(t)
+	base.EXPECT().RoundTrip(asking("/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/personal_access_tokens/self")).RunAndReturn(answering(200, `{"scopes":["api"]}`)).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/user")).RunAndReturn(answering(200, `{"id":900}`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/members/all/900")).RunAndReturn(answering(404, `{"message":"404 Not found"}`)).Once()
+	note := func(id int, body string) map[string]any {
+		return map[string]any{"id": id, "body": body, "author": map[string]any{"id": 900}}
+	}
+	edited := note(300, "Typo in a name.\n\n<!-- panel:risk:r1 -->")
+	edited["resolved"], edited["resolved_at"], edited["resolved_by"] = true, "2026-12-20T10:00:00Z", map[string]any{"id": 12, "username": "jo"}
+	old := map[string]any{"id": "d0", "notes": []any{edited}}
+	discussions := []any{old}
+	base.EXPECT().RoundTrip(asking(mr + "/discussions")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		listed, err := json.Marshal(discussions)
+		require.NoError(t, err)
+		return answering(200, string(listed))(r)
+	})
+	editorsOf(base, 300)
+	base.EXPECT().RoundTrip(asking(mr + "/draft_notes")).RunAndReturn(answering(200, `[]`)).Once()
+	base.EXPECT().RoundTrip(asking(mr + "/versions")).RunAndReturn(answering(200, `[{"id":110}]`)).Once()
+	base.EXPECT().RoundTrip(asking(mr + "/versions/110")).RunAndReturn(answering(200, `{"base_commit_sha":"`+string(mergeBase)+`","start_commit_sha":"`+tip+`","head_commit_sha":"`+string(head)+
+		`","diffs":[{"old_path":"orders.py","new_path":"orders.py","diff":"@@ -1 +1,2 @@\n total\n+tax\n"}]}`)).Once()
+	base.EXPECT().RoundTrip(asking(mr)).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	keeping := func(id string, at int) responder {
+		return func(r *http.Request) (*http.Response, error) {
+			var sent struct {
+				Note string `json:"note"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+			discussions = append(discussions, map[string]any{"id": id, "notes": []any{note(at, sent.Note)}})
+			return answering(201, `{"id":5}`)(r)
+		}
+	}
+	base.EXPECT().RoundTrip(posting(mr + "/draft_notes")).RunAndReturn(keeping("d1", 305)).Once()
+	base.EXPECT().RoundTrip(posting(mr + "/draft_notes/bulk_publish")).RunAndReturn(keeping("d2", 400)).Once()
+	base.EXPECT().RoundTrip(posting(mr + "/discussions/d0/notes")).RunAndReturn(answering(502, ``)).Once()
+	base.EXPECT().RoundTrip(posting(mr + "/discussions/d0/notes")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		var sent struct {
+			Body string `json:"body"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		assert.Contains(t, sent.Body, "The risk continues [here](https://example.test/git/acme/tools/shop/-/merge_requests/42#note_305).")
+		old["notes"] = append(old["notes"].([]any), note(401, sent.Body))
+		return answering(201, `{"id":401}`)(r)
+	}).Once()
+	calling := serving(t, base, io.Discard, adapter.Options{})
+	_, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+
+	previous, err := calling.ReadPrevious(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, previous.Threads, "resolving an edited thread settles nothing")
+
+	id, path := "r1", "orders.py"
+	standing := review
+	standing.Risks = []surfacev1.Risk{{ID: &id, Anchor: &surfacev1.Anchor{Kind: surfacev1.AnchorKindFile, Path: &path}, Source: surfacev1.RiskSourceScout, Reason: "Deletes orders"}}
+	publishing := surfacev1.PublishParams{Key: "k", Change: change, Review: standing,
+		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
+	_, err = calling.Publish(ctx, publishing)
+	assert.True(t, surfacev1.Retryable(err), "GitLab did not take the reply")
+	for range 2 {
+		_, err = calling.Publish(ctx, publishing)
+		require.NoError(t, err, "a retry posts only the reply, and once")
+	}
 }
 
 func TestSession_AMergeRequestGitLabDoesNotShowDoesNotStart(t *testing.T) {

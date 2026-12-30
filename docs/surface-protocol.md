@@ -155,6 +155,7 @@ The threads Panel opened for findings and risks in earlier reviews of the change
 ```
 
 - Every thread Panel's own identity opened that carries a finding's or a risk's id, whichever review opened it, oldest first. It is told by that identity, never by what a comment says: anyone can copy an id into one.
+- A thread whose opening comment someone other than Panel edited last is left out, since the id in it may no longer be the one Panel wrote. Its finding or risk then has no thread. When `publish` opens a new one, the adapter says so once on the old one, where the host lets it reply.
 - A finding closes when a `person` resolved its thread, someone other than the change's author, and Panel does not re-check it. One the `author` or a `program` resolved stays open (HLD: *Finding lifecycle*). A `person` settles a risk the same way, and so does the Scout when a reply on its thread is right by the code or the repository's documents; it then raises no flag while its code is unchanged. While one the `author` resolved still stands, Panel has its thread reopened (HLD: *Risk*).
 - `program` is a bot, Panel itself, or the host on its own, such as GitLab resolving an outdated thread after a push. A thread whose resolver the host does not name is one too, so an adapter in doubt never closes a finding or settles a risk.
 - A host that could not be read is `CouldNotRead`, never a thread left out, and fails the review before any persona runs.

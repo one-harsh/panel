@@ -129,6 +129,9 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 	if answering := a.answerThreads(ctx, params, threads); len(answering) > 0 {
 		failed = append(failed, notAnswered(answering...))
 	}
+	if leaving := a.leaveEdited(ctx, own, threads, review); len(leaving) > 0 {
+		failed = append(failed, notFinished("telling an edited thread where its finding continues: ", leaving...))
+	}
 	if len(failed) > 0 {
 		return surfacev1.PublishResult{}, notFinished("", failed...)
 	}
@@ -188,15 +191,13 @@ func pathOf(anchor surfacev1.Anchor) string {
 }
 
 // By the id of the finding or risk each holds, which keeps its first thread,
-// where any conversation about it started.
+// where any conversation about it started. An edited comment can name another
+// finding than Panel wrote there, so its thread holds none.
 func byMarker(own []github.Thread) map[string]github.Thread {
 	threads := map[string]github.Thread{}
 	for _, thread := range own {
-		id, marked := layout.FindingOf(thread.Body)
-		if !marked {
-			id, marked = layout.RiskOf(thread.Body)
-		}
-		if !marked {
+		id, marked := layout.HeldIn(thread.Body)
+		if !marked || thread.Edited {
 			continue
 		}
 		if _, kept := threads[id]; !kept {

@@ -48,6 +48,9 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 	if err == nil {
 		err = finishAnswering(params, now)
 	}
+	if err == nil {
+		err = a.leaveEdited(ctx, now, marker)
+	}
 	if err != nil {
 		return surfacev1.PublishResult{}, now.failed(err)
 	}
@@ -67,6 +70,9 @@ type visible struct {
 	summary gitlab.Discussion
 	// By finding or risk, whichever review opened them.
 	threads map[string]gitlab.Discussion
+	// Threads whose comment someone else edited. It can name another finding
+	// than Panel wrote there, so none of them is in threads.
+	edited []gitlab.Discussion
 	// Every summary that holds a record, whichever review it is of.
 	recorded []gitlab.Discussion
 	// Whether any of this review is there: GitLab can publish its threads and
@@ -85,11 +91,13 @@ func (a *Adapter) visible(ctx context.Context, marker string) (visible, error) {
 	ofThis := func(body string) bool { return strings.Contains(body, marker) }
 	for _, each := range own {
 		found.published = found.published || ofThis(each.Body) || slices.ContainsFunc(each.Replies, ofThis)
-		id, threaded := heldIn(each.Body)
+		id, threaded := layout.HeldIn(each.Body)
 		if recordIn.MatchString(each.Body) {
 			found.recorded = append(found.recorded, each)
 		}
-		if _, kept := found.threads[id]; threaded && !kept {
+		if threaded && each.Edited {
+			found.edited = append(found.edited, each)
+		} else if _, kept := found.threads[id]; threaded && !kept {
 			// A finding or risk keeps its first thread, where any conversation about it started.
 			found.threads[id] = each
 		} else if !threaded && ofThis(each.Body) {
@@ -97,14 +105,6 @@ func (a *Adapter) visible(ctx context.Context, marker string) (visible, error) {
 		}
 	}
 	return found, nil
-}
-
-// The finding or risk a thread or reply of Panel's is about.
-func heldIn(body string) (string, bool) {
-	if id, held := layout.FindingOf(body); held {
-		return id, true
-	}
-	return layout.RiskOf(body)
 }
 
 func (v visible) failed(err error) error {
@@ -321,14 +321,14 @@ func (a *Adapter) keepDrafts(ctx context.Context, wanted map[string]bool, marker
 		return nil, err
 	}
 	for _, draft := range drafts {
-		if _, panels := heldIn(draft.Body); !panels {
+		if _, panels := layout.HeldIn(draft.Body); !panels {
 			return nil, &surfacev1.CouldNotPublish{Message: "the token's user has a draft comment on the merge request that Panel did not write, " +
 				"and publishing the review would publish it too; publish or delete it, and give Panel an account that nobody else uses"}
 		}
 	}
 	kept := map[string]string{}
 	for _, draft := range drafts {
-		id, _ := heldIn(draft.Body)
+		id, _ := layout.HeldIn(draft.Body)
 		if _, twice := kept[id]; wanted[id] && !twice && strings.Contains(draft.Body, marker) {
 			kept[id] = draft.Body
 			continue
@@ -371,10 +371,14 @@ func (a *Adapter) hostOf(head surfacev1.Revision, shown visible, marker string) 
 		// A finding whose thread is linked reads as still open from an earlier
 		// review, so this review's own threads are not.
 		if !strings.Contains(thread.Body, marker) {
-			host.Threads[id] = fmt.Sprintf("%s/-/merge_requests/%d#note_%d", a.web, a.iid, thread.Note)
+			host.Threads[id] = a.addressOf(thread)
 		}
 	}
 	return host
+}
+
+func (a *Adapter) addressOf(thread gitlab.Discussion) string {
+	return fmt.Sprintf("%s/-/merge_requests/%d#note_%d", a.web, a.iid, thread.Note)
 }
 
 func (a *Adapter) link(anchor surfacev1.Anchor, at surfacev1.Revision) string {

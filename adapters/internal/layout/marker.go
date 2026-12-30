@@ -21,6 +21,9 @@ func MovedMarker(head surfacev1.Revision) string {
 
 func TellsMove(body string) bool { return strings.Contains(body, "<!-- panel:moved:") }
 
+// In Panel's reply on a thread whose comment someone else edited.
+const ContinuedMarker = "<!-- panel:continued -->"
+
 func RiskMarker(risk string) string {
 	return "<!-- panel:risk:" + url.QueryEscape(risk) + " -->"
 }
@@ -51,6 +54,14 @@ var threadMarker = regexp.MustCompile(`<!-- panel:(finding|risk):(\S+) -->\s*$`)
 func FindingOf(body string) (string, bool) { return heldBy(body, "finding") }
 
 func RiskOf(body string) (string, bool) { return heldBy(body, "risk") }
+
+// The finding or risk a comment of Panel's is about.
+func HeldIn(body string) (string, bool) {
+	if id, held := FindingOf(body); held {
+		return id, true
+	}
+	return RiskOf(body)
+}
 
 func heldBy(body, kind string) (string, bool) {
 	held := threadMarker.FindStringSubmatch(body)

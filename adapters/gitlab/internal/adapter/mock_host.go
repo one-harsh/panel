@@ -853,6 +853,56 @@ func (_c *MockHost_PublishDrafts_Call) RunAndReturn(run func(context.Context, st
 	return _c
 }
 
+// Reply provides a mock function with given fields: ctx, project, iid, discussion, body
+func (_m *MockHost) Reply(ctx context.Context, project string, iid int, discussion string, body string) error {
+	ret := _m.Called(ctx, project, iid, discussion, body)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Reply")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, string, string) error); ok {
+		r0 = rf(ctx, project, iid, discussion, body)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Reply_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Reply'
+type MockHost_Reply_Call struct {
+	*mock.Call
+}
+
+// Reply is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - discussion string
+//   - body string
+func (_e *MockHost_Expecter) Reply(ctx interface{}, project interface{}, iid interface{}, discussion interface{}, body interface{}) *MockHost_Reply_Call {
+	return &MockHost_Reply_Call{Call: _e.mock.On("Reply", ctx, project, iid, discussion, body)}
+}
+
+func (_c *MockHost_Reply_Call) Run(run func(ctx context.Context, project string, iid int, discussion string, body string)) *MockHost_Reply_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(string), args[4].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_Reply_Call) Return(_a0 error) *MockHost_Reply_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Reply_Call) RunAndReturn(run func(context.Context, string, int, string, string) error) *MockHost_Reply_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Resolve provides a mock function with given fields: ctx, project, iid, discussion
 func (_m *MockHost) Resolve(ctx context.Context, project string, iid int, discussion string) error {
 	ret := _m.Called(ctx, project, iid, discussion)
