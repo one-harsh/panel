@@ -51,14 +51,14 @@ jobs:
 
       # Panel reads the rules from the target branch, so every branch is fetched.
       # Git cannot fetch into a branch that is checked out, hence the detach. A
-      # private repository asks for a login; the token is given to this command
-      # alone and never written to disk.
+      # private repository asks for a login. The token must not outlast this
+      # command: the empty helper turns off any other, which might save it.
       - name: Fetch the pull request as objects to read
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           git checkout --quiet --detach
-          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f' \
+          git -c credential.helper= -c credential.helper='!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f' \
             fetch --no-tags origin '+refs/heads/*:refs/heads/*' "+refs/pull/$NUMBER/head:refs/panel/head"
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
