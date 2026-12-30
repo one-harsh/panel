@@ -659,6 +659,36 @@ func TestPrevious_ASecondReviewRaisesRisksOnlyFromWhatChanged(t *testing.T) {
 	}
 }
 
+// The rebase brings in a file the change does not touch, and the push that
+// follows it changes one the change does.
+func TestPrevious_AfterARebaseSpecialistsAreToldWhatChangedAndWhereItCameFrom(t *testing.T) {
+	fixture := featureBranch(t)
+	t.Chdir(fixture.Dir)
+	firstPath, secondPath := filepath.Join(t.TempDir(), "first.json"), filepath.Join(t.TempDir(), "second.json")
+	first := integration_test.NewModel(t, integration_test.Script{})
+	reviewAgain(t, first, "--artifact", firstPath)
+	fixture.Git("checkout", "--quiet", "main")
+	fixture.Write("app/tax.py", "RATE = 0.2\n")
+	fixture.Commit("Add the tax rate")
+	fixture.Git("checkout", "--quiet", "feature")
+	fixture.Git("rebase", "--quiet", "main")
+	fixture.Write("tests/test_orders.py", "def test_total():\n    assert total(2, 4) == 8\n")
+	fixture.Commit("Test another total")
+	second := integration_test.NewModel(t, integration_test.Script{})
+
+	reviewAgain(t, second, "--previous", firstPath, "--artifact", secondPath)
+
+	const told = "An earlier review examined this change. Since then:\n" +
+		"Files of the change that differ: tests/test_orders.py\n" +
+		"Files the target changed, now under this change: app/tax.py\n"
+	opened := func(m *integration_test.Model) string {
+		return m.Requests(integration_test.LensTask(review.LensCorrectness, "p1"))[0].Opening[0].Text
+	}
+	assert.NotContains(t, opened(first), "An earlier review examined this change.")
+	assert.Contains(t, opened(second), told)
+	assert.Equal(t, review.ScopeWhole, writtenArtifact(t, secondPath).Plan.Scope)
+}
+
 // Git follows an open finding's lines, so after lines are added above them the
 // next review shows, keeps and publishes the finding where its code now is.
 func TestPrevious_AFindingFollowsItsLinesWhenLinesAreAddedAbove(t *testing.T) {

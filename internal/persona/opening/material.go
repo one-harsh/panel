@@ -19,6 +19,7 @@ const (
 	kindIssue          kind = "issue"
 	kindIssuesNotShown kind = "issues_not_shown"
 	kindPlan           kind = "plan"
+	kindSince          kind = "since_earlier_review"
 	kindDiff           kind = "diff"
 	kindMap            kind = "map"
 	kindOrientation    kind = "orientation"
