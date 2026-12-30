@@ -63,7 +63,7 @@ guests:
            REVIEW_API_KEY: {required: true}
      ```
 
-   - Write the settings from the workflow itself, since only the repository under review is checked out. Add this step after the build, and pass the file to `--settings`:
+   - Write the settings from the workflow itself, since the shared repository itself is not checked out. Add this step after the build, and pass the file to `--settings`:
 
      ```yaml
      - name: Write the settings
