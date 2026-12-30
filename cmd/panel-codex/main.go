@@ -168,6 +168,11 @@ func (s *server) start(a companion.Assignment) error {
 	for _, tool := range a.Tools {
 		offered = append(offered, map[string]any{"type": "function", "name": tool.Name, "description": tool.Description, "inputSchema": tool.InputSchema})
 	}
+	// HLD-Deviation (shared openings): each Specialist starts a fresh thread,
+	// so waiting for the first answer doesn't warm the others' preamble cache.
+	// TODO: Share the preamble across Specialists once App Server supports
+	// forking a common thread with isolated dynamic tools.
+	// https://github.com/openai/codex/issues/21796
 	raw, err := s.request("2", "thread/start", map[string]any{
 		"model": a.Model, "ephemeral": true, "isolatedDynamicTools": true, "environments": []string{},
 		"approvalPolicy": "never", "dynamicTools": offered, "baseInstructions": a.Charter,
@@ -236,6 +241,8 @@ func (s *server) next() (companion.Event, error) {
 			s.pending, s.callID = m.ID, call.CallID
 			return companion.Event{Call: &inference.ToolCall{ID: call.CallID, Name: call.Tool, Input: call.Arguments}}, nil
 		case "thread/tokenUsage/updated":
+			// Codex can hold this update until the tool result is sent.
+			// Waiting for it before replying would stall both sides.
 			var update struct {
 				TokenUsage struct {
 					Total struct{ InputTokens, CachedInputTokens, OutputTokens int }

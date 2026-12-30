@@ -15,6 +15,7 @@ import (
 	"github.com/one-harsh/panel/internal/companion"
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/logging"
+	toolset "github.com/one-harsh/panel/internal/tools"
 	"github.com/one-harsh/panel/protocol/jsonrpc"
 )
 
@@ -146,12 +147,22 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 			}
 			// A persona that has finished, or has had its closing turns, is
 			// stopped here, because the companion would let it go on.
-			if tools.box.Finished() || closing > closingTurns {
+			if tools.box.Finished() {
+				if left := allowance.left(); a.Pool != nil && left > 0 {
+					a.Pool.Return(left)
+				}
+				return end(spent)
+			}
+			if closing > closingTurns {
 				return end(spent)
 			}
 		}
 		if spent == "" && !tools.box.Finished() {
-			if tools.spentWhat, spent = allowance.spent(time.Now()); spent != "" {
+			now := time.Now()
+			if tools.spentWhat, spent = allowance.spent(now); spent != "" {
+				if allowance.outOfTime(now) {
+					tools.spentWhat, spent = "time", ranOutOfTime
+				}
 				result.RanOut = true
 			}
 		}
@@ -160,6 +171,29 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 			if tools.box.Finished() {
 				return end("")
 			}
+
+			// A usage update can arrive after the next inference has started.
+			// Wait only on a read, when the companion needs our reply. Waiting
+			// earlier would release the seat while it still works and could
+			// hold up a declaration or finish that needs no grant.
+			if tools.spentWhat == "budget" && a.Pool != nil {
+				kind, known := tools.box.Kind(event.Call.Name)
+				if known && kind == toolset.KindRead {
+					allowance.awaitGrant(ctx, a.Pool, tools.log)
+					if ctx.Err() != nil {
+						return result, fmt.Errorf("persona %s: %w", a.Persona, ctx.Err())
+					}
+					if allowance.outOfTime(time.Now()) {
+						tools.spentWhat, spent = "time", ranOutOfTime
+					} else if allowance.left() > 0 {
+						tools.spentWhat, spent = "", ""
+						result.RanOut = false
+						closing = 0
+					} else {
+						a.Pool = nil
+					}
+				}
+			}
 			params = tools.runCalls(ctx, result.Turns+1, []inference.ToolCall{*event.Call})[0].ToolResult
 		case event.End:
 			if result.Usage.OutputTokens == 0 {
@@ -167,6 +201,29 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 				return result, nil
 			}
 			return end("it ended without finishing")
+		}
+	}
+}
+
+// Usage is cumulative. Extend the allowance so each grant pays off any
+// excess before the persona can read again.
+func (a *allowance) awaitGrant(ctx context.Context, pool Pool, log *logging.BoundLogger) {
+	if !a.budget.Until.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, a.budget.Until)
+		defer cancel()
+	}
+	log.Info("persona waiting for more budget")
+	for a.left() <= 0 && ctx.Err() == nil {
+		select {
+		case grant, ok := <-pool.Wait(ctx):
+			if !ok {
+				return
+			}
+			log.Info("persona given more budget", logging.Granted(grant.Tokens))
+			a.budget.Tokens += grant.Tokens
+		case <-ctx.Done():
+			return
 		}
 	}
 }
