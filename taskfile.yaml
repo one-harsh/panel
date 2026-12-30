@@ -303,6 +303,12 @@ tasks:
       - mkdir -p bin
       - CGO_ENABLED=0 go build -ldflags "-X main.version={{.VERSION}}" -o bin/panel ./cmd/panel
 
+  build:codex:
+    desc: Build the optional Codex companion into bin/ beside panel
+    cmds:
+      - mkdir -p bin
+      - CGO_ENABLED=0 go build -o bin/panel-codex ./cmd/panel-codex
+
   build:terminal:
     desc: Build the terminal adapter, panel-terminal, into bin/ beside panel
     cmds:
