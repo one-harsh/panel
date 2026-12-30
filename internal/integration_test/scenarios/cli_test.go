@@ -349,7 +349,7 @@ func TestCommand_AReviewThatCouldNotBeDoneExitsOneAndLeavesNothingBehind(t *test
 
 	assert.Equal(t, 1, code)
 	assert.Empty(t, terminal.published, "panel-terminal is sent nothing to publish")
-	assert.Contains(t, stderr.String(), "panel: convener: the Scout did not plan the review: its model request failed: the model is unreachable")
+	assert.Contains(t, stderr.String(), "panel: convener: the Scout did not plan the review: its model request failed\n")
 	assert.NoFileExists(t, artifactPath)
 	assert.Empty(t, stdout.String())
 }

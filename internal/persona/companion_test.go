@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -62,6 +64,18 @@ func TestCompanion_FinishingEndsTheRunWithItsUsage(t *testing.T) {
 	result := examining(t, f, conn, Budget{Tokens: 1000})
 
 	assert.Equal(t, Result{Finished: true, Turns: 2, Usage: inference.Usage{InputTokens: 1300, CachedTokens: 9000, OutputTokens: 200}}, result)
+}
+
+func TestCompanion_NothingRunsAfterFinish(t *testing.T) {
+	f := newFixture(t)
+	f.finishes()
+	conn, given := companionReplying(t, nil, used500, callFinish, callRead)
+
+	result := examining(t, f, conn, Budget{Tokens: 1000})
+
+	assert.True(t, result.Finished)
+	require.Len(t, given(), 1)
+	assert.Equal(t, "f", given()[0].CallID)
 }
 
 func TestCompanion_WhatWasFinishedStandsWhenTheCompanionStopsAfterwards(t *testing.T) {
@@ -133,22 +147,48 @@ func TestCompanion_ACancelledReviewIsAnError(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
+// A shortfall is published, and the artifact names no provider.
+func TestCompanion_ACompanionsReasonStaysOutOfTheShortfall(t *testing.T) {
+	conn, _ := companionReplying(t, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "Codex: sign in again"})
+
+	result := examining(t, newFixture(t), conn, Budget{Tokens: 1000})
+
+	assert.False(t, result.Finished)
+	assert.Equal(t, "its companion stopped", result.Shortfall)
+}
+
+// The companion is another program, so Panel's keys must not reach it.
+func TestCompanion_IsGivenNoneOfPanelsEnvironmentButHomeAndPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PANEL_MODEL_KEY", "a-key")
+	program := filepath.Join(home, "companion")
+	require.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\nenv > \"$HOME/seen\"\n"), 0o700))
+
+	_, err := Companion{Command: program, Logger: logging.Nop()}.Run(t.Context(), assignment(), newFixture(t).box)
+
+	require.NoError(t, err)
+	seen, err := os.ReadFile(filepath.Join(home, "seen"))
+	require.NoError(t, err)
+	assert.Contains(t, string(seen), "HOME="+home+"\n")
+	assert.Contains(t, string(seen), "PATH="+os.Getenv("PATH")+"\n")
+	assert.NotContains(t, string(seen), "PANEL_MODEL_KEY")
+}
+
 func TestCompanion_EveryOtherEndIsAShortfallThatSaysWhy(t *testing.T) {
 	for name, tc := range map[string]struct {
-		failure error
 		replies []string
 		says    string
 	}{
-		"it stopped":                 {&jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "Codex: sign in again"}, nil, "Codex: sign in again"},
-		"an event of two kinds":      {nil, []string{`{"End":true,"Usage":{}}`}, "an invalid event"},
-		"an event of none":           {nil, []string{`{}`}, "an invalid event"},
-		"a call with no id":          {nil, []string{`{"Call":{"Name":"read_file"}}`}, "an invalid event"},
-		"usage that went backwards":  {nil, []string{used1500, used500}, "went backwards"},
-		"a turn that never finished": {nil, []string{used500, turnOver}, "without finishing"},
-		"no usage":                   {nil, []string{turnOver}, "no usage"},
+		"an event of two kinds":      {[]string{`{"End":true,"Usage":{}}`}, "an invalid event"},
+		"an event of none":           {[]string{`{}`}, "an invalid event"},
+		"a call with no id":          {[]string{`{"Call":{"Name":"read_file"}}`}, "an invalid event"},
+		"usage that went backwards":  {[]string{used1500, used500}, "went backwards"},
+		"a turn that never finished": {[]string{used500, turnOver}, "without finishing"},
+		"no usage":                   {[]string{turnOver}, "no usage"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			conn, _ := companionReplying(t, tc.failure, tc.replies...)
+			conn, _ := companionReplying(t, nil, tc.replies...)
 
 			result := examining(t, newFixture(t), conn, Budget{Tokens: 1_000_000})
 

@@ -38,7 +38,7 @@ func start(t *testing.T, s *server) (companion.Event, error) {
 	assignment, err := json.Marshal(companion.Assignment{
 		Model: "some-model", Effort: "medium", Charter: "the charter",
 		Opening: []inference.Segment{{Text: "shared ", Shared: true}, {Text: "partition"}}, Task: "the task",
-		Tools: []inference.Tool{{Name: "read_file"}},
+		Tools: []inference.Tool{{Name: "read_file", Description: "Read a file.", InputSchema: json.RawMessage(`{"type":"object"}`)}},
 	})
 	require.NoError(t, err)
 	return ask(t, s, "start", assignment)
@@ -69,12 +69,18 @@ func TestServer_StartsAThreadWithThePersonasInputsAndNoOthers(t *testing.T) {
 			BaseInstructions     string
 			IsolatedDynamicTools bool
 			Environments         []string
+			DynamicTools         json.RawMessage
+			ApprovalPolicy       string
+			Ephemeral            bool
 		}
 	}
 	require.NoError(t, json.Unmarshal([]byte(lines[2]), &thread))
 	assert.Equal(t, "the charter", thread.Params.BaseInstructions)
 	assert.True(t, thread.Params.IsolatedDynamicTools)
 	assert.Equal(t, []string{}, thread.Params.Environments)
+	assert.JSONEq(t, `[{"type":"function","name":"read_file","description":"Read a file.","inputSchema":{"type":"object"}}]`, string(thread.Params.DynamicTools))
+	assert.Equal(t, "never", thread.Params.ApprovalPolicy)
+	assert.True(t, thread.Params.Ephemeral)
 	assert.Contains(t, lines[3], `"text":"shared partition\nthe task"`)
 	assert.Contains(t, lines[3], `"effort":"medium"`)
 }

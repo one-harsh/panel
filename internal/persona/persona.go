@@ -362,7 +362,7 @@ func (r *run) turn(ctx context.Context, limit int) (bool, error) {
 			r.allowance.charge(spent)
 		}
 		r.use(spent)
-		r.shortfall("its model request failed: " + err.Error())
+		r.shortfall(requestFailed(err))
 		return true, nil
 	}
 	r.charge(response.Usage)
@@ -433,6 +433,16 @@ func spentBy(err error) inference.Usage {
 		return failed.Spent
 	}
 	return inference.Usage{}
+}
+
+// A shortfall is published, and a provider's error can name it, so only the
+// kind of failure is given here. The log has the error itself.
+func requestFailed(err error) string {
+	var failed *inference.Error
+	if errors.As(err, &failed) {
+		return "its model request failed: " + string(failed.Kind)
+	}
+	return "its model request failed"
 }
 
 func (r *run) use(usage inference.Usage) {
