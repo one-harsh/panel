@@ -155,7 +155,7 @@ Before marking a finding blocking, show how a supported operation or accepted in
 
 Use the project's documented guarantees, callers, and operating conditions to check your assumptions. Weigh both the likelihood and the consequence. A rare failure can still be blocking.
 
-If the evidence establishes a defect but the consequence is minor, make it advisory. If the behavior is intentional or the evidence doesn't establish a defect, leave it out.`
+Apply the blocking criteria for your lens. If the behavior matches the documented design, explain what would still make it a defect. Leave it out if the evidence shows no problem.`
 
 func (s *server) start(a companion.Assignment) error {
 	in, out, err := s.open()
