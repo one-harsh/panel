@@ -141,7 +141,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	yes, no := true, false
 	assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
 		Reads:   &surfacev1.CapabilitiesReads{Discussion: &yes},
-		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes,
+		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes, Acknowledge: &yes,
 		Actions: &surfacev1.CapabilitiesActions{Approve: &no, RequestChanges: &no, Check: &no}}}, initialized)
 
 	read, err := calling.ReadChange(ctx)

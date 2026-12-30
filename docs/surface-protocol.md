@@ -79,7 +79,7 @@ Always first. `change` is the host's own name for the change, such as a pull req
 
 ### `acknowledge`
 
-Marks the message that asked for the review, so whoever wrote it sees that the review has started: a reaction on a comment, for example. `request` is the host's own name for that message, such as a comment's number, as the front end was given it. Asked right after `initialize`, so the mark appears as early as it can. Marking again leaves the host as marking once does. An error is logged, and the review goes on without the mark. The operator can turn it off for a surface.
+Marks the message that asked for the review, so whoever wrote it sees that the review has started: a reaction on a comment, for example. `request` is the host's own name for that message, such as a comment's number, as the front end was given it. Where no message asks, as on GitLab, it is the change's own name, and the adapter marks the change. Asked right after `initialize`, so the mark appears as early as it can. Marking again leaves the host as marking once does. An error is logged, and the review goes on without the mark. The operator can turn it off for a surface.
 
 ### `read_change`
 

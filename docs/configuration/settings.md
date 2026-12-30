@@ -163,7 +163,7 @@ Panel publishes to a code host through an adapter, a separate program. The pages
 |---|---|---|
 | `surfaces.<name>.command` | Required | The adapter's program, by absolute path, and its arguments |
 | `surfaces.<name>.timeout` | Required | How long each call to it may take, at most `10m` |
-| `surfaces.<name>.acknowledge` | `true` | Mark the comment that asked for a review, once the review has started |
+| `surfaces.<name>.acknowledge` | `true` | Mark the comment that asked for a review, or the merge request on GitLab, once the review has started |
 | `surfaces.<name>.environment` | | The environment variables it is given, by name. Each must be set |
 
 An adapter gets only the variables listed here, and never the model's API key. Panel masks their values in what the adapter logs. The settings choose which program runs, so keep them where only the operator can write.

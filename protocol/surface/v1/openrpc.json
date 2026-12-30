@@ -140,7 +140,7 @@
         {
           "name": "request",
           "required": true,
-          "description": "The host's own name for the message, such as a comment's number, as the front end was given it.",
+          "description": "The host's own name for the message, such as a comment's number, as the front end was given it. Where no message asks for a review, the change's own name, and the change is marked.",
           "schema": {
             "type": "string",
             "minLength": 1
