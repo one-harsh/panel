@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -473,7 +474,10 @@ func TestComplete_SaysWhatKindOfFailureEndedTheRequest(t *testing.T) {
 }
 
 func TestComplete_ARequestCancelledByItsCallerIsNotAProviderFailure(t *testing.T) {
-	_, err := New(failing(t, context.Canceled), Options{}, logging.Nop()).Complete(t.Context(), plain)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := New(failing(t, context.Canceled), Options{}, logging.Nop()).Complete(ctx, plain)
 
 	var failed *inference.Error
 	assert.False(t, errors.As(err, &failed))
@@ -489,6 +493,27 @@ func TestComplete_AFailureMidStreamIsTriedAgain(t *testing.T) {
 	_, err := quick(New(sender, Options{}, logging.Nop())).Complete(t.Context(), plain)
 
 	require.NoError(t, err)
+}
+
+func TestComplete_AnExpiredDeadlineOfItsCallerIsNotAProviderFailure(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 0)
+	defer cancel()
+
+	_, err := New(failing(t, context.DeadlineExceeded), Options{}, logging.Nop()).Complete(ctx, plain)
+
+	var failed *inference.Error
+	assert.False(t, errors.As(err, &failed))
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestComplete_ASilentProviderIsAProviderFailureAndNotAskedAgainHere(t *testing.T) {
+	sender := failing(t, &url.Error{Op: "Post", URL: "https://provider", Err: context.DeadlineExceeded})
+
+	_, err := quick(New(sender, Options{}, logging.Nop())).Complete(t.Context(), plain)
+
+	var failed *inference.Error
+	require.ErrorAs(t, err, &failed)
+	assert.Equal(t, inference.ErrorTransient, failed.Kind)
 }
 
 func TestComplete_AFailureIsTriedAgainOnlyWhereItIsWorthIt(t *testing.T) {
