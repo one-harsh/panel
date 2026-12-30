@@ -103,8 +103,17 @@ func TestCompanion_TheReviewDeadlineEndsAWaitForBudget(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, result.RanOut)
+	assert.Equal(t, ranOutOfTime, result.Shortfall)
 	require.Len(t, given(), 1)
 	assert.Contains(t, given()[0].Content, "your time is spent")
+}
+
+func TestCompanion_TheDeadlineTakesPrecedenceWithoutAPool(t *testing.T) {
+	conn, _ := companionReplying(t, nil, used1500, turnOver)
+	result := examining(t, newFixture(t), conn, Budget{Tokens: 1000, Until: time.Now().Add(-time.Second)})
+
+	assert.True(t, result.RanOut)
+	assert.Equal(t, ranOutOfTime, result.Shortfall)
 }
 
 func TestCompanion_AnEmptyPoolLeavesOnlyDeclarations(t *testing.T) {
@@ -217,6 +226,29 @@ func TestCompanion_DeclaringWithoutReadingCanExhaustTheClosingTurns(t *testing.T
 	require.NoError(t, err)
 	assert.Len(t, given(), closingTurns+1)
 	assert.False(t, result.Finished)
+	assert.Equal(t, "its budget ran out before it finished", result.Shortfall)
+}
+
+func TestCompanion_AGrantResetsTheClosingCount(t *testing.T) {
+	f := newFixture(t)
+	a, pool := pooled(t, 1000)
+	pool.EXPECT().Wait(mock.Anything).Return(granting(Grant{Tokens: 1000})).Once()
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil).Times(closingTurns + 2)
+
+	// One closing report precedes the grant. The read spends the restored
+	// allowance, so the next exhaustion starts a fresh closing count.
+	const used2000 = `{"Usage":{"InputTokens":1800,"CachedTokens":9000,"OutputTokens":200}}`
+	replies := []string{used1500, callRecord, used1500, callRead, used2000}
+	for range closingTurns + 1 {
+		replies = append(replies, callRecord, used2000)
+	}
+	conn, given := companionReplying(t, nil, replies...)
+
+	result, err := Companion{Logger: logging.Nop()}.Exchange(t.Context(), conn, a, f.box)
+
+	require.NoError(t, err)
+	assert.Len(t, given(), closingTurns+3)
 	assert.Equal(t, "its budget ran out before it finished", result.Shortfall)
 }
 
