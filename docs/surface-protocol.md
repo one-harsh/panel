@@ -31,7 +31,7 @@ Surfaces differ widely: a code host with threads, approvals and checks; a termin
 | `actions` | approve, request changes, set a check | adapters whose host acts on them for this repository |
 | `previous_review` | Panel's threads, for findings and for risks, the replies on each and who resolved it, returned at the next review by `read_previous` | adapters whose host keeps Panel's threads |
 | `record` | Panel's record of the review, kept by `publish`, and returned at the next review by `read_record` | adapters whose host has a place only Panel's identity can write |
-| `acknowledge` | marking the message that asked for the review: `acknowledge` | adapters whose host can mark one |
+| `acknowledge` | showing that the review has started: `acknowledge` | adapters whose host can show it |
 | `conversation` | `read_message` and `answer` (a draft) | adapters on which Panel can be addressed |
 
 Three rules make it work:
@@ -65,7 +65,7 @@ initialize ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ [
            ─▶ still_stands ─▶ publish ─▶ (stdin closed)
 ```
 
-`acknowledge` is called only when it is declared and the front end named the message that asked for the review. `read_record` is called only when `record` is declared, and `read_previous` only when `previous_review` is and Panel holds a usable record of an earlier review. `read_message` and `answer`, with `conversation`, run in a sequence of their own: `initialize ─▶ read_message ─▶ … ─▶ answer`.
+`acknowledge` is called only when it is declared and the front end named what to mark. `read_record` is called only when `record` is declared, and `read_previous` only when `previous_review` is and Panel holds a usable record of an earlier review. `read_message` and `answer`, with `conversation`, run in a sequence of their own: `initialize ─▶ read_message ─▶ … ─▶ answer`.
 
 ## Shapes
 
@@ -79,7 +79,7 @@ Always first. `change` is the host's own name for the change, such as a pull req
 
 ### `acknowledge`
 
-Marks the message that asked for the review, so whoever wrote it sees that the review has started: a reaction on a comment, for example. `request` is the host's own name for that message, such as a comment's number, as the front end was given it. Asked right after `initialize`, so the mark appears as early as it can. Marking again leaves the host as marking once does. An error is logged, and the review goes on without the mark. The operator can turn it off for a surface.
+Shows on the host that the review has started, with a reaction for example. `request` is the host's own name for what to mark, as the front end was given it. Asked right after `initialize`, so the mark appears as early as it can. Marking again leaves the host as marking once does. An error is logged, and the review goes on without the mark. The operator can turn it off for a surface.
 
 ### `read_change`
 

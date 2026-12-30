@@ -67,6 +67,7 @@ Only a person with at least the Developer role starts a review. The job runs on 
 
 ## What Panel posts
 
+- **A 👀 reaction on the merge request** when a review starts. It needs `--request` in the job, and stays after the review.
 - **One summary comment.** It also hides Panel's record of the review, which anyone who can read the merge request can read, and which emails about the comment can show as text. Panel removes the record once a later review is out. If anyone else edits the comment first, the next review covers the whole change.
 - **A thread for each finding,** on its lines, or on the nearest place the diff shows. A thread that is not on exactly what its finding is about says so first. The summary sets out an advisory finding about no changed file, and any finding whose thread GitLab does not take.
 - **A reply when a finding is fixed or withdrawn,** in the same thread, which Panel then resolves.

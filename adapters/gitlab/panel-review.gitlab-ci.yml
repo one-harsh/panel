@@ -36,7 +36,7 @@ panel-review:
     - git checkout --quiet --detach
     - git fetch --quiet --no-tags origin '+refs/heads/*:refs/heads/*' "+refs/merge-requests/$NUMBER/head:refs/panel/head"
     # .gitlab/panel.yaml runs the adapter with --token "[file:/panel/token]".
-    - /panel/panel review --surface gitlab --repository "$CI_PROJECT_PATH" --change "$NUMBER"
+    - /panel/panel review --surface gitlab --repository "$CI_PROJECT_PATH" --change "$NUMBER" --request "$NUMBER"
       --settings .gitlab/panel.yaml --artifact "$CI_PROJECT_DIR/review.json"
   # Saved even if publishing fails, so that a finished review is not lost.
   artifacts:

@@ -1077,6 +1077,55 @@ func (_c *MockHost_PublishDrafts_Call) RunAndReturn(run func(context.Context, st
 	return _c
 }
 
+// ReactWithEyes provides a mock function with given fields: ctx, project, iid, user
+func (_m *MockHost) ReactWithEyes(ctx context.Context, project string, iid int, user int64) error {
+	ret := _m.Called(ctx, project, iid, user)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReactWithEyes")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64) error); ok {
+		r0 = rf(ctx, project, iid, user)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_ReactWithEyes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReactWithEyes'
+type MockHost_ReactWithEyes_Call struct {
+	*mock.Call
+}
+
+// ReactWithEyes is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - user int64
+func (_e *MockHost_Expecter) ReactWithEyes(ctx interface{}, project interface{}, iid interface{}, user interface{}) *MockHost_ReactWithEyes_Call {
+	return &MockHost_ReactWithEyes_Call{Call: _e.mock.On("ReactWithEyes", ctx, project, iid, user)}
+}
+
+func (_c *MockHost_ReactWithEyes_Call) Run(run func(ctx context.Context, project string, iid int, user int64)) *MockHost_ReactWithEyes_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(int64))
+	})
+	return _c
+}
+
+func (_c *MockHost_ReactWithEyes_Call) Return(_a0 error) *MockHost_ReactWithEyes_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_ReactWithEyes_Call) RunAndReturn(run func(context.Context, string, int, int64) error) *MockHost_ReactWithEyes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Reply provides a mock function with given fields: ctx, project, iid, discussion, body
 func (_m *MockHost) Reply(ctx context.Context, project string, iid int, discussion string, body string) error {
 	ret := _m.Called(ctx, project, iid, discussion, body)

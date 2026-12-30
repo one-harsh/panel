@@ -79,8 +79,7 @@ type Answer struct {
 // and record. Panel refuses a declaration that breaks one of these, at initialize,
 // even for a capability Panel does not use yet.
 type Capabilities struct {
-	// The adapter can mark the message that asked for a review, so whoever wrote it
-	// sees that the review has started: acknowledge.
+	// The adapter can show on the host that a review has started: acknowledge.
 	Acknowledge *bool `json:"acknowledge,omitempty,omitzero"`
 
 	// Actions that would take effect on this repository. Panel sends only these.

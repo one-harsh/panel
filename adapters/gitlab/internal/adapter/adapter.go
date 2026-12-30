@@ -45,6 +45,7 @@ type Host interface {
 	HasRequestedChanges(ctx context.Context, path string, iid int, user int64) (bool, error)
 	RequestChanges(ctx context.Context, path string, iid int) error
 	WithdrawChangeRequest(ctx context.Context, path string, iid int) error
+	ReactWithEyes(ctx context.Context, project string, iid int, user int64) error
 }
 
 type Options struct {
@@ -117,7 +118,7 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	// TODO: declare checks once they are read, where the token's user may read them.
 	// TODO: declare threads about the whole change once a finding about it gets one.
 	yes := true
-	capabilities := surfacev1.Capabilities{Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes}
+	capabilities := surfacev1.Capabilities{Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, Acknowledge: &yes}
 	if reads != (surfacev1.CapabilitiesReads{}) {
 		capabilities.Reads = &reads
 	}

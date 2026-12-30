@@ -132,6 +132,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("merged"))).Once()
 	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/discussions")).RunAndReturn(answering(200,
 		`[{"id":"c1","notes":[{"id":290,"body":"It rounds once.","author":{"id":6,"username":"ann"},"created_at":"2026-12-20T10:00:00Z","internal":false}]}]`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/merge_requests/42/award_emoji")).RunAndReturn(answering(403, `{"message":"403 Forbidden"}`)).Once()
 	posted := publishingTo(t, base)
 	var log strings.Builder
 	calling := serving(t, base, &log, adapter.Options{})
@@ -141,8 +142,10 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	yes, no := true, false
 	assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
 		Reads:   &surfacev1.CapabilitiesReads{Discussion: &yes},
-		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes,
+		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes, Acknowledge: &yes,
 		Actions: &surfacev1.CapabilitiesActions{Approve: &no, RequestChanges: &no, Check: &no}}}, initialized)
+
+	require.ErrorAs(t, calling.Acknowledge(ctx, surfacev1.AcknowledgeParams{Request: "42"}), new(*surfacev1.NotPermitted), "a refused reaction leaves the session usable")
 
 	read, err := calling.ReadChange(ctx)
 	require.NoError(t, err)
