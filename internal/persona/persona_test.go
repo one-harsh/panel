@@ -592,7 +592,7 @@ func TestRun_AFailedRequestIsAShortfallCarryingTheUsageSoFar(t *testing.T) {
 	got := f.run(t, assignment(), nil)
 
 	assert.Equal(t, Result{
-		Shortfall: "its model request failed: rate_limited: slow down",
+		Shortfall: "its model request failed: rate_limited",
 		Turns:     1,
 		Usage:     inference.Usage{InputTokens: 100, CachedTokens: 7, CacheWriteTokens: 3, OutputTokens: 10},
 	}, got)

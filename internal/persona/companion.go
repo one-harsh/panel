@@ -118,7 +118,10 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 			return end(ranOutOfTime)
 		}
 		if err != nil {
-			return end("its companion stopped: " + err.Error())
+			// A shortfall is published, and the companion's reason can name its
+			// provider, so the reason goes to the log alone.
+			tools.log.Error("companion stopped", logging.Error(err))
+			return end("its companion stopped")
 		}
 		var event companion.Event
 		if err := json.Unmarshal(reply, &event); err != nil || !event.Valid() {
@@ -154,6 +157,9 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 		}
 		switch {
 		case event.Call != nil:
+			if tools.box.Finished() {
+				return end("")
+			}
 			params = tools.runCalls(ctx, result.Turns+1, []inference.ToolCall{*event.Call})[0].ToolResult
 		case event.End:
 			if result.Usage.OutputTokens == 0 {
