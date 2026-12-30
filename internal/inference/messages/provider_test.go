@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -483,14 +484,29 @@ func TestComplete_ARequestCancelledByItsCallerIsNotAProviderFailure(t *testing.T
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
-func TestComplete_AResponseThatNeverStartedIsTriedAgain(t *testing.T) {
+func TestComplete_AnExpiredDeadlineOfItsCallerIsNotAProviderFailure(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 0)
+	defer cancel()
 	sender := NewMockSender(t)
-	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, context.DeadlineExceeded).Once()
-	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(message(t, answered), nil).Once()
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, context.DeadlineExceeded)
+
+	_, err := New(sender, logging.Nop()).Complete(ctx, inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
+
+	var failed *inference.Error
+	assert.False(t, errors.As(err, &failed))
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestComplete_ASilentProviderIsAProviderFailureAndNotAskedAgainHere(t *testing.T) {
+	sender := NewMockSender(t)
+	silent := &url.Error{Op: "Post", URL: "https://provider", Err: context.DeadlineExceeded}
+	sender.EXPECT().Send(mock.Anything, mock.Anything).Return(nil, silent).Once()
 
 	_, err := quick(New(sender, logging.Nop())).Complete(t.Context(), inference.Request{Instructions: instructions, Model: "m", MaxOutputTokens: 1})
 
-	require.NoError(t, err)
+	var failed *inference.Error
+	require.ErrorAs(t, err, &failed)
+	assert.Equal(t, inference.ErrorTransient, failed.Kind)
 }
 
 func TestComplete_AsksForTheEffortItIsGivenAndLeavesItToTheProviderOtherwise(t *testing.T) {
