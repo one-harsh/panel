@@ -3,6 +3,7 @@ package companion
 import "github.com/one-harsh/panel/internal/inference"
 
 type Assignment struct {
+	Persona string
 	Model   string
 	Effort  string
 	Charter string

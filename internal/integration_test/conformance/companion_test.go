@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/logging"
@@ -49,6 +50,7 @@ func TestConformanceCompanion_CodexExaminesTheDiscount(t *testing.T) {
 	reader := repository.NewMockReader(t)
 	reader.EXPECT().File(ctx, change.Standing.Head, path).Return([]byte(pricingChange), nil).Maybe()
 	reader.EXPECT().File(ctx, change.Standing.MergeBase, path).Return([]byte(pricingBase), nil).Maybe()
+	reader.EXPECT().File(ctx, mock.Anything, mock.Anything).Return(nil, repository.ErrNotFound).Maybe()
 	specialist := kit.NewSpecialist(reader, change, change.Standing.MergeBase, review.LensCorrectness, partition.ID, "9c0d1e2f3a4b", nil, false, logging.Nop())
 	specialist.Reads.Mark(prepared.Shown()...)
 	tree := files.New(reader, tools.Trees{Standing: change.Standing, Base: change.Standing.MergeBase}, specialist.Reads)
@@ -59,7 +61,7 @@ func TestConformanceCompanion_CodexExaminesTheDiscount(t *testing.T) {
 	result, err := runner.Run(ctx, persona.Assignment{
 		Persona: "specialist", Lens: review.LensCorrectness, Partition: partition.ID,
 		Model: "gpt-6.2-sol", Effort: "medium", Charter: charter.Specialists(),
-		Opening: prepared.Opening(), Task: task, OutputCeiling: 128000,
+		Opening: prepared.Opening(), Task: task,
 		Budget: persona.Budget{Tokens: 150000, Until: time.Now().Add(5 * time.Minute)},
 	}, box)
 	require.NoError(t, err)
@@ -70,7 +72,8 @@ func TestConformanceCompanion_CodexExaminesTheDiscount(t *testing.T) {
 	require.True(t, specialist.Reads.Covers(review.CodeRef{Path: path, StartLine: 13, EndLine: 13, At: review.SideHead}))
 	findings := specialist.Declarations.Declared(ctx).Findings
 	for _, finding := range findings {
-		t.Logf("%s: %s", finding.Severity, finding.Substance.Problem)
+		t.Logf("%s %s:%d-%d: %s Remedy: %s", finding.Severity, finding.Anchor.Path,
+			finding.Anchor.StartLine, finding.Anchor.EndLine, finding.Substance.Problem, finding.Substance.Remedy)
 	}
 	require.True(t, slices.ContainsFunc(findings, func(finding review.Finding) bool {
 		return finding.Severity == review.SeverityBlocking && finding.Anchor.Path == path &&

@@ -149,6 +149,14 @@ func (s *server) request(id, method string, params any) (json.RawMessage, error)
 	}
 }
 
+const specialistAddendum = `
+
+Before marking a finding blocking, show how a supported operation or accepted input leads to the failure. Identify the consequence for the people or systems that rely on the behavior, and explain why it warrants holding up this change.
+
+Use the project's documented guarantees, callers, and operating conditions to check your assumptions. Weigh both the likelihood and the consequence. A rare failure can still be blocking.
+
+Apply the blocking criteria for your lens. If the behavior matches the documented design, explain what would still make it a defect. Leave it out if the evidence shows no problem.`
+
 func (s *server) start(a companion.Assignment) error {
 	in, out, err := s.open()
 	if err != nil {
@@ -168,6 +176,10 @@ func (s *server) start(a companion.Assignment) error {
 	for _, tool := range a.Tools {
 		offered = append(offered, map[string]any{"type": "function", "name": tool.Name, "description": tool.Description, "inputSchema": tool.InputSchema})
 	}
+	instructions := "Use only the tools provided for this assignment."
+	if a.Persona == "specialist" {
+		instructions += specialistAddendum
+	}
 	// HLD-Deviation (shared openings): each Specialist starts a fresh thread,
 	// so waiting for the first answer doesn't warm the others' preamble cache.
 	// TODO: Share the preamble across Specialists once App Server supports
@@ -176,7 +188,7 @@ func (s *server) start(a companion.Assignment) error {
 	raw, err := s.request("2", "thread/start", map[string]any{
 		"model": a.Model, "ephemeral": true, "isolatedDynamicTools": true, "environments": []string{},
 		"approvalPolicy": "never", "dynamicTools": offered, "baseInstructions": a.Charter,
-		"developerInstructions": "Use only the tools provided for this assignment.",
+		"developerInstructions": instructions,
 	})
 	if err != nil {
 		return err

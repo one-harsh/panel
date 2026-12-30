@@ -52,9 +52,12 @@ const (
 	APIResponses = "responses"
 )
 
+const CompanionCodex = "codex"
+
 type Provider struct {
-	API     string `yaml:"api"`
-	BaseURL string `yaml:"base_url"`
+	Companion string `yaml:"companion"`
+	API       string `yaml:"api"`
+	BaseURL   string `yaml:"base_url"`
 	// The credential is never written in the settings file, only where to find it.
 	CredentialEnv string        `yaml:"credential_env"`
 	Credential    Secret        `yaml:"-" json:"-"`
@@ -212,6 +215,9 @@ func Load(path string, source Source) (Settings, error) {
 		prices.Currency = DefaultCurrency
 	}
 	for name, provider := range loaded.Providers {
+		if provider.Companion != "" {
+			continue
+		}
 		if provider.CacheLifetime == 0 && provider.API == APIResponses {
 			provider.CacheLifetime = ResponsesCacheLifetime
 		}
@@ -227,6 +233,9 @@ func Load(path string, source Source) (Settings, error) {
 	// Only the provider the model runs on has to be reachable: a provider
 	// declared for later is not a reason to fail today.
 	provider := loaded.Providers[loaded.Model.Provider]
+	if provider.Companion != "" {
+		return loaded, nil
+	}
 	credential, ok := source.LookupEnv(provider.CredentialEnv)
 	// A credential pasted with its line ending would be sent with it.
 	credential = strings.TrimSpace(credential)
@@ -271,6 +280,10 @@ func check(loaded Settings) error {
 	if loaded.Transcripts != nil && strings.TrimSpace(loaded.Transcripts.Directory) == "" {
 		return errors.New("transcripts.directory is required when transcripts are on")
 	}
+	// TODO: Lift this restriction when companions can record transcripts.
+	if companion := loaded.Providers[loaded.Model.Provider].Companion; companion != "" && loaded.Transcripts != nil {
+		return fmt.Errorf("the %q companion does not support transcripts", companion)
+	}
 	if loaded.Budget.TokenCap <= 0 {
 		return errors.New("budget.token_cap must be greater than zero")
 	}
@@ -303,7 +316,9 @@ func check(loaded Settings) error {
 	}
 	credentials := map[string]bool{}
 	for _, provider := range loaded.Providers {
-		credentials[provider.CredentialEnv] = true
+		if provider.CredentialEnv != "" {
+			credentials[provider.CredentialEnv] = true
+		}
 	}
 	for name, surface := range loaded.Surfaces {
 		if !name.valid() {
@@ -347,10 +362,20 @@ func checkSurface(surface Surface, credentials map[string]bool) error {
 }
 
 func checkProvider(provider Provider) error {
+	if provider.Companion != "" {
+		if provider.Companion != CompanionCodex {
+			return fmt.Errorf("companion %q is not one Panel supports", provider.Companion)
+		}
+		if provider.API != "" || provider.BaseURL != "" || provider.CredentialEnv != "" ||
+			provider.CacheLifetime != 0 || provider.MaxOutputTokens != 0 {
+			return errors.New("companion cannot be combined with api, base_url, credential_env, cache_lifetime or max_output_tokens")
+		}
+		return nil
+	}
 	switch provider.API {
 	case APIMessages, APIResponses:
 	case "":
-		return errors.New("api is required")
+		return errors.New("api is required unless a companion is named")
 	default:
 		return fmt.Errorf("api %q is not one Panel speaks", provider.API)
 	}

@@ -29,9 +29,9 @@ func TestLocate_PanelTerminalIsBesideTheExecutableALinkLeadsTo(t *testing.T) {
 	require.NoError(t, err)
 	executable := func() (string, error) { return link, nil }
 
-	onUnix, err := locate(executable, "linux")
+	onUnix, err := locate(executable, "linux", "panel-terminal")
 	require.NoError(t, err)
-	onWindows, err := locate(executable, "windows")
+	onWindows, err := locate(executable, "windows", "panel-terminal")
 	require.NoError(t, err)
 
 	assert.Equal(t, filepath.Join(resolved, "panel-terminal"), onUnix)
@@ -39,11 +39,21 @@ func TestLocate_PanelTerminalIsBesideTheExecutableALinkLeadsTo(t *testing.T) {
 }
 
 func TestLocate_AnExecutableThatCannotBeFoundIsAnError(t *testing.T) {
-	_, err := locate(func() (string, error) { return "", errors.New("no /proc") }, "linux")
+	_, err := locate(func() (string, error) { return "", errors.New("no /proc") }, "linux", "panel-terminal")
 	assert.ErrorContains(t, err, "no /proc")
 
-	_, err = locate(func() (string, error) { return filepath.Join(t.TempDir(), "gone"), nil }, "linux")
+	_, err = locate(func() (string, error) { return filepath.Join(t.TempDir(), "gone"), nil }, "linux", "panel-terminal")
 	assert.Error(t, err)
+}
+
+func TestLocateCompanion_RequiresTheProgramBesidePanel(t *testing.T) {
+	dir := t.TempDir()
+	panel := filepath.Join(dir, "panel")
+	require.NoError(t, os.WriteFile(panel, nil, 0o700))
+	executable := func() (string, error) { return panel, nil }
+
+	_, err := locateCompanion(executable, "codex")
+	assert.ErrorContains(t, err, "install it beside panel")
 }
 
 func TestBesidePanel_APanelThatCannotFindItselfStartsNothing(t *testing.T) {

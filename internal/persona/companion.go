@@ -102,7 +102,7 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 	}
 	method := "start"
 	var params any = companion.Assignment{
-		Model: a.Model, Effort: a.Effort, Charter: a.Charter.String(),
+		Persona: a.Persona, Model: a.Model, Effort: a.Effort, Charter: a.Charter.String(),
 		Opening: a.Opening, Task: a.Task, Tools: tools.definitions,
 	}
 	for id := 1; ; id++ {

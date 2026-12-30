@@ -31,8 +31,9 @@ Panel stops with an error if a required setting is missing, or if it finds one i
 
 | Setting | | What it is |
 |---|---|---|
-| `providers.<name>.api` | Required | The protocol the endpoint speaks: `messages` or `responses` |
-| `providers.<name>.credential_env` | Required | The environment variable that holds the API key. The key itself never goes in the file |
+| `providers.<name>.api` | Required, unless `companion` is set | The protocol the endpoint speaks: `messages` or `responses` |
+| `providers.<name>.companion` | In place of `api` | `codex` selects the Codex companion, which handles its own sign-in |
+| `providers.<name>.credential_env` | Required, unless `companion` is set | The environment variable that holds the API key. The key itself never goes in the file |
 | `providers.<name>.base_url` | | The endpoint's address |
 | `providers.<name>.cache_lifetime` | `5m`, or `30m` for `responses` | How long the endpoint keeps what Panel stored for reuse. It must be longer than a minute |
 | `providers.<name>.max_output_tokens` | `128000` | The most the endpoint writes in one reply, reasoning included |
@@ -40,6 +41,29 @@ Panel stops with an error if a required setting is missing, or if it finds one i
 | `model.provider` | Required | One of the names under `providers` |
 | `model.effort` | The provider's own | How long the model reasons: `low`, `medium` or `high`, passed to the endpoint as given. Panel accepts no other effort |
 | `model.prices` | | Prices per million tokens: `fresh`, `stored`, `reused` and `output`, in dollars unless `currency` says otherwise. Without them a review's cost is recorded as unknown |
+
+### Codex
+
+For local reviews, build `panel-codex` beside `panel` with `task build:codex`. Install `codex` on your PATH and sign in to ChatGPT with `codex login`.
+
+Do not use this sign-in method for hosted services or CI on public repositories. The companion requires ChatGPT sign-in. OpenAI recommends API keys for CI and warns against running Codex in public or untrusted environments. See [Codex authentication](https://developers.openai.com/codex/auth/).
+
+```yaml
+providers:
+  codex:
+    companion: codex
+model:
+  provider: codex
+  name: gpt-6.2-sol
+  effort: medium
+  prices: {fresh: 2.00, stored: 2.50, reused: 0.10, output: 10.00}
+budget:
+  token_cap: 1000000
+```
+
+The optional prices estimate what the review would cost at [GPT-6.2 Sol standard API rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol) in dollars per million tokens. ChatGPT sign-in uses plan credits. The estimate assumes requests of at most 272K input tokens and 30-minute cache writes.
+
+Use only `companion: codex` in the provider entry. Leave `transcripts` unset when selecting Codex. Panel still records usage in the artifact.
 
 ### OpenAI and the Responses API
 
