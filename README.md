@@ -55,19 +55,27 @@ Any other code host can be connected with a small program that speaks Panel's [s
 
 ## Before you try it
 
-- **It is early.** There is no release yet, and the command, settings and output can change without notice.
+- **It is early.** The command, settings and output can change between releases.
 - **Your code goes to the model provider you choose:** the change, and whatever else in the repository a reviewer reads.
 - **Reviews use API tokens or ChatGPT plan credits.** [Usage and cost](#fast-enough-to-wait-for) depend on the model and the size of the change.
 
 ## Try it
 
-You need Go 1.26, [Task](https://taskfile.dev) 3 and git 2.40 or later. For local reviews you can use a model API key or [Codex with ChatGPT sign-in](docs/configuration/settings.md#codex).
+You need git 2.40 or later. For local reviews you can use a model API key or [Codex with ChatGPT sign-in](docs/configuration/settings.md#codex).
+
+Download [a release](https://github.com/one-harsh/panel/releases) for your system: `darwin_arm64`, `darwin_amd64`, `linux_arm64` or `linux_amd64`.
 
 ```sh
-git clone https://github.com/one-harsh/panel
-cd panel
-task build
+VERSION=v0.1.0
+SYSTEM=darwin_arm64
+URL=https://github.com/one-harsh/panel/releases/download/$VERSION
+curl -fsSLO "$URL/panel_${VERSION}_$SYSTEM.tar.gz"
+curl -fsSL "$URL/checksums.txt" | grep "$SYSTEM" | shasum -a 256 -c
+mkdir panel
+tar -xzf "panel_${VERSION}_$SYSTEM.tar.gz" -C panel
 ```
+
+To build it yourself, see [Contributing](CONTRIBUTING.md).
 
 ### With an API key
 
@@ -93,22 +101,21 @@ Then, in your repository, with the branch to review checked out:
 
 ```sh
 export MODEL_API_KEY=...
-/path/to/panel/bin/panel review --settings /path/to/panel.yaml
+/path/to/panel/panel review --settings /path/to/panel.yaml
 ```
 
 ### With Codex
 
-Install `codex` on your PATH. In Panel's source directory, build the companion and sign in locally:
+Install `codex` on your PATH and sign in:
 
 ```sh
-task build:codex
 codex login
 ```
 
 Save the [Codex settings example](docs/configuration/settings.md#codex) as `panel.yaml` outside the repository you want reviewed. From that repository, run:
 
 ```sh
-/path/to/panel/bin/panel review --settings /path/to/panel.yaml
+/path/to/panel/panel review --settings /path/to/panel.yaml
 ```
 
 Use this sign-in method only for local reviews. The GitHub and GitLab CI examples use a model API key.

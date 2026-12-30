@@ -4,9 +4,9 @@
 panel review --settings panel.yaml
 ```
 
-This reviews the commits on the checked-out branch that `main` does not have, and prints the review. Keep `panel-terminal`, which does the printing, beside `panel`, where `task build` puts it.
+This reviews the commits on the checked-out branch that `main` does not have, and prints the review. Keep `panel-terminal`, which does the printing, beside `panel`, as in a release.
 
-For [local reviews with Codex](settings.md#codex), also run `task build:codex` to put `panel-codex` beside `panel`. The review command is the same.
+For [local reviews with Codex](settings.md#codex), keep `panel-codex` there too. The review command is the same.
 
 ## What to review
 

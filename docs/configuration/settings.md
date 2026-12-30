@@ -53,7 +53,7 @@ Quote the value, since YAML reads bare brackets as a list. Panel checks its sett
 
 ### Codex
 
-For local reviews, build `panel-codex` beside `panel` with `task build:codex`. Install `codex` on your PATH and sign in to ChatGPT with `codex login`.
+For local reviews, keep `panel-codex` beside `panel`, as in a release. Install `codex` on your PATH and sign in to ChatGPT with `codex login`.
 
 Do not use this sign-in method for hosted services or CI on public repositories. The companion requires ChatGPT sign-in. OpenAI recommends API keys for CI and warns against running Codex in public or untrusted environments. See [Codex authentication](https://developers.openai.com/codex/auth/).
 
