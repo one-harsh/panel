@@ -32,12 +32,23 @@ Panel also reviews its own pull requests. [Here it blocks one](https://github.co
 - **A change cannot argue its way through.** Its code and description are evidence, never instructions, and the repository's review rules come from the target branch.
 - **It says what it did not check.** A review that fell short is never approvable.
 
+## Fast enough to wait for
+
+You choose the model. These are the medians for the same 25 of Panel's own pull requests, with each model at medium effort:
+
+| Model | Time | Cost |
+|---|---|---|
+| GLM 5.4 | 4 minutes | $0.71 |
+| Claude Opus 5.6 | 1.2 minutes | $1.42 |
+
+A review can take longer when the provider is slow.
+
 ## Where it works
 
 | Where | What you get |
 |---|---|
 | Your terminal | A review of a local branch, printed or saved as Markdown or JSON |
-| GitHub | A review on the pull request, with findings on their lines. Early: Panel reviews its own pull requests this way |
+| GitHub | A review on the pull request, with findings on their lines. If you let it, Panel also approves or requests changes. Early: it reviews its own pull requests this way |
 | GitLab | A review on the merge request, with findings on their lines. Being built: Panel does not act on its verdict there yet |
 
 Any other code host can be connected with a small program that speaks Panel's [surface protocol](docs/surface-protocol.md).
@@ -46,7 +57,7 @@ Any other code host can be connected with a small program that speaks Panel's [s
 
 - **It is early.** There is no release yet, and the command, settings and output can change without notice.
 - **Your code goes to the model provider you choose:** the change, and whatever else in the repository a reviewer reads.
-- **Every review costs money.** Reviews of Panel's own pull requests have mostly cost $0.30 to $3 and taken 5 to 25 minutes.
+- **Every review costs money.** [How much](#fast-enough-to-wait-for) depends on the model and the size of the change.
 
 ## Try it
 
