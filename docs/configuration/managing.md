@@ -12,7 +12,7 @@ Whoever runs Panel is its **operator**. The operator chooses the model and the b
 ## What goes where
 
 - **The [settings](settings.md) say how Panel runs:** the model, the budget, the code host, and whether Panel acts on its verdict.
-- **[`.panel.yaml`](repository.md) says what is true of one repository's files:** which are generated, which are risky, and which must never be skipped.
+- **[`.panel.yaml`](repository.md) says what is true of one repository's files:** which to leave out, which are risky, and which must never be skipped.
 - **[`REVIEW.md`](repository.md#guidance-in-reviewmd) tells reviewers what matters there,** in prose.
 
 Rules for files can go in the settings too, and Panel combines both. Keep a rule about one repository in its `.panel.yaml`, so its own team can change it, and do not repeat it in the settings.
@@ -50,8 +50,8 @@ guests:
 ### On GitHub
 
 1. **Create the App in the organization,** and [install it](github.md#set-it-up) on each repository.
-2. **Create the shared repository.** Make it public, since a public repository cannot call a workflow in a private one, and Panel's workflow works only in public repositories. It holds no secrets.
-3. **Add the shared workflow,** as `.github/workflows/panel-review.yml`. Start from [the one for a single repository](github.md#run-it-in-github-actions), and change two things:
+2. **Create the shared repository.** It holds no secrets. If any of the repositories is public, make this one public too, since a public repository cannot call a workflow in a private one. If you keep it private, let the others use its workflows, under **Settings → Actions → General → Access**.
+3. **Add the shared workflow,** as `.github/workflows/panel-review.yml`. Start from [the one for a single repository](github.md#run-it-in-github-actions), with its second checkout of Panel's source, and change two things:
 
    - Replace its `on:` block, since the other repositories start it:
 
@@ -63,7 +63,7 @@ guests:
            REVIEW_API_KEY: {required: true}
      ```
 
-   - Write the settings from the workflow itself, since only the repository under review is checked out. Add this step after the build, and pass the file to `--settings`:
+   - Write the settings from the workflow itself, since the shared repository itself is not checked out. Add this step after the build, and pass the file to `--settings`:
 
      ```yaml
      - name: Write the settings
@@ -73,7 +73,7 @@ guests:
          EOF
      ```
 
-4. **Add the two keys as organization secrets,** limited to the repositories Panel reviews.
+4. **Add the two keys as organization secrets,** limited to the repositories Panel reviews. On GitHub's Free plan, private repositories do not get organization secrets, so add the keys to each of those.
 5. **Add a workflow to each repository** that calls the shared one, and [allow its events](github.md#run-it-in-github-actions):
 
    ```yaml
@@ -119,7 +119,7 @@ guests:
 
 5. **In each project,** keep the default branch protected, forbid pipeline variables, and add the trigger token and the webhook, as [for one project](gitlab.md#run-it-in-gitlab-ci). The member the job runs as must be able to read the shared project.
 
-Only pipelines on protected branches get the keys, so anyone who can push to one can read them.
+**Every project in the group and its subgroups gets the keys,** including projects Panel does not review. Anyone who can push to a protected branch in any of them can read both. Panel's account can also read all of those projects. If that is too wide, add the variables and the role to each project instead.
 
 ## Day to day
 
