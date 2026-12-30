@@ -91,6 +91,9 @@ def notify(mailer, customers):
 	var open, withdrawn []review.RiskID
 	for _, risk := range artifact.Risks {
 		open = append(open, risk.ID)
+		if risk.Answer != nil {
+			t.Logf("%s stands: %s", risk.ID, risk.Answer.Reason)
+		}
 	}
 	for _, closed := range artifact.ClosedRisks {
 		assert.Equal(t, review.RiskWithdrawn, closed.Cause)

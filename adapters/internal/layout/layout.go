@@ -113,18 +113,25 @@ func ReopenedRisk(risk surfacev1.Risk, head surfacev1.Revision, reopened bool, p
 }
 
 // What the thread of a finding with moved_from is told, linking where its code
-// is at the head reviewed. A finding with reopen is told in the same reply
-// why it still holds, and whether its thread was reopened.
+// is at the head reviewed. A finding with reopen or answer is told in the same
+// reply why it still holds, and whether its thread was reopened.
 func Moved(finding surfacev1.Finding, reopened bool, profile Profile) string {
 	said := "This finding's code moved: it is now at " + profile.linkedPlace(finding.Anchor, profile.host.PlacedAt(finding)) + "."
 	if valueOf(finding.Reopen) {
 		said = Reopened(finding, profile.host.Reviewed, reopened, profile) + "\n\n" + said
+	} else if finding.Answer != nil {
+		said = AnsweredFinding(*finding.Answer, profile.host.Reviewed, profile) + "\n\n" + said
 	}
 	return literal(said)
 }
 
+// What the thread of a finding is told when a reply on it does not settle it.
+func AnsweredFinding(answer surfacev1.Answer, head surfacev1.Revision, profile Profile) string {
+	return literal("**Still holds** at " + short(head) + ". " + profile.inline(answer.Reason))
+}
+
 // What the thread of a risk is told when a reply on it does not settle it.
-func AnsweredRisk(answer surfacev1.RiskAnswer, head surfacev1.Revision, profile Profile) string {
+func AnsweredRisk(answer surfacev1.Answer, head surfacev1.Revision, profile Profile) string {
 	return literal("**Still a risk** at " + short(head) + ". " + profile.inline(answer.Reason))
 }
 

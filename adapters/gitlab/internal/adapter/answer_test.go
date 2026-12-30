@@ -16,7 +16,7 @@ func answering() surfacev1.PublishParams {
 	params := reopeningRisk()
 	risk := &params.Review.Risks[0]
 	risk.Reopen, risk.ReopenReason = nil, nil
-	risk.Answer = &surfacev1.RiskAnswer{To: "second", Reason: "Nothing shows it"}
+	risk.Answer = &surfacev1.Answer{To: "second", Reason: "Nothing shows it"}
 	return params
 }
 
@@ -114,7 +114,7 @@ func TestPublish_AnAnswerGitLabRefusesOrDropsSaysTheReviewIsOut(t *testing.T) {
 			_, err := a.Publish(ctx, params)
 
 			assert.Equal(t, &surfacev1.CouldNotPublish{Published: true, Retryable: tc.retryable,
-				Message: "GitLab does not show Panel's reply on the threads of these answered risks: r1"}, err)
+				Message: "GitLab does not show Panel's reply on the threads of these answered findings and risks: r1"}, err)
 		})
 	}
 }
@@ -136,4 +136,60 @@ func TestPublish_ARiskAnsweredThenWithdrawnIsStillTold(t *testing.T) {
 	_, err := a.Publish(ctx, params)
 
 	require.NoError(t, err)
+}
+
+func TestPublish_AReplyThatDoesNotSettleAFindingIsAnsweredOnce(t *testing.T) {
+	const told = "**Still holds** at `9f2c000`. Nothing shows it"
+	ends := func(key, before string) string {
+		return before + markerOf(key) + "\n"
+	}
+	answer, marker := layout.AnsweredMarker("second")+"\n", layout.ThreadMarker("resolved")
+	alone := told + "\n\n" + ends("k1", answer) + marker
+	for name, tc := range map[string]struct {
+		reopens, moved bool
+		replies        []string
+		want           string
+	}{
+		"an earlier one is answered": {replies: []string{told + "\n\n" + layout.AnsweredMarker("first") + "\n" + markerOf("k0") + "\n" + marker}, want: alone},
+		"with its reopening": {reopens: true, want: "**Reopened** at `9f2c000`: this still holds. Nothing rounds it\\.\n\n" +
+			ends("k1", reopenedMarker(head)+"\n") + answer + marker},
+		"with its move": {moved: true, want: told + "\n\nThis finding's code moved: it is now at [`tax.py:2–3`](" + mr.Web + "/-/blob/" + string(head) + "/tax.py#L2-3).\n\n" +
+			ends("k1", "") + layout.MovedMarker(head) + "\n" + answer + marker},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, host := initialized(t)
+			params := reopening()
+			if tc.moved {
+				params = publishing("Fine.", movedFinding("resolved"))
+			}
+			finding := &params.Review.Findings[0]
+			if !tc.reopens {
+				finding.Reopen, finding.Reason = nil, nil
+			}
+			finding.Answer = &surfacev1.Answer{To: "second", Reason: "Nothing shows it"}
+			thread := opened("d1", "resolved", false, tc.replies...)
+			if tc.reopens {
+				thread = resolvedBy(ann)
+			}
+			discussing(host, thread)
+			host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+			host.EXPECT().AddReply(ctx, "7", 42, "d1", tc.want, false).Return(nil).Once()
+			host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+			host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).Return(nil).Once()
+			after := opened("d1", "resolved", false, append(tc.replies, tc.want)...)
+			discussing(host, after, summaryFor(t, a, params, after))
+
+			_, err := a.Publish(ctx, params)
+
+			require.NoError(t, err)
+		})
+	}
+}
+
+// An answer does not count as the reply that tells a finding closed.
+func TestUntold_AnAnswerIsNotTheReplyOnTheFindingsClosing(t *testing.T) {
+	answered := layout.AnsweredMarker("first") + "\n" + markerOf("k0") + "\n" + layout.ThreadMarker("f1")
+	now := visible{threads: map[string]gitlab.Discussion{"f1": opened("d1", "f1", false, answered)}}
+
+	assert.Len(t, now.untold([]surfacev1.ClosedFinding{{ID: "f1", Cause: surfacev1.ClosedFindingCauseFixed}}), 1)
 }

@@ -3,8 +3,6 @@ package adapter
 import (
 	"context"
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
 	"github.com/one-harsh/panel/adapters/internal/layout"
@@ -31,7 +29,7 @@ type toReopen struct {
 
 // A thread that is already told at the head is not reopened there again.
 func toldReopened(thread github.Thread, head surfacev1.Revision) bool {
-	return slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, reopenedMarker(head)) })
+	return toldWith(thread, reopenedMarker(head))
 }
 
 func (a *Adapter) reopenings(params surfacev1.PublishParams) []toReopen {
@@ -43,18 +41,14 @@ func (a *Adapter) reopenings(params surfacev1.PublishParams) []toReopen {
 		// A moved finding is told in one reply both why it holds and where it went.
 		case codeMoved(finding):
 			profile := a.profile(head)
-			asked = append(asked, toReopen{finding.ID, func(reopened bool) string { return layout.Moved(finding, reopened, profile) }, "\n" + layout.MovedMarker(head)})
+			asked = append(asked, toReopen{finding.ID, func(reopened bool) string { return layout.Moved(finding, reopened, profile) }, "\n" + layout.MovedMarker(head) + answeredWith(finding.Answer)})
 		default:
-			asked = append(asked, toReopen{finding.ID, func(reopened bool) string { return layout.Reopened(finding, head, reopened, layout.GitHub) }, ""})
+			asked = append(asked, toReopen{finding.ID, func(reopened bool) string { return layout.Reopened(finding, head, reopened, layout.GitHub) }, answeredWith(finding.Answer)})
 		}
 	}
 	for _, risk := range params.Review.Risks {
 		if reopensRisk(risk) {
-			marker := ""
-			if risk.Answer != nil {
-				marker = "\n" + layout.AnsweredMarker(risk.Answer.To)
-			}
-			asked = append(asked, toReopen{*risk.ID, func(reopened bool) string { return layout.ReopenedRisk(risk, head, reopened, layout.GitHub) }, marker})
+			asked = append(asked, toReopen{*risk.ID, func(reopened bool) string { return layout.ReopenedRisk(risk, head, reopened, layout.GitHub) }, answeredWith(risk.Answer)})
 		}
 	}
 	return asked

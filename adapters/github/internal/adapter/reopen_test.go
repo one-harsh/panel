@@ -119,7 +119,7 @@ func TestPublish_WithoutResolvingARisksThreadIsOnlyTold(t *testing.T) {
 
 func TestPublish_ARisksThreadAPersonResolvedSinceIsLeftAsItIs(t *testing.T) {
 	a, host, params := reopeningRisk(t, github.Access{Resolve: true}, resolvedRisk)
-	params.Review.Risks[0].Answer = &surfacev1.RiskAnswer{To: "second", Reason: "Nothing shows it."}
+	params.Review.Risks[0].Answer = &surfacev1.Answer{To: "second", Reason: "Nothing shows it."}
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	host.EXPECT().Unresolve(ctx, pr, resolvedRisk).Return(false, nil).Once()
 

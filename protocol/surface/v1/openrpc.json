@@ -939,14 +939,14 @@
             "description": "With reopen, and only then: why the risk still stands. Text to escape like any other risk text."
           },
           "answer": {
-            "$ref": "#/components/schemas/RiskAnswer",
+            "$ref": "#/components/schemas/Answer",
             "description": "Given when the last reply Panel weighs on the risk's thread has no answer yet and the risk still stands. With threads.replies the adapter replies there once with it, in the same reply as reopen when both are given."
           }
         }
       },
-      "RiskAnswer": {
+      "Answer": {
         "type": "object",
-        "description": "Panel's answer to the replies on a risk that still stands.",
+        "description": "Panel's answer to the replies on a finding or a risk that still stands.",
         "required": [
           "to",
           "reason"
@@ -958,7 +958,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "What the replies leave unanswered. Text to escape like any other risk text."
+            "description": "Why it still stands. Text to escape like any other finding or risk text."
           }
         }
       },
@@ -1102,6 +1102,10 @@
           "reason": {
             "type": "string",
             "description": "With reopen, and only then: why the finding still holds, as its last re-check says, or else its problem. Text to escape like any other finding text."
+          },
+          "answer": {
+            "$ref": "#/components/schemas/Answer",
+            "description": "Given when the last reply Panel weighs on the finding's thread has no answer yet and the finding still holds. With threads.replies the adapter replies there once with it, in the same reply as reopen or moved_from when either is given too. With reopen, its reason is the one reopen gives, so it is said once."
           }
         },
         "anyOf": [

@@ -34,7 +34,7 @@ func (v visible) unmoved(findings []surfacev1.Finding, reopening []toReopen, hea
 func (a *Adapter) movingReplies(unmoved []surfacev1.Finding, head surfacev1.Revision, before visible, marker string) []reply {
 	var replies []reply
 	for _, finding := range unmoved {
-		body := layout.Moved(finding, false, a.profile(head)) + "\n\n" + marker + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker(finding.ID)
+		body := layout.Moved(finding, false, a.profile(head)) + "\n\n" + marker + "\n" + layout.MovedMarker(head) + "\n" + answeredWith(finding.Answer) + layout.ThreadMarker(finding.ID)
 		replies = append(replies, reply{finding.ID, body, before.threads[finding.ID].Resolved})
 	}
 	return replies

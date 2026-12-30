@@ -202,6 +202,42 @@ func TestSettle_AReplyThatDoesNotSettleARiskIsAnsweredOnceUntilAnotherComes(t *t
 	assert.Nil(t, answer(one+stranger+another))
 }
 
+func TestSettle_AReplyThatDoesNotSettleAFindingIsAnsweredOnceUntilAnotherComes(t *testing.T) {
+	fixture, _, _ := onTheHost(t)
+	s := &settling{fixture: fixture}
+	first, _, _ := s.review(t, "", integration_test.Script{Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
+		if lens == review.LensCorrectness {
+			return found("blocking", "app/orders.py", 1, 2)
+		}
+		return integration_test.Call("finish", `{}`)
+	}})
+	require.Len(t, first.Findings, 1)
+	id, answered := string(first.Findings[0].ID), []string{}
+	answer := func(replies string) map[string]any {
+		t.Helper()
+		held, err := json.Marshal(answered)
+		require.NoError(t, err)
+		second, published, m := s.review(t, `{"thread":"T1","finding":"`+id+`","replies":[`+replies+`],"answered":`+string(held)+`}`, integration_test.Script{})
+		require.Len(t, second.Findings, 1)
+		assert.Equal(t, review.OutcomeBlocked, second.Verdict.Outcome)
+		require.NotEmpty(t, m.Requests(integration_test.RecheckTask(review.LensCorrectness)))
+		given, _ := published["findings"].([]any)[0].(map[string]any)["answer"].(map[string]any)
+		if given != nil {
+			answered = append(answered, given["to"].(string))
+		}
+		return given
+	}
+
+	const one, another = `{"by":"ann","role":"author","body":"The caller rounds."}`, `,{"by":"jo","role":"writer","body":"It rounds."}`
+	given := answer(one)
+	require.NotNil(t, given)
+	assert.Equal(t, integration_test.StillThere, given["reason"])
+	s.push("tests/test_orders.py", "def test_total():\n    assert total(2, 4) == 8\n")
+	assert.Nil(t, answer(one), "a push with no new reply")
+	assert.NotNil(t, answer(one+another))
+	assert.Nil(t, answer(one+another))
+}
+
 // The Scout first raises the risk again on its changed lines, then finds that
 // the push made the old reply right.
 func TestSettle_APushCanMakeAnEarlierReplyRight(t *testing.T) {

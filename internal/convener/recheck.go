@@ -43,12 +43,12 @@ func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error
 			}
 			findings = append(findings, finding)
 			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched, Replies: r.said(finding.ID),
-				ResolvedByAuthor: r.resolvedByAuthor[finding.ID]})
+				ResolvedByAuthor: r.resolvedByAuthor[finding.ID], Unanswered: r.unanswered[finding.ID] != ""})
 		}
 		if len(findings) == 0 {
 			continue
 		}
-		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings, r.comments, r.replies, r.resolvedByAuthor)
+		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings, r.comments, r.replies, r.resolvedByAuthor, r.unanswered)
 		if err != nil {
 			return nil, fmt.Errorf("convener: %w", err)
 		}
@@ -222,6 +222,8 @@ func (c *Convener) reconcile(ctx context.Context, r *reviewing, answered map[rev
 			closure.At = r.request.Change.Standing.Head
 			finding.Closure = closure
 			log.Info("earlier finding closed", logging.Finding(finding.ID), logging.Closure(closure.Cause), logging.Concurs(closure.Concurs))
+		} else if finding.Answer = answerFrom(answers, r.unanswered[finding.ID]); finding.Answer != nil {
+			log.Info("earlier finding still holds: the reply on it is answered", logging.Finding(finding.ID), logging.Reason(finding.Answer.Reason))
 		}
 		for _, lens := range lenses {
 			remains, given := answered[lens].Remains[finding.ID]

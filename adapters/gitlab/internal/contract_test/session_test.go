@@ -411,7 +411,7 @@ func TestSession_AnAnswerOnARisksThreadThatGitLabDropsIsPostedByTheRetryAndReadB
 
 	id, anchor := "r1", surfacev1.Anchor{Kind: surfacev1.AnchorKindChange}
 	standing := review
-	standing.Risks = []surfacev1.Risk{{ID: &id, Anchor: &anchor, Source: surfacev1.RiskSourceScout, Reason: "Deletes orders", Answer: &surfacev1.RiskAnswer{To: "first", Reason: "Nothing shows a backup."}}}
+	standing.Risks = []surfacev1.Risk{{ID: &id, Anchor: &anchor, Source: surfacev1.RiskSourceScout, Reason: "Deletes orders", Answer: &surfacev1.Answer{To: "first", Reason: "Nothing shows a backup."}}}
 	publishing := surfacev1.PublishParams{Key: "k", Change: change, Review: standing,
 		Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}}
 	_, err = calling.Publish(ctx, publishing)

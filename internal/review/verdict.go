@@ -30,10 +30,10 @@ type RiskFlag struct {
 	RaisedAt Revision   `json:"raised_at,omitempty"`
 	Reopen   RiskReopen `json:"reopen,omitempty"`
 	// Set only at the review that answers a new reply on its thread.
-	Answer *RiskAnswer `json:"answer,omitempty"`
+	Answer *Answer `json:"answer,omitempty"`
 }
 
-type RiskAnswer struct {
+type Answer struct {
 	// Panel's own name for the reply, never the host's.
 	To     string `json:"to"`
 	Reason string `json:"reason"`

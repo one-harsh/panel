@@ -113,7 +113,7 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 			return surfacev1.PublishResult{}, notReopened(err)
 		case slices.ContainsFunc(params.Review.Findings, codeMoved):
 			return surfacev1.PublishResult{}, notMoved(err)
-		case slices.ContainsFunc(params.Review.Risks, answered):
+		case len(answers(params)) > 0:
 			return surfacev1.PublishResult{}, notAnswered(err)
 		}
 		fmt.Fprintf(a.log, "panel-github: the review is published, but which thread holds which finding could not be read: %v\n", err)

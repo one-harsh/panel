@@ -222,5 +222,5 @@ func sameOrigin(a, b review.Origin) bool {
 // Severity and evidence grow with a merge; nothing else of the lead changes.
 func sameIdentity(merged, lead review.Finding) bool {
 	return merged.Lens == lead.Lens && reflect.DeepEqual(merged.Anchor, lead.Anchor) && merged.Substance == lead.Substance &&
-		merged.RecursOf == lead.RecursOf && merged.RemainsOf == lead.RemainsOf && merged.RaisedAt == lead.RaisedAt && merged.PlacedAt == lead.PlacedAt && reflect.DeepEqual(merged.Rechecks, lead.Rechecks) && reflect.DeepEqual(merged.Closure, lead.Closure)
+		merged.RecursOf == lead.RecursOf && merged.RemainsOf == lead.RemainsOf && merged.RaisedAt == lead.RaisedAt && merged.PlacedAt == lead.PlacedAt && reflect.DeepEqual(merged.Rechecks, lead.Rechecks) && reflect.DeepEqual(merged.Closure, lead.Closure) && reflect.DeepEqual(merged.Answer, lead.Answer)
 }
