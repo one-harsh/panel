@@ -36,6 +36,8 @@ type Host interface {
 	Reply(ctx context.Context, project string, iid int, discussion, body string) error
 	Resolve(ctx context.Context, project string, iid int, discussion string) error
 	Unresolve(ctx context.Context, project string, iid int, discussion string) error
+	Status(ctx context.Context, project, name string, on gitlab.Pipeline) (gitlab.Status, error)
+	SetStatus(ctx context.Context, project, name string, on gitlab.Pipeline, state, description, link string) error
 }
 
 type Options struct {
@@ -54,6 +56,7 @@ type Adapter struct {
 	user       int64
 	author     int64
 	reads      surfacev1.CapabilitiesReads
+	checks     bool
 	accounts   map[int64]account
 }
 
@@ -96,18 +99,21 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if err != nil {
 		return surfacev1.InitializeResult{}, asRead(err)
 	}
-	reads, err := a.mayRead(ctx, mr.Project, user)
+	reads, role, err := a.mayRead(ctx, mr.Project, user)
 	if err != nil {
 		return surfacev1.InitializeResult{}, err
 	}
 	a.repository, a.project, a.web, a.iid = params.Repository, mr.Project, mr.Web, iid
-	a.user, a.author, a.reads = user, mr.Author, reads
+	a.user, a.author, a.reads, a.checks = user, mr.Author, reads, a.maySetCheck(mr, role)
 	// TODO: declare checks once they are read, where the token's user may read them.
 	// TODO: declare threads about the whole change once a finding about it gets one.
 	yes := true
 	capabilities := surfacev1.Capabilities{Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes}
 	if reads != (surfacev1.CapabilitiesReads{}) {
 		capabilities.Reads = &reads
+	}
+	if a.checks {
+		capabilities.Actions = &surfacev1.CapabilitiesActions{Check: &yes}
 	}
 	// A reply on a thread counts by its author's role too, as a comment does.
 	capabilities.PreviousReview = reads.Discussion

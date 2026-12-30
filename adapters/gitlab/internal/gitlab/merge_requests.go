@@ -21,6 +21,8 @@ type MergeRequest struct {
 	Web       string
 	Author    int64
 	Reviewers []Account
+	FromFork  bool
+	Pipeline  Pipeline
 }
 
 // project is a path, such as group/subgroup/project, or an id.
@@ -36,6 +38,13 @@ func (c *Client) MergeRequest(ctx context.Context, project string, iid int) (Mer
 		WebURL      string    `json:"web_url"`
 		Author      Account   `json:"author"`
 		Reviewers   []Account `json:"reviewers"`
+		SourceID    int64     `json:"source_project_id"`
+		Source      string    `json:"source_branch"`
+		Pipeline    struct {
+			ID  int64  `json:"id"`
+			SHA string `json:"sha"`
+			Ref string `json:"ref"`
+		} `json:"head_pipeline"`
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d", url.PathEscape(project), iid)
 	if err := c.get(ctx, path, nil, &got); err != nil {
@@ -60,6 +69,15 @@ func (c *Client) MergeRequest(ctx context.Context, project string, iid int) (Mer
 		// The title is part of what the author claims, and may be all there is.
 		Description: got.Title,
 		Reviewers:   got.Reviewers,
+		FromFork:    got.SourceID != got.ProjectID,
+		Pipeline:    Pipeline{Commit: surfacev1.Revision(got.SHA), Branch: got.Source},
+	}
+	// GitLab can still name an earlier head's pipeline. One that tests the merged
+	// result runs on a commit GitLab made for it, not on the head.
+	// https://docs.gitlab.com/ci/pipelines/merged_results_pipelines/
+	merged := fmt.Sprintf("refs/merge-requests/%d/merge", iid)
+	if got.Pipeline.ID != 0 && (got.Pipeline.SHA == got.SHA || got.Pipeline.Ref == merged) {
+		mr.Pipeline = Pipeline{ID: got.Pipeline.ID, Commit: surfacev1.Revision(got.Pipeline.SHA)}
 	}
 	if got.Description != "" {
 		mr.Description += "\n\n" + got.Description

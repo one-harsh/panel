@@ -33,7 +33,7 @@ func TestMergeRequest_ReadsTheChangeAndItsDescriptionTitleFirst(t *testing.T) {
 		"web_url":"`+instance+`/acme/tools/shop/-/merge_requests/42","diff_refs":{"base_sha":"1162000000000000000000000000000000000000","head_sha":"e82e000000000000000000000000000000000000","start_sha":"1162000000000000000000000000000000000000"}}`)
 
 	require.NoError(t, err)
-	assert.Equal(t, MergeRequest{Open: true, Head: head, Target: "release/2.0", Description: "Round amounts\n\nRound every amount.", Project: "7", Web: instance + "/acme/tools/shop", Author: 6, Reviewers: []Account{{ID: 900, Username: "panel"}}}, mr)
+	assert.Equal(t, MergeRequest{Open: true, Head: head, Target: "release/2.0", Description: "Round amounts\n\nRound every amount.", Project: "7", Web: instance + "/acme/tools/shop", Author: 6, Reviewers: []Account{{ID: 900, Username: "panel"}}, FromFork: true, Pipeline: Pipeline{Commit: head, Branch: "rounding"}}, mr)
 }
 
 func TestMergeRequest_WithNoDescriptionIsDescribedByItsTitle(t *testing.T) {

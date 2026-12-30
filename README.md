@@ -49,7 +49,7 @@ A review can take longer when the provider is slow.
 |---|---|
 | Your terminal | A review of a local branch, printed or saved as Markdown or JSON |
 | GitHub | A review on the pull request, with findings on their lines. If you let it, Panel also approves or requests changes. Early: it reviews its own pull requests this way |
-| GitLab | A review on the merge request, with findings on their lines. Being built: Panel does not act on its verdict there yet |
+| GitLab | A review on the merge request, with findings on their lines. If you let it, Panel also fails a check on a blocked change. Being built: it does not approve or request changes there yet |
 
 Any other code host can be connected with a small program that speaks Panel's [surface protocol](docs/surface-protocol.md).
 
