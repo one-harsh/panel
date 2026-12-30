@@ -28,7 +28,7 @@ func RiskMarker(risk string) string {
 	return "<!-- panel:risk:" + url.QueryEscape(risk) + " -->"
 }
 
-// In Panel's answer to a reply on a risk: the name of the reply it answers.
+// In Panel's answer to a reply: the name of the reply it answers.
 func AnsweredMarker(to string) string {
 	return "<!-- panel:answered:" + url.QueryEscape(to) + " -->"
 }

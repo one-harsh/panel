@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
@@ -101,16 +102,50 @@ func (c *Convener) settle(ctx context.Context, r *reviewing, answers map[review.
 
 // Each answer is published once, so one that has been posted is not given
 // again, however many reviews find that the risk still holds.
-func (c *Convener) answerTo(ctx context.Context, r *reviewing, risk review.RiskFlag, reason string) *review.RiskAnswer {
+func (c *Convener) answerTo(ctx context.Context, r *reviewing, risk review.RiskFlag, reason string) *review.Answer {
 	last := nameOfLast(r.riskReplies[risk.ID])
-	// A risk keeps its first thread, as when it is published.
-	at := slices.IndexFunc(r.request.Threads, func(thread Thread) bool { return thread.Risk == risk.ID })
-	if at >= 0 && slices.Contains(r.request.Threads[at].Answered, last) {
+	if hasAnswer(r.request.Threads, last, func(thread Thread) bool { return thread.Risk == risk.ID }) {
 		c.logger.WithContext(ctx).Info("risk still holds: nobody has replied since Panel's answer, so its thread is not answered again", logging.Reason(reason))
 		return nil
 	}
 	c.logger.WithContext(ctx).Info("risk still holds: the reply on it is answered", logging.Reason(reason))
-	return &review.RiskAnswer{To: last, Reason: reason}
+	return &review.Answer{To: last, Reason: reason}
+}
+
+func hasAnswer(threads []Thread, name string, about func(Thread) bool) bool {
+	// A finding or a risk keeps its first thread, as when it is published.
+	at := slices.IndexFunc(threads, about)
+	return at >= 0 && slices.Contains(threads[at].Answered, name)
+}
+
+func toAnswer(replies map[review.FindingID][]review.Reply, threads []Thread) map[review.FindingID]string {
+	waiting := map[review.FindingID]string{}
+	for finding, said := range replies {
+		if len(said) == 0 {
+			continue
+		}
+		last := nameOfLast(said)
+		if !hasAnswer(threads, last, func(thread Thread) bool { return thread.Finding == finding }) {
+			waiting[finding] = last
+		}
+	}
+	return waiting
+}
+
+// Lenses can disagree, and only those that find it still holds say why it
+// stays open. With none, as when a re-check fell short, the reply waits for
+// the next review.
+func answerFrom(answers []review.Recheck, to string) *review.Answer {
+	var reasons []string
+	for _, answer := range answers {
+		if answer.Result == review.RecheckHolds && answer.Reason != "" {
+			reasons = append(reasons, answer.Reason)
+		}
+	}
+	if to == "" || len(reasons) == 0 {
+		return nil
+	}
+	return &review.Answer{To: to, Reason: strings.Join(reasons, " ")}
 }
 
 // The host's id for a reply stays out of the artifact, so a reply is named by

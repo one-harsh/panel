@@ -232,6 +232,51 @@ func TestExamine_WhatRemainsIsRaisedOnlyWhenEveryLensWithdrawsTheFinding(t *test
 	}
 }
 
+func TestExamine_AReplyIsAnsweredWithTheReasonsOfTheLensesThatFindItHolds(t *testing.T) {
+	const withdraws = `{"id":"e1","result":"withdrawn","reason":"The caller rounds.","citations":[{"path":"app/orders.py","start_line":2,"end_line":3}]}`
+	const drifts, untested = `{"id":"e1","result":"holds","reason":"It drifts."}`, `{"id":"e1","result":"holds","reason":"No test pins it."}`
+	for name, tc := range map[string]struct {
+		correctness, tests []string
+		answered           bool
+		want               string
+	}{
+		"both find it holds":             {correctness: []string{drifts}, tests: []string{untested}, want: "It drifts. No test pins it."},
+		"one is persuaded":               {correctness: []string{withdraws}, tests: []string{untested}, want: "No test pins it."},
+		"one falls short":                {correctness: []string{drifts}, want: "It drifts."},
+		"one persuaded, one falls short": {correctness: []string{withdraws}},
+		"both are persuaded":             {correctness: []string{withdraws}, tests: []string{withdraws}},
+		"the reply has its answer":       {correctness: []string{drifts}, tests: []string{untested}, answered: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: tc.correctness, review.LensTests: tc.tests})
+			c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)
+			r := afterPlanCarrying(partitionPlan(), raised("e1", review.LensCorrectness, review.LensTests))
+			r.replies = map[review.FindingID][]review.Reply{"e1": {{By: "jo", Body: "The caller rounds."}}}
+			if !tc.answered {
+				r.unanswered = map[review.FindingID]string{"e1": "r1"}
+			}
+
+			require.NoError(t, c.examine(t.Context(), r))
+
+			var want *review.Answer
+			if tc.want != "" {
+				want = &review.Answer{To: "r1", Reason: tc.want}
+			}
+			assert.Equal(t, want, r.carried[0].Answer)
+		})
+	}
+}
+
+func TestToAnswer_OnlyTheLastReplyOfAFindingsFirstThreadThatHasNoAnswer(t *testing.T) {
+	replies := []review.Reply{{By: "ann", Body: "It is kept."}, {By: "jo", Body: "It is kept."}}
+	last := nameOfLast(replies)
+	threads := []Thread{{Risk: "r1"}, {Finding: "e1", Answered: []string{nameOfLast(replies[:1])}}, {Finding: "e2", Answered: []string{last}}, {Finding: "e2"}}
+
+	waiting := toAnswer(map[review.FindingID][]review.Reply{"e1": replies, "e2": replies, "silent": nil}, threads)
+
+	assert.Equal(t, map[review.FindingID]string{"e1": last}, waiting)
+}
+
 func TestExamine_ACommentOnTheChangeClosesAFindingWithNoThread(t *testing.T) {
 	const cited = `"citations":[{"path":"app/orders.py","start_line":2,"end_line":3}]`
 	for name, tc := range map[string]struct {

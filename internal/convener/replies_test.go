@@ -71,7 +71,7 @@ func TestSettle_OnlyTheLastReplyThatCountsIsAnsweredAndOnlyOnce(t *testing.T) {
 
 			want := []review.RiskFlag{{ID: "r1"}, {ID: "r2"}}
 			if tc.to != "" {
-				want[0].Answer = &review.RiskAnswer{To: tc.to, Reason: "Nothing keeps it."}
+				want[0].Answer = &review.Answer{To: tc.to, Reason: "Nothing keeps it."}
 			}
 			assert.Equal(t, want, r.carriedRisks)
 		})

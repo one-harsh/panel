@@ -27,16 +27,12 @@ func reopenings(review surfacev1.Publication, head surfacev1.Revision) []toReope
 	var asked []toReopen
 	for _, finding := range review.Findings {
 		if reopens(finding) {
-			asked = append(asked, toReopen{finding.ID, layout.Reopened(finding, head, true, layout.GitLab), layout.ThreadMarker(finding.ID)})
+			asked = append(asked, toReopen{finding.ID, layout.Reopened(finding, head, true, layout.GitLab), answeredWith(finding.Answer) + layout.ThreadMarker(finding.ID)})
 		}
 	}
 	for _, risk := range review.Risks {
 		if reopensRisk(risk) {
-			markers := layout.RiskMarker(*risk.ID)
-			if risk.Answer != nil {
-				markers = layout.AnsweredMarker(risk.Answer.To) + "\n" + markers
-			}
-			asked = append(asked, toReopen{*risk.ID, layout.ReopenedRisk(risk, head, true, layout.GitLab), markers})
+			asked = append(asked, toReopen{*risk.ID, layout.ReopenedRisk(risk, head, true, layout.GitLab), answeredWith(risk.Answer) + layout.RiskMarker(*risk.ID)})
 		}
 	}
 	return asked

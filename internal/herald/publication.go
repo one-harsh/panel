@@ -126,10 +126,15 @@ func riskOf(risk review.RiskFlag) surfacev1.Risk {
 		reopen := true
 		out.Reopen, out.ReopenReason = &reopen, &reason
 	}
-	if risk.Answer != nil {
-		out.Answer = &surfacev1.RiskAnswer{To: risk.Answer.To, Reason: risk.Answer.Reason}
-	}
+	out.Answer = answerOf(risk.Answer)
 	return out
+}
+
+func answerOf(answer *review.Answer) *surfacev1.Answer {
+	if answer == nil {
+		return nil
+	}
+	return &surfacev1.Answer{To: answer.To, Reason: answer.Reason}
 }
 
 func reopenedRiskFor(risk review.RiskFlag) string {
@@ -160,7 +165,7 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 		ID: string(finding.ID), Lens: string(finding.Lens), Severity: surfacev1.FindingSeverity(finding.Severity),
 		Anchor: anchorOf(finding.Anchor), Substance: substanceOf(finding.Substance), RecursOf: optional(string(finding.RecursOf)), RaisedAt: optional(surfacev1.Revision(finding.RaisedAt)),
 		PlacedAt:  optional(surfacev1.Revision(finding.PlacedAt)),
-		RemainsOf: optional(string(finding.RemainsOf)),
+		RemainsOf: optional(string(finding.RemainsOf)), Answer: answerOf(finding.Answer),
 	}
 	if finding.Reopen {
 		out.Reopen, out.Reason = &finding.Reopen, optional(reopenedFor(finding))

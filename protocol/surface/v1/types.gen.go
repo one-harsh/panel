@@ -61,6 +61,16 @@ const AnchorKindChange AnchorKind = "change"
 const AnchorKindFile AnchorKind = "file"
 const AnchorKindLines AnchorKind = "lines"
 
+// Panel's answer to the replies on a finding or a risk that still stands.
+type Answer struct {
+	// Why it still stands. Text to escape like any other finding or risk text.
+	Reason string `json:"reason"`
+
+	// Panel's own name for the reply it answers. The adapter keeps it with the
+	// answer, unread, and read_previous returns it in answered.
+	To string `json:"to"`
+}
+
 // What this repository on this host supports now. Every capability is optional and
 // a missing one is false, so a minimal adapter declares {}. The adapter never
 // imitates a capability its host lacks. Some capabilities need others: replies and
@@ -327,6 +337,12 @@ type Finding struct {
 
 	// Anchor corresponds to the JSON schema field "anchor".
 	Anchor Anchor `json:"anchor"`
+
+	// Given when the last reply Panel weighs on the finding's thread has no answer
+	// yet and the finding still holds. With threads.replies the adapter replies there
+	// once with it, in the same reply as reopen or moved_from when either is given
+	// too. With reopen, its reason is the one reopen gives, so it is said once.
+	Answer *Answer `json:"answer,omitempty,omitzero"`
 
 	// The code the finding rests on.
 	Citations []CodeRef `json:"citations,omitempty,omitzero"`
@@ -670,7 +686,7 @@ type Risk struct {
 	// Given when the last reply Panel weighs on the risk's thread has no answer yet
 	// and the risk still stands. With threads.replies the adapter replies there once
 	// with it, in the same reply as reopen when both are given.
-	Answer *RiskAnswer `json:"answer,omitempty,omitzero"`
+	Answer *Answer `json:"answer,omitempty,omitzero"`
 
 	// The rules block the change on this risk, whatever its findings. Absent means
 	// they do not.
@@ -708,16 +724,6 @@ type Risk struct {
 
 	// Source corresponds to the JSON schema field "source".
 	Source RiskSource `json:"source"`
-}
-
-// Panel's answer to the replies on a risk that still stands.
-type RiskAnswer struct {
-	// What the replies leave unanswered. Text to escape like any other risk text.
-	Reason string `json:"reason"`
-
-	// Panel's own name for the reply it answers. The adapter keeps it with the
-	// answer, unread, and read_previous returns it in answered.
-	To string `json:"to"`
 }
 
 type RiskSource string

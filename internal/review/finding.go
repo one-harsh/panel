@@ -133,6 +133,8 @@ type Finding struct {
 	// Set only by the review that found it still holding after its author
 	// resolved its thread.
 	Reopen bool `json:"reopen,omitempty"`
+	// Set only by the review that answers a new reply on its thread.
+	Answer *Answer `json:"answer,omitempty"`
 }
 
 // What a Specialist took back before it first finished: kept, so a finding

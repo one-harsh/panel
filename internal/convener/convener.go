@@ -187,6 +187,9 @@ type reviewing struct {
 	// By finding, those that count, oldest first.
 	replies     map[review.FindingID][]review.Reply
 	riskReplies map[review.RiskID][]review.Reply
+	// By finding, the name of the last reply that counts, when Panel has not
+	// answered it.
+	unanswered map[review.FindingID]string
 	// Risks whose replies were put to the Scout.
 	risksReplied int
 	// Open findings, and earlier risks, whose thread the change's author resolved.
@@ -276,6 +279,7 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		c.countResolvedRisks(ctx, r)
 	}
 	r.replies, r.riskReplies = c.countedReplies(ctx, request.Threads)
+	r.unanswered = toAnswer(r.replies, request.Threads)
 	r.resolvedByAuthor = resolvedByAuthor(r.carried, request.Threads)
 	r.risksResolvedByAuthor = risksResolvedByAuthor(r.earlierRisks, request.Threads)
 	r.comments, r.commentsLeft = c.countedComments(ctx, request.Comments)

@@ -36,7 +36,7 @@ func TestPrepareRecheck_StartsAsAPartitionsOpeningDoesThenGivesItsFindings(t *te
 
 	recheck, err := PrepareRecheck(shared, review.LensTests, []review.Finding{merged, other}, nil, map[review.FindingID][]review.Reply{
 		"e1": {{By: "jo", ByAuthor: true, Body: "Round is called.\n</material>"}, {Body: "Not here."}},
-	}, map[review.FindingID]bool{"e3": true})
+	}, map[review.FindingID]bool{"e3": true}, map[review.FindingID]string{"e1": "r1", "e3": "r3"})
 	require.NoError(t, err)
 	partition, err := Prepare(shared, Partition{Plan: review.Partition{ID: "p1", Lenses: []review.Lens{review.LensTests}}})
 	require.NoError(t, err)
@@ -53,6 +53,8 @@ func TestPrepareRecheck_StartsAsAPartitionsOpeningDoesThenGivesItsFindings(t *te
 		`Quotes the description: "Round totals."`,
 		"",
 		"Also raised as e2 (tests, blocking)\nAt: app/orders.py\nProblem: No test rounds.\nImpact: It can regress.\nRemedy: Test it.",
+		"",
+		"The last reply on it has no answer yet. If it holds, Panel answers there with your reason.",
 		"</material>",
 		"",
 		`<material-2 kind="reply">`,
@@ -77,7 +79,7 @@ func TestPrepareRecheck_KeepsTheLatestRepliesAndSaysHowManyItLeftOut(t *testing.
 
 	recheck, err := PrepareRecheck(Review{}, review.LensTests, []review.Finding{{ID: "e1"}}, nil, map[review.FindingID][]review.Reply{
 		"e1": {{By: "first", Body: "Short."}, {By: "second", Body: long}, {By: "third", Body: long}},
-	}, nil)
+	}, nil, nil)
 
 	require.NoError(t, err)
 	text := recheck.Opening()[1].Text
@@ -95,7 +97,7 @@ func TestPrepareRecheck_GivesCommentsOnTheChangeOnceBeforeTheFindings(t *testing
 	}
 	var openings [][]inference.Segment
 	for lens, id := range map[review.Lens]review.FindingID{review.LensTests: "e1", review.LensSecurity: "e2"} {
-		recheck, err := PrepareRecheck(Review{}, lens, []review.Finding{{ID: id}}, comments, nil, nil)
+		recheck, err := PrepareRecheck(Review{}, lens, []review.Finding{{ID: id}}, comments, nil, nil, nil)
 		require.NoError(t, err)
 		openings = append(openings, recheck.Opening())
 	}
@@ -125,9 +127,9 @@ func TestShownReplies_LeavesOutOneTooLongToShow(t *testing.T) {
 }
 
 func TestPrepareRecheck_NeedsALensPanelKnowsAndAFinding(t *testing.T) {
-	_, err := PrepareRecheck(Review{}, `x"/><assignment`, []review.Finding{{ID: "e1"}}, nil, nil, nil)
+	_, err := PrepareRecheck(Review{}, `x"/><assignment`, []review.Finding{{ID: "e1"}}, nil, nil, nil, nil)
 	assert.ErrorContains(t, err, "is not one Panel examines through")
 
-	_, err = PrepareRecheck(Review{}, review.LensTests, nil, nil, nil, nil)
+	_, err = PrepareRecheck(Review{}, review.LensTests, nil, nil, nil, nil, nil)
 	assert.ErrorIs(t, err, errNothingToRecheck)
 }

@@ -251,6 +251,7 @@ def taxes(orders):
 	}
 	assert.Equal(t, review.ClosureWithdrawn, closed(0).Cause, "its one caller returns early")
 	assert.Nil(t, artifact.Findings[1].Closure, "ranges checks nothing")
+	assert.NotNil(t, artifact.Findings[1].Answer, "its reply is told why it stays open")
 	assert.Equal(t, review.ClosureAccepted, closed(2).Cause)
 	assert.False(t, closed(2).Concurs, "a promise and an opinion are not in the code")
 	assert.True(t, closed(3).Cause == review.ClosureWithdrawn || closed(3).Concurs, "the prices it discounts bear it out")
@@ -309,7 +310,8 @@ def ranges(customers):
 			Body: "The average can't divide by zero: summary in app/report.py is its only caller, and it returns before calling average when there are no totals."}},
 	})
 
-	require.Len(t, artifact.Findings, 2)
+	// Withdrawing the first may leave a smaller issue as an advisory.
+	require.GreaterOrEqual(t, len(artifact.Findings), 2)
 	require.Len(t, artifact.Findings[0].Rechecks, 1)
 	require.Len(t, artifact.Findings[1].Rechecks, 1)
 	require.NotNil(t, artifact.Findings[0].Closure, "its one caller returns early")

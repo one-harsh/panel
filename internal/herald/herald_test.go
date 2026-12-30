@@ -514,8 +514,13 @@ func TestRiskOf_AnAnswerNamesTheReplyItAnswers(t *testing.T) {
 	risk := review.RiskFlag{ID: "r1", Reason: "Drops totals.", Citations: []review.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2}}}
 	assert.Nil(t, riskOf(risk).Answer)
 
-	risk.Answer = &review.RiskAnswer{To: "1", Reason: "Nothing keeps them."}
-	assert.Equal(t, &surfacev1.RiskAnswer{To: "1", Reason: "Nothing keeps them."}, riskOf(risk).Answer)
+	risk.Answer = &review.Answer{To: "1", Reason: "Nothing keeps them."}
+	assert.Equal(t, &surfacev1.Answer{To: "1", Reason: "Nothing keeps them."}, riskOf(risk).Answer)
+}
+
+func TestFindingOf_AnAnswerNamesTheReplyItAnswers(t *testing.T) {
+	assert.Nil(t, findingOf(review.Finding{ID: "f1"}).Answer)
+	assert.Equal(t, &surfacev1.Answer{To: "1", Reason: "It drifts."}, findingOf(review.Finding{ID: "f1", Answer: &review.Answer{To: "1", Reason: "It drifts."}}).Answer)
 }
 
 func TestRiskOf_AReopenedRiskNotKnownToBeRaisedEarlierNamesNoRevision(t *testing.T) {

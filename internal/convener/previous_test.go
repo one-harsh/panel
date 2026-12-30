@@ -253,6 +253,7 @@ func TestCarry_OnlyAPersonOtherThanTheAuthorClosesAFindingByResolvingItsThread(t
 			c := newConvener(t, NewMockRunner(t), reader, 1_000_000)
 			previous := previousOf(movedOn(), earlierOpen, earlierFixed)
 			previous.Findings[0].Reopen, previous.Findings[0].MovedFrom = true, &review.Anchor{Kind: review.AnchorFile, Path: "app/old.py"}
+			previous.Findings[0].Answer = &review.Answer{To: "r1", Reason: "It drifts."}
 
 			carried, _, err := c.carry(t.Context(), Request{Change: change, Previous: previous, Threads: append(tc.threads, Thread{Finding: earlierFixed.ID, ResolvedBy: ResolverPerson})})
 

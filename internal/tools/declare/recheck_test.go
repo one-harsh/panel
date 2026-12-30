@@ -39,6 +39,7 @@ var replied = []Earlier{
 		Replies: []review.Reply{{By: "jo", Body: "It rounds in a.go."}}},
 	{Finding: review.Finding{ID: "authors", Severity: review.SeverityBlocking}, Replies: []review.Reply{{By: "ann", ByAuthor: true, Body: "Won't fix."}}},
 	{Finding: review.Finding{ID: "resolved", Severity: review.SeverityBlocking}, ResolvedByAuthor: true},
+	{Finding: review.Finding{ID: "unanswered", Severity: review.SeverityBlocking}, Unanswered: true},
 }
 
 func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
@@ -73,6 +74,7 @@ func TestRecheckFinding_RefusesAnAnswerThatCannotStand(t *testing.T) {
 		"concurring with something else":              {`{"id":"authors","result":"holds","concurs":true}`, "concurs goes only with accepted"},
 		"fixed over what did not change but answered": {`{"id":"answered","result":"fixed","reason":"It rounds.",` + cited + `}`, "or that it is withdrawn if a reply or comment shows it was wrong, with any different, smaller issue you met in remains"},
 		"holds with no reason, the author resolved":   {`{"id":"resolved","result":"holds"}`, "say in reason why it still holds"},
+		"holds with no reason, a reply to answer":     {`{"id":"unanswered","result":"holds"}`, "Panel answers it with your reason"},
 		"a reason too long":                           {`{"id":"e1","result":"holds","reason":"` + words(findingWords+1) + `"}`, "reason has 81 words, and the most is 80"},
 	} {
 		t.Run(name, func(t *testing.T) {

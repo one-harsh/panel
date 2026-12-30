@@ -24,7 +24,7 @@ type Recheck struct {
 
 // Starts with the bytes every partition's opening starts with, so the
 // provider reuses what the partitions' Specialists stored.
-func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding, comments []review.Reply, replies map[review.FindingID][]review.Reply, resolvedByAuthor map[review.FindingID]bool) (Recheck, error) {
+func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding, comments []review.Reply, replies map[review.FindingID][]review.Reply, resolvedByAuthor map[review.FindingID]bool, unanswered map[review.FindingID]string) (Recheck, error) {
 	if !slices.Contains(lenses, lens) {
 		return Recheck{}, fmt.Errorf("opening: lens %q is not one Panel examines through", lens)
 	}
@@ -41,6 +41,8 @@ func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding, commen
 		described := describeForRecheck(finding)
 		if resolvedByAuthor[finding.ID] {
 			described += "\n\nThe change's author resolved its thread. If it holds, Panel reopens the thread with your reason."
+		} else if unanswered[finding.ID] != "" {
+			described += "\n\nThe last reply on it has no answer yet. If it holds, Panel answers there with your reason."
 		}
 		parts = append(parts, wrap(kindEarlierFinding, described))
 		parts = append(parts, describeSaid(kindReply, "replies", string(finding.ID), replies[finding.ID])...)

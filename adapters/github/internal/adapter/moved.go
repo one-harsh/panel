@@ -2,8 +2,6 @@ package adapter
 
 import (
 	"context"
-	"slices"
-	"strings"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
 	"github.com/one-harsh/panel/adapters/internal/layout"
@@ -24,11 +22,10 @@ func (a *Adapter) tellMoves(ctx context.Context, params surfacev1.PublishParams,
 	var failed []error
 	for _, finding := range params.Review.Findings {
 		thread, found := threads[finding.ID]
-		if !codeMoved(finding) || reopens(finding) || !found || thread.Review == review ||
-			slices.ContainsFunc(thread.Replies, func(reply string) bool { return strings.Contains(reply, marker) }) {
+		if !codeMoved(finding) || reopens(finding) || !found || thread.Review == review || toldWith(thread, marker) {
 			continue
 		}
-		if err := a.host.Reply(ctx, a.number, thread, layout.Moved(finding, false, a.profile(params.Change.Head))+"\n\n"+marker); err != nil {
+		if err := a.host.Reply(ctx, a.number, thread, layout.Moved(finding, false, a.profile(params.Change.Head))+"\n\n"+marker+answeredWith(finding.Answer)); err != nil {
 			failed = append(failed, err)
 		}
 	}
