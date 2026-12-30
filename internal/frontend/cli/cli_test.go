@@ -47,7 +47,7 @@ func TestValidate_WhatAReviewCannotBeAskedFor(t *testing.T) {
 		change(&o)
 		return o
 	}
-	operator := settings.Settings{Surfaces: map[settings.SurfaceName]settings.Surface{"github": {}}}
+	operator := settings.Settings{Surfaces: map[settings.SurfaceName]settings.Surface{"github": {}, "bare": {Environment: []string{"PANEL_TEST_NOT_SET"}}}}
 	for name, tc := range map[string]struct {
 		options options
 		want    string
@@ -67,6 +67,8 @@ func TestValidate_WhatAReviewCannotBeAskedFor(t *testing.T) {
 		"a surface with no change named": {with(onSurface, func(o *options) { o.change = "" }), "--surface needs --repository and --change"},
 		"a surface the settings do not name": {with(onSurface, func(o *options) { o.surface = "gitlab" }),
 			`the operator's settings name no surface "gitlab"`},
+		"a surface given a variable that is not set": {with(onSurface, func(o *options) { o.surface = "bare" }),
+			"surfaces.bare.environment lists PANEL_TEST_NOT_SET, which is not set"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.ErrorContains(t, tc.options.validate(operator), tc.want)

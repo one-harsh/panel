@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/one-harsh/panel/internal/rules/settings"
@@ -108,8 +109,14 @@ func (o options) validate(operator settings.Settings) error {
 	case o.repository == "" || o.change == "":
 		return errors.New("--surface needs --repository and --change: the repository and the change as the surface's host names them")
 	}
-	if _, named := operator.Surfaces[o.surface]; !named {
+	surface, named := operator.Surfaces[o.surface]
+	if !named {
 		return fmt.Errorf("the operator's settings name no surface %q", o.surface)
+	}
+	for _, name := range surface.Environment {
+		if _, set := os.LookupEnv(name); !set {
+			return fmt.Errorf("surfaces.%s.environment lists %s, which is not set", o.surface, name)
+		}
 	}
 	return nil
 }

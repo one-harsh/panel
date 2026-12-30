@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/one-harsh/panel/internal/rules"
+	"github.com/one-harsh/panel/protocol/credential"
 )
 
 const PathEnv = "PANEL_SETTINGS"
@@ -33,18 +34,6 @@ func (OS) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
 
 func (OS) LookupEnv(name string) (string, bool) { return os.LookupEnv(name) }
 
-type Secret string
-
-const redacted = "[redacted]"
-
-// Printing or logging the settings can never carry a credential out.
-func (Secret) String() string   { return redacted }
-func (Secret) GoString() string { return redacted }
-
-func (Secret) MarshalText() ([]byte, error) { return []byte(redacted), nil }
-
-func (s Secret) Reveal() string { return string(s) }
-
 // Each names a wire protocol, not a vendor: any endpoint that speaks it is
 // reached the same way.
 const (
@@ -58,9 +47,8 @@ type Provider struct {
 	Companion string `yaml:"companion"`
 	API       string `yaml:"api"`
 	BaseURL   string `yaml:"base_url"`
-	// The credential is never written in the settings file, only where to find it.
-	CredentialEnv string        `yaml:"credential_env"`
-	Credential    Secret        `yaml:"-" json:"-"`
+	// Where the credential is, such as "[env:NAME]", and never the credential.
+	Credential    string        `yaml:"credential"`
 	CacheLifetime time.Duration `yaml:"cache_lifetime"`
 	// The most one reply may hold, reasoning included.
 	MaxOutputTokens int `yaml:"max_output_tokens"`
@@ -229,22 +217,6 @@ func Load(path string, source Source) (Settings, error) {
 		}
 		loaded.Providers[name] = provider
 	}
-
-	// Only the provider the model runs on has to be reachable: a provider
-	// declared for later is not a reason to fail today.
-	provider := loaded.Providers[loaded.Model.Provider]
-	if provider.Companion != "" {
-		return loaded, nil
-	}
-	credential, ok := source.LookupEnv(provider.CredentialEnv)
-	// A credential pasted with its line ending would be sent with it.
-	credential = strings.TrimSpace(credential)
-	if !ok || credential == "" {
-		return Settings{}, fmt.Errorf("settings %s: environment variable %s holds no credential", path, provider.CredentialEnv)
-	}
-	provider.Credential = Secret(credential)
-	loaded.Providers[loaded.Model.Provider] = provider
-
 	return loaded, nil
 }
 
@@ -252,10 +224,19 @@ func check(loaded Settings) error {
 	if len(loaded.Providers) == 0 {
 		return errors.New("providers: at least one is required")
 	}
+	credentials := map[string]bool{}
 	for name, provider := range loaded.Providers {
 		if err := checkProvider(provider); err != nil {
 			return fmt.Errorf("providers.%s.%w", name, err)
 		}
+		if provider.Companion != "" {
+			continue
+		}
+		from, err := credential.Parse(provider.Credential)
+		if err != nil {
+			return fmt.Errorf("providers.%s.credential: %w", name, err)
+		}
+		credentials[from.Variable()] = true
 	}
 	if loaded.Model.Name == "" {
 		return errors.New("model.name is required")
@@ -314,12 +295,6 @@ func check(loaded Settings) error {
 	if err := rules.CheckActing("acting", loaded.Guests.Acting); err != nil {
 		return fmt.Errorf("guests.%w", err)
 	}
-	credentials := map[string]bool{}
-	for _, provider := range loaded.Providers {
-		if provider.CredentialEnv != "" {
-			credentials[provider.CredentialEnv] = true
-		}
-	}
 	for name, surface := range loaded.Surfaces {
 		if !name.valid() {
 			return fmt.Errorf("surfaces: %q is not a name a front end can pick; use letters, digits, '.', '_' and '-'", name)
@@ -366,9 +341,9 @@ func checkProvider(provider Provider) error {
 		if provider.Companion != CompanionCodex {
 			return fmt.Errorf("companion %q is not one Panel supports", provider.Companion)
 		}
-		if provider.API != "" || provider.BaseURL != "" || provider.CredentialEnv != "" ||
+		if provider.API != "" || provider.BaseURL != "" || provider.Credential != "" ||
 			provider.CacheLifetime != 0 || provider.MaxOutputTokens != 0 {
-			return errors.New("companion cannot be combined with api, base_url, credential_env, cache_lifetime or max_output_tokens")
+			return errors.New("companion cannot be combined with api, base_url, credential, cache_lifetime or max_output_tokens")
 		}
 		return nil
 	}
@@ -378,9 +353,6 @@ func checkProvider(provider Provider) error {
 		return errors.New("api is required unless a companion is named")
 	default:
 		return fmt.Errorf("api %q is not one Panel speaks", provider.API)
-	}
-	if provider.CredentialEnv == "" {
-		return errors.New("credential_env is required")
 	}
 	if provider.CacheLifetime != 0 && provider.CacheLifetime <= KeepAliveMargin {
 		return fmt.Errorf("cache_lifetime must be longer than %s: a waiting persona refreshes what was stored for it %s before it expires", KeepAliveMargin, KeepAliveMargin)

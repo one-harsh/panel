@@ -51,7 +51,8 @@ func TestSeeded(t *testing.T) {
 	started := time.Now().UTC()
 	dir := filepath.Join(out, started.Format("20060102T150405Z")+"-"+operator.Model.Name)
 	require.NoError(t, os.MkdirAll(dir, 0o700))
-	provider := cli.NewProvider(operator.Providers[operator.Model.Provider], true, logging.Nop())
+	provider, err := cli.NewProvider(operator.Providers[operator.Model.Provider], true, logging.Nop())
+	require.NoError(t, err)
 
 	cases, err := os.ReadDir("testdata")
 	require.NoError(t, err)

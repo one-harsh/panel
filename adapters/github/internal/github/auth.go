@@ -26,31 +26,31 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-// What a key file failed on is said without a byte of what it holds.
+// What is wrong with a key is said without a byte of it.
 func ParseKey(data []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(data)
 	if block == nil {
-		return nil, errors.New("the key file holds no PEM-encoded key")
+		return nil, errors.New("it holds no PEM-encoded key")
 	}
 	switch block.Type {
 	case "RSA PRIVATE KEY":
 		key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 		if err != nil {
-			return nil, errors.New("the key file's RSA private key cannot be parsed")
+			return nil, errors.New("its RSA private key cannot be parsed")
 		}
 		return key, nil
 	case "PRIVATE KEY":
 		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 		if err != nil {
-			return nil, errors.New("the key file's private key cannot be parsed")
+			return nil, errors.New("its private key cannot be parsed")
 		}
 		key, ok := parsed.(*rsa.PrivateKey)
 		if !ok {
-			return nil, errors.New("the key file's private key is not an RSA key, and a GitHub App signs with RSA")
+			return nil, errors.New("its private key is not an RSA key, and a GitHub App signs with RSA")
 		}
 		return key, nil
 	}
-	return nil, errors.New("the key file's PEM block is not a private key")
+	return nil, errors.New("its PEM block is not a private key")
 }
 
 // GitHub refuses a JWT that lives longer than ten minutes, and a clock behind

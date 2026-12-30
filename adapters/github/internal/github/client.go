@@ -29,15 +29,23 @@ type Client struct {
 	installation int64
 }
 
-func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error) {
-	api, err := url.Parse(strings.TrimSuffix(options.API, "/"))
+func ParseAPI(text string) (*url.URL, error) {
+	api, err := url.Parse(strings.TrimSuffix(text, "/"))
 	if err != nil {
 		return nil, fmt.Errorf("the API URL: %w", err)
 	}
 	// The installation token rides on every request, so it never crosses in
 	// the clear.
 	if api.Scheme != "https" || api.Host == "" {
-		return nil, fmt.Errorf("the API URL %q is not an https URL", options.API)
+		return nil, fmt.Errorf("the API URL %q is not an https URL", text)
+	}
+	return api, nil
+}
+
+func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error) {
+	api, err := ParseAPI(options.API)
+	if err != nil {
+		return nil, err
 	}
 	if options.AppID <= 0 {
 		return nil, fmt.Errorf("the App id %d is not a GitHub App's", options.AppID)

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -13,7 +12,7 @@ import (
 
 	"github.com/one-harsh/panel/adapters/gitlab/internal/adapter"
 	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
-	"github.com/one-harsh/panel/adapters/internal/credential"
+	"github.com/one-harsh/panel/protocol/credential"
 	"github.com/one-harsh/panel/protocol/surface/v1/server"
 )
 
@@ -66,7 +65,7 @@ func checkEvent(ctx context.Context, a *adapter.Adapter, event eventCheck, out, 
 func reach(args []string, errOut io.Writer, base http.RoundTripper) (*gitlab.Client, adapter.Options, eventCheck, error) {
 	flags := flag.NewFlagSet("panel-gitlab", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	tokenFile := flags.String("token-file", "", "a file holding the access token of the user Panel acts as; deleted once read")
+	tokenAt := flags.String("token", "", "where the access token of the user Panel acts as is: [env:NAME], or [file:/absolute/path], a file deleted once read")
 	baseURL := flags.String("base-url", "https://gitlab.com", "the GitLab instance, such as https://gitlab.example.com")
 	var options adapter.Options
 	var event eventCheck
@@ -90,12 +89,15 @@ func reach(args []string, errOut io.Writer, base http.RoundTripper) (*gitlab.Cli
 	if (event.file == "") != (event.project == "") {
 		return nil, adapter.Options{}, eventCheck{}, errors.New("--event and --project go together")
 	}
-	if *tokenFile == "" {
-		return nil, adapter.Options{}, eventCheck{}, errors.New("--token-file is required")
+	if *tokenAt == "" {
+		return nil, adapter.Options{}, eventCheck{}, errors.New("--token is required")
 	}
-	token, err := readToken(*tokenFile)
+	if _, err := gitlab.ParseInstance(*baseURL); err != nil {
+		return nil, adapter.Options{}, eventCheck{}, fmt.Errorf("--base-url: %w", err)
+	}
+	token, err := readToken(*tokenAt)
 	if err != nil {
-		return nil, adapter.Options{}, eventCheck{}, fmt.Errorf("--token-file: %w", err)
+		return nil, adapter.Options{}, eventCheck{}, fmt.Errorf("--token: %w", err)
 	}
 	host, err := gitlab.New(base, errOut, gitlab.Options{BaseURL: *baseURL, Token: token})
 	if err != nil {
@@ -104,17 +106,17 @@ func reach(args []string, errOut io.Writer, base http.RoundTripper) (*gitlab.Cli
 	return host, options, event, nil
 }
 
-// TODO: also accept the token in an environment variable, as the guide allows,
-// and then restart without that variable.
-func readToken(path string) (string, error) {
-	held, err := credential.Take(path)
+func readToken(at string) (string, error) {
+	from, err := credential.Parse(at)
 	if err != nil {
 		return "", err
 	}
-	defer clear(held)
-	token := string(bytes.TrimSpace(held))
-	if token == "" || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
-		return "", errors.New("the file does not hold one access token and nothing else")
+	token, err := from.Take()
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return "", errors.New("it does not hold one access token and nothing else")
 	}
 	return token, nil
 }

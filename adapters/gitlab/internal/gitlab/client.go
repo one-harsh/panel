@@ -26,8 +26,8 @@ type Client struct {
 	http *http.Client
 }
 
-func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error) {
-	instance, err := url.Parse(options.BaseURL)
+func ParseInstance(text string) (*url.URL, error) {
+	instance, err := url.Parse(text)
 	// Every request carries the token, so only https is allowed. The error does
 	// not quote the URL, which can hold a credential.
 	if err != nil || instance.Scheme != "https" || instance.Host == "" || instance.User != nil || instance.RawQuery != "" || instance.Fragment != "" {
@@ -35,6 +35,14 @@ func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error
 	}
 	if strings.HasSuffix(strings.TrimSuffix(instance.Path, "/"), "/api/v4") {
 		return nil, errors.New("it names the instance's API, and the instance itself is needed, such as https://gitlab.example.com")
+	}
+	return instance, nil
+}
+
+func New(base http.RoundTripper, log io.Writer, options Options) (*Client, error) {
+	instance, err := ParseInstance(options.BaseURL)
+	if err != nil {
+		return nil, err
 	}
 	api := instance.JoinPath("api", "v4")
 	auth := tokenAuth{next: base, api: api, token: options.Token}

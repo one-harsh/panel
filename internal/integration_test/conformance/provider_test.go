@@ -34,7 +34,8 @@ func operatorSettings(t *testing.T) settings.Settings {
 func configuredProvider(t *testing.T) (inference.Provider, settings.Model) {
 	t.Helper()
 	operator := operatorSettings(t)
-	provider := cli.NewProvider(operator.Providers[operator.Model.Provider], operator.Transcripts != nil, logging.Nop())
+	provider, err := cli.NewProvider(operator.Providers[operator.Model.Provider], operator.Transcripts != nil, logging.Nop())
+	require.NoError(t, err)
 	return provider, operator.Model
 }
 

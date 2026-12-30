@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -29,14 +30,20 @@ type Conn interface {
 const (
 	maxLogLine = 4 << 10
 	maxLog     = 256 << 10
+	maxSaid    = 2 << 10
 )
 
 type Process struct {
 	cmd     *exec.Cmd
 	stream  *jsonrpc.Stream
 	flush   func()
+	said    func() string
 	timeout time.Duration
 	log     *logging.BoundLogger
+
+	answered atomic.Bool
+	closing  sync.Once
+	closed   error
 }
 
 // How one adapter's program is run: what it is given, and where what it
@@ -46,6 +53,7 @@ type program struct {
 	env     []string
 	stderr  io.Writer
 	flush   func()
+	said    func() string
 	timeout time.Duration
 }
 
@@ -58,15 +66,16 @@ func launch(ctx context.Context, surface settings.Surface, mask masker, logger *
 	}
 	return run(program{
 		command: surface.Command,
-		env:     passed(surface.Environment, log),
+		env:     present(surface.Environment),
 		stderr:  forwarder,
 		flush:   forwarder.flush,
+		said:    forwarder.said,
 		timeout: surface.Timeout,
 	}, log)
 }
 
 func run(prog program, log *logging.BoundLogger) (*Process, error) {
-	p := &Process{timeout: prog.timeout, log: log, flush: prog.flush}
+	p := &Process{timeout: prog.timeout, log: log, flush: prog.flush, said: prog.said}
 	p.cmd = &exec.Cmd{
 		// An absolute path is run as it is: exec.Cmd looks nothing up when
 		// Path is set directly.
@@ -92,28 +101,32 @@ func run(prog program, log *logging.BoundLogger) (*Process, error) {
 	return p, nil
 }
 
-// The adapter gets the variables listed and nothing else of Panel's
-// environment: an empty list is an empty environment, never Panel's own.
-func passed(names []string, log *logging.BoundLogger) []string {
-	env := []string{}
-	for _, name := range names {
-		value, ok := os.LookupEnv(name)
-		if !ok {
-			log.Warn("a variable the adapter is given is not set", logging.Variable(name))
-			continue
-		}
-		env = append(env, name+"="+value)
+func (p *Process) RoundTrip(ctx context.Context, call *jsonrpc.Call) (json.RawMessage, error) {
+	answer, err := p.stream.RoundTrip(ctx, call)
+	if !errors.Is(err, jsonrpc.ErrBroken) {
+		p.answered.Store(true)
+		return answer, err
 	}
-	return env
+	if p.answered.Load() || ctx.Err() != nil {
+		return nil, err
+	}
+	// An adapter that cannot start says why on standard error alone. All of it
+	// has arrived only once the adapter has exited.
+	_ = p.Close(ctx)
+	if said := p.said(); said != "" {
+		return nil, fmt.Errorf("the adapter stopped before it answered, and printed: %s (%w)", said, err)
+	}
+	return nil, err
 }
 
-func (p *Process) RoundTrip(ctx context.Context, call *jsonrpc.Call) (json.RawMessage, error) {
-	return p.stream.RoundTrip(ctx, call)
+func (p *Process) Close(ctx context.Context) error {
+	p.closing.Do(func() { p.closed = p.close(ctx) })
+	return p.closed
 }
 
 // The protocol ends a session by closing the adapter's input; one that does
 // not exit within its timeout is stopped.
-func (p *Process) Close(ctx context.Context) error {
+func (p *Process) close(ctx context.Context) error {
 	_ = p.stream.Close(ctx)
 	exited := make(chan error, 1)
 	go func() { exited <- p.cmd.Wait() }()
@@ -148,6 +161,7 @@ type forwarder struct {
 	skipping bool
 	written  int
 	dropped  int
+	last     string
 }
 
 func (f *forwarder) Write(chunk []byte) (int, error) {
@@ -195,6 +209,21 @@ func (f *forwarder) emit(line []byte) {
 	}
 	f.written += len(text)
 	f.line(text)
+	f.last = tail(f.last+"\n"+text, maxSaid)
+}
+
+func (f *forwarder) said() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.TrimSpace(f.last)
+}
+
+func tail(text string, most int) string {
+	from := max(len(text)-most, 0)
+	for from < len(text) && !utf8.RuneStart(text[from]) {
+		from++
+	}
+	return text[from:]
 }
 
 func (f *forwarder) flush() {

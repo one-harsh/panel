@@ -76,7 +76,7 @@ providers:
   graphn:
     api: messages
     base_url: https://model.graphn.ai
-    credential_env: MODEL_API_KEY
+    credential: "[env:MODEL_API_KEY]"
 model:
   name: glm-5.4
   provider: graphn

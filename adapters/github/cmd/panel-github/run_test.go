@@ -18,47 +18,53 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	"github.com/one-harsh/panel/protocol/credential"
 )
 
-func keyFile(t *testing.T) string {
+// Where a key is, in a file of its own, and the file's path.
+func keyFile(t *testing.T) (string, string) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "app.pem")
 	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o600))
-	return path
+	return "[file:" + path + "]", path
 }
 
 func TestParse_GitHubsOwnAPIUnlessToldOtherwise(t *testing.T) {
-	g, err := parse([]string{"--app-id", "42", "--key-file", "k"}, io.Discard)
+	g, err := parse([]string{"--app-id", "42", "--key", "[env:K]"}, io.Discard)
 
 	require.NoError(t, err)
-	assert.Equal(t, given{api: "https://api.github.com", appID: 42, keyFile: "k"}, g)
+	from, err := credential.Parse("[env:K]")
+	require.NoError(t, err)
+	assert.Equal(t, given{api: "https://api.github.com", appID: 42, key: from}, g)
 
-	g, err = parse([]string{"--app-id", "42", "--key-file", "k", "--api-url", "https://github.example.com/api/v3"}, io.Discard)
+	g, err = parse([]string{"--app-id", "42", "--key", "[env:K]", "--api-url", "https://github.example.com/api/v3"}, io.Discard)
 	require.NoError(t, err)
 	assert.Equal(t, "https://github.example.com/api/v3", g.api)
 }
 
 func TestParse_RefusesWhatItCannotUse(t *testing.T) {
 	for args, want := range map[string]string{
-		"--key-file k":                   "--app-id is required",
-		"--app-id 42":                    "--key-file is required",
-		"--app-id panel --key-file k":    "a positive number",
-		"--app-id 0 --key-file k":        "a positive number",
-		"--app-id 42 --key-file k extra": `unexpected argument "extra"`,
+		"--key [env:K]":                   "--app-id is required",
+		"--app-id 42":                     "--key is required",
+		"--app-id panel --key [env:K]":    "a positive number",
+		"--app-id 0 --key [env:K]":        "a positive number",
+		"--app-id 42 --key [env:K] extra": `unexpected argument "extra"`,
 	} {
 		_, err := parse(strings.Fields(args), io.Discard)
 		assert.ErrorContains(t, err, want, args)
 	}
 }
 
-func TestRun_MisuseIsSaidOnce(t *testing.T) {
+func TestRun_MisuseIsSaidOnceAndLeavesTheKeyFile(t *testing.T) {
+	at, path := keyFile(t)
 	for name, args := range map[string][]string{
 		"a flag it does not know": {"--unknown"},
 		"a flag missing":          {"--app-id", "42"},
-		"a key file missing":      {"--app-id", "42", "--key-file", filepath.Join(t.TempDir(), "absent.pem")},
-		"an API in the clear":     {"--app-id", "42", "--key-file", keyFile(t), "--api-url", "http://github.example.com"},
+		"a key file missing":      {"--app-id", "42", "--key", "[file:" + filepath.Join(t.TempDir(), "absent.pem") + "]"},
+		"an API in the clear":     {"--app-id", "42", "--key", at, "--api-url", "http://github.example.com"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var errOut strings.Builder
@@ -66,37 +72,23 @@ func TestRun_MisuseIsSaidOnce(t *testing.T) {
 			exit := run(context.Background(), args, strings.NewReader(""), io.Discard, &errOut, NewMockRoundTripper(t))
 
 			assert.Equal(t, exitMisuse, exit)
-			assert.LessOrEqual(t, strings.Count(errOut.String(), "panel-github: ")+strings.Count(errOut.String(), "flag provided but not defined"), 1, errOut.String())
+			assert.True(t, strings.HasPrefix(errOut.String(), "panel-github: "), errOut.String())
+			assert.Equal(t, 1, strings.Count(errOut.String(), "\n"), errOut.String())
+			assert.FileExists(t, path)
 		})
 	}
 }
 
 func TestReadKey_DeletesTheKeyFileOnceRead(t *testing.T) {
-	path := keyFile(t)
+	at, path := keyFile(t)
+	from, err := credential.Parse(at)
+	require.NoError(t, err)
 
-	key, err := readKey(path)
+	key, err := readKey(from)
 
 	require.NoError(t, err)
 	assert.NotNil(t, key)
 	assert.NoFileExists(t, path)
-}
-
-func TestReadKey_AKeyFileThatCannotBeDeletedIsRefusedWithoutTheKey(t *testing.T) {
-	path := keyFile(t)
-	held, err := os.ReadFile(path)
-	require.NoError(t, err)
-	dir := filepath.Dir(path)
-	require.NoError(t, os.Chmod(dir, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-
-	_, err = readKey(path)
-
-	require.ErrorContains(t, err, "deleting it once read")
-	for _, line := range strings.Split(strings.TrimSpace(string(held)), "\n") {
-		if !strings.HasPrefix(line, "-----") {
-			assert.NotContains(t, err.Error(), line)
-		}
-	}
 }
 
 func TestRun_HelpIsNoMisuse(t *testing.T) {
@@ -109,17 +101,19 @@ func TestRun_HelpIsNoMisuse(t *testing.T) {
 }
 
 func TestRun_ASessionThatEndsAtOnceExitsCleanly(t *testing.T) {
+	at, _ := keyFile(t)
 	var errOut strings.Builder
 
-	exit := run(context.Background(), []string{"--app-id", "42", "--key-file", keyFile(t)}, strings.NewReader(""), io.Discard, &errOut, NewMockRoundTripper(t))
+	exit := run(context.Background(), []string{"--app-id", "42", "--key", at}, strings.NewReader(""), io.Discard, &errOut, NewMockRoundTripper(t))
 
 	assert.Equal(t, 0, exit, errOut.String())
 }
 
 func TestRun_AnInputThatBreaksFailsWithItsReason(t *testing.T) {
+	at, _ := keyFile(t)
 	var errOut strings.Builder
 
-	exit := run(context.Background(), []string{"--app-id", "42", "--key-file", keyFile(t)}, iotest.ErrReader(errors.New("pipe broke")), io.Discard, &errOut, NewMockRoundTripper(t))
+	exit := run(context.Background(), []string{"--app-id", "42", "--key", at}, iotest.ErrReader(errors.New("pipe broke")), io.Discard, &errOut, NewMockRoundTripper(t))
 
 	assert.Equal(t, exitFailed, exit)
 	assert.Contains(t, errOut.String(), "pipe broke")
@@ -140,6 +134,7 @@ func asking(method, path, credential string) any {
 }
 
 func TestRun_RevokesTheTokenAtExitAfterASessionThatMadeOne(t *testing.T) {
+	at, _ := keyFile(t)
 	const token = "ghs_installationtokenthatmustneverleak"
 	base := NewMockRoundTripper(t)
 	base.EXPECT().RoundTrip(asking(http.MethodGet, "/repos/acme/shop/installation", "ey")).RunAndReturn(answering(200, `{"id":7,"permissions":{"pull_requests":"write","contents":"read"}}`)).Once()
@@ -151,7 +146,7 @@ func TestRun_RevokesTheTokenAtExitAfterASessionThatMadeOne(t *testing.T) {
 	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0-draft"],"repository":"acme/shop","change":"42"}}` + "\n"
 	var out, errOut strings.Builder
 
-	exit := run(context.Background(), []string{"--app-id", "42", "--key-file", keyFile(t)}, strings.NewReader(initialize), &out, &errOut, base)
+	exit := run(context.Background(), []string{"--app-id", "42", "--key", at}, strings.NewReader(initialize), &out, &errOut, base)
 
 	assert.Equal(t, 0, exit, errOut.String())
 	assert.Contains(t, out.String(), `"id":1`)

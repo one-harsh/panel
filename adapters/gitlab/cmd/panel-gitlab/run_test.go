@@ -22,7 +22,11 @@ func tokenFile(t *testing.T, held string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(path, []byte(held), 0o600))
-	return path
+	return "[file:" + path + "]"
+}
+
+func pathIn(at string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(at, "[file:"), "]")
 }
 
 func TestRun_MisuseIsSaidOnceAndNeverQuotesACredential(t *testing.T) {
@@ -30,15 +34,16 @@ func TestRun_MisuseIsSaidOnceAndNeverQuotesACredential(t *testing.T) {
 		args []string
 		says string
 	}{
-		"a flag it does not know":        {[]string{"--token=" + token}, "-token"},
+		"a flag it does not know":        {[]string{"--key=" + token}, "-key"},
+		"the token as the flag's value":  {[]string{"--token", token}, "--token: it must be"},
 		"the token as an argument":       {[]string{token}, "flags alone"},
-		"no token file":                  {nil, "--token-file is required"},
-		"a token file that is not there": {[]string{"--token-file", filepath.Join(t.TempDir(), "absent")}, "absent"},
-		"an empty token file":            {[]string{"--token-file", tokenFile(t, "\n")}, "--token-file: the file does not hold"},
-		"more than a token in it":        {[]string{"--token-file", tokenFile(t, "TOKEN="+token+"\nother")}, "--token-file: the file does not hold"},
-		"an instance in the clear":       {[]string{"--token-file", tokenFile(t, token), "--base-url", "http://gitlab.example.com"}, "--base-url: "},
-		"an event without its project":   {[]string{"--token-file", tokenFile(t, token), "--event", "payload.json"}, "--event and --project go together"},
-		"a credential in the instance":   {[]string{"--token-file", tokenFile(t, token), "--base-url", "https://panel:" + token + "@gitlab.example.com"}, "--base-url: "},
+		"no token":                       {nil, "--token is required"},
+		"a token file that is not there": {[]string{"--token", "[file:" + filepath.Join(t.TempDir(), "absent") + "]"}, "absent"},
+		"an empty token file":            {[]string{"--token", tokenFile(t, "\n")}, "--token: the file "},
+		"more than a token in it":        {[]string{"--token", tokenFile(t, "TOKEN="+token+"\nother")}, "--token: it does not hold"},
+		"an instance in the clear":       {[]string{"--token", tokenFile(t, token), "--base-url", "http://gitlab.example.com"}, "--base-url: "},
+		"an event without its project":   {[]string{"--token", tokenFile(t, token), "--event", "payload.json"}, "--event and --project go together"},
+		"a credential in the instance":   {[]string{"--token", tokenFile(t, token), "--base-url", "https://panel:" + token + "@gitlab.example.com"}, "--base-url: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var errOut strings.Builder
@@ -55,11 +60,21 @@ func TestRun_MisuseIsSaidOnceAndNeverQuotesACredential(t *testing.T) {
 
 func TestRun_TheTokenFileIsDeletedOnceReadWhateverItHolds(t *testing.T) {
 	for _, held := range []string{token + "\n", "not one token"} {
-		path := tokenFile(t, held)
+		at := tokenFile(t, held)
 
-		run(context.Background(), []string{"--token-file", path}, strings.NewReader(""), io.Discard, io.Discard, NewMockRoundTripper(t))
+		run(context.Background(), []string{"--token", at}, strings.NewReader(""), io.Discard, io.Discard, NewMockRoundTripper(t))
 
-		assert.NoFileExists(t, path)
+		assert.NoFileExists(t, pathIn(at))
+	}
+}
+
+func TestRun_AnotherMistakeLeavesTheTokenFile(t *testing.T) {
+	for _, mistake := range [][]string{{"--base-url", "http://gitlab.example.com"}, {"--event", "payload.json"}, {"--unknown"}} {
+		at := tokenFile(t, token)
+
+		run(context.Background(), append([]string{"--token", at}, mistake...), strings.NewReader(""), io.Discard, io.Discard, NewMockRoundTripper(t))
+
+		assert.FileExists(t, pathIn(at))
 	}
 }
 
@@ -71,13 +86,13 @@ func TestRun_HelpIsNoMisuse(t *testing.T) {
 	assert.Equal(t, 0, exit)
 	assert.Contains(t, errOut.String(), "-base-url")
 	assert.Contains(t, errOut.String(), "A finding may quote them", "taking in confidential issues is the operator's informed choice")
-	assert.Contains(t, errOut.String(), "-token-file")
+	assert.Contains(t, errOut.String(), "-token")
 }
 
 func TestRun_ASessionThatEndsAtOnceExitsCleanlyAndAsksGitLabNothing(t *testing.T) {
 	var errOut strings.Builder
 
-	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token)}, strings.NewReader(""), io.Discard, &errOut, NewMockRoundTripper(t))
+	exit := run(context.Background(), []string{"--token", tokenFile(t, token)}, strings.NewReader(""), io.Discard, &errOut, NewMockRoundTripper(t))
 
 	assert.Equal(t, 0, exit)
 	assert.Empty(t, errOut.String())
@@ -86,7 +101,7 @@ func TestRun_ASessionThatEndsAtOnceExitsCleanlyAndAsksGitLabNothing(t *testing.T
 func TestRun_AnInputThatBreaksFailsWithItsReason(t *testing.T) {
 	var errOut strings.Builder
 
-	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token)}, iotest.ErrReader(errors.New("pipe broke")), io.Discard, &errOut, NewMockRoundTripper(t))
+	exit := run(context.Background(), []string{"--token", tokenFile(t, token)}, iotest.ErrReader(errors.New("pipe broke")), io.Discard, &errOut, NewMockRoundTripper(t))
 
 	assert.Equal(t, exitFailed, exit)
 	assert.Contains(t, errOut.String(), "pipe broke")
@@ -104,7 +119,7 @@ func TestRun_ReachesTheInstanceNamedAndGitLabsOwnOtherwise(t *testing.T) {
 		initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"versions":["1.0-draft"],"repository":"acme/shop","change":"42"}}` + "\n"
 		var out strings.Builder
 
-		exit := run(context.Background(), append(args, "--token-file", tokenFile(t, token)), strings.NewReader(initialize), &out, io.Discard, base)
+		exit := run(context.Background(), append(args, "--token", tokenFile(t, token)), strings.NewReader(initialize), &out, io.Discard, base)
 
 		assert.Equal(t, 0, exit, "a call that fails is answered, and the session ends as any other")
 		assert.Contains(t, out.String(), "unreachable")
@@ -116,7 +131,7 @@ func TestRun_AnEventThatAsksNoReviewPrintsNothingAndSucceeds(t *testing.T) {
 	require.NoError(t, os.WriteFile(payload, []byte(`{"object_kind":"note"}`), 0o600))
 	var out strings.Builder
 
-	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token), "--event", payload, "--project", "acme/shop"}, strings.NewReader(""), &out, io.Discard, NewMockRoundTripper(t))
+	exit := run(context.Background(), []string{"--token", tokenFile(t, token), "--event", payload, "--project", "acme/shop"}, strings.NewReader(""), &out, io.Discard, NewMockRoundTripper(t))
 
 	assert.Equal(t, 0, exit)
 	assert.Empty(t, out.String())
@@ -137,14 +152,14 @@ func TestRun_AnEventThatAsksForAReviewPrintsItsMergeRequestAlone(t *testing.T) {
 	}
 	var out strings.Builder
 
-	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token), "--event", payload, "--project", "acme/shop"}, strings.NewReader(""), &out, io.Discard, base)
+	exit := run(context.Background(), []string{"--token", tokenFile(t, token), "--event", payload, "--project", "acme/shop"}, strings.NewReader(""), &out, io.Discard, base)
 
 	assert.Equal(t, 0, exit)
 	assert.Equal(t, "42\n", out.String(), "a pipeline takes all of it as the number")
 }
 
 func TestRun_AnEventThatCannotBeReadFails(t *testing.T) {
-	exit := run(context.Background(), []string{"--token-file", tokenFile(t, token), "--event", filepath.Join(t.TempDir(), "absent"), "--project", "acme/shop"}, strings.NewReader(""), io.Discard, io.Discard, NewMockRoundTripper(t))
+	exit := run(context.Background(), []string{"--token", tokenFile(t, token), "--event", filepath.Join(t.TempDir(), "absent"), "--project", "acme/shop"}, strings.NewReader(""), io.Discard, io.Discard, NewMockRoundTripper(t))
 
 	assert.Equal(t, exitFailed, exit)
 }

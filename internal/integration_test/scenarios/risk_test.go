@@ -19,7 +19,7 @@ import (
 )
 
 func TestCommand_AChangeToTheRulesOrSettingsNeedsAPerson(t *testing.T) {
-	settingsFile := "providers: {main: {api: messages, credential_env: PANEL_SCENARIO_KEY}}\n" +
+	settingsFile := "providers: {main: {api: messages, credential: \"[env:PANEL_SCENARIO_KEY]\"}}\n" +
 		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n" +
 		"rules: {risk: [{paths: [.github/workflows/*.yml], reason: runs the review}]}\n"
 	repositoryRules := "version: 1\nexclude: [{paths: [.github/workflows/**]}]\n"
@@ -32,7 +32,6 @@ func TestCommand_AChangeToTheRulesOrSettingsNeedsAPerson(t *testing.T) {
 	fixture.Write(".github/workflows/review.yml", "on: [pull_request, push]\n")
 	fixture.Write(".panel.yaml", repositoryRules+"# A comment.\n")
 	fixture.Commit("Change how Panel reviews")
-	t.Setenv("PANEL_SCENARIO_KEY", "unused")
 	artifactPath := filepath.Join(t.TempDir(), "review.json")
 	s, publication := publishedTo(t)
 	m := integration_test.NewModel(t, integration_test.Script{})

@@ -1,16 +1,13 @@
 package settings
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules"
@@ -21,7 +18,7 @@ providers:
   main:
     api: messages
     base_url: https://models.example.com
-    credential_env: PANEL_MODEL_KEY
+    credential: "[env:PANEL_MODEL_KEY]"
     cache_lifetime: 1h
     max_output_tokens: 64000
 model:
@@ -57,7 +54,7 @@ surfaces:
 `
 
 const (
-	oneProvider = "providers: {main: {api: messages, credential_env: KEY}}\n"
+	oneProvider = "providers: {main: {api: messages, credential: \"[env:KEY]\"}}\n"
 	itsModel    = "model: {name: m, provider: main}\n"
 	aBudget     = "budget: {token_cap: 1}\n"
 )
@@ -94,10 +91,9 @@ func TestLocate_NoPathAnywhereIsAnError(t *testing.T) {
 	}
 }
 
-func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
+func TestLoad_ReadsEverySetting(t *testing.T) {
 	source := NewMockSource(t)
 	source.EXPECT().ReadFile("panel.yaml").Return([]byte(complete), nil)
-	source.EXPECT().LookupEnv("PANEL_MODEL_KEY").Return("s3cret", true)
 
 	yes, no := true, false
 
@@ -111,7 +107,7 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 	provider := loaded.Providers["main"]
 	assert.Equal(t, APIMessages, provider.API)
 	assert.Equal(t, "https://models.example.com", provider.BaseURL)
-	assert.Equal(t, "s3cret", provider.Credential.Reveal())
+	assert.Equal(t, "[env:PANEL_MODEL_KEY]", provider.Credential)
 	assert.Equal(t, time.Hour, provider.CacheLifetime)
 	assert.Equal(t, 64_000, provider.MaxOutputTokens)
 	assert.Equal(t, "powered by [GraphN](https://graphn.ai)", loaded.Trailer)
@@ -134,7 +130,6 @@ func TestLoad_ReadsEverySettingAndResolvesTheCredential(t *testing.T) {
 func TestLoad_TheBaseURLIsOptional(t *testing.T) {
 	source := NewMockSource(t)
 	source.EXPECT().ReadFile("panel.yaml").Return([]byte(oneProvider+itsModel+aBudget), nil)
-	source.EXPECT().LookupEnv("KEY").Return("s3cret", true)
 
 	loaded, err := Load("panel.yaml", source)
 
@@ -149,9 +144,8 @@ func TestLoad_TheBaseURLIsOptional(t *testing.T) {
 func TestLoad_TheResponsesAPIKeepsAStoreForThirtyMinutesUnlessTheOperatorSaysOtherwise(t *testing.T) {
 	for lifetime, want := range map[string]time.Duration{"": 30 * time.Minute, ", cache_lifetime: 5m": 5 * time.Minute} {
 		source := NewMockSource(t)
-		file := "providers: {main: {api: responses, credential_env: KEY" + lifetime + "}}\n" + itsModel + aBudget
+		file := "providers: {main: {api: responses, credential: \"[env:KEY]\"" + lifetime + "}}\n" + itsModel + aBudget
 		source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
-		source.EXPECT().LookupEnv("KEY").Return("s3cret", true)
 
 		loaded, err := Load("panel.yaml", source)
 
@@ -167,7 +161,6 @@ func TestLoad_PricesAreInDollarsUnlessTheOperatorSaysOtherwise(t *testing.T) {
 		source := NewMockSource(t)
 		file := oneProvider + "model:\n  name: m\n  provider: main\n  prices:\n    fresh: 1" + currency + "\n" + aBudget
 		source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
-		source.EXPECT().LookupEnv("KEY").Return("s3cret", true)
 
 		loaded, err := Load("panel.yaml", source)
 
@@ -178,7 +171,7 @@ func TestLoad_PricesAreInDollarsUnlessTheOperatorSaysOtherwise(t *testing.T) {
 
 func TestLoad_ACompanionHoldsItsOwnCredential(t *testing.T) {
 	source := NewMockSource(t)
-	file := "providers: {main: {companion: codex}, spare: {api: messages, credential_env: KEY}}\n" + itsModel + aBudget
+	file := "providers: {main: {companion: codex}, spare: {api: messages, credential: \"[env:KEY]\"}}\n" + itsModel + aBudget
 	source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
 
 	loaded, err := Load("panel.yaml", source)
@@ -189,28 +182,14 @@ func TestLoad_ACompanionHoldsItsOwnCredential(t *testing.T) {
 
 func TestLoad_OnlyTheSelectedCompanionRulesOutTranscripts(t *testing.T) {
 	source := NewMockSource(t)
-	file := "providers: {main: {api: messages, credential_env: KEY}, spare: {companion: codex}}\n" +
+	file := "providers: {main: {api: messages, credential: \"[env:KEY]\"}, spare: {companion: codex}}\n" +
 		itsModel + aBudget + "transcripts: {directory: records}\n"
 	source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
-	source.EXPECT().LookupEnv("KEY").Return("s3cret", true)
 
 	loaded, err := Load("panel.yaml", source)
 
 	require.NoError(t, err)
 	assert.Equal(t, &Transcripts{Directory: "records"}, loaded.Transcripts)
-}
-
-func TestLoad_OnlyTheProviderTheModelRunsOnNeedsItsCredential(t *testing.T) {
-	source := NewMockSource(t)
-	file := "providers:\n  main: {api: messages, credential_env: KEY}\n  spare: {api: messages, credential_env: SPARE_KEY}\n" + itsModel + aBudget
-	source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
-	source.EXPECT().LookupEnv("KEY").Return("s3cret", true)
-
-	loaded, err := Load("panel.yaml", source)
-
-	require.NoError(t, err)
-	assert.Equal(t, "s3cret", loaded.Providers["main"].Credential.Reveal())
-	assert.Empty(t, loaded.Providers["spare"].Credential.Reveal())
 }
 
 // Unreadable is never absent.
@@ -236,8 +215,8 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"a negative time limit":                    {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: -1m}\n", "budget.time_limit cannot be negative"},
 		"a trailer of two lines":                   {oneProvider + itsModel + aBudget + "trailer: \"one\\ntwo\"\n", "trailer is one line"},
 		"a trailer too long":                       {oneProvider + itsModel + aBudget + "trailer: " + strings.Repeat("x", 201) + "\n", "trailer is one line of at most 200 characters"},
-		"a cache lifetime too short to keep alive": {"providers:\n  main: {api: messages, credential_env: KEY, cache_lifetime: 1m}\n" + itsModel + aBudget, "providers.main.cache_lifetime must be longer than 1m0s"},
-		"a negative output ceiling":                {"providers:\n  main: {api: messages, credential_env: KEY, max_output_tokens: -1}\n" + itsModel + aBudget, "providers.main.max_output_tokens cannot be negative"},
+		"a cache lifetime too short to keep alive": {"providers:\n  main: {api: messages, credential: \"[env:KEY]\", cache_lifetime: 1m}\n" + itsModel + aBudget, "providers.main.cache_lifetime must be longer than 1m0s"},
+		"a negative output ceiling":                {"providers:\n  main: {api: messages, credential: \"[env:KEY]\", max_output_tokens: -1}\n" + itsModel + aBudget, "providers.main.max_output_tokens cannot be negative"},
 		"a time limit not a duration":              {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: soon}\n", "cannot unmarshal !!str `soon` into time.Duration"},
 		"no providers":                             {itsModel + aBudget, "providers"},
 		"an unknown companion": {
@@ -251,25 +230,25 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 			"providers: {main: {companion: codex, api: messages}}\n" + itsModel + aBudget, "companion cannot be combined",
 		},
 		"a credential for a companion": {
-			"providers: {main: {companion: codex, credential_env: KEY}}\n" + itsModel + aBudget, "companion cannot be combined",
+			"providers: {main: {companion: codex, credential: \"[env:KEY]\"}}\n" + itsModel + aBudget, "companion cannot be combined",
 		},
 		"a command for a companion": {
 			"providers: {main: {companion: codex, command: /bin/a}}\n" + itsModel + aBudget, "command",
 		},
 		"a provider with no api": {
-			"providers: {main: {credential_env: KEY}}\n" + itsModel + aBudget, "providers.main.api is required",
+			"providers: {main: {credential: \"[env:KEY]\"}}\n" + itsModel + aBudget, "providers.main.api is required",
 		},
 		"an api Panel does not speak": {
-			"providers: {main: {api: telepathy, credential_env: KEY}}\n" + itsModel + aBudget, `providers.main.api "telepathy"`,
+			"providers: {main: {api: telepathy, credential: \"[env:KEY]\"}}\n" + itsModel + aBudget, `providers.main.api "telepathy"`,
 		},
 		"a provider with no credential source": {
-			"providers: {main: {api: messages}}\n" + itsModel + aBudget, "providers.main.credential_env",
+			"providers: {main: {api: messages}}\n" + itsModel + aBudget, "providers.main.credential: it must be",
 		},
 		"a relative base URL": {
-			"providers: {main: {api: messages, credential_env: KEY, base_url: models/v1}}\n" + itsModel + aBudget, "providers.main.base_url",
+			"providers: {main: {api: messages, credential: \"[env:KEY]\", base_url: models/v1}}\n" + itsModel + aBudget, "providers.main.base_url",
 		},
 		"a base URL carrying a password": {
-			"providers: {main: {api: messages, credential_env: KEY, base_url: \"https://user:hunter2@models.example.com\"}}\n" + itsModel + aBudget,
+			"providers: {main: {api: messages, credential: \"[env:KEY]\", base_url: \"https://user:hunter2@models.example.com\"}}\n" + itsModel + aBudget,
 			"user name or password",
 		},
 		"no model name":     {oneProvider + "model: {provider: main}\n" + aBudget, "model.name"},
@@ -367,79 +346,27 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 	}
 }
 
-func TestLoad_ABaseURLItRejectsIsNotEchoed(t *testing.T) {
-	source := NewMockSource(t)
-	file := "providers: {main: {api: messages, credential_env: KEY, base_url: \"https://user:hunter2@models.example.com\"}}\n" + itsModel + aBudget
-	source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
-
-	_, err := Load("panel.yaml", source)
-
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "hunter2")
-}
-
-func TestLoad_ACredentialThatIsNotSetIsAnError(t *testing.T) {
-	for name, value := range map[string]struct {
-		text  string
-		found bool
-	}{
-		"unset":         {"", false},
-		"set but empty": {"", true},
-		"only space":    {" \n", true},
+func TestLoad_ACredentialWrittenInTheFileIsRefusedAndNotEchoed(t *testing.T) {
+	for name, provider := range map[string]string{
+		"in the base URL":         `credential: "[env:KEY]", base_url: "https://user:hunter2@models.example.com"`,
+		"in place of where it is": "credential: hunter2",
 	} {
 		t.Run(name, func(t *testing.T) {
 			source := NewMockSource(t)
-			source.EXPECT().ReadFile("panel.yaml").Return([]byte(complete), nil)
-			source.EXPECT().LookupEnv("PANEL_MODEL_KEY").Return(value.text, value.found)
+			source.EXPECT().ReadFile("panel.yaml").Return([]byte("providers: {main: {api: messages, "+provider+"}}\n"+itsModel+aBudget), nil)
 
 			_, err := Load("panel.yaml", source)
 
-			assert.ErrorContains(t, err, "PANEL_MODEL_KEY")
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "hunter2")
 		})
 	}
-}
-
-func TestLoad_ACredentialIsTakenWithoutItsSurroundingSpace(t *testing.T) {
-	source := NewMockSource(t)
-	source.EXPECT().ReadFile("panel.yaml").Return([]byte(complete), nil)
-	source.EXPECT().LookupEnv("PANEL_MODEL_KEY").Return("  s3cret\n", true)
-
-	loaded, err := Load("panel.yaml", source)
-
-	require.NoError(t, err)
-	assert.Equal(t, "s3cret", loaded.Providers["main"].Credential.Reveal())
-}
-
-func TestSecret_NeverPrintsItself(t *testing.T) {
-	loaded := Settings{Providers: map[string]Provider{"main": {API: APIMessages, Credential: Secret("s3cret")}}}
-
-	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
-		assert.NotContains(t, fmt.Sprintf(format, loaded), "s3cret", format)
-		assert.NotContains(t, fmt.Sprintf(format, loaded.Providers["main"].Credential), "s3cret", format)
-	}
-}
-
-func TestSecret_NeverEncodesItself(t *testing.T) {
-	loaded := Settings{Providers: map[string]Provider{"main": {API: APIMessages, Credential: Secret("s3cret")}}}
-
-	asJSON, err := json.Marshal(loaded)
-	require.NoError(t, err)
-	assert.NotContains(t, string(asJSON), "s3cret")
-
-	aloneAsJSON, err := json.Marshal(map[string]Secret{"key": loaded.Providers["main"].Credential})
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"key":"[redacted]"}`, string(aloneAsJSON))
-
-	asYAML, err := yaml.Marshal(map[string]Secret{"key": loaded.Providers["main"].Credential})
-	require.NoError(t, err)
-	assert.NotContains(t, string(asYAML), "s3cret")
 }
 
 func TestRepositories_ARepositoryNotNamedIsAGuestAndNothingActsByDefault(t *testing.T) {
 	source := NewMockSource(t)
 	source.EXPECT().ReadFile("panel.yaml").Return([]byte(oneProvider+itsModel+aBudget+
 		"repositories:\n  acme/shop: {acting: on}\n  acme/docs: {acting: repository}\n  acme/tools: {}\n  acme/site:\n"), nil)
-	source.EXPECT().LookupEnv("KEY").Return("k", true)
 
 	loaded, err := Load("panel.yaml", source)
 
@@ -460,7 +387,6 @@ func TestRepositories_ANameInAnotherCaseNeverTakesTheGuestsSetting(t *testing.T)
 	source := NewMockSource(t)
 	source.EXPECT().ReadFile("panel.yaml").Return([]byte(oneProvider+itsModel+aBudget+
 		"repositories: {Acme/Shop: {acting: off}}\nguests: {acting: on}\n"), nil)
-	source.EXPECT().LookupEnv("KEY").Return("k", true)
 
 	loaded, err := Load("panel.yaml", source)
 
@@ -474,7 +400,6 @@ func TestRepositories_AGuestTakesTheGuestsSetting(t *testing.T) {
 	for acting, want := range map[string]rules.Acting{"off": rules.ActingOff, "on": rules.ActingOn, "repository": rules.ActingRepository} {
 		source := NewMockSource(t)
 		source.EXPECT().ReadFile("panel.yaml").Return([]byte(oneProvider+itsModel+aBudget+"guests: {acting: "+acting+"}\n"), nil)
-		source.EXPECT().LookupEnv("KEY").Return("k", true)
 
 		loaded, err := Load("panel.yaml", source)
 

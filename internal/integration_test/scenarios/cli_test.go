@@ -69,9 +69,8 @@ func operatorSettingsWith(t *testing.T, more string) (string, string) {
 	dir := t.TempDir()
 	transcripts := filepath.Join(dir, "transcripts")
 	path := filepath.Join(dir, "panel.yaml")
-	require.NoError(t, os.WriteFile(path, []byte("providers: {main: {api: messages, credential_env: PANEL_SCENARIO_KEY}}\n"+
+	require.NoError(t, os.WriteFile(path, []byte("providers: {main: {api: messages, credential: \"[env:PANEL_SCENARIO_KEY]\"}}\n"+
 		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\ntranscripts: {directory: "+transcripts+"}\n"+more), 0o600))
-	t.Setenv("PANEL_SCENARIO_KEY", "unused")
 	return path, transcripts
 }
 
@@ -365,9 +364,8 @@ func TestCommand_AReviewThatCouldNotBeDoneExitsOneAndLeavesNothingBehind(t *test
 func TestCommand_ReviewsWithTranscriptsOffAsTheyAreByDefault(t *testing.T) {
 	fixture := featureBranch(t)
 	path := filepath.Join(t.TempDir(), "panel.yaml")
-	require.NoError(t, os.WriteFile(path, []byte("providers: {main: {api: messages, credential_env: PANEL_SCENARIO_KEY}}\n"+
+	require.NoError(t, os.WriteFile(path, []byte("providers: {main: {api: messages, credential: \"[env:PANEL_SCENARIO_KEY]\"}}\n"+
 		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n"), 0o600))
-	t.Setenv("PANEL_SCENARIO_KEY", "unused")
 	launcher, _ := publishedTo(t)
 	t.Chdir(fixture.Dir)
 	var stdout, stderr bytes.Buffer
@@ -467,4 +465,28 @@ func TestCommand_WhatPanelTerminalRefusesOrFailsAtIsSaid(t *testing.T) {
 			assert.NoDirExists(t, filepath.Dir(terminal.handed("--description")), "what Panel handed over is removed on every path")
 		})
 	}
+}
+
+func TestCommand_TheModelsKeyFileIsDeletedOnceReadAndKeptOnAMistake(t *testing.T) {
+	fixture := featureBranch(t)
+	dir := t.TempDir()
+	key, path := filepath.Join(dir, "key"), filepath.Join(dir, "panel.yaml")
+	require.NoError(t, os.WriteFile(key, []byte("a-key"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte("providers: {main: {api: messages, credential: \"[file:"+key+"]\"}}\n"+
+		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n"), 0o600))
+	t.Chdir(fixture.Dir)
+
+	mistaken := cli.Run("v1", []string{"review", "--settings", path, "--previous", filepath.Join(dir, "absent")}, io.Discard, io.Discard)
+	assert.NotZero(t, mistaken)
+	require.FileExists(t, key)
+
+	// No terminal adapter is built beside a test, so the review ends there,
+	// before it asks the model anything.
+	var first, second bytes.Buffer
+	assert.Equal(t, 1, cli.Run("v1", []string{"review", "--settings", path}, io.Discard, &first))
+	assert.NoFileExists(t, key)
+	assert.NotContains(t, first.String(), "a-key")
+
+	assert.Equal(t, 2, cli.Run("v1", []string{"review", "--settings", path}, io.Discard, &second))
+	assert.Contains(t, second.String(), "the model provider's credential: ")
 }

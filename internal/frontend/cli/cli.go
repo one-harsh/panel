@@ -30,6 +30,7 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules/settings"
 	"github.com/one-harsh/panel/internal/surface/adapter"
+	"github.com/one-harsh/panel/protocol/credential"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 	"github.com/one-harsh/panel/protocol/surface/v1/client"
 )
@@ -79,7 +80,10 @@ func wire(operator settings.Settings, stderr io.Writer, logger *logging.Logger) 
 			return persona.Companion{Command: program, Logger: logger}
 		}
 	} else {
-		provider := NewProvider(declared, operator.Transcripts != nil, logger)
+		provider, err := NewProvider(declared, operator.Transcripts != nil, logger)
+		if err != nil {
+			return Wiring{}, misuse{err}
+		}
 		wiring.Runner = func(recorded persona.Transcript) convener.Runner {
 			return persona.NewRunner(provider, recorded, logger)
 		}
@@ -103,12 +107,20 @@ func locateCompanion(executable func() (string, error), companion string) (strin
 
 // The provider for the API the settings name. Reasoning summaries are asked
 // for only where transcripts keep them.
-func NewProvider(declared settings.Provider, transcripts bool, logger *logging.Logger) inference.Provider {
-	if declared.API == settings.APIResponses {
-		sender := responses.NewSender(responses.Config{BaseURL: declared.BaseURL, APIKey: declared.Credential.Reveal()})
-		return responses.New(sender, responses.Options{CacheLifetime: declared.CacheLifetime, Summaries: transcripts}, logger)
+func NewProvider(declared settings.Provider, transcripts bool, logger *logging.Logger) (inference.Provider, error) {
+	from, err := credential.Parse(declared.Credential)
+	if err != nil {
+		return nil, fmt.Errorf("the model provider's credential: %w", err)
 	}
-	return messages.New(messages.NewSender(messages.Config{BaseURL: declared.BaseURL, APIKey: declared.Credential.Reveal()}), logger)
+	key, err := from.Take()
+	if err != nil {
+		return nil, fmt.Errorf("the model provider's credential: %w", err)
+	}
+	if declared.API == settings.APIResponses {
+		sender := responses.NewSender(responses.Config{BaseURL: declared.BaseURL, APIKey: key})
+		return responses.New(sender, responses.Options{CacheLifetime: declared.CacheLifetime, Summaries: transcripts}, logger), nil
+	}
+	return messages.New(messages.NewSender(messages.Config{BaseURL: declared.BaseURL, APIKey: key}), logger), nil
 }
 
 func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire) int {
@@ -167,11 +179,6 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if err != nil {
 		return report(err)
 	}
-	wiring, err := build(operator, stderr, logger)
-	if err != nil {
-		return report(err)
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	here, err := os.Getwd()
@@ -189,6 +196,12 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	}
 	if o.surface != "" {
 		ctx = logging.Bind(ctx, logging.Surface(string(o.surface)))
+	}
+	// The credential's file is deleted once read, so it is read only after
+	// everything else the operator gave has been checked.
+	wiring, err := build(operator, stderr, logger)
+	if err != nil {
+		return report(err)
 	}
 	source, err := newSource(ctx, sourceConfig{options: o, operator: operator, wiring: wiring, git: git, top: top, logger: logger, stdout: stdout, stderr: stderr})
 	if err != nil {

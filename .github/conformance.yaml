@@ -1,14 +1,13 @@
 # The conformance lane on every merge to main asks only whether Panel still
 # works against a real model, so it runs on one chosen for cost, through a
 # second provider that keeps the provider seam honest. How good a review is,
-# is the seeded set's question, on the production model. The credential is
-# read from the variable named by credential_env, which CI fills from a
-# repository secret.
+# is the seeded set's question, on the production model. CI fills the
+# credential's variable from a repository secret.
 providers:
   graphn:
     api: messages
     base_url: https://model.graphn.ai
-    credential_env: CONFORMANCE_API_KEY
+    credential: "[env:CONFORMANCE_API_KEY]"
 model:
   name: deepseek-v4.1-flash
   provider: graphn

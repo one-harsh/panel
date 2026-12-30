@@ -32,8 +32,7 @@ type Provider struct {
 	retry  retry
 }
 
-// The SDK retries a failure the response's status names; one that arrives
-// after the answer has begun, mid-stream, reaches Panel unretried.
+// For what the SDK leaves unretried, such as an answer that breaks off midway.
 type retry struct {
 	attempts int
 	backoff  time.Duration

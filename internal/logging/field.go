@@ -45,7 +45,6 @@ const (
 	KeyAttempt          = "attempt"
 	KeyLine             = "line"
 	KeyBytes            = "bytes"
-	KeyVariable         = "variable"
 	KeyOutputLimit      = "output_limit"
 	KeyPreviousHead     = "previous_head"
 	KeyCarried          = "carried"
@@ -178,10 +177,6 @@ func Line(text string) Field {
 
 func Bytes(count int) Field {
 	return contextlogging.IntField(KeyBytes, count)
-}
-
-func Variable(name string) Field {
-	return contextlogging.StringField(KeyVariable, name)
 }
 
 func Error(err error) Field {
