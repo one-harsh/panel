@@ -97,7 +97,7 @@ guests:
 
 ### On GitLab
 
-1. **Give Panel's account the Reporter role on the group,** or Developer if Panel is to approve or block there, and create its [access token](gitlab.md#set-it-up).
+1. **Give Panel's account the Reporter role on the group,** or Developer if Panel is to approve, request changes or block there, and create its [access token](gitlab.md#set-it-up).
 2. **Put [the job](gitlab.md#run-it-in-gitlab-ci) in the shared project,** as `panel-review.yml`. As on GitHub, write the settings from the job itself, before the review, and pass that file to `--settings`:
 
    ```yaml

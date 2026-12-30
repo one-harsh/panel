@@ -8,11 +8,12 @@ To set it up for several projects at once, read [Managing Panel](managing.md) fi
 - [Run it in GitLab CI](#run-it-in-gitlab-ci)
 - [What Panel posts](#what-panel-posts)
 - [Block a merge](#block-a-merge)
+- [Approve and request changes](#approve-and-request-changes)
 - [What Panel leaves out](#what-panel-leaves-out)
 
 ## Set it up
 
-**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Give the account the Reporter role on the project, or Developer if Panel is to [block a merge](#block-a-merge) or [approve](#approve-and-request-changes). Reviews appear under its name.
+**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Give the account the Reporter role on the project, or Developer if Panel is to [block a merge](#block-a-merge), or to [approve or request changes](#approve-and-request-changes). Reviews appear under its name.
 
 **2. Add the adapter to the [settings](settings.md):**
 

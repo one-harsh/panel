@@ -72,15 +72,19 @@ func (a *Adapter) act(ctx context.Context, params surfacev1.PublishParams, summa
 	if err != nil {
 		return err
 	}
-	if mr.Head != params.Change.Head {
-		fmt.Fprintf(a.log, "panel-gitlab: the merge request moved to %s, so Panel does not act on its review of %s\n", mr.Head, params.Change.Head)
-		return nil
+	failed := []error{a.requestChanges(ctx, params.Actions.RequestChanges)}
+	current := mr.Head == params.Change.Head
+	if !current {
+		fmt.Fprintf(a.log, "panel-gitlab: the merge request moved to %s, so Panel neither approves it nor sets its check for %s\n", mr.Head, params.Change.Head)
 	}
-	failed := slices.DeleteFunc([]error{
-		a.approve(ctx, params),
-		a.requestChanges(ctx, params.Actions.RequestChanges),
-		a.setCheck(ctx, params, mr, summary),
-	}, func(err error) bool { return err == nil })
+	// An approval is taken back whatever the merge request's head is.
+	if current || !params.Actions.Approve {
+		failed = append(failed, a.approve(ctx, params))
+	}
+	if current {
+		failed = append(failed, a.setCheck(ctx, params, mr, summary))
+	}
+	failed = slices.DeleteFunc(failed, func(err error) bool { return err == nil })
 	if len(failed) == 0 {
 		return nil
 	}

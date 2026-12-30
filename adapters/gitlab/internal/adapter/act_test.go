@@ -30,7 +30,7 @@ func starting(t *testing.T, mr gitlab.MergeRequest, role int) (*Adapter, *MockHo
 func TestInitialize_PanelActsOnlyWhereItAffectsMerging(t *testing.T) {
 	own := mr
 	own.Author = panel
-	const unread, blocks, allows, unknown = "", "blocks", "allows", "unknown"
+	const unread, blocks, allows, unknown, refused = "", "blocks", "allows", "unknown", "refused"
 	for name, tc := range map[string]struct {
 		mr        gitlab.MergeRequest
 		role      int
@@ -44,6 +44,7 @@ func TestInitialize_PanelActsOnlyWhereItAffectsMerging(t *testing.T) {
 		"no approval is required":         {mr, gitlab.Developer, &gitlab.Approvals{MayGive: true}, blocks, false, true},
 		"a plan where neither counts":     {mr, gitlab.Developer, &gitlab.Approvals{MayGive: true}, allows, false, false},
 		"approving needs a password":      {mr, gitlab.Developer, &gitlab.Approvals{Required: 1, MayGive: true, NeedsPassword: true}, blocks, false, true},
+		"it may not ask if one blocks":    {mr, gitlab.Developer, &gitlab.Approvals{Required: 1, MayGive: true}, refused, true, false},
 		"GitLab doesn't say if it blocks": {mr, gitlab.Developer, &gitlab.Approvals{Required: 1, MayGive: true}, unknown, true, false},
 		"it may not approve":              {mr, gitlab.Developer, &gitlab.Approvals{Required: 1}, unread, false, false},
 		"less than a developer":           {mr, gitlab.Developer - 1, nil, unread, false, false},
@@ -56,8 +57,11 @@ func TestInitialize_PanelActsOnlyWhereItAffectsMerging(t *testing.T) {
 			}
 			if tc.requests != unread {
 				var failed error
-				if tc.requests == unknown {
+				switch tc.requests {
+				case unknown:
 					failed = &surfacev1.CouldNotRead{Message: "Field 'mergeabilityChecks' doesn't exist"}
+				case refused:
+					failed = &surfacev1.NotPermitted{Message: "403 insufficient_scope"}
 				}
 				host.EXPECT().ChangeRequestsBlock(ctx, shop, 42).Return(tc.requests == blocks, failed).Once()
 			}
@@ -83,6 +87,16 @@ func TestInitialize_ApprovalsThatCannotBeReadEndTheSessionOnlyIfTryingAgainCanHe
 
 		assert.Equal(t, tc.ends, err != nil, tc.failure)
 	}
+}
+
+func TestInitialize_AReadOfWhatBlocksThatMayWorkNextTimeEndsTheSession(t *testing.T) {
+	a, host := starting(t, mr, gitlab.Developer)
+	host.EXPECT().Approvals(ctx, "7", 42).Return(gitlab.Approvals{Required: 1, MayGive: true}, nil).Once()
+	host.EXPECT().ChangeRequestsBlock(ctx, shop, 42).Return(false, down).Once()
+
+	_, err := a.Initialize(ctx, asked)
+
+	require.Error(t, err)
 }
 
 // An earlier attempt posted the review, so only acting on it is left. The merge
@@ -159,8 +173,8 @@ func TestPublish_ChangesAreRequestedOnceAndWithdrawnWhenNoLongerCalledFor(t *tes
 	}
 }
 
-func TestPublish_ACommitItDidNotReviewIsNotActedOn(t *testing.T) {
-	a, host, params := acting(t, false, true, withdraw)
+func TestPublish_ACommitItDidNotReviewIsNotApproved(t *testing.T) {
+	a, host, params := acting(t, true, true, leave)
 	since := mr
 	since.Head = moved
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(since, nil).Once()
@@ -170,19 +184,40 @@ func TestPublish_ACommitItDidNotReviewIsNotActedOn(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestPublish_AnActionThatFailsIsReportedAndKeepsNoOtherBack(t *testing.T) {
-	a, host, params := acting(t, true, false, set)
-	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+func TestPublish_WhatNoLongerStandsIsWithdrawnThoughTheMergeRequestMoved(t *testing.T) {
+	a, host, params := acting(t, true, false, withdraw)
+	since := mr
+	since.Head = moved
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(since, nil).Once()
+	host.EXPECT().HasRequestedChanges(ctx, shop, 42, panel).Return(true, nil).Once()
+	host.EXPECT().WithdrawChangeRequest(ctx, shop, 42).Return(nil).Once()
 	host.EXPECT().Approvals(ctx, "7", 42).Return(gitlab.Approvals{Given: true}, nil).Once()
-	host.EXPECT().WithdrawApproval(ctx, "7", 42).Return(down).Once()
-	host.EXPECT().HasRequestedChanges(ctx, shop, 42, panel).Return(false, nil).Once()
-	host.EXPECT().RequestChanges(ctx, shop, 42).Return(nil).Once()
+	host.EXPECT().WithdrawApproval(ctx, "7", 42).Return(nil).Once()
 
 	_, err := a.Publish(ctx, params)
 
-	var failed *surfacev1.CouldNotPublish
-	require.ErrorAs(t, err, &failed)
-	assert.True(t, failed.Published)
-	assert.True(t, failed.Retryable)
-	assert.Contains(t, failed.Message, "down")
+	require.NoError(t, err)
+}
+
+func TestPublish_AnActionThatFailsIsReportedAndKeepsNoOtherBack(t *testing.T) {
+	for _, tc := range []struct {
+		failure   error
+		says      string
+		retryable bool
+	}{{down, "down", true}, {&surfacev1.NotPermitted{Message: "403 Forbidden"}, "403 Forbidden", false}} {
+		a, host, params := acting(t, true, false, set)
+		host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+		host.EXPECT().Approvals(ctx, "7", 42).Return(gitlab.Approvals{Given: true}, nil).Once()
+		host.EXPECT().WithdrawApproval(ctx, "7", 42).Return(tc.failure).Once()
+		host.EXPECT().HasRequestedChanges(ctx, shop, 42, panel).Return(false, nil).Once()
+		host.EXPECT().RequestChanges(ctx, shop, 42).Return(nil).Once()
+
+		_, err := a.Publish(ctx, params)
+
+		var failed *surfacev1.CouldNotPublish
+		require.ErrorAs(t, err, &failed)
+		assert.True(t, failed.Published)
+		assert.Equal(t, tc.retryable, failed.Retryable)
+		assert.Contains(t, failed.Message, tc.says)
+	}
 }
