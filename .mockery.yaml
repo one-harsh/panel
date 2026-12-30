@@ -46,6 +46,7 @@ packages:
       Provider:
   github.com/one-harsh/panel/internal/persona:
     interfaces:
+      Conn:
       Toolbox:
       Transcript:
       Pool:

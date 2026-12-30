@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,8 +26,9 @@ func TestConformanceCompanion_CodexExaminesTheDiscount(t *testing.T) {
 	if os.Getenv("PANEL_CONFORMANCE") == "" {
 		t.Skip("run with task test:conformance RUN=^TestConformanceCompanion_")
 	}
-	command, err := filepath.Abs("../../../bin/panel-codex")
-	require.NoError(t, err)
+	command := filepath.Join(t.TempDir(), "panel-codex")
+	built, err := exec.Command("go", "build", "-o", command, "../../../cmd/panel-codex").CombinedOutput()
+	require.NoError(t, err, string(built))
 	const path = "pricing/pricing.go"
 	ctx := t.Context()
 	change := review.Change{

@@ -188,14 +188,18 @@ func (r *run) execute(ctx context.Context) (Result, error) {
 		return result, err
 	}
 	r.record(Entry{Event: EventEnd, Finished: result.Finished, Shortfall: result.Shortfall, Usage: usageOf(result.Usage)})
-	fields := append(logging.Tokens(result.Usage.InputTokens, result.Usage.CachedTokens, result.Usage.CacheWriteTokens, result.Usage.OutputTokens),
-		logging.Turn(result.Turns), logging.Duration(r.runner.now().Sub(start)))
-	if result.Finished {
-		r.log.Info("persona finished", fields...)
-	} else {
-		r.log.Warn("persona fell short: "+result.Shortfall, fields...)
-	}
+	logEnd(r.log, result, r.runner.now().Sub(start))
 	return result, nil
+}
+
+func logEnd(log *logging.BoundLogger, result Result, took time.Duration) {
+	fields := append(logging.Tokens(result.Usage.InputTokens, result.Usage.CachedTokens, result.Usage.CacheWriteTokens, result.Usage.OutputTokens),
+		logging.Turn(result.Turns), logging.Duration(took))
+	if result.Finished {
+		log.Info("persona finished", fields...)
+	} else {
+		log.Warn("persona fell short: "+result.Shortfall, fields...)
+	}
 }
 
 // A persona examines until it finishes, stops, or spends its allowance; then

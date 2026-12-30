@@ -1,9 +1,11 @@
 package persona
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,14 @@ import (
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/protocol/jsonrpc"
 )
+
+// How long past its time a persona may take to declare what it found. The
+// Convener leaves the same time free for closing turns.
+const companionClosing = 3 * time.Minute
+
+type Conn interface {
+	RoundTrip(ctx context.Context, call *jsonrpc.Call) (json.RawMessage, error)
+}
 
 type Companion struct {
 	Command string
@@ -60,48 +70,66 @@ func (c Companion) Run(ctx context.Context, a Assignment, box Toolbox) (Result, 
 	return result, err
 }
 
-func (c Companion) Exchange(ctx context.Context, stream *jsonrpc.Stream, a Assignment, box Toolbox) (Result, error) {
+// Exchange returns an error only for a cancelled review, as Runner does.
+func (c Companion) Exchange(ctx context.Context, conn Conn, a Assignment, box Toolbox) (Result, error) {
 	log := c.Logger.WithContext(ctx)
 	log.Info("companion started")
+	started := time.Now()
+	result, err := c.examine(ctx, conn, a, run{box: box, definitions: box.Definitions(), log: log}, newAllowance(a.Budget, started))
+	if err != nil {
+		return result, err
+	}
+	logEnd(log, result, time.Since(started))
+	return result, nil
+}
+
+func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools run, allowance *allowance) (Result, error) {
+	calling := ctx
+	if !a.Budget.Until.IsZero() {
+		var stop context.CancelFunc
+		calling, stop = context.WithDeadline(ctx, a.Budget.Until.Add(companionClosing))
+		defer stop()
+	}
 	var result Result
-	allowance := newAllowance(a.Budget, time.Now())
-	persona := run{box: box, definitions: box.Definitions(), log: log}
+	var spent string
+	closing := 0
+	end := func(reason string) (Result, error) {
+		if result.Finished = tools.box.Finished(); !result.Finished {
+			result.Shortfall = cmp.Or(spent, reason)
+		}
+		return result, nil
+	}
 	method := "start"
 	var params any = companion.Assignment{
 		Model: a.Model, Effort: a.Effort, Charter: a.Charter.String(),
-		Opening: a.Opening, Task: a.Task, Tools: persona.definitions,
+		Opening: a.Opening, Task: a.Task, Tools: tools.definitions,
 	}
 	for id := 1; ; id++ {
 		data, err := json.Marshal(params)
 		if err != nil {
 			return result, err
 		}
-		reply, err := stream.RoundTrip(ctx, &jsonrpc.Call{ID: json.RawMessage(strconv.Itoa(id)), Method: method, Params: data})
+		reply, err := conn.RoundTrip(calling, &jsonrpc.Call{ID: json.RawMessage(strconv.Itoa(id)), Method: method, Params: data})
 		if ctx.Err() != nil {
-			return result, ctx.Err()
+			return result, fmt.Errorf("persona %s: %w", a.Persona, ctx.Err())
 		}
-		var event companion.Event
-		if err == nil {
-			err = json.Unmarshal(reply, &event)
+		if calling.Err() != nil {
+			result.RanOut = true
+			return end(ranOutOfTime)
 		}
 		if err != nil {
-			log.Warn("companion stopped", logging.Error(err))
-			if result.Shortfall == "" {
-				result.Shortfall = "the companion stopped before the persona finished"
-			}
-			return result, nil
+			return end("its companion stopped: " + err.Error())
+		}
+		var event companion.Event
+		if err := json.Unmarshal(reply, &event); err != nil || !event.Valid() {
+			return end("its companion returned an invalid event")
 		}
 		method, params = "next", nil
-		if !event.Valid() {
-			result.Shortfall = "the companion returned an invalid event"
-			return result, nil
-		}
 		if event.Usage != nil {
 			usage := *event.Usage
 			if usage.InputTokens < result.Usage.InputTokens || usage.CachedTokens < result.Usage.CachedTokens ||
 				usage.CacheWriteTokens < result.Usage.CacheWriteTokens || usage.OutputTokens < result.Usage.OutputTokens {
-				result.Shortfall = "the companion's cumulative usage went backwards"
-				return result, nil
+				return end("its companion's cumulative usage went backwards")
 			}
 			result.Usage = usage
 			result.Turns++
@@ -110,21 +138,29 @@ func (c Companion) Exchange(ctx context.Context, stream *jsonrpc.Stream, a Assig
 			if result.Turns == 1 && a.Answered != nil {
 				a.Answered()
 			}
+			if spent != "" {
+				closing++
+			}
+			// A persona that has finished, or has had its closing turns, is
+			// stopped here, because the companion would let it go on.
+			if tools.box.Finished() || closing > closingTurns {
+				return end(spent)
+			}
 		}
-		if what, reason := allowance.spent(time.Now()); reason != "" {
-			persona.spentWhat = what
-			result.RanOut, result.Shortfall = true, reason
+		if spent == "" && !tools.box.Finished() {
+			if tools.spentWhat, spent = allowance.spent(time.Now()); spent != "" {
+				result.RanOut = true
+			}
 		}
 		switch {
 		case event.Call != nil:
-			params = persona.runCalls(ctx, result.Turns+1, []inference.ToolCall{*event.Call})[0].ToolResult
+			params = tools.runCalls(ctx, result.Turns+1, []inference.ToolCall{*event.Call})[0].ToolResult
 		case event.End:
-			result.Finished = box.Finished() && !result.RanOut && result.Usage.OutputTokens > 0
-			if !result.Finished && result.Shortfall == "" {
-				result.Shortfall = "the companion ended without a declaration or usage"
+			if result.Usage.OutputTokens == 0 {
+				result.Shortfall = "its companion reported no usage"
+				return result, nil
 			}
-			log.Info("companion ended", logging.Turn(result.Turns))
-			return result, nil
+			return end("it ended without finishing")
 		}
 	}
 }
