@@ -36,7 +36,7 @@
         {
           "name": "change",
           "required": true,
-          "description": "The host's own name for the change, such as a pull request number, as the front end was given it. Not the Change that read_change returns.",
+          "description": "The host's own name for the change, as the front end was given it. Not the Change that read_change returns.",
           "schema": {
             "type": "string",
             "minLength": 1
@@ -168,7 +168,7 @@
     {
       "name": "read_record",
       "summary": "Return Panel's record of its last review of the change.",
-      "description": "Called only when record is declared, after read_change and before the review runs. The last review is the latest Panel published on the change, whichever head it was of. The adapter returns the record publish gave it, whole and as it was given, and only one it can tell that Panel's own identity wrote for this change. It leaves record out when it knows there is none to use: no earlier review, one whose record was not kept, or one no longer whole, which it logs and never returns in part. It never returns an older review's record in place of the last one's. A host that could not be read is CouldNotRead, never a record left out, and fails the review before any persona runs.",
+      "description": "Called only when record is declared, after read_change. The adapter returns only a record that it can tell Panel's own identity wrote for this change. A host that could not be read is CouldNotRead, never a record left out, and fails the review.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -196,7 +196,7 @@
     {
       "name": "read_previous",
       "summary": "Return the threads Panel opened for findings in its earlier reviews of the change, what people replied on each, and who resolved it.",
-      "description": "Called only when previous_review is declared and Panel holds a usable record of an earlier review, before the review runs. The adapter returns every thread that Panel's own identity opened and that carries a finding's or a risk's id, whichever review opened it, oldest first, except one whose opening comment someone other than Panel edited last: the id in it may no longer be the one Panel wrote. It tells its threads by that identity and never by what a comment says, since anyone can copy an id into one. Panel closes a finding whose thread a person other than the change's author resolved, and no other: one the author or a program resolved stays open. A re-check weighs the replies of the change's author and of those who can write to the repository, and no others. A host that could not be read is CouldNotRead, never a thread left out, and fails the review before any persona runs.",
+      "description": "Called only when previous_review is declared and Panel holds a usable record of an earlier review. The adapter tells Panel's threads by the identity that opened them, never by what a comment says. A host that could not be read is CouldNotRead, never a thread left out, and fails the review.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -228,7 +228,7 @@
     {
       "name": "still_stands",
       "summary": "Say whether the change still stands as reviewed.",
-      "description": "Asked just before publish. Panel publishes only when stands is true and now equals the change as reviewed; any difference means the review is outdated and publishes nothing. The target's tip moving alone does not move the change. now is present whenever the host still holds the change; a change the host no longer holds, closed or with its branch gone, does not stand and has no now. An error publishes nothing and is a failed read, never an answer: Panel retries a retryable one within its bound, and otherwise the review fails, reported as failed rather than outdated.",
+      "description": "Asked just before publish. Panel publishes only when stands is true and now equals the change as reviewed. An error publishes nothing and is a failed read, never an answer.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -289,7 +289,7 @@
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "The whole review, once, bound to the change as given: the adapter attaches the review and every action to its head where the host allows, and otherwise checks the head just before publishing and answers CouldNotPublish, with published and retryable false, when the host holds a different one. The review is staged, then made visible in one step where the host allows. The adapter lays out the summary, the verdict with any risk the rules block on (blocks), the other risks, the shortfalls, the files the rules excluded, what the repository asked for and did not get, the usage with its currency, how long the review took (started_at to finished_at) where both are given, the operator's trailer, and every open finding with its citations and quotes, marking as security a finding composed from one a security lens raised, and naming the other places it was raised on (both from merged_from); and it takes the actions given and no others. closed lists the findings of the change that have closed, each with its anchor, problem, cause, the head its closure counted at and who closed it; the adapter tells, apart from the open ones, those whose closure counted at the head reviewed, since an earlier review told the others, those with no head recorded, and those with no thread that a risk's finding names. One with a thread is counted by its cause, with a link to the thread; one with no thread, or with no head recorded, is laid out with its problem, folded under a one-line count where the host can fold. An adapter that declared record keeps the record given, whole and unread, once the review is visible. With threads, each finding gets a thread at its lines or file where it can, carrying the finding's id. A finding with no such place gets a thread about the whole change with threads.whole_change. Without it, a blocking one gets a thread on another line of the diff, which first says what the finding is about, and an advisory one is laid out in the summary alone. No second thread is opened for a finding that has one: the summary names a blocking one as still open and links to its thread. Advisory findings are counted in the summary, new ones apart from those of earlier reviews. With threads.replies, the adapter replies on each person's comment in a finding's agrees_with with a link to the finding's thread, and links back from it, and replies once on the thread of each finding in closed that was fixed, withdrawn or accepted, with its reason and, for an accepted one, who accepted it and whether Panel concurs; with threads.resolving it resolves that thread too, except an accepted one's, which stays open. closed lists every finding the change has closed, so a thread already replied on is left as it is. Where it opens a new thread for a finding or risk whose earlier one read_previous leaves out as edited, it says so once on the earlier one, with a link to the new thread. A retry carries the same key: an adapter that finds a review already staged under it finishes or discards it rather than publishing a second. After CouldNotPublish with published and retryable both true, Panel tries again within its bound, and the adapter does only what is still missing. Actions are idempotent: taking one again leaves the host as taking it once does.",
+      "description": "The whole review, once, bound to the change as given, so a push after still_stands never receives a verdict on code it did not see. The adapter lays out the review, uses each capability it declared, and takes the actions given and no others. A retry carries the same key, and the adapter does only what is still missing.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -326,7 +326,7 @@
         {
           "name": "record",
           "required": false,
-          "description": "Panel's record of this review, sent only to an adapter that declared record, for read_record to return at a later review of the change. Opaque: the adapter keeps it whole where only Panel's identity can write, never reads it, and never shows it as text a person must scroll past. It holds none but the characters of its pattern, so it cannot end the markup that hides it. It is written last, so no record exists of a review nobody can see; a retry under the same key writes one that is missing and never a second. One the host cannot hold whole is not kept, never cut: the adapter logs it, the review stands as published, and the next review covers the whole change. One that could not be written for any other reason is CouldNotPublish, with published true.",
+          "description": "Panel's record of this review, sent only to an adapter that declared record. Opaque: the adapter keeps it whole where only Panel's own identity can write, once the review is visible, and never keeps part of it.",
           "schema": {
             "type": "string",
             "pattern": "^[A-Za-z0-9+/=.]+$"
@@ -431,7 +431,7 @@
               },
               "whole_change": {
                 "type": "boolean",
-                "description": "A thread about the change as a whole can be resolved and replied to. Without it, a blocking finding about the whole change gets a thread on a line of the diff, and an advisory one is laid out in the summary alone and closes only as fixed, or on a comment on the change."
+                "description": "A thread about the change as a whole can be resolved and replied to."
               },
               "replies": {
                 "type": "boolean",
@@ -692,7 +692,7 @@
         "properties": {
           "reference": {
             "type": "string",
-            "description": "How the host names the issue, such as #12 or group/project#12."
+            "description": "How the host names the issue."
           },
           "title": {
             "type": "string"
@@ -924,7 +924,7 @@
           },
           "finding": {
             "type": "string",
-            "description": "The id of the finding the risk is about, when it is about one, such as a blocking finding whose acceptance Panel does not concur with. The adapter links to that finding's thread where it has one."
+            "description": "The id of the finding the risk is about, when it is about one, such as a blocking finding whose acceptance Panel does not concur with."
           },
           "recurs_of": {
             "type": "string",
@@ -932,7 +932,7 @@
           },
           "reopen": {
             "type": "boolean",
-            "description": "True when the change's author resolved the risk's thread and the risk still stands. With threads.resolving the adapter reopens that thread while its author is still the one who resolved it, and with threads.replies replies there once with reopen_reason, the reason of any answer and the risk's reason. Left out otherwise."
+            "description": "True when the change's author resolved the risk's thread and the risk still stands. Left out otherwise."
           },
           "reopen_reason": {
             "type": "string",
@@ -940,7 +940,7 @@
           },
           "answer": {
             "$ref": "#/components/schemas/Answer",
-            "description": "Given when the last reply Panel weighs on the risk's thread has no answer yet and the risk still stands. With threads.replies the adapter replies there once with it, in the same reply as reopen when both are given."
+            "description": "Given when the last reply Panel weighs on the risk's thread has no answer yet and the risk still stands."
           }
         }
       },
@@ -1089,7 +1089,7 @@
           },
           "moved_from": {
             "$ref": "#/components/schemas/Anchor",
-            "description": "Where the finding was at the earlier review, when git followed its code to another file since: set only by the review that saw the move. With threads.replies the adapter replies once on the thread an earlier review opened for the finding, which stays where it is, linking its anchor at the head reviewed; a finding with reopen too gets one reply that says both. Left out otherwise."
+            "description": "Where the finding was at the earlier review, when git followed its code to another file since: set only by the review that saw the move. Left out otherwise."
           },
           "remains_of": {
             "type": "string",
@@ -1097,7 +1097,7 @@
           },
           "reopen": {
             "type": "boolean",
-            "description": "True when the change's author resolved the finding's thread and this review found that it still holds. With threads.resolving the adapter reopens that thread while its author is still the one who resolved it, and with threads.replies replies there once with reason. Left out otherwise."
+            "description": "True when the change's author resolved the finding's thread and this review found that it still holds. Left out otherwise."
           },
           "reason": {
             "type": "string",
@@ -1105,7 +1105,7 @@
           },
           "answer": {
             "$ref": "#/components/schemas/Answer",
-            "description": "Given when the last reply Panel weighs on the finding's thread has no answer yet and the finding still holds. With threads.replies the adapter replies there once with it, in the same reply as reopen or moved_from when either is given too. With reopen, its reason is the one reopen gives, so it is said once."
+            "description": "Given when the last reply Panel weighs on the finding's thread has no answer yet and the finding still holds. With reopen, its reason is the one reopen gives."
           }
         },
         "anyOf": [
@@ -1306,21 +1306,21 @@
           },
           "findings": {
             "type": "array",
-            "description": "Every open finding. With threads, each gets a thread of its own; otherwise it is laid out in the review.",
+            "description": "Every open finding.",
             "items": {
               "$ref": "#/components/schemas/Finding"
             }
           },
           "closed": {
             "type": "array",
-            "description": "Every finding of the change that has closed, never also in findings. The adapter tells, apart from the open ones, those whose at is the head reviewed, since an earlier review told the others, those with no at, and those with no thread that a risk's finding names: counted by cause with a link to each thread, or, with no thread or no at, folded under a one-line count where the host can fold.",
+            "description": "Every finding of the change that has closed, never also in findings.",
             "items": {
               "$ref": "#/components/schemas/ClosedFinding"
             }
           },
           "closed_risks": {
             "type": "array",
-            "description": "Every risk the Scout raised that has closed, never also in risks. The adapter lists with the risks those whose at is the head reviewed, since an earlier review told the others.",
+            "description": "Every risk the Scout raised that has closed, never also in risks.",
             "items": {
               "$ref": "#/components/schemas/ClosedRisk"
             }

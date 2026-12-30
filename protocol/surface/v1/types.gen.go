@@ -151,10 +151,7 @@ type CapabilitiesThreads struct {
 	// A thread can be resolved and reopened.
 	Resolving *bool `json:"resolving,omitempty,omitzero"`
 
-	// A thread about the change as a whole can be resolved and replied to. Without
-	// it, a blocking finding about the whole change gets a thread on a line of the
-	// diff, and an advisory one is laid out in the summary alone and closes only as
-	// fixed, or on a comment on the change.
+	// A thread about the change as a whole can be resolved and replied to.
 	WholeChange *bool `json:"whole_change,omitempty,omitzero"`
 }
 
@@ -338,9 +335,8 @@ type Finding struct {
 	Anchor Anchor `json:"anchor"`
 
 	// Given when the last reply Panel weighs on the finding's thread has no answer
-	// yet and the finding still holds. With threads.replies the adapter replies there
-	// once with it, in the same reply as reopen or moved_from when either is given
-	// too. With reopen, its reason is the one reopen gives, so it is said once.
+	// yet and the finding still holds. With reopen, its reason is the one reopen
+	// gives.
 	Answer *Answer `json:"answer,omitempty,omitzero"`
 
 	// The code the finding rests on.
@@ -362,10 +358,7 @@ type Finding struct {
 	MergedFrom []Origin `json:"merged_from,omitempty,omitzero"`
 
 	// Where the finding was at the earlier review, when git followed its code to
-	// another file since: set only by the review that saw the move. With
-	// threads.replies the adapter replies once on the thread an earlier review opened
-	// for the finding, which stays where it is, linking its anchor at the head
-	// reviewed; a finding with reopen too gets one reply that says both. Left out
+	// another file since: set only by the review that saw the move. Left out
 	// otherwise.
 	MovedFrom *Anchor `json:"moved_from,omitempty,omitzero"`
 
@@ -395,9 +388,7 @@ type Finding struct {
 	RemainsOf *string `json:"remains_of,omitempty,omitzero"`
 
 	// True when the change's author resolved the finding's thread and this review
-	// found that it still holds. With threads.resolving the adapter reopens that
-	// thread while its author is still the one who resolved it, and with
-	// threads.replies replies there once with reason. Left out otherwise.
+	// found that it still holds. Left out otherwise.
 	Reopen *bool `json:"reopen,omitempty,omitzero"`
 
 	// Severity corresponds to the JSON schema field "severity".
@@ -455,7 +446,7 @@ type Issue struct {
 	// Body corresponds to the JSON schema field "body".
 	Body string `json:"body"`
 
-	// How the host names the issue, such as #12 or group/project#12.
+	// How the host names the issue.
 	Reference string `json:"reference"`
 
 	// Title corresponds to the JSON schema field "title".
@@ -539,17 +530,10 @@ type Placement struct {
 // from the change and is rendered so it starts nothing on the host; so are the
 // change's repository and target wherever the adapter renders them.
 type Publication struct {
-	// Every finding of the change that has closed, never also in findings. The
-	// adapter tells, apart from the open ones, those whose at is the head reviewed,
-	// since an earlier review told the others, those with no at, and those with no
-	// thread that a risk's finding names: counted by cause with a link to each
-	// thread, or, with no thread or no at, folded under a one-line count where the
-	// host can fold.
+	// Every finding of the change that has closed, never also in findings.
 	Closed []ClosedFinding `json:"closed,omitempty,omitzero"`
 
-	// Every risk the Scout raised that has closed, never also in risks. The adapter
-	// lists with the risks those whose at is the head reviewed, since an earlier
-	// review told the others.
+	// Every risk the Scout raised that has closed, never also in risks.
 	ClosedRisks []ClosedRisk `json:"closed_risks,omitempty,omitzero"`
 
 	// The currency of estimated_cost.
@@ -558,8 +542,7 @@ type Publication struct {
 	// Hunks the rules left out of the review, with why.
 	Excluded []Exclusion `json:"excluded"`
 
-	// Every open finding. With threads, each gets a thread of its own; otherwise it
-	// is laid out in the review.
+	// Every open finding.
 	Findings []Finding `json:"findings"`
 
 	// When the review finished.
@@ -683,8 +666,7 @@ type Risk struct {
 	Anchor *Anchor `json:"anchor,omitempty,omitzero"`
 
 	// Given when the last reply Panel weighs on the risk's thread has no answer yet
-	// and the risk still stands. With threads.replies the adapter replies there once
-	// with it, in the same reply as reopen when both are given.
+	// and the risk still stands.
 	Answer *Answer `json:"answer,omitempty,omitzero"`
 
 	// The rules block the change on this risk, whatever its findings. Absent means
@@ -695,8 +677,7 @@ type Risk struct {
 	Category *string `json:"category,omitempty,omitzero"`
 
 	// The id of the finding the risk is about, when it is about one, such as a
-	// blocking finding whose acceptance Panel does not concur with. The adapter links
-	// to that finding's thread where it has one.
+	// blocking finding whose acceptance Panel does not concur with.
 	Finding *string `json:"finding,omitempty,omitzero"`
 
 	// Given for a risk the Scout raised, and the same at every review while the risk
@@ -711,10 +692,7 @@ type Risk struct {
 	RecursOf *string `json:"recurs_of,omitempty,omitzero"`
 
 	// True when the change's author resolved the risk's thread and the risk still
-	// stands. With threads.resolving the adapter reopens that thread while its author
-	// is still the one who resolved it, and with threads.replies replies there once
-	// with reopen_reason, the reason of any answer and the risk's reason. Left out
-	// otherwise.
+	// stands. Left out otherwise.
 	Reopen *bool `json:"reopen,omitempty,omitzero"`
 
 	// With reopen, and only then: why the risk still stands. Text to escape like any
