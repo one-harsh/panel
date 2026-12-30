@@ -97,7 +97,7 @@ guests:
 
 ### On GitLab
 
-1. **Give Panel's account the Reporter role on the group,** and create its [access token](gitlab.md#set-it-up).
+1. **Give Panel's account the Reporter role on the group,** or Developer if Panel is to approve, request changes or block there, and create its [access token](gitlab.md#set-it-up).
 2. **Put [the job](gitlab.md#run-it-in-gitlab-ci) in the shared project,** as `panel-review.yml`. As on GitHub, write the settings from the job itself, before the review, and pass that file to `--settings`:
 
    ```yaml
@@ -127,7 +127,7 @@ guests:
 |---|---|---|
 | Change the model, the budget or a shared rule | Edit the settings | Edit the settings, once |
 | Upgrade Panel | Change the commit the job builds, and any setting that commit renames, in the same pull request | The same, once |
-| Let Panel approve and block on GitHub, or block on GitLab | Turn on [`acting`](settings.md#acting-on-the-verdict) | List the repository with `acting: on` |
+| Let Panel approve and block | Turn on [`acting`](settings.md#acting-on-the-verdict) | List the repository with `acting: on` |
 | Leave files out, or mark some as risky | Edit `.panel.yaml` | Edit that repository's `.panel.yaml` |
 | Add a repository | | Give Panel's account and the keys access to it, then add what starts a review |
 | Remove a repository | Remove the job, the keys and Panel's access | The same, for that repository |

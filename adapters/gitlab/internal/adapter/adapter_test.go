@@ -40,6 +40,9 @@ func initializedAs(t *testing.T, role int, options Options) (*Adapter, *MockHost
 	host.EXPECT().Scopes(ctx).Return([]string{gitlab.ScopeAPI}, nil).Once()
 	host.EXPECT().User(ctx).Return(panel, nil).Once()
 	host.EXPECT().Role(ctx, "7", panel).Return(role, nil).Once()
+	if role >= gitlab.Developer {
+		host.EXPECT().Approvals(ctx, "7", 42).Return(gitlab.Approvals{}, nil).Once()
+	}
 	a := New(host, io.Discard, options)
 	_, err := a.Initialize(ctx, asked)
 	require.NoError(t, err)

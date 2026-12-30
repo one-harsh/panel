@@ -1,6 +1,6 @@
 # GitLab
 
-Panel reviews a merge request through `panel-gitlab`, a separate program. It is still being built: it can block a merge with a check, but does not yet approve or request changes.
+Panel reviews a merge request through `panel-gitlab`, a separate program. It can also approve, request changes and block a merge.
 
 To set it up for several projects at once, read [Managing Panel](managing.md) first.
 
@@ -8,11 +8,12 @@ To set it up for several projects at once, read [Managing Panel](managing.md) fi
 - [Run it in GitLab CI](#run-it-in-gitlab-ci)
 - [What Panel posts](#what-panel-posts)
 - [Block a merge](#block-a-merge)
+- [Approve and request changes](#approve-and-request-changes)
 - [What Panel leaves out](#what-panel-leaves-out)
 
 ## Set it up
 
-**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Give the account the Reporter role on the project, or Developer if Panel is to [block a merge](#block-a-merge). Reviews appear under its name.
+**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Give the account the Reporter role on the project, or Developer if Panel is to [block a merge](#block-a-merge), or to [approve or request changes](#approve-and-request-changes). A Developer's token can also push to branches that are not protected. Reviews appear under its name.
 
 **2. Add the adapter to the [settings](settings.md):**
 
@@ -70,7 +71,7 @@ Only a person with at least the Developer role starts a review. The job runs on 
 
 **If the project merges only once every thread is resolved,** it waits for Panel's too, advisory ones included.
 
-**Use the account for nothing else.** GitLab publishes all of an account's draft comments together, so Panel does not publish a review with new threads or replies while the account has a draft that someone else wrote.
+**Use the account for nothing else.** GitLab publishes all of an account's draft comments together, so Panel does not publish a review with new threads or replies while the account has a draft that someone else wrote. Panel also takes back any approval the account gave, once a review does not support it.
 
 ## Block a merge
 
@@ -86,7 +87,6 @@ Panel can set a check named "Panel" on the commit it reviewed, on every GitLab p
 | Blocked | Fails |
 | Needs a person, or incomplete | Is not set. If it failed on the same commit before, it now passes |
 
-If the project also needs approvals, set those up in GitLab: a check that passes approves nothing.
 
 **What it does not stop:**
 
@@ -95,6 +95,31 @@ If the project also needs approvals, set those up in GitLab: a check that passes
 - **A merge request from a fork,** which gets no check, since its pipelines run in the fork.
 
 A commit with no pipeline gets one that holds only the check.
+
+## Approve and request changes
+
+On GitLab Premium and Ultimate, Panel can also approve a merge request, and request changes on it. On the Free plan neither affects merging, so Panel does neither, and the check is what blocks.
+
+| Verdict | What Panel does |
+|---|---|
+| Approvable | Approves, with [`acting`](settings.md#acting-on-the-verdict) on |
+| Blocked | Requests changes, in every project named in the settings unless you turn that off |
+| Needs a person, or incomplete | Neither |
+
+Each review takes back what the last one did and this one does not support.
+
+**Panel's account needs the Developer role.** To count towards an approval rule, it must also be one of the rule's approvers.
+
+Panel does not approve:
+
+- **where the merge request requires no approval;**
+- **where the project asks people to sign in again to approve,** which a token cannot do.
+
+It neither approves nor requests changes on a merge request its own account opened, or where GitLab does not let the account approve. The adapter's log says which of these applies.
+
+**Keep "Remove all approvals when commits are added to the source branch" on,** in *Settings > Merge requests*. Otherwise an approval still counts after a push until the next review is out.
+
+Anyone who can merge can bypass a request for changes. Panel does not repeat one that still stands, so the bypass stays.
 
 ## What Panel leaves out
 

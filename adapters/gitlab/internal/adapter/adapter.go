@@ -38,6 +38,13 @@ type Host interface {
 	Unresolve(ctx context.Context, project string, iid int, discussion string) error
 	Status(ctx context.Context, project, name string, on gitlab.Pipeline) (gitlab.Status, error)
 	SetStatus(ctx context.Context, project, name string, on gitlab.Pipeline, state, description, link string) error
+	Approvals(ctx context.Context, project string, iid int) (gitlab.Approvals, error)
+	Approve(ctx context.Context, project string, iid int, head surfacev1.Revision) error
+	WithdrawApproval(ctx context.Context, project string, iid int) error
+	ChangeRequestsBlock(ctx context.Context, path string, iid int) (bool, error)
+	HasRequestedChanges(ctx context.Context, path string, iid int, user int64) (bool, error)
+	RequestChanges(ctx context.Context, path string, iid int) error
+	WithdrawChangeRequest(ctx context.Context, path string, iid int) error
 }
 
 type Options struct {
@@ -57,7 +64,9 @@ type Adapter struct {
 	author     int64
 	reads      surfacev1.CapabilitiesReads
 	checks     bool
-	accounts   map[int64]account
+	// Whether Panel's account had approved when the session started.
+	approved bool
+	accounts map[int64]account
 }
 
 func New(host Host, log io.Writer, options Options) *Adapter {
@@ -112,9 +121,11 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	if reads != (surfacev1.CapabilitiesReads{}) {
 		capabilities.Reads = &reads
 	}
-	if a.checks {
-		capabilities.Actions = &surfacev1.CapabilitiesActions{Check: &yes}
+	approves, requests, err := a.reviewsCount(ctx, mr, role)
+	if err != nil {
+		return surfacev1.InitializeResult{}, err
 	}
+	capabilities.Actions = &surfacev1.CapabilitiesActions{Approve: &approves, RequestChanges: &requests, Check: &a.checks}
 	// A reply on a thread counts by its author's role too, as a comment does.
 	capabilities.PreviousReview = reads.Discussion
 	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: capabilities}, nil

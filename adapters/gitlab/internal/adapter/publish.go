@@ -52,7 +52,7 @@ func (a *Adapter) Publish(ctx context.Context, params surfacev1.PublishParams) (
 		err = a.leaveEdited(ctx, now, marker)
 	}
 	if err == nil {
-		err = a.setCheck(ctx, params, now.summary.Note)
+		err = a.act(ctx, params, now.summary.Note)
 	}
 	if err != nil {
 		return surfacev1.PublishResult{}, now.failed(err)
