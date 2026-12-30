@@ -3,6 +3,7 @@
 | To | Read |
 |---|---|
 | Review a branch in your terminal | [The command](command.md) |
+| Decide who manages Panel, for one repository or several | [Managing Panel](managing.md) |
 | Choose the model, the budget and the rules for every repository | [Settings](settings.md) |
 | Give one repository its own rules or guidance | [A repository's rules](repository.md) |
 | Review pull requests on GitHub | [GitHub](github.md) |

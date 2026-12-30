@@ -2,6 +2,8 @@
 
 Panel reviews a pull request through `panel-github`, a separate program. It is early: only Panel's own repositories use it.
 
+To set it up for several repositories at once, read [Managing Panel](managing.md) first.
+
 - [Set it up](#set-it-up)
 - [Run it in GitHub Actions](#run-it-in-github-actions)
 - [What Panel posts](#what-panel-posts)
