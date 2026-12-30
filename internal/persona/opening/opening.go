@@ -10,6 +10,7 @@ import (
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules"
 	"github.com/one-harsh/panel/internal/tools"
 )
 
@@ -261,14 +262,21 @@ func describeSince(s Since) string {
 	return said + "\nFiles the target changed, now under this change: " + listedPaths(s.FromTarget)
 }
 
+// What Panel reads is data: the author names the files, so each is quoted, and
+// none can read as Panel's own words.
 func listedPaths(paths []string) string {
-	switch {
-	case len(paths) == 0:
+	if len(paths) == 0 {
 		return "none"
-	case len(paths) > maxSinceFiles:
-		return fmt.Sprintf("%s and %d more", strings.Join(paths[:maxSinceFiles], ", "), len(paths)-maxSinceFiles)
 	}
-	return strings.Join(paths, ", ")
+	var quoted []string
+	for _, path := range paths[:min(len(paths), maxSinceFiles)] {
+		quoted = append(quoted, rules.Quote(path))
+	}
+	listed := strings.Join(quoted, ", ")
+	if more := len(paths) - len(quoted); more > 0 {
+		return fmt.Sprintf("%s and %d more", listed, more)
+	}
+	return listed
 }
 
 func describePlan(p review.Plan, mapped bool) string {

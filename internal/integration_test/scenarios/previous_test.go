@@ -679,8 +679,8 @@ func TestPrevious_AfterARebaseSpecialistsAreToldWhatChangedAndWhereItCameFrom(t 
 	reviewAgain(t, second, "--previous", firstPath, "--artifact", secondPath)
 
 	const told = "An earlier review examined this change. Since then:\n" +
-		"Files of the change that differ: tests/test_orders.py\n" +
-		"Files the target changed, now under this change: app/tax.py\n"
+		"Files of the change that differ: \"tests/test_orders.py\"\n" +
+		"Files the target changed, now under this change: \"app/tax.py\"\n"
 	opened := func(m *integration_test.Model) string {
 		return m.Requests(integration_test.LensTask(review.LensCorrectness, "p1"))[0].Opening[0].Text
 	}

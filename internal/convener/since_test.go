@@ -15,15 +15,16 @@ import (
 
 const olderBase review.Revision = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
 
-// Its record covers one file of the change, which has changed since.
+// Two of the files its record covers have changed since, and only one of them is
+// still in the change.
 func laterReview(mergeBase review.Revision) *reviewing {
 	before := movedOn()
 	before.MergeBase = mergeBase
 	previous := previousOf(before)
 	previous.Fingerprints = &review.Fingerprints{Reviewed: []review.Revision{earlierHead},
-		Files: map[string]review.Fingerprint{"app/orders.py": {Value: "o"}, "proto/x.proto": {Value: "x"}}}
+		Files: map[string]review.Fingerprint{"app/orders.py": {Value: "o"}, "proto/x.proto": {Value: "x"}, "app/dropped.py": {Value: "d"}}}
 	return &reviewing{request: Request{Change: change, Previous: previous}, hunks: []review.Hunk{editOrders, editOrders, addY},
-		fingerprints: map[string]string{"app/orders.py": "changed", "proto/x.proto": "x"}}
+		fingerprints: map[string]string{"app/orders.py": "changed", "proto/x.proto": "x", "app/dropped.py": "changed"}}
 }
 
 func TestSinceEarlier_ListsWhatChangedInTheChangeAndFromTheTarget(t *testing.T) {
