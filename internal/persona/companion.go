@@ -148,6 +148,9 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 			// A persona that has finished, or has had its closing turns, is
 			// stopped here, because the companion would let it go on.
 			if tools.box.Finished() {
+				// Only this report accounts for the inference that called finish.
+				// If another call, an end or a failure arrives first, returning
+				// the previous balance could let another lens spend it twice.
 				if left := allowance.left(); a.Pool != nil && left > 0 {
 					a.Pool.Return(left)
 				}
@@ -168,6 +171,8 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 		}
 		switch {
 		case event.Call != nil:
+			// A late call can arrive before the usage for finish. Stop here
+			// even if the call would otherwise put this lens back in the queue.
 			if tools.box.Finished() {
 				return end("")
 			}

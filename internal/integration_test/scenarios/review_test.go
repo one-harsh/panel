@@ -122,9 +122,14 @@ func ordersChange(t *testing.T) (*integration_test.Repository, review.Standing) 
 
 func runReview(t *testing.T, provider inference.Provider, fixture *integration_test.Repository, standing review.Standing) review.Artifact {
 	t.Helper()
+	return reviewWithRunner(t, persona.NewRunner(provider, nil, logging.Nop()), fixture, standing)
+}
+
+func reviewWithRunner(t *testing.T, runner convener.Runner, fixture *integration_test.Repository, standing review.Standing) review.Artifact {
+	t.Helper()
 	reader := repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop())
 	c := convener.New(convener.Config{
-		Runner:        persona.NewRunner(provider, nil, logging.Nop()),
+		Runner:        runner,
 		Gate:          gate.Gate{},
 		Reader:        reader,
 		Model:         settings.Model{Name: "some-model"},

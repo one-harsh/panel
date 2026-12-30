@@ -109,16 +109,20 @@ func TestCompanion_TheReviewDeadlineEndsAWaitForBudget(t *testing.T) {
 
 func TestCompanion_AnEmptyPoolLeavesOnlyDeclarations(t *testing.T) {
 	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil).Once()
 	a, pool := pooled(t, 1000)
 	pool.EXPECT().Wait(mock.Anything).Return(noGrant()).Once()
-	conn, given := companionReplying(t, nil, used1500, callRead, turnOver)
+	conn, given := companionReplying(t, nil, used1500, callRead, callRecord, callRead, turnOver)
 
 	result, err := Companion{Logger: logging.Nop()}.Exchange(t.Context(), conn, a, f.box)
 
 	require.NoError(t, err)
 	assert.True(t, result.RanOut)
-	require.Len(t, given(), 1)
+	assert.Equal(t, "its budget ran out before it finished", result.Shortfall)
+	require.Len(t, given(), 3)
 	assert.Contains(t, given()[0].Content, "your budget is spent")
+	assert.Equal(t, inference.ToolResult{CallID: "d", Content: "Recorded."}, given()[1])
+	assert.Contains(t, given()[2].Content, "your budget is spent")
 }
 
 func TestCompanion_FinishingEndsTheRunWithItsUsage(t *testing.T) {
@@ -131,18 +135,27 @@ func TestCompanion_FinishingEndsTheRunWithItsUsage(t *testing.T) {
 	assert.Equal(t, Result{Finished: true, Turns: 2, Usage: inference.Usage{InputTokens: 1300, CachedTokens: 9000, OutputTokens: 200}}, result)
 }
 
-func TestCompanion_NothingRunsAfterFinish(t *testing.T) {
-	f := newFixture(t)
-	f.finishes()
-	a, _ := pooled(t, 1000)
-	conn, given := companionReplying(t, nil, used1500, callFinish, callRead)
+func TestCompanion_NothingRunsAfterFinishOrReturnsAnUnconfirmedBalance(t *testing.T) {
+	for name, replies := range map[string][]string{
+		"late read with budget left": {used500, callFinish, callRead},
+		"late read after exhaustion": {used1500, callFinish, callRead},
+		"end":                        {used500, callFinish, turnOver},
+		"failure":                    {used500, callFinish},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.finishes()
+			a, _ := pooled(t, 1000)
+			conn, given := companionReplying(t, errors.New("gone"), replies...)
 
-	result, err := Companion{Logger: logging.Nop()}.Exchange(t.Context(), conn, a, f.box)
+			result, err := Companion{Logger: logging.Nop()}.Exchange(t.Context(), conn, a, f.box)
 
-	require.NoError(t, err)
-	assert.True(t, result.Finished)
-	require.Len(t, given(), 1)
-	assert.Equal(t, "f", given()[0].CallID)
+			require.NoError(t, err)
+			assert.True(t, result.Finished)
+			require.Len(t, given(), 1)
+			assert.Equal(t, "f", given()[0].CallID)
+		})
+	}
 }
 
 func TestCompanion_WhatWasFinishedStandsWhenTheCompanionStopsAfterwards(t *testing.T) {
@@ -184,6 +197,26 @@ func TestCompanion_ASpentAllowanceLeavesOnlyTheClosingTurns(t *testing.T) {
 
 	assert.Len(t, given(), closingTurns+1)
 	assert.True(t, result.RanOut)
+	assert.Equal(t, "its budget ran out before it finished", result.Shortfall)
+}
+
+func TestCompanion_DeclaringWithoutReadingCanExhaustTheClosingTurns(t *testing.T) {
+	f := newFixture(t)
+	a, _ := pooled(t, 1000)
+	// Each declaration precedes its usage report. The fourth report stops
+	// the run before the next read can ask for a grant.
+	f.box.EXPECT().Run(mock.Anything, "record_finding", mock.Anything).Return("Recorded.", nil).Times(closingTurns + 1)
+	replies := []string{used1500}
+	for range closingTurns + 1 {
+		replies = append(replies, callRecord, used1500)
+	}
+	conn, given := companionReplying(t, nil, append(replies, callRead)...)
+
+	result, err := Companion{Logger: logging.Nop()}.Exchange(t.Context(), conn, a, f.box)
+
+	require.NoError(t, err)
+	assert.Len(t, given(), closingTurns+1)
+	assert.False(t, result.Finished)
 	assert.Equal(t, "its budget ran out before it finished", result.Shortfall)
 }
 
