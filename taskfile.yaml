@@ -139,6 +139,7 @@ tasks:
     desc: Run the build pipeline for CI
     cmds:
       - task: build
+      - task: release:archives
 
   lint:
     desc: Run every static check (gofmt, go vet, golangci-lint)
