@@ -173,29 +173,22 @@ func TestPublish_ChangesAreRequestedOnceAndWithdrawnWhenNoLongerCalledFor(t *tes
 	}
 }
 
-func TestPublish_ACommitItDidNotReviewIsNotApproved(t *testing.T) {
-	a, host, params := acting(t, true, true, leave)
-	since := mr
-	since.Head = moved
-	host.EXPECT().MergeRequest(ctx, "7", 42).Return(since, nil).Once()
+func TestPublish_ACommitItDidNotReviewIsNeitherApprovedNorBlocked(t *testing.T) {
+	for name, actions := range map[string]surfacev1.Actions{
+		"approvable": {Approve: true, RequestChanges: leave},
+		"blocked":    {RequestChanges: set},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, host, params := acting(t, false, actions.Approve, actions.RequestChanges)
+			since := mr
+			since.Head = moved
+			host.EXPECT().MergeRequest(ctx, "7", 42).Return(since, nil).Once()
 
-	_, err := a.Publish(ctx, params)
+			_, err := a.Publish(ctx, params)
 
-	require.NoError(t, err)
-}
-
-// The next review, which the push starts, takes the request back if nothing blocks.
-func TestPublish_ChangesAreRequestedThoughTheMergeRequestMoved(t *testing.T) {
-	a, host, params := acting(t, false, false, set)
-	since := mr
-	since.Head = moved
-	host.EXPECT().MergeRequest(ctx, "7", 42).Return(since, nil).Once()
-	host.EXPECT().HasRequestedChanges(ctx, shop, 42, panel).Return(false, nil).Once()
-	host.EXPECT().RequestChanges(ctx, shop, 42).Return(nil).Once()
-
-	_, err := a.Publish(ctx, params)
-
-	require.NoError(t, err)
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestPublish_WhatNoLongerStandsIsWithdrawnThoughTheMergeRequestMoved(t *testing.T) {
@@ -251,4 +244,18 @@ func TestPublish_ActionsThatFailTogetherAreTriedAgainIfOneMayWork(t *testing.T) 
 	assert.True(t, failed.Retryable)
 	assert.Contains(t, failed.Message, "403 Forbidden")
 	assert.Contains(t, failed.Message, "down")
+}
+
+func TestPublish_NothingIsChangedWhenWhatStandsCannotBeRead(t *testing.T) {
+	a, host, params := acting(t, true, false, set)
+	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+	host.EXPECT().HasRequestedChanges(ctx, shop, 42, panel).Return(false, down).Once()
+	host.EXPECT().Approvals(ctx, "7", 42).Return(gitlab.Approvals{}, down).Once()
+
+	_, err := a.Publish(ctx, params)
+
+	var failed *surfacev1.CouldNotPublish
+	require.ErrorAs(t, err, &failed)
+	assert.True(t, failed.Published)
+	assert.True(t, failed.Retryable)
 }

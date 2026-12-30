@@ -72,12 +72,15 @@ func (a *Adapter) act(ctx context.Context, params surfacev1.PublishParams, summa
 	if err != nil {
 		return err
 	}
-	failed := []error{a.requestChanges(ctx, params.Actions.RequestChanges)}
 	current := mr.Head == params.Change.Head
 	if !current {
-		fmt.Fprintf(a.log, "panel-gitlab: the merge request moved to %s, so Panel neither approves it nor sets its check for %s\n", mr.Head, params.Change.Head)
+		fmt.Fprintf(a.log, "panel-gitlab: the merge request moved to %s, so Panel neither approves it, requests changes nor sets its check for %s\n", mr.Head, params.Change.Head)
 	}
-	// An approval is taken back whatever the merge request's head is.
+	var failed []error
+	// What an earlier review did is taken back whatever the merge request's head is.
+	if current || params.Actions.RequestChanges != surfacev1.ActionsRequestChangesSet {
+		failed = append(failed, a.requestChanges(ctx, params.Actions.RequestChanges))
+	}
 	if current || !params.Actions.Approve {
 		failed = append(failed, a.approve(ctx, params))
 	}
