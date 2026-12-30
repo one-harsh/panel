@@ -133,14 +133,14 @@
     },
     {
       "name": "acknowledge",
-      "summary": "Mark the message that asked for the review, so whoever wrote it sees that the review has started.",
-      "description": "Called only when acknowledge is declared and the front end named the message, right after initialize. Marking it again leaves the host as marking it once does. The mark says nothing of the change. An error is logged, and the review goes on without the mark.",
+      "summary": "Show on the host that the review has started.",
+      "description": "Called only when acknowledge is declared and the front end named what to mark, right after initialize. Marking it again leaves the host as marking it once does. The mark says nothing of the change. An error is logged, and the review goes on without the mark.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "request",
           "required": true,
-          "description": "The host's own name for the message, such as a comment's number, as the front end was given it. Where no message asks for a review, the change's own name, and the change is marked.",
+          "description": "The host's own name for what to mark, as the front end was given it.",
           "schema": {
             "type": "string",
             "minLength": 1
@@ -601,7 +601,7 @@
           },
           "acknowledge": {
             "type": "boolean",
-            "description": "The adapter can mark the message that asked for a review, so whoever wrote it sees that the review has started: acknowledge."
+            "description": "The adapter can show on the host that a review has started: acknowledge."
           },
           "conversation": {
             "type": "boolean",
