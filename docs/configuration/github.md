@@ -12,6 +12,8 @@ Panel reviews a pull request through `panel-github`, a separate program. It is e
 
 **1. Create a GitHub App** and install it on the repository. Give it at least *Pull requests: write* and *Contents: read*; [the others](#the-apps-permissions) are optional. For an organization's repositories, create it in the organization, so that it does not depend on one person's account.
 
+If you administer a repository but do not own its organization, create the App under your own account and make it public, since a private one can be installed only on the account that owns it. You can then install it on that repository, unless the organization's owners have stopped repository administrators from installing Apps. If you leave, the owners should remove the App from the repository. Never use another project's App: its key works everywhere that App is installed.
+
 **2. Add the adapter to the [settings](settings.md):**
 
 ```yaml
