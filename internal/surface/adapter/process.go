@@ -203,13 +203,13 @@ func (f *forwarder) emit(line []byte) {
 		}
 		text = text[:cut] + "…"
 	}
+	f.last = tail(f.last+"\n"+text, maxSaid)
 	if f.written+len(text) > maxLog {
 		f.dropped += len(text)
 		return
 	}
 	f.written += len(text)
 	f.line(text)
-	f.last = tail(f.last+"\n"+text, maxSaid)
 }
 
 func (f *forwarder) said() string {

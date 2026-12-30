@@ -68,6 +68,15 @@ func TestRun_TheTokenFileIsDeletedOnceReadWhateverItHolds(t *testing.T) {
 	}
 }
 
+func TestReadToken_ReadsAVariable(t *testing.T) {
+	t.Setenv("PANEL_TEST_TOKEN", token)
+
+	held, err := readToken("[env:PANEL_TEST_TOKEN]")
+
+	require.NoError(t, err)
+	assert.Equal(t, token, held)
+}
+
 func TestRun_AnotherMistakeLeavesTheTokenFile(t *testing.T) {
 	for _, mistake := range [][]string{{"--base-url", "http://gitlab.example.com"}, {"--event", "payload.json"}, {"--unknown"}} {
 		at := tokenFile(t, token)

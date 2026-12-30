@@ -49,7 +49,7 @@ The model's key and the code host's are both named this way:
 - **`"[env:NAME]"`** reads an environment variable. Use it when you run Panel by hand.
 - **`"[file:/path]"`** reads a file, by absolute path, and **deletes it**, so give each run a fresh copy. It is the safer choice in CI, because no other program inherits the key. Panel does not run if it cannot delete the file, as on a read-only mount: copy the file first, or use a variable.
 
-Quote the value, since YAML reads bare brackets as a list. Panel reads keys last, so a mistake in its settings or arguments leaves the model's file in place. If a key is missing or empty, nothing is reviewed.
+Quote the value, since YAML reads bare brackets as a list. Panel checks its settings and flags before it reads a key, so a mistake there leaves the model's file in place. One it can only find later, such as a revision that does not exist, does not. If a key is missing or empty, nothing is reviewed.
 
 ### Codex
 

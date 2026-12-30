@@ -61,8 +61,9 @@ func TestParse_RefusesWhatItCannotUse(t *testing.T) {
 func TestRun_MisuseIsSaidOnceAndLeavesTheKeyFile(t *testing.T) {
 	at, path := keyFile(t)
 	for name, args := range map[string][]string{
-		"a flag it does not know": {"--unknown"},
-		"a flag missing":          {"--app-id", "42"},
+		"a flag it does not know": {"--app-id", "42", "--key", at, "--unknown"},
+		"a flag missing":          {"--key", at},
+		"an argument":             {"--app-id", "42", "--key", at, "extra"},
 		"a key file missing":      {"--app-id", "42", "--key", "[file:" + filepath.Join(t.TempDir(), "absent.pem") + "]"},
 		"an API in the clear":     {"--app-id", "42", "--key", at, "--api-url", "http://github.example.com"},
 	} {
@@ -89,6 +90,20 @@ func TestReadKey_DeletesTheKeyFileOnceRead(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, key)
 	assert.NoFileExists(t, path)
+}
+
+func TestReadKey_ReadsAVariable(t *testing.T) {
+	_, path := keyFile(t)
+	held, err := os.ReadFile(path)
+	require.NoError(t, err)
+	t.Setenv("PANEL_TEST_KEY", string(held))
+	from, err := credential.Parse("[env:PANEL_TEST_KEY]")
+	require.NoError(t, err)
+
+	key, err := readKey(from)
+
+	require.NoError(t, err)
+	assert.NotNil(t, key)
 }
 
 func TestRun_HelpIsNoMisuse(t *testing.T) {

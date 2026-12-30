@@ -88,10 +88,12 @@ func TestForwarder_WhatItPassesOnIsBoundedForTheWholeReview(t *testing.T) {
 	for range maxLog/1000 + 10 {
 		_, _ = f.Write([]byte(line))
 	}
+	_, _ = f.Write([]byte("the reason" + strings.Repeat(" ", 990) + "\n"))
 	f.flush()
 
 	assert.Len(t, got.lines, maxLog/1000)
-	assert.Equal(t, 10*1000, got.dropped)
+	assert.Equal(t, 11*1000, got.dropped)
+	assert.True(t, strings.HasSuffix(f.said(), "the reason"), "what it said last is kept all the same")
 }
 
 func TestPresent_OnlyTheListedVariablesAndNeverPanelsEnvironment(t *testing.T) {
