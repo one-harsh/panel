@@ -180,9 +180,9 @@ func TestLoad_ACompanionHoldsItsOwnCredential(t *testing.T) {
 	assert.Equal(t, Provider{Companion: CompanionCodex}, loaded.Providers[loaded.Model.Provider])
 }
 
-func TestLoad_OnlyTheSelectedCompanionRulesOutTranscripts(t *testing.T) {
+func TestLoad_ACompanionCanRecordTranscripts(t *testing.T) {
 	source := NewMockSource(t)
-	file := "providers: {main: {api: messages, credential: \"[env:KEY]\"}, spare: {companion: codex}}\n" +
+	file := "providers: {main: {companion: codex}}\n" +
 		itsModel + aBudget + "transcripts: {directory: records}\n"
 	source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
 
@@ -221,10 +221,6 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"no providers":                             {itsModel + aBudget, "providers"},
 		"an unknown companion": {
 			"providers: {main: {companion: other}}\n" + itsModel + aBudget, "providers.main.companion",
-		},
-		"transcripts with a selected companion": {
-			"providers: {main: {companion: codex}}\n" + itsModel + aBudget + "transcripts: {directory: records}\n",
-			`the "codex" companion does not support transcripts`,
 		},
 		"a companion and an api": {
 			"providers: {main: {companion: codex, api: messages}}\n" + itsModel + aBudget, "companion cannot be combined",

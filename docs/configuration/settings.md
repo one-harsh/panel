@@ -72,7 +72,16 @@ budget:
 
 The optional prices estimate what the review would cost at [GPT-6.2 Sol standard API rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol) in dollars per million tokens. ChatGPT sign-in uses plan credits. The estimate assumes requests of at most 272K input tokens and 30-minute cache writes.
 
-Use only `companion: codex` in the provider entry. Leave `transcripts` unset when selecting Codex. Panel still records usage in the artifact.
+Use only `companion: codex` in the provider entry. Panel records usage in the artifact.
+
+To keep a transcript, add this to the settings:
+
+```yaml
+transcripts:
+  directory: /path/to/transcripts
+```
+
+Panel records the exchange it sees, including instructions, assistant messages, tool calls and results. It requests reasoning summaries and records them when Codex provides them. An interrupted exchange can end without a final usage report.
 
 ### OpenAI and the Responses API
 

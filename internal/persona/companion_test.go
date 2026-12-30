@@ -62,6 +62,105 @@ func examining(t *testing.T, f *fixture, conn Conn, budget Budget) Result {
 	return result
 }
 
+func recording(t *testing.T, f *fixture, conn Conn) (Result, []Entry) {
+	t.Helper()
+	transcript := NewMockTranscript(t)
+	var entries []Entry
+	transcript.EXPECT().Record(mock.Anything).RunAndReturn(func(entry Entry) error {
+		entries = append(entries, entry)
+		return nil
+	})
+	result, err := Companion{Logger: logging.Nop(), Transcript: transcript}.Exchange(t.Context(), conn, assignment(), f.box)
+	require.NoError(t, err)
+	require.True(t, result.Finished)
+	return result, entries
+}
+
+// What each entry is, in order, with no content.
+func outline(entries []Entry) []Entry {
+	var outlined []Entry
+	for _, entry := range entries {
+		outlined = append(outlined, Entry{Event: entry.Event, Turn: entry.Turn, Stop: entry.Stop})
+	}
+	return outlined
+}
+
+func TestCompanion_RecordsTheVisibleExchangeByInference(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("contents", nil).Once()
+	f.finishes()
+	conn, _ := companionReplying(t, nil, `{"Instructions":"extra instructions"}`,
+		`{"Summary":"summary"}`, `{"Text":"reading"}`, callRead, used500, callFinish, used1500)
+	result, entries := recording(t, f, conn)
+
+	require.Equal(t, []Entry{
+		{Event: EventStart},
+		{Event: EventSent, Turn: 1}, {Event: EventReceived, Turn: 1, Stop: inference.StopToolCalls},
+		{Event: EventSent, Turn: 2}, {Event: EventReceived, Turn: 2, Stop: inference.StopToolCalls},
+		{Event: EventSent, Turn: 3},
+		{Event: EventEnd},
+	}, outline(entries))
+	assert.Equal(t, "charter\n\nextra instructions", entries[0].Charter)
+	assert.Equal(t, assignment().Task, entries[1].Blocks[0].Text)
+	assert.Equal(t, []Block{
+		{Kind: inference.BlockReasoning, Text: "summary"},
+		{Kind: inference.BlockText, Text: "reading"},
+		{Kind: inference.BlockToolCall, CallID: "r", Tool: "read_file", Input: json.RawMessage(`{}`)},
+	}, entries[2].Blocks)
+	assert.Equal(t, []Block{{Kind: inference.BlockToolResult, CallID: "r", Text: "contents"}}, entries[3].Blocks)
+	assert.Equal(t, &Usage{InputTokens: 900, CachedTokens: 4000, OutputTokens: 100}, entries[4].Usage)
+	assert.Equal(t, "Finished.", entries[5].Blocks[0].Text)
+	assert.Equal(t, usageOf(result.Usage), entries[6].Usage)
+	assert.True(t, entries[6].Finished)
+}
+
+func TestCompanion_ALateUsageReportLosesNoneOfTheReplyThatHasBegun(t *testing.T) {
+	f := newFixture(t)
+	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("contents", nil).Once()
+	f.finishes()
+	conn, _ := companionReplying(t, nil, callRead, `{"Text":"the next reply"}`, used500, callFinish, used1500)
+
+	_, entries := recording(t, f, conn)
+
+	require.Len(t, entries, 7)
+	assert.Equal(t, []Block{
+		{Kind: inference.BlockToolCall, CallID: "r", Tool: "read_file", Input: json.RawMessage(`{}`)},
+		{Kind: inference.BlockText, Text: "the next reply"},
+	}, entries[2].Blocks)
+	assert.Equal(t, "contents", entries[3].Blocks[0].Text)
+	assert.Equal(t, "finish", entries[4].Blocks[0].Tool)
+}
+
+func TestCompanion_EachUsageReportIsATurnEvenWithNoReplyBetween(t *testing.T) {
+	f := newFixture(t)
+	f.finishes()
+	conn, _ := companionReplying(t, nil, used500, used1500, callFinish, `{"Usage":{"InputTokens":1400,"CachedTokens":9000,"OutputTokens":300}}`)
+
+	result, entries := recording(t, f, conn)
+
+	require.Len(t, entries, 7)
+	received := entries[2:5]
+	for i, entry := range received {
+		assert.Equal(t, EventReceived, entry.Event)
+		assert.Equal(t, i+1, entry.Turn)
+	}
+	assert.Equal(t, &Usage{InputTokens: 900, CachedTokens: 4000, OutputTokens: 100}, received[1].Usage)
+	assert.Equal(t, result.Turns, received[2].Turn)
+}
+
+func TestCompanion_AnInterruptedReplyKeepsItsCallsWithoutInventingUsage(t *testing.T) {
+	f := newFixture(t)
+	f.finishes()
+	conn, _ := companionReplying(t, errors.New("gone"), callFinish)
+	_, entries := recording(t, f, conn)
+
+	require.Len(t, entries, 5)
+	assert.Equal(t, "finish", entries[2].Blocks[0].Tool)
+	assert.Nil(t, entries[2].Usage)
+	assert.Equal(t, "Finished.", entries[3].Blocks[0].Text)
+	assert.True(t, entries[4].Finished)
+}
+
 func TestCompanion_GrantsPayTheExcessBeforeReadsResume(t *testing.T) {
 	f := newFixture(t)
 	f.box.EXPECT().Run(mock.Anything, "read_file", mock.Anything).Return("read", nil).Once()
@@ -272,17 +371,24 @@ func TestCompanion_ASilentCompanionIsStoppedWhenTheClosingTimeIsUp(t *testing.T)
 	assert.Equal(t, ranOutOfTime, result.Shortfall)
 }
 
-func TestCompanion_ACancelledReviewIsAnError(t *testing.T) {
+func TestCompanion_ACancelledReviewIsAnErrorAndItsTranscriptHasNoEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	conn := NewMockConn(t)
 	conn.EXPECT().RoundTrip(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, *jsonrpc.Call) (json.RawMessage, error) {
 		cancel()
 		return nil, errors.New("gone")
 	}).Once()
+	transcript := NewMockTranscript(t)
+	var events []Event
+	transcript.EXPECT().Record(mock.Anything).RunAndReturn(func(entry Entry) error {
+		events = append(events, entry.Event)
+		return nil
+	})
 
-	_, err := Companion{Logger: logging.Nop()}.Exchange(ctx, conn, assignment(), newFixture(t).box)
+	_, err := Companion{Logger: logging.Nop(), Transcript: transcript}.Exchange(ctx, conn, assignment(), newFixture(t).box)
 
 	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, []Event{EventStart, EventSent}, events)
 }
 
 // A shortfall is published, and the artifact names no provider.

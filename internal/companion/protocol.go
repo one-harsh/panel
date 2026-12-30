@@ -3,30 +3,38 @@ package companion
 import "github.com/one-harsh/panel/internal/inference"
 
 type Assignment struct {
-	Persona string
-	Model   string
-	Effort  string
-	Charter string
-	Opening []inference.Segment
-	Task    string
-	Tools   []inference.Tool
+	Persona    string
+	Model      string
+	Effort     string
+	Charter    string
+	Opening    []inference.Segment
+	Task       string
+	Tools      []inference.Tool
+	Transcript bool `json:",omitempty"`
 }
 
 // Each reply advances one assignment to its next tool call, cumulative usage
-// or end. Only Panel can say whether the persona finished.
+// or end. When the assignment asks for a transcript, a reply can also carry the
+// instructions the companion added, the model's text or a reasoning summary.
+// Only Panel can say whether the persona finished.
 type Event struct {
-	Call  *inference.ToolCall `json:",omitempty"`
-	Usage *inference.Usage    `json:",omitempty"`
-	End   bool                `json:",omitempty"`
+	Instructions string              `json:",omitempty"`
+	Text         string              `json:",omitempty"`
+	Summary      string              `json:",omitempty"`
+	Call         *inference.ToolCall `json:",omitempty"`
+	Usage        *inference.Usage    `json:",omitempty"`
+	End          bool                `json:",omitempty"`
 }
 
 func (e Event) Valid() bool {
-	switch {
-	case e.Call != nil:
-		return e.Usage == nil && !e.End && e.Call.ID != "" && e.Call.Name != ""
-	case e.Usage != nil:
-		return !e.End
-	default:
-		return e.End
+	if e.Call != nil && (e.Call.ID == "" || e.Call.Name == "") {
+		return false
 	}
+	count := 0
+	for _, present := range []bool{e.Instructions != "", e.Text != "", e.Summary != "", e.Call != nil, e.Usage != nil, e.End} {
+		if present {
+			count++
+		}
+	}
+	return count == 1
 }

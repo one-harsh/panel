@@ -261,10 +261,6 @@ func check(loaded Settings) error {
 	if loaded.Transcripts != nil && strings.TrimSpace(loaded.Transcripts.Directory) == "" {
 		return errors.New("transcripts.directory is required when transcripts are on")
 	}
-	// TODO: Lift this restriction when companions can record transcripts.
-	if companion := loaded.Providers[loaded.Model.Provider].Companion; companion != "" && loaded.Transcripts != nil {
-		return fmt.Errorf("the %q companion does not support transcripts", companion)
-	}
 	if loaded.Budget.TokenCap <= 0 {
 		return errors.New("budget.token_cap must be greater than zero")
 	}

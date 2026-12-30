@@ -42,8 +42,10 @@ func TestCompanion_OneSpecialistsReturnLetsAnotherFinish(t *testing.T) {
 	fixture := featureBranch(t)
 	dir := t.TempDir()
 	settingsPath, artifactPath := filepath.Join(dir, "panel.yaml"), filepath.Join(dir, "review.json")
+	transcripts := filepath.Join(dir, "transcripts")
 	require.NoError(t, os.WriteFile(settingsPath, []byte("providers: {main: {companion: codex}}\n"+
-		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n"), 0o600))
+		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n"+
+		"transcripts: {directory: "+transcripts+"}\n"), 0o600))
 	// Include the generated file so its exclusion doesn't independently
 	// require a person to review the change.
 	scoutPlan := strings.Replace(plan, `"decision":"exclude","source":"proto/x.proto"`, `"decision":"review"`, 1)
@@ -81,7 +83,10 @@ func TestCompanion_OneSpecialistsReturnLetsAnotherFinish(t *testing.T) {
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath}, &stdout, &stderr,
 		func(_ settings.Settings, _ io.Writer, _ *logging.Logger) (cli.Wiring, error) {
 			return cli.Wiring{
-				Runner:   func(persona.Transcript) convener.Runner { return runner },
+				Runner: func(recorded persona.Transcript) convener.Runner {
+					companion.Transcript = recorded
+					return runner
+				},
 				Terminal: launcher,
 			}, nil
 		})
@@ -93,6 +98,15 @@ func TestCompanion_OneSpecialistsReturnLetsAnotherFinish(t *testing.T) {
 	publication := terminal.publication()
 	require.Empty(t, publication.Shortfalls)
 	require.Equal(t, string(artifact.Verdict.Outcome), string(publication.Verdict.Outcome))
+
+	files, err := os.ReadDir(transcripts)
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	require.Contains(t, stdout.String(), filepath.Join(transcripts, files[0].Name()))
+	contents := read(t, transcripts, files[0].Name())
+	require.Contains(t, contents, "return amount")
+	require.Contains(t, contents, `"tool":"read_file"`)
+	require.Contains(t, contents, `"finished":true`)
 }
 
 func TestCompanion_LosingTheCompanionKeepsItsFinding(t *testing.T) {

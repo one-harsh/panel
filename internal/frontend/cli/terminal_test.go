@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,8 +15,10 @@ import (
 
 	"github.com/one-harsh/panel/internal/herald"
 	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules/settings"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -54,6 +57,22 @@ func TestLocateCompanion_RequiresTheProgramBesidePanel(t *testing.T) {
 
 	_, err := locateCompanion(executable, "codex")
 	assert.ErrorContains(t, err, "install it beside panel")
+}
+
+func TestWire_ACompanionIsGivenTheTranscript(t *testing.T) {
+	program, err := locate(os.Executable, runtime.GOOS, "panel-codex")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(program, nil, 0o700))
+	t.Cleanup(func() { _ = os.Remove(program) })
+	transcript, logger := persona.NewMockTranscript(t), logging.Nop()
+
+	wiring, err := wire(settings.Settings{
+		Providers: map[string]settings.Provider{"main": {Companion: "codex"}},
+		Model:     settings.Model{Provider: "main"},
+	}, &bytes.Buffer{}, logger)
+
+	require.NoError(t, err)
+	assert.Equal(t, persona.Companion{Command: program, Logger: logger, Transcript: transcript}, wiring.Runner(transcript))
 }
 
 func TestBesidePanel_APanelThatCannotFindItselfStartsNothing(t *testing.T) {

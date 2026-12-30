@@ -76,8 +76,8 @@ func wire(operator settings.Settings, stderr io.Writer, logger *logging.Logger) 
 		if err != nil {
 			return Wiring{}, err
 		}
-		wiring.Runner = func(persona.Transcript) convener.Runner {
-			return persona.Companion{Command: program, Logger: logger}
+		wiring.Runner = func(recorded persona.Transcript) convener.Runner {
+			return persona.Companion{Command: program, Logger: logger, Transcript: recorded}
 		}
 	} else {
 		provider, err := NewProvider(declared, operator.Transcripts != nil, logger)

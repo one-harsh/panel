@@ -558,12 +558,16 @@ func (r *run) record(entry Entry) {
 		return
 	}
 	entry.At = r.runner.now()
-	entry.Persona = r.assignment.Persona
-	entry.Lens = r.assignment.Lens
-	entry.Partition = r.assignment.Partition
+	r.assignment.record(r.runner.transcript, r.log, entry)
+}
+
+func (a Assignment) record(transcript Transcript, log *logging.BoundLogger, entry Entry) {
+	entry.Persona = a.Persona
+	entry.Lens = a.Lens
+	entry.Partition = a.Partition
 	// A transcript is for whoever tunes the charters; a review never depends
 	// on it, so a failure to write one is logged and the review goes on.
-	if err := r.runner.transcript.Record(entry); err != nil {
-		r.log.Warn("transcript entry not written", logging.Error(err))
+	if err := transcript.Record(entry); err != nil {
+		log.Warn("transcript entry not written", logging.Error(err))
 	}
 }
