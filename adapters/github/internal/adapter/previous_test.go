@@ -22,6 +22,7 @@ func TestReadPrevious_GivesEachThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T
 		{ID: "PRRC_2", Body: "Untested." + layout.ThreadMarker("f2"), Answers: []github.Answer{{By: jo, Body: "Agreed."}}},
 		{ID: "PRRC_3", Body: "Slow." + layout.ThreadMarker("f3"), Replies: []string{"**Accepted**." + closedMarker}},
 		{ID: "PRRC_4", Body: "A comment that holds no finding."},
+		{ID: "PRRC_6", Body: "Leaks." + layout.ThreadMarker("f4"), Edited: true, Answers: []github.Answer{{By: jo, Body: "Not a leak."}}},
 		{ID: "PRRC_5", Body: "Drops totals." + layout.RiskMarker("r1"), Answers: []github.Answer{{By: jo, Body: "Kept in the ledger."}},
 			Replies: []string{"**Reopened**." + reopenedMarker("41ab"), "**Still a risk**." + layout.AnsweredMarker("first")}},
 	}, nil).Once()
@@ -29,6 +30,7 @@ func TestReadPrevious_GivesEachThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T
 		"PRRC_1": {By: surfacev1.ThreadResolvedByPerson, Login: "reviewer"},
 		"PRRC_2": {By: surfacev1.ThreadResolvedByProgram},
 		"PRRC_5": {By: surfacev1.ThreadResolvedByPerson, Login: "reviewer"},
+		"PRRC_6": {By: surfacev1.ThreadResolvedByPerson, Login: "reviewer"},
 	}, nil).Once()
 
 	got, err := a.ReadPrevious(ctx)

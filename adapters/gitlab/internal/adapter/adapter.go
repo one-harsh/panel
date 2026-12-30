@@ -33,6 +33,7 @@ type Host interface {
 	Comments(ctx context.Context, project string, iid int, head surfacev1.Revision) ([]gitlab.Comment, error)
 	UneditedByOthers(ctx context.Context, note, user int64) (body string, unedited bool, err error)
 	EditComment(ctx context.Context, project string, iid int, note int64, body string) error
+	Reply(ctx context.Context, project string, iid int, discussion, body string) error
 	Resolve(ctx context.Context, project string, iid int, discussion string) error
 	Unresolve(ctx context.Context, project string, iid int, discussion string) error
 }

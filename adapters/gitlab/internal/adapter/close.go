@@ -32,7 +32,7 @@ func (v visible) untoldRisks(closed []surfacev1.ClosedRisk) []surfacev1.ClosedRi
 
 func toldClosed(thread gitlab.Discussion) bool {
 	return slices.ContainsFunc(thread.Replies, func(reply string) bool {
-		_, tells := heldIn(reply)
+		_, tells := layout.HeldIn(reply)
 		return tells && !strings.Contains(reply, reopenedPrefix) && !layout.TellsMove(reply) && len(layout.Answered([]string{reply})) == 0
 	})
 }

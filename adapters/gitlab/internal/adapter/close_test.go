@@ -42,7 +42,7 @@ func summaryFor(t *testing.T, a *Adapter, params surfacev1.PublishParams, thread
 	t.Helper()
 	shown := visible{threads: map[string]gitlab.Discussion{}}
 	for _, thread := range threads {
-		id, _ := heldIn(thread.Body)
+		id, _ := layout.HeldIn(thread.Body)
 		shown.threads[id] = thread
 	}
 	body, err := a.summaryOf(params, shown, markerOf(params.Key))

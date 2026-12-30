@@ -18,7 +18,12 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 	threads := []surfacev1.Thread{}
 	unknown := 0
 	refusedFor := map[int64]bool{}
+	edited := 0
 	for _, each := range own {
+		if _, held := layout.HeldIn(each.Body); held && each.Edited {
+			edited++
+			continue
+		}
 		thread := surfacev1.Thread{Thread: each.ID, Answered: layout.Answered(each.Replies)}
 		if finding, marked := layout.FindingOf(each.Body); marked {
 			thread.Finding = &finding
@@ -66,6 +71,9 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 	}
 	if unknown > 0 {
 		fmt.Fprintf(a.log, "panel-gitlab: left out %d repl(ies) on Panel's threads whose writers the token may not ask about\n", unknown)
+	}
+	if edited > 0 {
+		fmt.Fprintf(a.log, "panel-gitlab: left out %d of Panel's threads, because someone edited the comment that opened each\n", edited)
 	}
 	return surfacev1.ReadPreviousResult{Threads: threads}, nil
 }

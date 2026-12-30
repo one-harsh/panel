@@ -3,6 +3,7 @@ package gitlab
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -26,11 +27,46 @@ func TestDiscussionsBy_AreThoseTheAuthorBeganFromEveryPage(t *testing.T) {
 		http.Header{"Link": {`<` + reviewed + `/discussions?page=2>; rel="next"`}})).Once()
 	rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?page=2")).RunAndReturn(replying(200,
 		`[{"id":"d3","individual_note":true,"notes":[{"id":7,"body":"Mine alone.","author":{"id":900}}]},{"id":"d4","notes":[{"id":10,"body":"approved this","system":true,"author":{"id":900}}]}]`, nil)).Once()
+	author, jo := `{"id":"gid://gitlab/User/900"}`, `{"id":"gid://gitlab/User/12"}`
+	rt.EXPECT().RoundTrip(sending(t, http.MethodPost, instance+"/api/graphql", editorsAsked(t, nil))).RunAndReturn(replying(200, editorsListed(
+		`{"id":"gid://gitlab/DiffNote/3","author":`+author+`,"lastEditedBy":`+author+`},{"id":"gid://gitlab/Note/5","author":`+jo+`,"lastEditedBy":null}`, true), nil)).Once()
+	rt.EXPECT().RoundTrip(sending(t, http.MethodPost, instance+"/api/graphql", editorsAsked(t, "c1"))).RunAndReturn(replying(200, editorsListed(
+		`{"id":"gid://gitlab/Note/7","author":`+author+`,"lastEditedBy":`+jo+`}`, false), nil)).Once()
 
 	got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Discussion{{ID: "d1", Note: 3, Body: "Mine.", Replies: []string{"My answer."}, Answers: []Answer{{By: Account{ID: 12, Username: "jo"}, Body: "A reply."}}, Resolved: true}, {ID: "d3", Note: 7, Body: "Mine alone."}}, got)
+	assert.Equal(t, []Discussion{{ID: "d1", Note: 3, Body: "Mine.", Replies: []string{"My answer."}, Answers: []Answer{{By: Account{ID: 12, Username: "jo"}, Body: "A reply."}}, Resolved: true}, {ID: "d3", Note: 7, Body: "Mine alone.", Edited: true}}, got)
+}
+
+func editorsAsked(t *testing.T, after any) string {
+	t.Helper()
+	asked, err := json.Marshal(map[string]any{"query": editors, "variables": map[string]any{"project": "gid://gitlab/Project/7", "iid": "42", "after": after}})
+	require.NoError(t, err)
+	return string(asked)
+}
+
+func editorsListed(notes string, more bool) string {
+	return fmt.Sprintf(`{"data":{"projects":{"nodes":[{"mergeRequest":{"notes":{"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"c1"}}}}]}}}`, notes, more)
+}
+
+func TestDiscussionsBy_AreAnErrorWhenGitLabDoesNotSayWhoEditedThem(t *testing.T) {
+	for _, answer := range []responder{replying(200, `{"data":{"projects":{"nodes":[]}}}`, nil), replying(200, editorsListed("", false), nil), replying(502, ``, nil)} {
+		client, rt := reaching(t)
+		rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?per_page=100")).RunAndReturn(replying(200, `[{"id":"d1","notes":[{"id":3,"author":{"id":900}}]}]`, nil)).Once()
+		rt.EXPECT().RoundTrip(sending(t, http.MethodPost, instance+"/api/graphql", editorsAsked(t, nil))).RunAndReturn(answer).Once()
+
+		_, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
+
+		assert.ErrorAs(t, err, new(*surfacev1.CouldNotRead))
+	}
+}
+
+func TestReply_GoesOnTheThread(t *testing.T) {
+	client, rt := reaching(t)
+	rt.EXPECT().RoundTrip(sending(t, http.MethodPost, reviewed+"/discussions/d1/notes", `{"body":"Edited."}`)).RunAndReturn(replying(201, `{"id":9}`, nil)).Once()
+
+	require.NoError(t, client.Reply(context.Background(), "7", 42, "d1", "Edited."))
 }
 
 func TestDiscussionsBy_NamesWhoResolvedAThreadUnlessGitLabDidAfterAPush(t *testing.T) {
@@ -54,6 +90,7 @@ func TestDiscussionsBy_NamesWhoResolvedAThreadUnlessGitLabDidAfterAPush(t *testi
 				notes += "," + tc.later
 			}
 			rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?per_page=100")).RunAndReturn(replying(200, `[{"id":"d1","notes":[`+notes+`]}]`, nil)).Once()
+			rt.EXPECT().RoundTrip(sending(t, http.MethodPost, instance+"/api/graphql", editorsAsked(t, nil))).RunAndReturn(replying(200, editorsListed(`{"id":"gid://gitlab/Note/3","author":{"id":"gid://gitlab/User/900"},"lastEditedBy":null}`, false), nil)).Once()
 
 			got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
 

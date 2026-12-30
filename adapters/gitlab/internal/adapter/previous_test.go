@@ -28,7 +28,9 @@ func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoWroteThem(t *te
 	drifts.Answers = []gitlab.Answer{{By: ann, Body: "It rounds."}, {By: jo, Body: "Does it?"}, {By: reporter, Body: "No."}, {By: bot, Body: "Tests pass."}, {Body: "Gone."}}
 	untested := opened("d2", "f2", false)
 	untested.Answers = []gitlab.Answer{{By: jo, Body: "Agreed."}}
-	discussing(host, drifts, gitlab.Discussion{ID: "summary", Body: "# Blocked\n" + markerOf("k0"), Answers: untested.Answers}, untested, opened("d3", "f3", false))
+	edited := opened("d4", "f4", true)
+	edited.Edited, edited.ResolvedBy, edited.Answers = true, jo, untested.Answers
+	discussing(host, drifts, gitlab.Discussion{ID: "summary", Body: "# Blocked\n" + markerOf("k0"), Answers: untested.Answers}, untested, opened("d3", "f3", false), edited)
 
 	got, err := a.ReadPrevious(ctx)
 
