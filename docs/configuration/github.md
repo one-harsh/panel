@@ -21,11 +21,11 @@ If you administer a repository but do not own its organization, create the App u
 ```yaml
 surfaces:
   github:
-    command: [/opt/panel/bin/panel-github, --app-id, "12345", --key-file, /run/panel/app.pem]
+    command: [/opt/panel/bin/panel-github, --app-id, "12345", --key, "[file:/run/panel/app.pem]"]
     timeout: 2m
 ```
 
-**The adapter deletes the key file once it has read it,** so give each run a fresh copy.
+**The adapter deletes the key file once it has read it,** so give each run a fresh copy. To use a variable instead, write `"[env:NAME]"` and list it in the surface's [`environment`](settings.md#code-hosts).
 
 **3. Review a pull request,** from a checkout that has its head, its merge base and its target branch:
 

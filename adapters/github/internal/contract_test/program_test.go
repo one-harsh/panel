@@ -42,14 +42,14 @@ func misused(t *testing.T, args ...string) string {
 }
 
 func TestProgram_AMissingKeyFileIsMisuse(t *testing.T) {
-	output := misused(t, "--app-id", "42", "--key-file", filepath.Join(t.TempDir(), "absent.pem"))
+	output := misused(t, "--app-id", "42", "--key", "[file:"+filepath.Join(t.TempDir(), "absent.pem")+"]")
 
-	assert.Contains(t, output, "--key-file")
+	assert.Contains(t, output, "--key")
 	assert.Contains(t, output, "absent.pem")
 }
 
 func TestProgram_AnAppIdThatIsNotOneIsMisuse(t *testing.T) {
-	output := misused(t, "--app-id", "panel", "--key-file", "k")
+	output := misused(t, "--app-id", "panel", "--key", "[env:K]")
 
 	assert.Contains(t, output, "--app-id")
 }
@@ -60,9 +60,9 @@ func TestProgram_AKeyFileThatIsNotAKeyIsRefusedWithoutQuotingIt(t *testing.T) {
 	held := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: []byte(secret)})
 	require.NoError(t, os.WriteFile(path, held, 0o600))
 
-	output := misused(t, "--app-id", "42", "--key-file", path)
+	output := misused(t, "--app-id", "42", "--key", "[file:"+path+"]")
 
-	assert.Contains(t, output, "--key-file")
+	assert.Contains(t, output, "--key")
 	assert.NotContains(t, output, secret)
 	noKeyMaterial(t, output, held)
 	assert.NoFileExists(t, path, "deleted once read, even when it holds no key")
@@ -77,7 +77,7 @@ func TestProgram_TheKeyNeverAppearsInWhatItWrites(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.pem")
 	require.NoError(t, os.WriteFile(path, encoded, 0o600))
 
-	cmd := exec.Command(built(t), "--app-id", "42", "--key-file", path, "--api-url", "https://127.0.0.1:1")
+	cmd := exec.Command(built(t), "--app-id", "42", "--key", "[file:"+path+"]", "--api-url", "https://127.0.0.1:1")
 	stdin, err := cmd.StdinPipe()
 	require.NoError(t, err)
 	stdout, err := cmd.StdoutPipe()

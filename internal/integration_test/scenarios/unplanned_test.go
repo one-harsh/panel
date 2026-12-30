@@ -21,9 +21,8 @@ func TestCommand_AReviewWhoseScoutRanOutStillPublishes(t *testing.T) {
 	fixture := featureBranchOff(t, nil)
 	dir := t.TempDir()
 	settingsPath, artifactPath := filepath.Join(dir, "panel.yaml"), filepath.Join(dir, "review.json")
-	require.NoError(t, os.WriteFile(settingsPath, []byte("providers: {main: {api: messages, credential_env: PANEL_SCENARIO_KEY}}\n"+
+	require.NoError(t, os.WriteFile(settingsPath, []byte("providers: {main: {api: messages, credential: \"[env:PANEL_SCENARIO_KEY]\"}}\n"+
 		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n"), 0o600))
-	t.Setenv("PANEL_SCENARIO_KEY", "unused")
 	s, publication := publishedTo(t)
 	m := integration_test.NewModel(t, integration_test.Script{
 		// The Scout reads and never plans; its first read spends its budget.

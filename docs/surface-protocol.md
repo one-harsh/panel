@@ -215,7 +215,7 @@ What an adapter must get right:
 - **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
 - **Keep Panel's identity exclusive.** Its record of the last review is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
 - **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.
-- **Log to standard error only, and never the credential.** Standard output carries the protocol and nothing else. Panel passes the log on to its own, which front ends capture, such as a CI job's log readable by anyone who can see the job, so it never carries the credential or the values of the adapter's environment.
+- **Log to standard error only, and never the credential.** Standard output carries the protocol and nothing else. Panel passes the log on to its own, which front ends capture, such as a CI job's log readable by anyone who can see the job, so it never carries the credential or the values of the adapter's environment. An adapter that cannot start says why there and exits: Panel's own error repeats it.
 
 ## Configuring an adapter
 
@@ -231,13 +231,13 @@ surfaces:
 
 - **`command`** is the program, by absolute path, and its arguments, run directly, never through a shell. The path is never looked up, since a search path would come from Panel's environment.
 - **The front end picks the surface**: a CI entry point names its own, and `panel review --surface github` names one by hand. With none named, the review goes to the built-in terminal adapter.
-- **`environment`** lists the variables the adapter is started with. It gets those and nothing else of Panel's environment, so the model's credential never reaches it. Panel copies them into the adapter's environment and does nothing else with them.
+- **`environment`** lists the variables the adapter is started with. It gets those and nothing else of Panel's environment, so the model's credential never reaches it. Nothing is reviewed unless each of them is set. Panel copies them into the adapter's environment and does nothing else with them.
 - **`timeout`** bounds each call; an adapter that does not answer in time has failed at what it was asked.
 
-An adapter takes its credential in either of two ways:
+An adapter takes its credential in either of two ways. Panel's own adapters are told which by `[file:/path]` or `[env:NAME]`, in `command`:
 
-- **From a file**, the way to prefer: named in the adapter's own configuration or in `command`, read once when the adapter starts, then deleted.
-- **From a variable** listed in `environment`, as CI hands a secret to a job: the convenient way, at a cost, since the value stays in the shell of Panel's CI step and in Panel's own environment for the step. An adapter given a variable can restart itself without it, so its own environment no longer holds it.
+- **From a file**, the way to prefer: named in the adapter's own configuration or in `command`, read once when the adapter starts, then deleted, so that a credential is never left on disk. An adapter that cannot delete it does not start.
+- **From a variable** listed in `environment`, as CI hands a secret to a job: the convenient way, at a cost, since the value stays in the shell of Panel's CI step and in Panel's own environment for the step. An adapter given a variable can restart itself without it, so its own environment no longer holds it. Panel's own adapters do not, so give them a file where that matters.
 
 Either way, Panel never acts with it, logs it or publishes it, and nothing a persona can read reaches it: a persona's tools read the repository at a revision, never Panel's environment or files. Neither way keeps it from another program running as the same user as Panel. An operator who needs that runs the adapter apart, under an identity or on a machine of its own, and names as `command` a program that relays the protocol to it; Panel sees no difference.
 

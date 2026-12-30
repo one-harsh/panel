@@ -34,7 +34,7 @@ func TestProgram_NoTokenFileIsMisuse(t *testing.T) {
 	var exit *exec.ExitError
 	require.ErrorAs(t, err, &exit, string(output))
 	assert.Equal(t, 2, exit.ExitCode())
-	assert.Contains(t, string(output), "--token-file is required")
+	assert.Contains(t, string(output), "--token is required")
 }
 
 // The base URL is a closed port on this machine, so initialize fails without
@@ -42,7 +42,7 @@ func TestProgram_NoTokenFileIsMisuse(t *testing.T) {
 func TestProgram_DeletesItsTokenFileNeverWritesTheTokenAndEndsWithItsInput(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(path, []byte(token+"\n"), 0o600))
-	cmd := exec.Command(built(t), "--token-file", path, "--base-url", "https://127.0.0.1:1")
+	cmd := exec.Command(built(t), "--token", "[file:"+path+"]", "--base-url", "https://127.0.0.1:1")
 	stdin, err := cmd.StdinPipe()
 	require.NoError(t, err)
 	stdout, err := cmd.StdoutPipe()

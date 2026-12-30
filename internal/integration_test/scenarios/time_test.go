@@ -25,9 +25,8 @@ func TestCommand_AReviewOutOfTimeStillPublishes(t *testing.T) {
 	settingsPath, artifactPath := filepath.Join(dir, "panel.yaml"), filepath.Join(dir, "review.json")
 	// Just past what is held back for closing and the Synthesizer, so the
 	// Scout plans in its closing turns and no lens has time to start.
-	require.NoError(t, os.WriteFile(settingsPath, []byte("providers: {main: {api: messages, credential_env: PANEL_SCENARIO_KEY}}\n"+
+	require.NoError(t, os.WriteFile(settingsPath, []byte("providers: {main: {api: messages, credential: \"[env:PANEL_SCENARIO_KEY]\"}}\n"+
 		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000, time_limit: 5m1ms}\n"), 0o600))
-	t.Setenv("PANEL_SCENARIO_KEY", "unused")
 	s, publication := publishedTo(t)
 	m := integration_test.NewModel(t, integration_test.Script{})
 	t.Chdir(fixture.Dir)

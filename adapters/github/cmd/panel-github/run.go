@@ -13,7 +13,7 @@ import (
 
 	"github.com/one-harsh/panel/adapters/github/internal/adapter"
 	"github.com/one-harsh/panel/adapters/github/internal/github"
-	"github.com/one-harsh/panel/adapters/internal/credential"
+	"github.com/one-harsh/panel/protocol/credential"
 	"github.com/one-harsh/panel/protocol/surface/v1/server"
 )
 
@@ -24,14 +24,10 @@ const (
 	revokeTimeout = 10 * time.Second
 )
 
-type flagError struct{ error }
-
-func (e flagError) Unwrap() error { return e.error }
-
 type given struct {
-	api     string
-	appID   int64
-	keyFile string
+	api   string
+	appID int64
+	key   credential.Reference
 }
 
 func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer, base http.RoundTripper) int {
@@ -39,14 +35,11 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	switch {
 	case errors.Is(err, flag.ErrHelp):
 		return 0
-	case errors.As(err, new(flagError)):
-		// The flag package has said what was wrong, with the usage after it.
-		return exitMisuse
 	case err != nil:
 		fmt.Fprintln(errOut, "panel-github:", err)
 		return exitMisuse
 	}
-	key, err := readKey(g.keyFile)
+	key, err := readKey(g.key)
 	if err != nil {
 		fmt.Fprintln(errOut, "panel-github:", err)
 		return exitMisuse
@@ -71,24 +64,25 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 
 func parse(args []string, errOut io.Writer) (given, error) {
 	var (
-		g     given
-		appID string
+		g          given
+		appID, key string
 	)
 	flags := flag.NewFlagSet("panel-github", flag.ContinueOnError)
-	flags.SetOutput(errOut)
+	flags.SetOutput(io.Discard)
 	flags.StringVar(&appID, "app-id", "", "the GitHub App's id")
-	flags.StringVar(&g.keyFile, "key-file", "", "a file holding the App's private key, PEM-encoded")
+	flags.StringVar(&key, "key", "", "where the App's private key is, PEM-encoded: [env:NAME], or [file:/absolute/path], a file deleted once read")
 	flags.StringVar(&g.api, "api-url", "https://api.github.com", "GitHub's API, or a GitHub Enterprise Server's, such as https://github.example.com/api/v3")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return given{}, err
+			flags.SetOutput(errOut)
+			flags.Usage()
 		}
-		return given{}, flagError{err}
+		return given{}, err
 	}
 	if flags.NArg() > 0 {
 		return given{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
-	for _, required := range []struct{ name, value string }{{"app-id", appID}, {"key-file", g.keyFile}} {
+	for _, required := range []struct{ name, value string }{{"app-id", appID}, {"key", key}} {
 		if required.value == "" {
 			return given{}, fmt.Errorf("--%s is required", required.name)
 		}
@@ -98,20 +92,23 @@ func parse(args []string, errOut io.Writer) (given, error) {
 		return given{}, fmt.Errorf("--app-id is %q, and a GitHub App's id is a positive number", appID)
 	}
 	g.appID = id
+	if _, err := github.ParseAPI(g.api); err != nil {
+		return given{}, fmt.Errorf("--api-url: %w", err)
+	}
+	if g.key, err = credential.Parse(key); err != nil {
+		return given{}, fmt.Errorf("--key: %w", err)
+	}
 	return g, nil
 }
 
-// TODO: the guide's other route, a key passed through a variable, after
-// which the adapter restarts itself without the variable.
-func readKey(path string) (*rsa.PrivateKey, error) {
-	data, err := credential.Take(path)
+func readKey(from credential.Reference) (*rsa.PrivateKey, error) {
+	held, err := from.Take()
 	if err != nil {
-		return nil, fmt.Errorf("--key-file: %w", err)
+		return nil, fmt.Errorf("--key: %w", err)
 	}
-	defer clear(data)
-	key, err := github.ParseKey(data)
+	key, err := github.ParseKey([]byte(held))
 	if err != nil {
-		return nil, fmt.Errorf("--key-file: %w", err)
+		return nil, fmt.Errorf("--key: %w", err)
 	}
 	return key, nil
 }

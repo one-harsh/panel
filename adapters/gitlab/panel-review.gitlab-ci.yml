@@ -27,7 +27,7 @@ panel-review:
     - cp "$PANEL_GITLAB_TOKEN" /panel/event-token
     - cp "$PANEL_GITLAB_TOKEN" /panel/token
     # Prints the merge request to review, or nothing, saying why in the log.
-    - NUMBER=$(/panel/panel-gitlab --token-file /panel/event-token --base-url "$CI_SERVER_URL"
+    - NUMBER=$(/panel/panel-gitlab --token "[file:/panel/event-token]" --base-url "$CI_SERVER_URL"
       --event "$TRIGGER_PAYLOAD" --project "$CI_PROJECT_PATH")
     - if [ -z "$NUMBER" ]; then exit 0; fi
     - go -C /panel/source build -o /panel/panel ./cmd/panel
@@ -35,7 +35,7 @@ panel-review:
     # Git cannot fetch into a branch that is checked out, hence the detach.
     - git checkout --quiet --detach
     - git fetch --quiet --no-tags origin '+refs/heads/*:refs/heads/*' "+refs/merge-requests/$NUMBER/head:refs/panel/head"
-    # .gitlab/panel.yaml runs the adapter with --token-file /panel/token.
+    # .gitlab/panel.yaml runs the adapter with --token "[file:/panel/token]".
     - /panel/panel review --surface gitlab --repository "$CI_PROJECT_PATH" --change "$NUMBER"
       --settings .gitlab/panel.yaml --artifact "$CI_PROJECT_DIR/review.json"
   # Saved even if publishing fails, so that a finished review is not lost.

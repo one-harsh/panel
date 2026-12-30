@@ -1,14 +1,13 @@
 # The operator's settings for Panel reviewing its own pull requests. The
 # workflow reads them from the default branch, so a pull request cannot change
 # the settings it is reviewed under. A review uses two keys, and this file holds
-# neither. The model's API key is read from the variable named by
-# credential_env, and the App's key from the file named by --key-file. The
-# workflow fills both from repository secrets.
+# neither, only where each one is. The workflow fills both from repository
+# secrets, and the App's key file is deleted once read.
 providers:
   graphn:
     api: messages
     base_url: https://model.graphn.ai
-    credential_env: REVIEW_API_KEY
+    credential: "[env:REVIEW_API_KEY]"
     # GraphN accepts any output limit without saying what it keeps, so 32,000
     # holds until a long reply shows its real ceiling.
     max_output_tokens: 32000
@@ -27,7 +26,7 @@ model:
 surfaces:
   github:
     # The review workflow builds the adapter and writes the App's key here.
-    command: [/home/runner/panel/panel-github, --app-id, "6380856", --key-file, /home/runner/panel/app.pem]
+    command: [/home/runner/panel/panel-github, --app-id, "6380856", --key, "[file:/home/runner/panel/app.pem]"]
     timeout: 2m
 budget:
   # GLM reasons at length even at medium effort, and its reasoning is charged

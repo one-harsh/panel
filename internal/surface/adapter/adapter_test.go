@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -65,6 +66,17 @@ func TestForwarder_EachLineIsMaskedAsUntrustedText(t *testing.T) {
 		"a value split across writes is still masked, and blank lines are dropped")
 }
 
+func TestForwarder_AKeyOfSeveralLinesIsMaskedLineByLine(t *testing.T) {
+	t.Setenv("KEY", "-----BEGIN KEY-----\r\n"+secret+"\r\nlastline\r\n-----END KEY-----\r\n")
+	f, got := forwarding(newMasker([]string{"KEY"}))
+
+	_, _ = f.Write([]byte("cannot read -----BEGIN KEY-----\n" + secret + "\nlastline\n"))
+	f.flush()
+
+	assert.Equal(t, []string{"cannot read [masked]", masked, masked}, got.lines)
+	assert.NotContains(t, f.said(), secret)
+}
+
 func TestForwarder_ALinePastTheBoundIsCutAndTheRestDropped(t *testing.T) {
 	t.Setenv("TOKEN", secret)
 	f, got := forwarding(newMasker([]string{"TOKEN"}))
@@ -87,20 +99,22 @@ func TestForwarder_WhatItPassesOnIsBoundedForTheWholeReview(t *testing.T) {
 	for range maxLog/1000 + 10 {
 		_, _ = f.Write([]byte(line))
 	}
+	_, _ = f.Write([]byte("the reason" + strings.Repeat(" ", 990) + "\n"))
 	f.flush()
 
 	assert.Len(t, got.lines, maxLog/1000)
-	assert.Equal(t, 10*1000, got.dropped)
+	assert.Equal(t, 11*1000, got.dropped)
+	assert.True(t, strings.HasSuffix(f.said(), "the reason"), "what it said last is kept all the same")
 }
 
-func TestPassed_OnlyTheListedVariablesAndNeverPanelsEnvironment(t *testing.T) {
+func TestPresent_OnlyTheListedVariablesAndNeverPanelsEnvironment(t *testing.T) {
 	t.Setenv("TOKEN", secret)
 	t.Setenv("OTHER", "x")
 	t.Setenv("UNSET", "")
 	require.NoError(t, os.Unsetenv("UNSET"))
 
-	env := passed([]string{"TOKEN", "UNSET"}, logging.Nop().Background())
-	none := passed(nil, logging.Nop().Background())
+	env := present([]string{"TOKEN", "UNSET"})
+	none := present(nil)
 
 	assert.Equal(t, []string{"TOKEN=" + secret}, env)
 	assert.NotNil(t, none, "an empty environment, never Panel's own")
@@ -140,6 +154,9 @@ func TestMain(m *testing.M) {
 	switch os.Getenv(helperMode) {
 	case "answer", "linger":
 		helper(os.Getenv(helperMode) == "linger")
+	case "refuse":
+		fmt.Fprintf(os.Stderr, "reading settings\nno such option, given %s\n", os.Getenv("PANEL_ADAPTER_TOKEN"))
+		os.Exit(2)
 	}
 	// The terminal adapter is given no variable to say so, so it is told by
 	// an argument.
@@ -204,6 +221,28 @@ func TestLaunch_TheAdapterGetsOnlyTheVariablesListed(t *testing.T) {
 	var got struct{ Environment []string }
 	require.NoError(t, json.Unmarshal(answer, &got))
 	assert.ElementsMatch(t, []string{helperMode + "=answer", "PANEL_ADAPTER_TOKEN=" + secret}, got.Environment)
+}
+
+func TestStart_AnAdapterThatStopsBeforeItAnswersSaysWhy(t *testing.T) {
+	calling, err := Start(t.Context(), helperSurface(t, "refuse", 5*time.Second), logging.Nop())
+	require.NoError(t, err)
+
+	_, err = calling.Initialize(t.Context(), surfacev1.InitializeParams{Versions: []surfacev1.Version{surfacev1.Version1}, Repository: "shop", Change: "c"})
+
+	assert.ErrorIs(t, err, jsonrpc.ErrBroken)
+	assert.ErrorContains(t, err, "the adapter stopped before it answered, and printed: reading settings no such option, given [masked]")
+	assert.Error(t, calling.Close(t.Context()), "how it exited is still reported")
+}
+
+func TestForwarder_WhatItSaidLastIsKeptWithinABound(t *testing.T) {
+	f, _ := forwarding(newMasker(nil))
+
+	_, _ = f.Write([]byte(strings.Repeat("é", maxSaid) + "\nthe reason"))
+	f.flush()
+
+	assert.LessOrEqual(t, len(f.said()), maxSaid)
+	assert.True(t, utf8.ValidString(f.said()))
+	assert.True(t, strings.HasSuffix(f.said(), "the reason"))
 }
 
 func TestClose_AnAdapterThatDoesNotExitIsStopped(t *testing.T) {

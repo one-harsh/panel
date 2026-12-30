@@ -20,13 +20,13 @@ To set it up for several projects at once, read [Managing Panel](managing.md) fi
 ```yaml
 surfaces:
   gitlab:
-    command: [/opt/panel/bin/panel-gitlab, --token-file, /run/panel/token]
+    command: [/opt/panel/bin/panel-gitlab, --token, "[file:/run/panel/token]"]
     timeout: 2m
 ```
 
 If the instance is not GitLab.com, add its address to the command: `--base-url, "https://gitlab.example.com"`.
 
-**The adapter deletes the token file once it has read it,** so give each run a fresh copy.
+**The adapter deletes the token file once it has read it,** so give each run a fresh copy. To use a variable instead, write `"[env:NAME]"` and list it in the surface's [`environment`](settings.md#code-hosts).
 
 **3. Review a merge request,** from a checkout that has its head, its merge base and its target branch:
 
@@ -46,7 +46,7 @@ panel review --settings panel.yaml --surface gitlab \
 Only a person with at least the Developer role starts a review. The job runs on the default branch, started by a webhook, so a merge request cannot change the job that holds the keys. To set it up:
 
 1. **Add the job** to `.gitlab-ci.yml` on the default branch, with the commit of Panel it builds.
-2. **Add the settings** as `.gitlab/panel.yaml`, set up as above but with the job's own paths: `[/panel/panel-gitlab, --token-file, /panel/token]`.
+2. **Add the settings** as `.gitlab/panel.yaml`, set up as above but with the job's own paths: `[/panel/panel-gitlab, --token, "[file:/panel/token]"]`.
 3. **Keep the default branch protected, and add two CI/CD variables,** both protected and masked. Pipelines on unprotected branches, where a merge request's own `.gitlab-ci.yml` runs, then cannot read them.
    - `PANEL_GITLAB_TOKEN`, of type File: the access token.
    - `REVIEW_API_KEY`: the model provider's key.

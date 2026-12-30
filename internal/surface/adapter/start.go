@@ -40,7 +40,7 @@ const terminalTimeout = 30 * time.Second
 // Panel's own program and the person running the review reads them there.
 func StartTerminal(ctx context.Context, command []string, stderr io.Writer, logger *logging.Logger) (*client.Client, error) {
 	log := logger.WithContext(ctx)
-	process, err := run(program{command: command, env: present(terminalEnvironment), stderr: stderr, flush: func() {}, timeout: terminalTimeout}, log)
+	process, err := run(program{command: command, env: present(terminalEnvironment), stderr: stderr, flush: func() {}, said: func() string { return "" }, timeout: terminalTimeout}, log)
 	if err != nil {
 		return nil, err
 	}
@@ -52,8 +52,8 @@ func StartTerminal(ctx context.Context, command []string, stderr io.Writer, logg
 	return calling, nil
 }
 
-// A variable a terminal leaves unset is no anomaly, so it is left out
-// without a word.
+// An adapter gets the variables listed and nothing else of Panel's environment:
+// an empty list is an empty environment, never Panel's own.
 func present(names []string) []string {
 	env := []string{}
 	for _, name := range names {

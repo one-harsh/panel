@@ -7,7 +7,7 @@ providers:
   graphn:
     api: messages
     base_url: https://model.graphn.ai
-    credential_env: MODEL_API_KEY
+    credential: "[env:MODEL_API_KEY]"
 model:
   name: glm-5.4
   provider: graphn
@@ -33,7 +33,7 @@ Panel stops with an error if a required setting is missing, or if it finds one i
 |---|---|---|
 | `providers.<name>.api` | Required, unless `companion` is set | The protocol the endpoint speaks: `messages` or `responses` |
 | `providers.<name>.companion` | In place of `api` | `codex` selects the Codex companion, which handles its own sign-in |
-| `providers.<name>.credential_env` | Required, unless `companion` is set | The environment variable that holds the API key. The key itself never goes in the file |
+| `providers.<name>.credential` | Required, unless `companion` is set | [Where the API key is](#where-a-key-is): `"[env:NAME]"` or `"[file:/path]"`. The key itself never goes in the settings |
 | `providers.<name>.base_url` | | The endpoint's address |
 | `providers.<name>.cache_lifetime` | `5m`, or `30m` for `responses` | How long the endpoint keeps what Panel stored for reuse. It must be longer than a minute |
 | `providers.<name>.max_output_tokens` | `128000` | The most the endpoint writes in one reply, reasoning included |
@@ -41,6 +41,15 @@ Panel stops with an error if a required setting is missing, or if it finds one i
 | `model.provider` | Required | One of the names under `providers` |
 | `model.effort` | The provider's own | How long the model reasons: `low`, `medium` or `high`, passed to the endpoint as given. Panel accepts no other effort |
 | `model.prices` | | Prices per million tokens: `fresh`, `stored`, `reused` and `output`, in dollars unless `currency` says otherwise. Without them a review's cost is recorded as unknown |
+
+### Where a key is
+
+The model's key and the code host's are both named this way:
+
+- **`"[env:NAME]"`** reads an environment variable. Use it when you run Panel by hand.
+- **`"[file:/path]"`** reads a file, by absolute path, and **deletes it**, so give each run a fresh copy. It is the safer choice in CI, because no other program inherits the key. Panel does not run if it cannot delete the file, as on a read-only mount: copy the file first, or use a variable.
+
+Quote the value, since YAML reads bare brackets as a list. Panel checks its settings and flags before it reads a key, so a mistake there leaves the model's file in place. One it can only find later, such as a revision that does not exist, does not. If a key is missing or empty, nothing is reviewed.
 
 ### Codex
 
@@ -73,7 +82,7 @@ With `api: responses` and no `base_url`, Panel reaches OpenAI:
 providers:
   openai:
     api: responses
-    credential_env: OPENAI_API_KEY
+    credential: "[env:OPENAI_API_KEY]"
 ```
 
 - **Price:** OpenAI charges 1.25 times the `fresh` price to store input for 30 minutes, so set `stored` to that. A `cache_lifetime` over 30 minutes asks for 12 hours, which costs more.
@@ -146,7 +155,7 @@ Panel publishes to a code host through an adapter, a separate program. The pages
 | `surfaces.<name>.command` | Required | The adapter's program, by absolute path, and its arguments |
 | `surfaces.<name>.timeout` | Required | How long each call to it may take, at most `10m` |
 | `surfaces.<name>.acknowledge` | `true` | Mark the comment that asked for a review, once the review has started |
-| `surfaces.<name>.environment` | | The environment variables it is given, by name |
+| `surfaces.<name>.environment` | | The environment variables it is given, by name. Each must be set |
 
 An adapter gets only the variables listed here, and never the model's API key. Panel masks their values in what the adapter logs. The settings choose which program runs, so keep them where only the operator can write.
 
