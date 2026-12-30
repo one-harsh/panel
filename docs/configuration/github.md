@@ -36,6 +36,8 @@ panel review --settings panel.yaml --surface github \
 
 ## Run it in GitHub Actions
 
+This workflow uses a model API key. Use [Codex with ChatGPT sign-in](settings.md#codex) for local reviews only.
+
 [Panel's own workflow](../../.github/workflows/panel-review.yml) runs on every push to a pull request by the owner, a member or a collaborator, and on any pull request when one of them comments `/panel`. To use it in yours:
 
 1. **Get Panel from its repository.** Panel's workflow builds the code it is in. Yours needs a second checkout. Use its path in the Go setup too, and run the build commands in that folder:

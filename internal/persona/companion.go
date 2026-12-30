@@ -28,8 +28,9 @@ type Conn interface {
 }
 
 type Companion struct {
-	Command string
-	Logger  *logging.Logger
+	Command    string
+	Logger     *logging.Logger
+	Transcript Transcript
 }
 
 func (c Companion) Run(ctx context.Context, a Assignment, box Toolbox) (Result, error) {
@@ -76,7 +77,8 @@ func (c Companion) Exchange(ctx context.Context, conn Conn, a Assignment, box To
 	log := c.Logger.WithContext(ctx)
 	log.Info("companion started")
 	started := time.Now()
-	result, err := c.examine(ctx, conn, a, run{box: box, definitions: box.Definitions(), log: log}, newAllowance(a.Budget, started))
+	tools := run{box: box, definitions: box.Definitions(), log: log}
+	result, err := c.examine(ctx, conn, a, tools, newAllowance(a.Budget, started))
 	if err != nil {
 		return result, err
 	}
@@ -84,14 +86,18 @@ func (c Companion) Exchange(ctx context.Context, conn Conn, a Assignment, box To
 	return result, nil
 }
 
-func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools run, allowance *allowance) (Result, error) {
+func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools run, allowance *allowance) (result Result, err error) {
 	calling := ctx
 	if !a.Budget.Until.IsZero() {
 		var stop context.CancelFunc
 		calling, stop = context.WithDeadline(ctx, a.Budget.Until.Add(companionClosing))
 		defer stop()
 	}
-	var result Result
+	trace := companionTranscript{sink: c.Transcript, assignment: a, log: tools.log}
+	if c.Transcript != nil {
+		trace.tools = tools.toolNames()
+	}
+	defer func() { trace.end(result, err) }()
 	var spent string
 	closing := 0
 	end := func(reason string) (Result, error) {
@@ -104,6 +110,7 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 	var params any = companion.Assignment{
 		Persona: a.Persona, Model: a.Model, Effort: a.Effort, Charter: a.Charter.String(),
 		Opening: a.Opening, Task: a.Task, Tools: tools.definitions,
+		Transcript: c.Transcript != nil,
 	}
 	for id := 1; ; id++ {
 		data, err := json.Marshal(params)
@@ -129,12 +136,15 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 			return end("its companion returned an invalid event")
 		}
 		method, params = "next", nil
-		if event.Usage != nil {
+		if event.Usage == nil {
+			trace.observe(event)
+		} else {
 			usage := *event.Usage
 			if usage.InputTokens < result.Usage.InputTokens || usage.CachedTokens < result.Usage.CachedTokens ||
 				usage.CacheWriteTokens < result.Usage.CacheWriteTokens || usage.OutputTokens < result.Usage.OutputTokens {
 				return end("its companion's cumulative usage went backwards")
 			}
+			trace.used(usage, result.Usage)
 			result.Usage = usage
 			result.Turns++
 			allowance.charged = 0
@@ -199,7 +209,9 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 					}
 				}
 			}
-			params = tools.runCalls(ctx, result.Turns+1, []inference.ToolCall{*event.Call})[0].ToolResult
+			receipt := tools.runCalls(ctx, result.Turns+1, []inference.ToolCall{*event.Call})[0]
+			params = receipt.ToolResult
+			trace.answered(receipt)
 		case event.End:
 			if result.Usage.OutputTokens == 0 {
 				result.Shortfall = "its companion reported no usage"

@@ -21,6 +21,7 @@ You need Go 1.26, [Task](https://taskfile.dev) 3, and git 2.40 or later. Every r
 | `task generate:mocks` | Regenerate the mocks after changing an interface |
 | `task protocol:generate` | Regenerate the protocol's Go code after changing `protocol/surface/v1/openrpc.json` |
 | `task build` | Compile-check every module and build the programs into `bin/` |
+| `task build:codex` | Build the optional [Codex companion](docs/configuration/settings.md#codex) beside `panel` |
 | `task test:conformance` | Check that Panel works against a real model. Every run costs money |
 | `task test:seeded` | Measure how good reviews are, on small changes with planted issues. `CASE=<name>` runs one case and `RUNS=<n>` repeats each. Every run costs money |
 

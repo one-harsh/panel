@@ -37,6 +37,8 @@ panel review --settings panel.yaml --surface gitlab \
 
 ## Run it in GitLab CI
 
+This job uses a model API key. Use [Codex with ChatGPT sign-in](settings.md#codex) for local reviews only.
+
 [An example job](../../adapters/gitlab/panel-review.gitlab-ci.yml) reviews a merge request when:
 
 - it is opened, reopened or marked ready;

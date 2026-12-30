@@ -1,4 +1,4 @@
-package main
+package codex
 
 import (
 	"bytes"
@@ -105,6 +105,36 @@ func TestServer_OnlySpecialistsGetTheSeverityAddendum(t *testing.T) {
 			assert.Contains(t, thread.Params.DeveloperInstructions, "Use only the tools provided for this assignment.")
 			assert.Equal(t, persona == "specialist", strings.Contains(thread.Params.DeveloperInstructions, "Weigh both the likelihood and the consequence."))
 		})
+	}
+}
+
+func TestServer_OnlyTranscriptsRequestSummariesAndForwardCompletedMessages(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		s, sent := codexSaying(initialized, threadOpen, turnOpen,
+			`{"method":"item/completed","params":{"item":{"type":"userMessage","text":"the opening"}}}`,
+			`{"method":"item/completed","params":{"item":{"type":"reasoning","summary":["first","second"]}}}`,
+			`{"method":"item/agentMessage/delta","params":{"delta":"part"}}`,
+			`{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"the message"}}}`,
+			aRead)
+		a := companion.Assignment{Persona: "specialist", Model: "some-model", Transcript: enabled}
+		params, err := json.Marshal(a)
+		require.NoError(t, err)
+		event, err := ask(t, s, "start", params)
+		require.NoError(t, err)
+		assert.Equal(t, enabled, strings.Contains(sent.String(), `"summary":"auto"`))
+		if enabled {
+			assert.Equal(t, developerInstructions(a), event.Instructions)
+			event, err = ask(t, s, "next", nil)
+			require.NoError(t, err)
+			assert.Equal(t, "first\n\nsecond", event.Summary)
+			event, err = ask(t, s, "next", nil)
+			require.NoError(t, err)
+			assert.Equal(t, "the message", event.Text)
+			event, err = ask(t, s, "next", nil)
+			require.NoError(t, err)
+		}
+		require.NotNil(t, event.Call)
+		assert.Equal(t, "c1", event.Call.ID)
 	}
 }
 

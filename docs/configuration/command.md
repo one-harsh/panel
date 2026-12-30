@@ -6,6 +6,8 @@ panel review --settings panel.yaml
 
 This reviews the commits on the checked-out branch that `main` does not have, and prints the review. Keep `panel-terminal`, which does the printing, beside `panel`, where `task build` puts it.
 
+For [local reviews with Codex](settings.md#codex), also run `task build:codex` to put `panel-codex` beside `panel`. The review command is the same.
+
 ## What to review
 
 | Flag | What it does |
@@ -24,6 +26,8 @@ This reviews the commits on the checked-out branch that `main` does not have, an
 | `--report <file>` | Also write the review as Markdown, in a file only its owner can read |
 | `--artifact <file>` | Also write the review as JSON, in a file only its owner can read |
 | `--log-level <level>` | The least severe log line to show. `warn` by default |
+
+To keep a transcript, set [`transcripts.directory`](settings.md#everything-else) in the settings. Panel prints the file's path after the review. The transcript contains code from the repository, including files read during the review.
 
 ## On a code host
 

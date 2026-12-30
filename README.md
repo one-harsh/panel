@@ -57,11 +57,11 @@ Any other code host can be connected with a small program that speaks Panel's [s
 
 - **It is early.** There is no release yet, and the command, settings and output can change without notice.
 - **Your code goes to the model provider you choose:** the change, and whatever else in the repository a reviewer reads.
-- **Every review costs money.** [How much](#fast-enough-to-wait-for) depends on the model and the size of the change.
+- **Reviews use API tokens or ChatGPT plan credits.** [Usage and cost](#fast-enough-to-wait-for) depend on the model and the size of the change.
 
 ## Try it
 
-You need Go 1.26, [Task](https://taskfile.dev) 3, git 2.40 or later, and an API key for a model.
+You need Go 1.26, [Task](https://taskfile.dev) 3 and git 2.40 or later. For local reviews you can use a model API key or [Codex with ChatGPT sign-in](docs/configuration/settings.md#codex).
 
 ```sh
 git clone https://github.com/one-harsh/panel
@@ -69,7 +69,9 @@ cd panel
 task build
 ```
 
-Save this as `panel.yaml`, outside the repository you want reviewed. It is the setup Panel is tested with. Any endpoint that speaks the Messages or the [Responses](docs/configuration/settings.md#openai-and-the-responses-api) API can take its place.
+### With an API key
+
+Save this as `panel.yaml`, outside the repository you want reviewed. Any endpoint that speaks the Messages or the [Responses](docs/configuration/settings.md#openai-and-the-responses-api) API can take its place.
 
 ```yaml
 providers:
@@ -94,7 +96,24 @@ export MODEL_API_KEY=...
 /path/to/panel/bin/panel review --settings /path/to/panel.yaml
 ```
 
-Panel compares the branch with `main` and prints the review. It changes nothing in your repository.
+### With Codex
+
+Install `codex` on your PATH. In Panel's source directory, build the companion and sign in locally:
+
+```sh
+task build:codex
+codex login
+```
+
+Save the [Codex settings example](docs/configuration/settings.md#codex) as `panel.yaml` outside the repository you want reviewed. From that repository, run:
+
+```sh
+/path/to/panel/bin/panel review --settings /path/to/panel.yaml
+```
+
+Use this sign-in method only for local reviews. The GitHub and GitLab CI examples use a model API key.
+
+Both setups compare the branch with `main` and print the review. Panel changes nothing in your repository.
 
 ## Learn more
 
