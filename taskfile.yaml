@@ -139,7 +139,6 @@ tasks:
     desc: Run the build pipeline for CI
     cmds:
       - task: build
-      - task: release:archives
 
   lint:
     desc: Run every static check (gofmt, go vet, golangci-lint)
@@ -339,7 +338,9 @@ tasks:
       - cd dist && shasum -a 256 *.tar.gz > checksums.txt
 
   release:archive:
-    internal: true
+    desc: Build the archive of one platform into dist/ (PLATFORM=linux/amd64)
+    requires:
+      vars: [PLATFORM]
     vars:
       NAME: panel_{{.VERSION}}_{{.PLATFORM | replace "/" "_"}}
       OUT: '{{.ROOT_DIR}}/dist/{{.NAME}}'
@@ -368,6 +369,25 @@ tasks:
           chmod -R u+w "{{.OUT}}/licenses/$path"
         done
       - cd {{.OUT}} && tar -czf ../{{.NAME}}.tar.gz *
+      - rm -r {{.OUT}}
+      - task: release:archive:check
+        vars:
+          PLATFORM: '{{.PLATFORM}}'
+          NAME: '{{.NAME}}'
+          OUT: '{{.OUT}}'
+
+  release:archive:check:
+    internal: true
+    cmds:
+      - mkdir {{.OUT}}
+      # tar fails when a file it is asked for is not in the archive.
+      - tar -xzf {{.OUT}}.tar.gz -C {{.OUT}} panel panel-codex panel-terminal panel-github panel-gitlab LICENSE licenses
+      # Programs for another platform cannot run here.
+      - |
+        if [ "{{.PLATFORM}}" = "{{OS}}/{{ARCH}}" ]; then
+          got=$({{.OUT}}/panel --version)
+          [ "$got" = "panel {{.VERSION}}" ] || { echo "the archive's panel --version prints $got, not {{.VERSION}}" >&2; exit 1; }
+        fi
       - rm -r {{.OUT}}
 
   run:
