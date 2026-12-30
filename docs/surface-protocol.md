@@ -237,7 +237,7 @@ surfaces:
 An adapter takes its credential in either of two ways. Panel's own adapters are told which by `[file:/path]` or `[env:NAME]`, in `command`:
 
 - **From a file**, the way to prefer: named in the adapter's own configuration or in `command`, read once when the adapter starts, then deleted, so that a credential is never left on disk. An adapter that cannot delete it does not start.
-- **From a variable** listed in `environment`, as CI hands a secret to a job: the convenient way, at a cost, since the value stays in the shell of Panel's CI step and in Panel's own environment for the step. An adapter given a variable can restart itself without it, so its own environment no longer holds it.
+- **From a variable** listed in `environment`, as CI hands a secret to a job: the convenient way, at a cost, since the value stays in the shell of Panel's CI step and in Panel's own environment for the step. An adapter given a variable can restart itself without it, so its own environment no longer holds it. Panel's own adapters do not, so give them a file where that matters.
 
 Either way, Panel never acts with it, logs it or publishes it, and nothing a persona can read reaches it: a persona's tools read the repository at a revision, never Panel's environment or files. Neither way keeps it from another program running as the same user as Panel. An operator who needs that runs the adapter apart, under an identity or on a machine of its own, and names as `command` a program that relays the protocol to it; Panel sees no difference.
 

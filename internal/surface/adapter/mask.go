@@ -18,8 +18,10 @@ func newMasker(names []string) masker {
 	var values []string
 	for _, name := range names {
 		value, _ := os.LookupEnv(name)
-		for _, form := range []string{value, strings.TrimSpace(value)} {
-			if form != "" {
+		// What an adapter prints is masked line by line, so a key of several
+		// lines is masked by each of them.
+		for _, form := range append(strings.Split(value, "\n"), value) {
+			if form = strings.TrimSpace(form); form != "" {
 				values = append(values, form)
 			}
 		}

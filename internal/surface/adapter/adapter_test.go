@@ -66,6 +66,17 @@ func TestForwarder_EachLineIsMaskedAsUntrustedText(t *testing.T) {
 		"a value split across writes is still masked, and blank lines are dropped")
 }
 
+func TestForwarder_AKeyOfSeveralLinesIsMaskedLineByLine(t *testing.T) {
+	t.Setenv("KEY", "-----BEGIN KEY-----\r\n"+secret+"\r\nlastline\r\n-----END KEY-----\r\n")
+	f, got := forwarding(newMasker([]string{"KEY"}))
+
+	_, _ = f.Write([]byte("cannot read -----BEGIN KEY-----\n" + secret + "\nlastline\n"))
+	f.flush()
+
+	assert.Equal(t, []string{"cannot read [masked]", masked, masked}, got.lines)
+	assert.NotContains(t, f.said(), secret)
+}
+
 func TestForwarder_ALinePastTheBoundIsCutAndTheRestDropped(t *testing.T) {
 	t.Setenv("TOKEN", secret)
 	f, got := forwarding(newMasker([]string{"TOKEN"}))
