@@ -51,7 +51,7 @@ func editorsListed(notes string, more bool) string {
 }
 
 func TestDiscussionsBy_AreAnErrorWhenGitLabDoesNotSayWhoEditedThem(t *testing.T) {
-	for _, answer := range []responder{replying(200, `{"data":{"projects":{"nodes":[]}}}`, nil), replying(502, ``, nil)} {
+	for _, answer := range []responder{replying(200, `{"data":{"projects":{"nodes":[]}}}`, nil), replying(200, editorsListed("", false), nil), replying(502, ``, nil)} {
 		client, rt := reaching(t)
 		rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?per_page=100")).RunAndReturn(replying(200, `[{"id":"d1","notes":[{"id":3,"author":{"id":900}}]}]`, nil)).Once()
 		rt.EXPECT().RoundTrip(sending(t, http.MethodPost, instance+"/api/graphql", editorsAsked(t, nil))).RunAndReturn(answer).Once()
@@ -90,7 +90,7 @@ func TestDiscussionsBy_NamesWhoResolvedAThreadUnlessGitLabDidAfterAPush(t *testi
 				notes += "," + tc.later
 			}
 			rt.EXPECT().RoundTrip(asking(reviewed + "/discussions?per_page=100")).RunAndReturn(replying(200, `[{"id":"d1","notes":[`+notes+`]}]`, nil)).Once()
-			rt.EXPECT().RoundTrip(sending(t, http.MethodPost, instance+"/api/graphql", editorsAsked(t, nil))).RunAndReturn(replying(200, editorsListed("", false), nil)).Once()
+			rt.EXPECT().RoundTrip(sending(t, http.MethodPost, instance+"/api/graphql", editorsAsked(t, nil))).RunAndReturn(replying(200, editorsListed(`{"id":"gid://gitlab/Note/3","author":{"id":"gid://gitlab/User/900"},"lastEditedBy":null}`, false), nil)).Once()
 
 			got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
 

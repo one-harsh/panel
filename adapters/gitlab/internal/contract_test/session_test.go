@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,8 @@ func asking(path string) any {
 	})
 }
 
-// Panel's comments, each edited by nobody or, for those given, by another user.
+// Every comment Panel has in these tests, edited by nobody or, for those given,
+// by another user.
 func editorsOf(base *MockRoundTripper, edited ...int) *MockRoundTripper_RoundTrip_Call {
 	return base.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
 		if r.URL.EscapedPath() != "/git/api/graphql" {
@@ -98,8 +100,12 @@ func editorsOf(base *MockRoundTripper, edited ...int) *MockRoundTripper_RoundTri
 		return err == nil && strings.Contains(string(asked), "notes(filter: ONLY_COMMENTS")
 	})).RunAndReturn(func(r *http.Request) (*http.Response, error) {
 		notes := []string{}
-		for _, id := range edited {
-			notes = append(notes, fmt.Sprintf(`{"id":"gid://gitlab/DiffNote/%d","author":{"id":"gid://gitlab/User/900"},"lastEditedBy":{"id":"gid://gitlab/User/12"}}`, id))
+		for id := 300; id <= 401; id++ {
+			editor := `null`
+			if slices.Contains(edited, id) {
+				editor = `{"id":"gid://gitlab/User/12"}`
+			}
+			notes = append(notes, fmt.Sprintf(`{"id":"gid://gitlab/DiffNote/%d","author":{"id":"gid://gitlab/User/900"},"lastEditedBy":%s}`, id, editor))
 		}
 		return answering(200, `{"data":{"projects":{"nodes":[{"mergeRequest":{"notes":{"nodes":[`+strings.Join(notes, ",")+`],"pageInfo":{}}}}]}}}`)(r)
 	})

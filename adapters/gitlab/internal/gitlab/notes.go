@@ -101,7 +101,10 @@ func (c *Client) DiscussionsBy(ctx context.Context, project string, iid int, aut
 		return nil, err
 	}
 	for i := range own {
-		own[i].Edited = edited[own[i].Note]
+		var listed bool
+		if own[i].Edited, listed = edited[own[i].Note]; !listed {
+			return nil, &surfacev1.CouldNotRead{Message: fmt.Sprintf("GitLab does not say who edited comment %d", own[i].Note), Retryable: true}
+		}
 	}
 	return own, nil
 }
@@ -109,8 +112,8 @@ func (c *Client) DiscussionsBy(ctx context.Context, project string, iid int, aut
 const editors = `query($project: ID!, $iid: String!, $after: String) { projects(ids: [$project]) { nodes { mergeRequest(iid: $iid) { ` +
 	`notes(filter: ONLY_COMMENTS, first: 100, after: $after) { nodes { id author { id } lastEditedBy { id } } pageInfo { hasNextPage endCursor } } } } } }`
 
-// The comments that GitLab does not show only their author edited. Only GraphQL
-// says who edited one.
+// Every comment on the merge request, and whether someone other than its author
+// may have edited it. Only GraphQL says who edited one.
 // https://docs.gitlab.com/api/graphql/reference/objects/#note
 func (c *Client) editedByOthers(ctx context.Context, project string, iid int) (map[int64]bool, error) {
 	edited := map[int64]bool{}
