@@ -2,6 +2,8 @@
 
 Panel reviews a merge request through `panel-gitlab`, a separate program. It is still being built: it posts reviews, but does not yet approve or block a merge.
 
+To set it up for several projects at once, read [Managing Panel](managing.md) first.
+
 - [Set it up](#set-it-up)
 - [Run it in GitLab CI](#run-it-in-gitlab-ci)
 - [What Panel posts](#what-panel-posts)
