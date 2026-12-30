@@ -11,18 +11,22 @@ panel-review:
   rules:
     - if: $CI_PIPELINE_SOURCE == "trigger"
   # Named by digest, because a tag can be moved to another image, and this job
-  # holds the keys. This is 1.26.12.
-  image: golang:1.26.12@sha256:32e4116251cf38ec753a68834050bf4c973d3fd6678ffc02a0d932d1bcd4b0f3
+  # holds the keys. It has git and curl.
+  image: buildpack-deps:trixie-scm@sha256:89616a31658cb4824ce7265ae639c9240d91662ac28a88538e644b5ae277e02f
   timeout: 40m
   variables:
     # Panel needs the merge base, which can be any earlier commit.
     GIT_DEPTH: "0"
-    PANEL_COMMIT: <a commit of Panel you have chosen>
+    PANEL_VERSION: <a release of Panel you have chosen, such as v0.1.0>
+    # From the release's checksums.txt. A release can be changed, so the job runs
+    # only the archive you chose.
+    PANEL_SHA256: <the checksum of its linux_amd64 archive>
   script:
     - umask 077
-    - git clone --quiet https://github.com/one-harsh/panel.git /panel/source
-    - git -C /panel/source checkout --quiet "$PANEL_COMMIT"
-    - go -C /panel/source/adapters/gitlab build -o /panel/panel-gitlab ./cmd/panel-gitlab
+    - mkdir /panel
+    - curl -fsSL -o /panel.tar.gz "https://github.com/one-harsh/panel/releases/download/$PANEL_VERSION/panel_${PANEL_VERSION}_linux_amd64.tar.gz"
+    - echo "$PANEL_SHA256  /panel.tar.gz" | sha256sum -c
+    - tar -xzf /panel.tar.gz -C /panel
     # The adapter deletes the token file it reads, so each run has its own copy.
     - cp "$PANEL_GITLAB_TOKEN" /panel/event-token
     - cp "$PANEL_GITLAB_TOKEN" /panel/token
@@ -30,7 +34,6 @@ panel-review:
     - NUMBER=$(/panel/panel-gitlab --token "[file:/panel/event-token]" --base-url "$CI_SERVER_URL"
       --event "$TRIGGER_PAYLOAD" --project "$CI_PROJECT_PATH")
     - if [ -z "$NUMBER" ]; then exit 0; fi
-    - go -C /panel/source build -o /panel/panel ./cmd/panel
     # Panel reads the rules from the target branch, so every branch is fetched.
     # Git cannot fetch into a branch that is checked out, hence the detach.
     - git checkout --quiet --detach

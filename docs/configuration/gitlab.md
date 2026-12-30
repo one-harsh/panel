@@ -47,7 +47,7 @@ This job uses a model API key. Use [Codex with ChatGPT sign-in](settings.md#code
 
 Only a person with at least the Developer role starts a review. The job runs on the default branch, started by a webhook, so a merge request cannot change the job that holds the keys. To set it up:
 
-1. **Add the job** to `.gitlab-ci.yml` on the default branch, with the commit of Panel it builds.
+1. **Add the job** to `.gitlab-ci.yml` on the default branch, with the [release of Panel](https://github.com/one-harsh/panel/releases) it downloads and that archive's checksum.
 2. **Add the settings** as `.gitlab/panel.yaml`, set up as above but with the job's own paths: `[/panel/panel-gitlab, --token, "[file:/panel/token]"]`.
 3. **Keep the default branch protected, and add two CI/CD variables,** both protected and masked. Pipelines on unprotected branches, where a merge request's own `.gitlab-ci.yml` runs, then cannot read them.
    - `PANEL_GITLAB_TOKEN`, of type File: the access token.
@@ -62,7 +62,7 @@ Only a person with at least the Developer role starts a review. The job runs on 
 
 **The job holds both keys, so never build or run the merge request's code in it.**
 
-- **Every merge request event starts a pipeline.** One that asks for no review ends once the adapter is built, and its log says why.
+- **Every merge request event starts a pipeline.** One that asks for no review ends early, and its log says why.
 - **Wait for a running review to finish** before you ask for another of the same commit, or both may open the same threads.
 
 ## What Panel posts

@@ -40,15 +40,18 @@ This workflow uses a model API key. Use [Codex with ChatGPT sign-in](settings.md
 
 [Panel's own workflow](../../.github/workflows/panel-review.yml) runs on every push to a pull request by the owner, a member or a collaborator, and on any pull request when one of them comments `/panel`. To use it in yours:
 
-1. **Get Panel from its repository.** Panel's workflow builds the code it is in. Yours needs a second checkout. Use its path in the Go setup too, and run the build commands in that folder:
+1. **Download a [release of Panel](https://github.com/one-harsh/panel/releases)** instead of building it. Put this step in place of the workflow's Go setup and build steps, with the checksum of the `linux_amd64` archive from the release's `checksums.txt`. A release can be changed, so the job runs only the archive you chose.
 
    ```yaml
-   - uses: actions/checkout@v7
-     with:
-       repository: one-harsh/panel
-       ref: <a commit you have chosen>
-       path: .panel-source
-       persist-credentials: false
+   - name: Download Panel
+     env:
+       VERSION: <a release you have chosen, such as v0.1.0>
+       SHA256: <the archive's checksum>
+     run: |
+       curl -fsSL -o "$RUNNER_TEMP/panel.tar.gz" "https://github.com/one-harsh/panel/releases/download/$VERSION/panel_${VERSION}_linux_amd64.tar.gz"
+       echo "$SHA256  $RUNNER_TEMP/panel.tar.gz" | sha256sum -c
+       mkdir -m 700 /home/runner/panel
+       tar -xzf "$RUNNER_TEMP/panel.tar.gz" -C /home/runner/panel
    ```
 
 2. **Add the settings** as `.github/panel.yaml`, with the adapter and key paths the workflow uses.

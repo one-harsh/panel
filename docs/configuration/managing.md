@@ -25,7 +25,7 @@ Follow [GitHub](github.md) or [GitLab](gitlab.md). Everything is in the reposito
 
 | What | On GitHub | On GitLab |
 |---|---|---|
-| The job, and the Panel commit it builds | `.github/workflows/` | `.gitlab-ci.yml` |
+| The job, and the Panel release it downloads | `.github/workflows/` | `.gitlab-ci.yml` |
 | The settings | `.github/panel.yaml` | `.gitlab/panel.yaml` |
 | The keys | Repository secrets | Protected CI/CD variables |
 
@@ -33,7 +33,7 @@ Panel marks a pull request that edits the settings as needing a person. To have 
 
 ## Several repositories, one team
 
-Keep one shared repository, such as `acme/panel-manager`, that only the people who manage Panel can merge to. It holds the job, the settings and the Panel commit to build. The others hold only what starts a review, and their own `.panel.yaml`.
+Keep one shared repository, such as `acme/panel-manager`, that only the people who manage Panel can merge to. It holds the job, the settings and the Panel release to download. The others hold only what starts a review, and their own `.panel.yaml`.
 
 One settings file covers them all, and on GitHub can let Panel act in some and only comment in the rest:
 
@@ -51,7 +51,7 @@ guests:
 
 1. **Create the App in the organization,** and [install it](github.md#set-it-up) on each repository.
 2. **Create the shared repository.** It holds no secrets. If any of the repositories is public, make this one public too, since a public repository cannot call a workflow in a private one. If you keep it private, let the others use its workflows, under **Settings → Actions → General → Access**.
-3. **Add the shared workflow,** as `.github/workflows/panel-review.yml`. Start from [the one for a single repository](github.md#run-it-in-github-actions), with its second checkout of Panel's source, and change two things:
+3. **Add the shared workflow,** as `.github/workflows/panel-review.yml`. Start from [the one for a single repository](github.md#run-it-in-github-actions), which downloads Panel, and change two things:
 
    - Replace its `on:` block, since the other repositories start it:
 
@@ -63,7 +63,7 @@ guests:
            REVIEW_API_KEY: {required: true}
      ```
 
-   - Write the settings from the workflow itself, since the shared repository itself is not checked out. Add this step after the build, and pass the file to `--settings`:
+   - Write the settings from the workflow itself, since the shared repository itself is not checked out. Add this step after the download, and pass the file to `--settings`:
 
      ```yaml
      - name: Write the settings
@@ -126,7 +126,7 @@ guests:
 | To | With one repository | With several |
 |---|---|---|
 | Change the model, the budget or a shared rule | Edit the settings | Edit the settings, once |
-| Upgrade Panel | Change the commit the job builds, and any setting that commit renames, in the same pull request | The same, once |
+| Upgrade Panel | Change the release the job downloads and its checksum, and any setting that release renames, in the same pull request | The same, once |
 | Let Panel approve and block | Turn on [`acting`](settings.md#acting-on-the-verdict) | List the repository with `acting: on` |
 | Leave files out, or mark some as risky | Edit `.panel.yaml` | Edit that repository's `.panel.yaml` |
 | Add a repository | | Give Panel's account and the keys access to it, then add what starts a review |
