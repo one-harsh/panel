@@ -279,7 +279,7 @@ func (c *Convener) preparePartition(ctx context.Context, r *reviewing, partition
 
 func (c *Convener) common(r *reviewing) opening.Review {
 	return opening.Review{OperatorGuidance: c.operator.Guidance, Guidance: r.gathered.guidance, Notes: r.gathered.notes, Listing: r.gathered.listing,
-		Change: r.request.Change, Plan: r.planned.Plan, Mapped: len(r.surveyed.Mapped()) > 0}
+		Change: r.request.Change, Plan: r.planned.Plan, Mapped: len(r.surveyed.Mapped()) > 0, Since: r.since}
 }
 
 // Orientation that cannot be read is listed with the reason, never dropped.

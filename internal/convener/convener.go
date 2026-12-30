@@ -181,6 +181,7 @@ type reviewing struct {
 	settledRisks, settledToJudge []review.RiskFlag
 	// Of every file at the head.
 	fingerprints map[string]string
+	since        *opening.Since
 
 	carried []review.Finding
 	// By finding, those that count, oldest first.
@@ -301,6 +302,9 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 		return nil, fmt.Errorf("convener: %w", err)
 	}
 	r.hunks = hunks
+	if r.since, err = c.sinceEarlier(ctx, r); err != nil {
+		return nil, err
+	}
 	if r.changed, err = c.rulesAtHead(ctx, standing.Head, changedRules(hunks, c.settingsInRepository, r.applied)); err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules"
 	"github.com/one-harsh/panel/internal/tools"
 )
 
@@ -26,6 +27,8 @@ const (
 	// so they get what the notes get, all of them together. Titles count: they
 	// are as much the issue's author's to lengthen as the body.
 	maxIssuesBytes = 20 << 10
+	// Of each list of files changed since the earlier review.
+	maxSinceFiles = 100
 	// The README is the Scout's alone.
 	maxReadmeBytes = 16 << 10
 )
@@ -48,6 +51,13 @@ type Review struct {
 	// Whether the plan was made from a map: its change is then too large to
 	// list by the hunk to every persona.
 	Mapped bool
+	// Left out where no complete review came before.
+	Since *Since
+}
+
+type Since struct {
+	InChange, FromTarget []string
+	TargetUnknown        bool
 }
 
 type Note struct {
@@ -115,6 +125,9 @@ func (p Prepared) Assignment(lens review.Lens) (string, error) {
 func reviewMaterial(r Review) (string, []review.CodeRef) {
 	parts, shown, _ := contextMaterial(r.OperatorGuidance, r.Guidance, r.Notes, r.Listing, Note{}, r.Change)
 	parts = append(parts, wrap(kindPlan, describePlan(r.Plan, r.Mapped)))
+	if r.Since != nil {
+		parts = append(parts, wrap(kindSince, describeSince(*r.Since)))
+	}
 	return strings.Join(parts, "\n\n"), shown
 }
 
@@ -239,6 +252,31 @@ func cutNote(text string, most int) (string, bool) {
 		return "", true
 	}
 	return text[:end], true
+}
+
+func describeSince(s Since) string {
+	said := "An earlier review examined this change. Since then:\nFiles of the change that differ: " + listedPaths(s.InChange)
+	if s.TargetUnknown {
+		return said + "\nThe target moved too, and which files that changed is not known."
+	}
+	return said + "\nFiles the target changed, now under this change: " + listedPaths(s.FromTarget)
+}
+
+// What Panel reads is data: the author names the files, so each is quoted, and
+// none can read as Panel's own words.
+func listedPaths(paths []string) string {
+	if len(paths) == 0 {
+		return "none"
+	}
+	var quoted []string
+	for _, path := range paths[:min(len(paths), maxSinceFiles)] {
+		quoted = append(quoted, rules.Quote(path))
+	}
+	listed := strings.Join(quoted, ", ")
+	if more := len(paths) - len(quoted); more > 0 {
+		return fmt.Sprintf("%s and %d more", listed, more)
+	}
+	return listed
 }
 
 func describePlan(p review.Plan, mapped bool) string {
