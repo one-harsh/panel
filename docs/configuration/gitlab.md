@@ -1,17 +1,18 @@
 # GitLab
 
-Panel reviews a merge request through `panel-gitlab`, a separate program. It is still being built: it posts reviews, but does not yet approve or block a merge.
+Panel reviews a merge request through `panel-gitlab`, a separate program. It is still being built: it can block a merge with a check, but does not yet approve or request changes.
 
 To set it up for several projects at once, read [Managing Panel](managing.md) first.
 
 - [Set it up](#set-it-up)
 - [Run it in GitLab CI](#run-it-in-gitlab-ci)
 - [What Panel posts](#what-panel-posts)
+- [Block a merge](#block-a-merge)
 - [What Panel leaves out](#what-panel-leaves-out)
 
 ## Set it up
 
-**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Give the account the Reporter role on the project. Reviews appear under its name.
+**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Give the account the Reporter role on the project, or Developer if Panel is to [block a merge](#block-a-merge). Reviews appear under its name.
 
 **2. Add the adapter to the [settings](settings.md):**
 
@@ -70,6 +71,30 @@ Only a person with at least the Developer role starts a review. The job runs on 
 **If the project merges only once every thread is resolved,** it waits for Panel's too, advisory ones included.
 
 **Use the account for nothing else.** GitLab publishes all of an account's draft comments together, so Panel does not publish a review with new threads or replies while the account has a draft that someone else wrote.
+
+## Block a merge
+
+Panel can set a check named "Panel" on the commit it reviewed, on every GitLab plan. To have it block a merge:
+
+1. **Turn on [`acting`](settings.md#acting-on-the-verdict)** for the project.
+2. **Give Panel's account the Developer role,** the lowest that may set a check. The token can then also push to branches that are not protected.
+3. **Select "Pipelines must succeed"** in *Settings > Merge requests*. The check joins the merge request's pipeline, and fails it.
+
+| Verdict | The check |
+|---|---|
+| Approvable | Passes |
+| Blocked | Fails |
+| Needs a person, or incomplete | Is not set. If it failed on the same commit before, it now passes |
+
+If the project also needs approvals, set those up in GitLab: a check that passes approves nothing.
+
+**What it does not stop:**
+
+- **A merge before the review is out.** The check is only set then, so a merge request whose own pipeline has passed can already be merged, and auto-merge does not wait.
+- **A Developer who means to merge.** GitLab lets any Developer set a check of the same name, or run a new pipeline that has none.
+- **A merge request from a fork,** which gets no check, since its pipelines run in the fork.
+
+A commit with no pipeline gets one that holds only the check.
 
 ## What Panel leaves out
 

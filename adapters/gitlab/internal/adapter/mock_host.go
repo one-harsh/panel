@@ -1068,6 +1068,117 @@ func (_c *MockHost_Scopes_Call) RunAndReturn(run func(context.Context) ([]string
 	return _c
 }
 
+// SetStatus provides a mock function with given fields: ctx, project, name, on, state, description, link
+func (_m *MockHost) SetStatus(ctx context.Context, project string, name string, on gitlab.Pipeline, state string, description string, link string) error {
+	ret := _m.Called(ctx, project, name, on, state, description, link)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SetStatus")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, gitlab.Pipeline, string, string, string) error); ok {
+		r0 = rf(ctx, project, name, on, state, description, link)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_SetStatus_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetStatus'
+type MockHost_SetStatus_Call struct {
+	*mock.Call
+}
+
+// SetStatus is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - name string
+//   - on gitlab.Pipeline
+//   - state string
+//   - description string
+//   - link string
+func (_e *MockHost_Expecter) SetStatus(ctx interface{}, project interface{}, name interface{}, on interface{}, state interface{}, description interface{}, link interface{}) *MockHost_SetStatus_Call {
+	return &MockHost_SetStatus_Call{Call: _e.mock.On("SetStatus", ctx, project, name, on, state, description, link)}
+}
+
+func (_c *MockHost_SetStatus_Call) Run(run func(ctx context.Context, project string, name string, on gitlab.Pipeline, state string, description string, link string)) *MockHost_SetStatus_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(gitlab.Pipeline), args[4].(string), args[5].(string), args[6].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_SetStatus_Call) Return(_a0 error) *MockHost_SetStatus_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_SetStatus_Call) RunAndReturn(run func(context.Context, string, string, gitlab.Pipeline, string, string, string) error) *MockHost_SetStatus_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Status provides a mock function with given fields: ctx, project, name, on
+func (_m *MockHost) Status(ctx context.Context, project string, name string, on gitlab.Pipeline) (gitlab.Status, error) {
+	ret := _m.Called(ctx, project, name, on)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Status")
+	}
+
+	var r0 gitlab.Status
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, gitlab.Pipeline) (gitlab.Status, error)); ok {
+		return rf(ctx, project, name, on)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, gitlab.Pipeline) gitlab.Status); ok {
+		r0 = rf(ctx, project, name, on)
+	} else {
+		r0 = ret.Get(0).(gitlab.Status)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, gitlab.Pipeline) error); ok {
+		r1 = rf(ctx, project, name, on)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Status_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Status'
+type MockHost_Status_Call struct {
+	*mock.Call
+}
+
+// Status is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - name string
+//   - on gitlab.Pipeline
+func (_e *MockHost_Expecter) Status(ctx interface{}, project interface{}, name interface{}, on interface{}) *MockHost_Status_Call {
+	return &MockHost_Status_Call{Call: _e.mock.On("Status", ctx, project, name, on)}
+}
+
+func (_c *MockHost_Status_Call) Run(run func(ctx context.Context, project string, name string, on gitlab.Pipeline)) *MockHost_Status_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(gitlab.Pipeline))
+	})
+	return _c
+}
+
+func (_c *MockHost_Status_Call) Return(_a0 gitlab.Status, _a1 error) *MockHost_Status_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Status_Call) RunAndReturn(run func(context.Context, string, string, gitlab.Pipeline) (gitlab.Status, error)) *MockHost_Status_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // UneditedByOthers provides a mock function with given fields: ctx, note, user
 func (_m *MockHost) UneditedByOthers(ctx context.Context, note int64, user int64) (string, bool, error) {
 	ret := _m.Called(ctx, note, user)

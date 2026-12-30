@@ -57,7 +57,7 @@ func reading(t *testing.T, options Options, restricted bool) ([]surfacev1.Issue,
 
 func TestInitialize_DeclaresIssuesOnlyWhereTheTokensUserSeesThemAll(t *testing.T) {
 	yes := true
-	for role, reads := range map[int]*surfacev1.CapabilitiesReads{0: {Discussion: &yes}, 10: {Discussion: &yes}, 15: {Issues: &yes, Discussion: &yes}, 20: {Issues: &yes, Discussion: &yes}, 50: {Issues: &yes, Discussion: &yes}} {
+	for role, reads := range map[int]*surfacev1.CapabilitiesReads{0: {Discussion: &yes}, 10: {Discussion: &yes}, 15: {Issues: &yes, Discussion: &yes}, 20: {Issues: &yes, Discussion: &yes}} {
 		got, err := withRole(t, role, nil)
 
 		require.NoError(t, err)

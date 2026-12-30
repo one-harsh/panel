@@ -116,8 +116,8 @@ type CapabilitiesActions struct {
 	// withdraw it.
 	Approve *bool `json:"approve,omitempty,omitzero"`
 
-	// A check Panel sets can be required before merging, and only Panel's identity
-	// can set it.
+	// A check Panel sets can be required before merging. Where the host lets others
+	// set the same check, the adapter's documentation says so.
 	Check *bool `json:"check,omitempty,omitzero"`
 
 	// A request for changes would hold up merging.
