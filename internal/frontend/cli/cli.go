@@ -9,9 +9,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -41,32 +44,61 @@ const exitStatus = "Exit status: 0 when a review was recorded, whatever its verd
 	"while it was reviewed; 1 when nothing was reviewed, or publishing it failed; 2 when the command was misused."
 
 // The outermost seams, built once the operator's settings are known: the
-// model provider, how the built-in terminal adapter is started with the
+// persona runner, how the built-in terminal adapter is started with the
 // arguments that hand it the change, and how a configured surface adapter is
 // started. Run passes the one that reads the settings; a caller with its own,
 // such as a scenario with a mocked provider and adapter, passes it to
 // RunWith.
 type Wiring struct {
-	Provider     inference.Provider
+	Runner       func(persona.Transcript) convener.Runner
 	Terminal     Launcher
 	Adapter      func(ctx context.Context, surface settings.Surface, logger *logging.Logger) (*client.Client, error)
 	PublishRetry herald.Retry
 }
 
-type Wire func(operator settings.Settings, stderr io.Writer, logger *logging.Logger) Wiring
+type Wire func(operator settings.Settings, stderr io.Writer, logger *logging.Logger) (Wiring, error)
 
 func Run(version string, args []string, stdout, stderr io.Writer) int {
 	return RunWith(version, args, stdout, stderr, wire)
 }
 
-func wire(operator settings.Settings, stderr io.Writer, logger *logging.Logger) Wiring {
-	provider := NewProvider(operator.Providers[operator.Model.Provider], operator.Transcripts != nil, logger)
-	return Wiring{
-		Provider: provider, Terminal: besidePanel{executable: os.Executable, stderr: stderr}, Adapter: adapter.Start,
+func wire(operator settings.Settings, stderr io.Writer, logger *logging.Logger) (Wiring, error) {
+	wiring := Wiring{
+		Terminal: besidePanel{executable: os.Executable, stderr: stderr}, Adapter: adapter.Start,
 		// Long enough to outlast a host's rate limit, which GitLab.com clears
 		// within a minute.
 		PublishRetry: herald.Retry{Attempts: 3, Backoff: 20 * time.Second},
 	}
+	declared := operator.Providers[operator.Model.Provider]
+	if declared.Companion != "" {
+		program, err := locateCompanion(os.Executable, declared.Companion)
+		if err != nil {
+			return Wiring{}, err
+		}
+		wiring.Runner = func(persona.Transcript) convener.Runner {
+			return persona.Companion{Command: program, Logger: logger}
+		}
+	} else {
+		provider := NewProvider(declared, operator.Transcripts != nil, logger)
+		wiring.Runner = func(recorded persona.Transcript) convener.Runner {
+			return persona.NewRunner(provider, recorded, logger)
+		}
+	}
+	return wiring, nil
+}
+
+func locateCompanion(executable func() (string, error), companion string) (string, error) {
+	name := "panel-" + companion
+	program, err := locate(executable, runtime.GOOS, name)
+	if err != nil {
+		return "", fmt.Errorf("finding %s beside panel: %w", name, err)
+	}
+	if _, err := exec.LookPath(program); errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("there is no %s at %s: install it beside panel", name, program)
+	} else if err != nil {
+		return "", fmt.Errorf("%s at %s: %w", name, program, err)
+	}
+	return program, nil
 }
 
 // The provider for the API the settings name. Reasoning summaries are asked
@@ -135,7 +167,10 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if err != nil {
 		return report(err)
 	}
-	wiring := build(operator, stderr, logger)
+	wiring, err := build(operator, stderr, logger)
+	if err != nil {
+		return report(err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -180,7 +215,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		recorded = transcript
 	}
 	reviewer := convener.New(convener.Config{
-		Runner:               persona.NewRunner(wiring.Provider, recorded, logger),
+		Runner:               wiring.Runner(recorded),
 		Gate:                 gate.Gate{},
 		Reader:               git,
 		Model:                operator.Model,

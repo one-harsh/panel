@@ -35,14 +35,14 @@ type besidePanel struct {
 }
 
 func (b besidePanel) Launch(ctx context.Context, args []string, logger *logging.Logger) (*client.Client, error) {
-	program, err := locate(b.executable, runtime.GOOS)
+	program, err := locate(b.executable, runtime.GOOS, "panel-terminal")
 	if err != nil {
 		return nil, fmt.Errorf("finding panel-terminal beside panel: %w", err)
 	}
 	return TerminalAt(program, b.stderr).Launch(ctx, args, logger)
 }
 
-func locate(executable func() (string, error), goos string) (string, error) {
+func locate(executable func() (string, error), goos, name string) (string, error) {
 	self, err := executable()
 	if err != nil {
 		return "", err
@@ -51,7 +51,6 @@ func locate(executable func() (string, error), goos string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := "panel-terminal"
 	if goos == "windows" {
 		name += ".exe"
 	}

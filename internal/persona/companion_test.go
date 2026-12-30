@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/internal/companion"
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/protocol/jsonrpc"
@@ -33,6 +34,11 @@ func companionReplying(t *testing.T, failure error, replies ...string) (conn *Mo
 	var given []inference.ToolResult
 	asked := 0
 	conn.EXPECT().RoundTrip(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, call *jsonrpc.Call) (json.RawMessage, error) {
+		if call.Method == "start" {
+			var start companion.Assignment
+			require.NoError(t, json.Unmarshal(call.Params, &start))
+			assert.Equal(t, "specialist", start.Persona)
+		}
 		var result inference.ToolResult
 		if call.Method == "next" && json.Unmarshal(call.Params, &result) == nil && result.CallID != "" {
 			given = append(given, result)

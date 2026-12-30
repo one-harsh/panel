@@ -85,6 +85,29 @@ func TestServer_StartsAThreadWithThePersonasInputsAndNoOthers(t *testing.T) {
 	assert.Contains(t, lines[3], `"effort":"medium"`)
 }
 
+func TestServer_OnlySpecialistsGetTheSeverityAddendum(t *testing.T) {
+	for _, persona := range []string{"scout", "specialist", "synthesizer"} {
+		t.Run(persona, func(t *testing.T) {
+			s, sent := codexSaying(initialized, threadOpen, turnOpen, turnDone)
+			params, err := json.Marshal(companion.Assignment{Persona: persona, Model: "some-model", Charter: "the charter"})
+			require.NoError(t, err)
+			_, err = ask(t, s, "start", params)
+			require.NoError(t, err)
+
+			var thread struct {
+				Params struct {
+					BaseInstructions      string
+					DeveloperInstructions string
+				}
+			}
+			require.NoError(t, json.Unmarshal(bytes.Split(sent.Bytes(), []byte("\n"))[2], &thread))
+			assert.Equal(t, "the charter", thread.Params.BaseInstructions)
+			assert.Contains(t, thread.Params.DeveloperInstructions, "Use only the tools provided for this assignment.")
+			assert.Equal(t, persona == "specialist", strings.Contains(thread.Params.DeveloperInstructions, "Weigh both the likelihood and the consequence."))
+		})
+	}
+}
+
 func TestServer_AToolsResultAnswersTheCallCodexMade(t *testing.T) {
 	s, sent := codexSaying(initialized, threadOpen, turnOpen, aRead,
 		`{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":900,"cachedInputTokens":600,"outputTokens":50}}}}`, turnDone)

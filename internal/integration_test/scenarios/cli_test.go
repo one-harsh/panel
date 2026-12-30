@@ -16,10 +16,12 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/one-harsh/panel/internal/convener"
 	"github.com/one-harsh/panel/internal/frontend/cli"
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/review"
 	"github.com/one-harsh/panel/internal/rules/settings"
 	"github.com/one-harsh/panel/internal/surface/adapter"
@@ -77,11 +79,17 @@ func answering(t *testing.T) inference.Provider {
 	return integration_test.NewModel(t, ordersScript()).Provider
 }
 
+func directRunner(provider inference.Provider, logger *logging.Logger) func(persona.Transcript) convener.Runner {
+	return func(recorded persona.Transcript) convener.Runner {
+		return persona.NewRunner(provider, recorded, logger)
+	}
+}
+
 // The command builds whatever it is handed in place of the operator's
 // provider and the built-in terminal adapter.
 func wired(provider inference.Provider, launcher cli.Launcher) cli.Wire {
-	return func(settings.Settings, io.Writer, *logging.Logger) cli.Wiring {
-		return cli.Wiring{Provider: provider, Terminal: launcher}
+	return func(_ settings.Settings, _ io.Writer, logger *logging.Logger) (cli.Wiring, error) {
+		return cli.Wiring{Runner: directRunner(provider, logger), Terminal: launcher}, nil
 	}
 }
 
@@ -420,8 +428,8 @@ func TestCommand_WithNoPanelTerminalNothingIsReviewed(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath}, &stdout, &stderr,
-		func(_ settings.Settings, stderr io.Writer, _ *logging.Logger) cli.Wiring {
-			return cli.Wiring{Provider: inference.NewMockProvider(t), Terminal: cli.TerminalAt(missing, stderr)}
+		func(_ settings.Settings, stderr io.Writer, logger *logging.Logger) (cli.Wiring, error) {
+			return cli.Wiring{Runner: directRunner(inference.NewMockProvider(t), logger), Terminal: cli.TerminalAt(missing, stderr)}, nil
 		})
 
 	assert.Equal(t, 1, code)

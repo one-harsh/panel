@@ -2,10 +2,14 @@ package scenarios
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,15 +18,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/internal/convener"
-	"github.com/one-harsh/panel/internal/herald"
+	"github.com/one-harsh/panel/internal/frontend/cli"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/persona/charter"
 	"github.com/one-harsh/panel/internal/persona/kit"
 	"github.com/one-harsh/panel/internal/repository"
 	"github.com/one-harsh/panel/internal/review"
+	"github.com/one-harsh/panel/internal/rules/settings"
 	"github.com/one-harsh/panel/protocol/jsonrpc"
-	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
 func companionSession(t *testing.T, events ...string) *persona.MockConn {
@@ -35,7 +39,11 @@ func companionSession(t *testing.T, events ...string) *persona.MockConn {
 }
 
 func TestCompanion_OneSpecialistsReturnLetsAnotherFinish(t *testing.T) {
-	fixture, standing := ordersChange(t)
+	fixture := featureBranch(t)
+	dir := t.TempDir()
+	settingsPath, artifactPath := filepath.Join(dir, "panel.yaml"), filepath.Join(dir, "review.json")
+	require.NoError(t, os.WriteFile(settingsPath, []byte("providers: {main: {companion: codex}}\n"+
+		"model: {name: some-model, provider: main}\nbudget: {token_cap: 1000000}\n"), 0o600))
 	// Include the generated file so its exclusion doesn't independently
 	// require a person to review the change.
 	scoutPlan := strings.Replace(plan, `"decision":"exclude","source":"proto/x.proto"`, `"decision":"review"`, 1)
@@ -67,19 +75,24 @@ func TestCompanion_OneSpecialistsReturnLetsAnotherFinish(t *testing.T) {
 			return companion.Exchange(ctx, connections[a.Lens], a, box)
 		},
 	).Times(len(connections))
-	artifact := reviewWithRunner(t, runner, fixture, standing)
+	launcher, terminal := publishedTo(t)
+	t.Chdir(fixture.Dir)
+	var stdout, stderr bytes.Buffer
+	code := cli.RunWith("v1", []string{"review", "--settings", settingsPath, "--artifact", artifactPath}, &stdout, &stderr,
+		func(_ settings.Settings, _ io.Writer, _ *logging.Logger) (cli.Wiring, error) {
+			return cli.Wiring{
+				Runner:   func(persona.Transcript) convener.Runner { return runner },
+				Terminal: launcher,
+			}, nil
+		})
+	require.Equal(t, 0, code, stderr.String())
+	var artifact review.Artifact
+	require.NoError(t, json.Unmarshal([]byte(read(t, dir, "review.json")), &artifact))
 	require.Empty(t, artifact.Coverage.Shortfalls)
 	require.Equal(t, review.OutcomeApprovableClean, artifact.Verdict.Outcome)
-
-	adapter := herald.NewMockAdapter(t)
-	adapter.EXPECT().StillStands(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error) {
-		return surfacev1.StillStandsResult{Stands: true, Now: &params.Change}, nil
-	}).Once()
-	adapter.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(p surfacev1.PublishParams) bool {
-		return len(p.Review.Shortfalls) == 0 && p.Review.Verdict.Outcome == surfacev1.Outcome(artifact.Verdict.Outcome)
-	})).Return(surfacev1.PublishResult{}, nil).Once()
-	relay := herald.NewRelay(adapter, surfacev1.Capabilities{}, "", herald.Retry{Attempts: 1}, logging.Nop())
-	require.NoError(t, relay.Publish(t.Context(), artifact))
+	publication := terminal.publication()
+	require.Empty(t, publication.Shortfalls)
+	require.Equal(t, string(artifact.Verdict.Outcome), string(publication.Verdict.Outcome))
 }
 
 func TestCompanion_LosingTheCompanionKeepsItsFinding(t *testing.T) {

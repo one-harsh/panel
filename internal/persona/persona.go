@@ -101,10 +101,8 @@ func (a Assignment) check() error {
 		return errors.New("persona: an assignment carries its charter")
 	case strings.TrimSpace(a.Task) == "":
 		return errors.New("persona: an assignment carries its task")
-	case a.OutputCeiling <= 0 || a.Budget.Tokens <= 0:
-		return errors.New("persona: an assignment's output limit and budget must be greater than zero")
-	case a.Pool != nil && a.KeepAlive <= 0:
-		return errors.New("persona: an assignment that may wait for more budget keeps what was stored for it alive")
+	case a.Budget.Tokens <= 0:
+		return errors.New("persona: an assignment's budget must be greater than zero")
 	}
 	return nil
 }
@@ -138,6 +136,12 @@ func NewRunner(provider inference.Provider, transcript Transcript, logger *loggi
 func (r *Runner) Run(ctx context.Context, assignment Assignment, box Toolbox) (Result, error) {
 	if err := assignment.check(); err != nil {
 		return Result{}, err
+	}
+	if assignment.OutputCeiling <= 0 {
+		return Result{}, errors.New("persona: an assignment's output limit must be greater than zero")
+	}
+	if assignment.Pool != nil && assignment.KeepAlive <= 0 {
+		return Result{}, errors.New("persona: an assignment that may wait for more budget keeps what was stored for it alive")
 	}
 	run := &run{
 		runner:      r,

@@ -87,16 +87,16 @@ func (h *host) sent(method string) []map[string]any {
 // The command wired to the scenario's model and adapter; the built-in
 // terminal is a mock no call is expected of, so starting it fails.
 func wiredToHost(t *testing.T, provider inference.Provider, h *host) cli.Wire {
-	return func(settings.Settings, io.Writer, *logging.Logger) cli.Wiring {
+	return func(_ settings.Settings, _ io.Writer, logger *logging.Logger) (cli.Wiring, error) {
 		return cli.Wiring{
-			Provider: provider,
+			Runner:   directRunner(provider, logger),
 			Terminal: cli.NewMockLauncher(t),
 			Adapter: func(_ context.Context, configured settings.Surface, logger *logging.Logger) (*client.Client, error) {
 				assert.Equal(t, []string{"/opt/panel/bin/panel-github", "--config", "/etc/panel/github.yaml"}, configured.Command)
 				return adapter.Connect(h.conn, configured, logger)
 			},
 			PublishRetry: herald.Retry{Attempts: 3, Backoff: time.Millisecond},
-		}
+		}, nil
 	}
 }
 

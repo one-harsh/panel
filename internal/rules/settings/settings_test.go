@@ -176,6 +176,30 @@ func TestLoad_PricesAreInDollarsUnlessTheOperatorSaysOtherwise(t *testing.T) {
 	}
 }
 
+func TestLoad_ACompanionHoldsItsOwnCredential(t *testing.T) {
+	source := NewMockSource(t)
+	file := "providers: {main: {companion: codex}, spare: {api: messages, credential_env: KEY}}\n" + itsModel + aBudget
+	source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
+
+	loaded, err := Load("panel.yaml", source)
+
+	require.NoError(t, err)
+	assert.Equal(t, Provider{Companion: CompanionCodex}, loaded.Providers[loaded.Model.Provider])
+}
+
+func TestLoad_OnlyTheSelectedCompanionRulesOutTranscripts(t *testing.T) {
+	source := NewMockSource(t)
+	file := "providers: {main: {api: messages, credential_env: KEY}, spare: {companion: codex}}\n" +
+		itsModel + aBudget + "transcripts: {directory: records}\n"
+	source.EXPECT().ReadFile("panel.yaml").Return([]byte(file), nil)
+	source.EXPECT().LookupEnv("KEY").Return("s3cret", true)
+
+	loaded, err := Load("panel.yaml", source)
+
+	require.NoError(t, err)
+	assert.Equal(t, &Transcripts{Directory: "records"}, loaded.Transcripts)
+}
+
 func TestLoad_OnlyTheProviderTheModelRunsOnNeedsItsCredential(t *testing.T) {
 	source := NewMockSource(t)
 	file := "providers:\n  main: {api: messages, credential_env: KEY}\n  spare: {api: messages, credential_env: SPARE_KEY}\n" + itsModel + aBudget
@@ -216,6 +240,22 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"a negative output ceiling":                {"providers:\n  main: {api: messages, credential_env: KEY, max_output_tokens: -1}\n" + itsModel + aBudget, "providers.main.max_output_tokens cannot be negative"},
 		"a time limit not a duration":              {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: soon}\n", "cannot unmarshal !!str `soon` into time.Duration"},
 		"no providers":                             {itsModel + aBudget, "providers"},
+		"an unknown companion": {
+			"providers: {main: {companion: other}}\n" + itsModel + aBudget, "providers.main.companion",
+		},
+		"transcripts with a selected companion": {
+			"providers: {main: {companion: codex}}\n" + itsModel + aBudget + "transcripts: {directory: records}\n",
+			`the "codex" companion does not support transcripts`,
+		},
+		"a companion and an api": {
+			"providers: {main: {companion: codex, api: messages}}\n" + itsModel + aBudget, "companion cannot be combined",
+		},
+		"a credential for a companion": {
+			"providers: {main: {companion: codex, credential_env: KEY}}\n" + itsModel + aBudget, "companion cannot be combined",
+		},
+		"a command for a companion": {
+			"providers: {main: {companion: codex, command: /bin/a}}\n" + itsModel + aBudget, "command",
+		},
 		"a provider with no api": {
 			"providers: {main: {credential_env: KEY}}\n" + itsModel + aBudget, "providers.main.api is required",
 		},

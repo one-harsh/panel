@@ -37,8 +37,8 @@ func builtTerminal(t *testing.T) string {
 }
 
 func wiredToTerminal(provider inference.Provider, program string) cli.Wire {
-	return func(_ settings.Settings, stderr io.Writer, _ *logging.Logger) cli.Wiring {
-		return cli.Wiring{Provider: provider, Terminal: cli.TerminalAt(program, stderr)}
+	return func(_ settings.Settings, stderr io.Writer, logger *logging.Logger) (cli.Wiring, error) {
+		return cli.Wiring{Runner: directRunner(provider, logger), Terminal: cli.TerminalAt(program, stderr)}, nil
 	}
 }
 
