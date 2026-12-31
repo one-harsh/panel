@@ -143,3 +143,13 @@ func (c *Client) Publish(ctx context.Context, params surfacev1.PublishParams) (s
 	err := c.call(ctx, surfacev1.MethodPublish, params, &result)
 	return result, err
 }
+
+func (c *Client) ReadMessage(ctx context.Context, params surfacev1.ReadMessageParams) (surfacev1.ReadMessageResult, error) {
+	var result surfacev1.ReadMessageResult
+	err := c.call(ctx, surfacev1.MethodReadMessage, params, &result)
+	return result, err
+}
+
+func (c *Client) Answer(ctx context.Context, params surfacev1.AnswerParams) error {
+	return c.call(ctx, surfacev1.MethodAnswer, params, &surfacev1.AnswerResult{})
+}

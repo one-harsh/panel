@@ -71,6 +71,19 @@ type Answer struct {
 	To string `json:"to"`
 }
 
+type AnswerParams struct {
+	// Answer corresponds to the JSON schema field "answer".
+	Answer MessageAnswer `json:"answer"`
+
+	// Change corresponds to the JSON schema field "change".
+	Change Change `json:"change"`
+
+	// Message corresponds to the JSON schema field "message".
+	Message string `json:"message"`
+}
+
+type AnswerResult map[string]interface{}
+
 // What this repository on this host supports now. Every capability is optional and
 // a missing one is false, so a minimal adapter declares {}. The adapter never
 // imitates a capability its host lacks. Some capabilities need others: replies and
@@ -85,9 +98,7 @@ type Capabilities struct {
 	// Actions that would take effect on this repository. Panel sends only these.
 	Actions *CapabilitiesActions `json:"actions,omitempty,omitzero"`
 
-	// Panel can be addressed on this host: read_message and answer. Both are still a
-	// draft in the guide, joining this contract once an adapter implements them;
-	// until then Panel ignores this capability.
+	// Panel can be asked questions on this host: read_message and answer.
 	Conversation *bool `json:"conversation,omitempty,omitzero"`
 
 	// The adapter returns Panel's threads, what people replied on each and who
@@ -403,6 +414,19 @@ type FindingSeverity string
 const FindingSeverityAdvisory FindingSeverity = "advisory"
 const FindingSeverityBlocking FindingSeverity = "blocking"
 
+// An answer Panel posted earlier. Material, as a comment is: the adapter leaves
+// out one somebody else has edited, where the host tells.
+type GivenAnswer struct {
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// The answer as it stands on the host.
+	Text string `json:"text"`
+
+	// The id of the comment it answers, as in discussion.
+	To string `json:"to"`
+}
+
 type Hunk struct {
 	// NewLines corresponds to the JSON schema field "new_lines".
 	NewLines int `json:"new_lines"`
@@ -451,6 +475,23 @@ type Issue struct {
 
 	// Title corresponds to the JSON schema field "title".
 	Title string `json:"title"`
+}
+
+// Panel's answer to a question, or why it has none.
+type MessageAnswer struct {
+	// The code it rests on. Left out when there is none.
+	Citations []CodeRef `json:"citations,omitempty,omitzero"`
+
+	// Why Panel could not answer. The adapter says so, and that asking again retries.
+	Failed *string `json:"failed,omitempty,omitzero"`
+
+	// It bears on the verdict, which only another review changes. The adapter says
+	// so, and how to ask for one.
+	MayChangeVerdict *bool `json:"may_change_verdict,omitempty,omitzero"`
+
+	// Text to escape like any other, with a blank line between paragraphs and code
+	// between backticks.
+	Text *string `json:"text,omitempty,omitzero"`
 }
 
 // A finding as a Specialist raised it, before it was composed into another.
@@ -616,6 +657,10 @@ const QuoteSourceDescription QuoteSource = "description"
 const QuoteSourceIssue QuoteSource = "issue"
 
 type ReadChangeResult struct {
+	// What Panel has answered to questions on this change, oldest first. Present only
+	// when conversation is declared.
+	Answers []GivenAnswer `json:"answers,omitempty,omitzero"`
+
 	// Change corresponds to the JSON schema field "change".
 	Change Change `json:"change"`
 
@@ -633,6 +678,23 @@ type ReadChangeResult struct {
 	// Issues the host links to the change, in its own sense of linked. Present only
 	// when reads.issues is declared.
 	Issues []Issue `json:"issues,omitempty,omitzero"`
+}
+
+type ReadMessageParams struct {
+	// Message corresponds to the JSON schema field "message".
+	Message string `json:"message"`
+}
+
+type ReadMessageResult struct {
+	// Panel has already answered it. An answer that says it failed does not count.
+	Answered bool `json:"answered"`
+
+	// Whoever wrote it can write to the repository, as the host itself says. Its role
+	// does not tell: the change's author may not be able to.
+	CanWrite bool `json:"can_write"`
+
+	// Message corresponds to the JSON schema field "message".
+	Message Comment `json:"message"`
 }
 
 type ReadPreviousResult struct {

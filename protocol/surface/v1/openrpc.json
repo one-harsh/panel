@@ -112,6 +112,13 @@
                 "$ref": "#/components/schemas/Comment"
               }
             },
+            "answers": {
+              "type": "array",
+              "description": "What Panel has answered to questions on this change, oldest first. Present only when conversation is declared.",
+              "items": {
+                "$ref": "#/components/schemas/GivenAnswer"
+              }
+            },
             "checks": {
               "type": "array",
               "description": "Checks on the head. Present only when reads.checks is declared.",
@@ -134,7 +141,7 @@
     {
       "name": "acknowledge",
       "summary": "Show on the host that the review has started.",
-      "description": "Called only when acknowledge is declared and the front end named what to mark, right after initialize. Marking it again leaves the host as marking it once does. The mark says nothing of the change. An error is logged, and the review goes on without the mark.",
+      "description": "Called only when acknowledge is declared and the front end named what to mark, right after initialize, or after read_message for a question. Marking it again leaves the host as marking it once does. The mark says nothing of the change. An error is logged, and the review goes on without the mark.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -289,7 +296,7 @@
     {
       "name": "publish",
       "summary": "Publish the whole review once, and take the actions given.",
-      "description": "The whole review, once, bound to the change as given, so a push after still_stands never receives a verdict on code it did not see. The adapter lays out the review, uses each capability it declared, and takes the actions given and no others. A retry carries the same key, and the adapter does only what is still missing.",
+      "description": "The whole review, once, bound to the change as given, so a push after still_stands never receives a verdict on code it did not see. The adapter lays out the review and takes the actions given and no others. A retry carries the same key, and the adapter does only what is still missing.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -357,6 +364,107 @@
         },
         {
           "$ref": "#/components/errors/NotPermitted"
+        }
+      ]
+    },
+    {
+      "name": "read_message",
+      "summary": "Read a question someone asked Panel.",
+      "description": "Called only when conversation is declared and the front end named the message, right after initialize. Panel answers only one whose author can_write, and never one already answered. A message that is not on this change is NotThisAdapters.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "message",
+          "required": true,
+          "description": "The host's own name for the message, as the front end was given it.",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "result": {
+        "name": "asked",
+        "schema": {
+          "type": "object",
+          "required": [
+            "message",
+            "can_write",
+            "answered"
+          ],
+          "properties": {
+            "message": {
+              "$ref": "#/components/schemas/Comment"
+            },
+            "can_write": {
+              "type": "boolean",
+              "description": "Whoever wrote it can write to the repository, as the host itself says. Its role does not tell: the change's author may not be able to."
+            },
+            "answered": {
+              "type": "boolean",
+              "description": "Panel has already answered it. An answer that says it failed does not count."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/CouldNotRead"
+        },
+        {
+          "$ref": "#/components/errors/NotPermitted"
+        },
+        {
+          "$ref": "#/components/errors/NotThisAdapters"
+        }
+      ]
+    },
+    {
+      "name": "answer",
+      "summary": "Post Panel's answer to a question, once.",
+      "description": "Called only when conversation is declared, for a message read_message returned. The adapter posts it where the question was asked, quoting the question where the host has no thread to hold both. An answer is not a review: it changes no finding, verdict or action. It is posted even if the change has moved since, naming the head it was read at. A message already answered gets no second answer, and that is no error.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "message",
+          "required": true,
+          "description": "The message it answers, as read_message was given it.",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "change",
+          "required": true,
+          "description": "The change as Panel read it.",
+          "schema": {
+            "$ref": "#/components/schemas/Change"
+          }
+        },
+        {
+          "name": "answer",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/MessageAnswer"
+          }
+        }
+      ],
+      "result": {
+        "name": "answered",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/CouldNotPublish"
+        },
+        {
+          "$ref": "#/components/errors/NotPermitted"
+        },
+        {
+          "$ref": "#/components/errors/NotThisAdapters"
         }
       ]
     }
@@ -605,7 +713,7 @@
           },
           "conversation": {
             "type": "boolean",
-            "description": "Panel can be addressed on this host: read_message and answer. Both are still a draft in the guide, joining this contract once an adapter implements them; until then Panel ignores this capability."
+            "description": "Panel can be asked questions on this host: read_message and answer."
           }
         },
         "allOf": [
@@ -959,6 +1067,69 @@
           "reason": {
             "type": "string",
             "description": "Why it still stands. Text to escape like any other finding or risk text."
+          }
+        }
+      },
+      "MessageAnswer": {
+        "type": "object",
+        "description": "Panel's answer to a question, or why it has none.",
+        "oneOf": [
+          {
+            "required": [
+              "text",
+              "may_change_verdict"
+            ]
+          },
+          {
+            "required": [
+              "failed"
+            ]
+          }
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Text to escape like any other, with a blank line between paragraphs and code between backticks."
+          },
+          "citations": {
+            "type": "array",
+            "description": "The code it rests on. Left out when there is none.",
+            "items": {
+              "$ref": "#/components/schemas/CodeRef"
+            }
+          },
+          "may_change_verdict": {
+            "type": "boolean",
+            "description": "It bears on the verdict, which only another review changes. The adapter says so, and how to ask for one."
+          },
+          "failed": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why Panel could not answer. The adapter says so, and that asking again retries."
+          }
+        }
+      },
+      "GivenAnswer": {
+        "type": "object",
+        "description": "An answer Panel posted earlier. Material, as a comment is: the adapter leaves out one somebody else has edited, where the host tells.",
+        "required": [
+          "to",
+          "text",
+          "at"
+        ],
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "The id of the comment it answers, as in discussion."
+          },
+          "text": {
+            "type": "string",
+            "description": "The answer as it stands on the host."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

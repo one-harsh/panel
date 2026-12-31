@@ -165,17 +165,29 @@ func (c *Client) Resolutions(ctx context.Context, pr PullRequest) (map[string]Re
 	return resolved, err
 }
 
+func (c *Client) Role(ctx context.Context, pr PullRequest, by Account) (surfacev1.Role, error) {
+	switch by.ID {
+	// First: a pull request whose author's account is gone names nobody either.
+	case 0:
+		return surfacev1.RoleOther, nil
+	case pr.author:
+		return surfacev1.RoleAuthor, nil
+	}
+	writes, err := c.MayWrite(ctx, by)
+	switch {
+	case err != nil:
+		return "", err
+	case writes:
+		return surfacev1.RoleWriter, nil
+	}
+	return surfacev1.RoleOther, nil
+}
+
 // GitHub says whether an account is a member or a collaborator beside each
 // comment, but either may be able only to read, so it is asked for each.
-func (c *Client) Role(ctx context.Context, pr PullRequest, by Account) (surfacev1.Role, error) {
-	switch {
-	// First: a pull request whose author's account is gone names nobody either.
-	case by.ID == 0:
-		return surfacev1.RoleOther, nil
-	case by.ID == pr.author:
-		return surfacev1.RoleAuthor, nil
-	case isBot(by.Login):
-		return surfacev1.RoleOther, nil
+func (c *Client) MayWrite(ctx context.Context, by Account) (bool, error) {
+	if by.ID == 0 || isBot(by.Login) {
+		return false, nil
 	}
 	var granted struct {
 		// GitHub gives maintain as write, and triage as read.
@@ -185,13 +197,11 @@ func (c *Client) Role(ctx context.Context, pr PullRequest, by Account) (surfacev
 	var unknown *surfacev1.NotThisAdapters
 	switch {
 	case errors.As(err, &unknown):
-		return surfacev1.RoleOther, nil
+		return false, nil
 	case err != nil:
-		return "", err
-	case granted.Permission == "admin" || granted.Permission == "write":
-		return surfacev1.RoleWriter, nil
+		return false, err
 	}
-	return surfacev1.RoleOther, nil
+	return granted.Permission == "admin" || granted.Permission == "write", nil
 }
 
 // Only a bot's login can hold brackets.

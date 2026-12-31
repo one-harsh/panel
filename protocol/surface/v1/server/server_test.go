@@ -180,3 +180,33 @@ func TestServe_OnlyAnAdapterThatKeepsThreadsIsAskedForThem(t *testing.T) {
 	answers = served(t, declaring(t), initializeRequest, readPrevious)
 	assert.Equal(t, -32601.0, answers[1]["error"].(map[string]any)["code"])
 }
+
+func TestServe_OnlyAnAdapterThatConversesIsAskedQuestions(t *testing.T) {
+	const (
+		read   = `{"jsonrpc":"2.0","id":2,"method":"read_message","params":{"message":"3312"}}`
+		answer = `{"jsonrpc":"2.0","id":3,"method":"answer","params":{"message":"3312","change":{"repository":"acme/shop","head":"` + head + `","target":"main","merge_base":"` + head + `"},"answer":{"failed":"out of time"}}}`
+	)
+	declaring := func(t *testing.T) *MockAdapter {
+		adapter := NewMockAdapter(t)
+		adapter.EXPECT().Initialize(mock.Anything, mock.Anything).
+			Return(surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{Conversation: yes()}}, nil).Once()
+		return adapter
+	}
+	converser, why := NewMockConverser(t), "out of time"
+	converser.EXPECT().ReadMessage(mock.Anything, surfacev1.ReadMessageParams{Message: "3312"}).
+		Return(surfacev1.ReadMessageResult{Message: surfacev1.Comment{ID: "IC_1", Role: surfacev1.RoleWriter}, CanWrite: true}, nil).Once()
+	converser.EXPECT().Answer(mock.Anything, surfacev1.AnswerParams{Message: "3312",
+		Change: surfacev1.Change{Repository: "acme/shop", Head: head, Target: "main", MergeBase: head}, Answer: surfacev1.MessageAnswer{Failed: &why}}).Return(nil).Once()
+
+	answers := served(t, struct {
+		Adapter
+		Converser
+	}{declaring(t), converser}, initializeRequest, read, answer)
+	assert.Equal(t, true, answers[1]["result"].(map[string]any)["can_write"])
+	assert.Equal(t, map[string]any{}, answers[2]["result"])
+
+	answers = served(t, declaring(t), initializeRequest, read, answer)
+	for _, refused := range answers[1:] {
+		assert.Equal(t, -32601.0, refused["error"].(map[string]any)["code"])
+	}
+}

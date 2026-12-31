@@ -148,7 +148,6 @@ func (a *Adapter) followUp(ctx context.Context, params surfacev1.PublishParams, 
 }
 
 func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier map[string]github.Thread, diff map[string][]github.Lines) (string, []github.LineComment, error) {
-	link := func(anchor surfacev1.Anchor, at surfacev1.Revision) string { return linkTo(a.web, at, anchor) }
 	reviewed := params.Change.Head
 	threaded, threads := map[string]bool{}, map[string]string{}
 	for id, thread := range earlier {
@@ -160,7 +159,7 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier
 			threaded[finding.ID] = true
 			continue
 		}
-		host := layout.Host{Threads: threads, LinkTo: link, Reviewed: reviewed}
+		host := layout.Host{Threads: threads, LinkTo: a.link, Reviewed: reviewed}
 		if on, ok := spotOf(finding, diff, host); ok {
 			threaded[finding.ID] = true
 			comments = append(comments, commentOn(finding, params.Review.Closed, on, host))
@@ -172,12 +171,12 @@ func (a *Adapter) laidOut(params surfacev1.PublishParams, notice string, earlier
 			continue
 		}
 		if _, opened := earlier[*risk.ID]; !opened {
-			comments = append(comments, commentOnRisk(risk, params.Review.ClosedRisks, on, layout.Host{Threads: threads, LinkTo: link, Reviewed: reviewed}))
+			comments = append(comments, commentOnRisk(risk, params.Review.ClosedRisks, on, layout.Host{Threads: threads, LinkTo: a.link, Reviewed: reviewed}))
 		}
 	}
 	body, err := bodyOf(params.Review, layout.Host{
 		Notice:   notice,
-		Threaded: threaded, Threads: threads, LinkTo: link,
+		Threaded: threaded, Threads: threads, LinkTo: a.link,
 		Reviewed: params.Change.Head, ReviewedAt: a.web + "/commit/" + url.PathEscape(string(params.Change.Head)),
 	}, reviewedMarker(params.Change.Head)+"\n"+markerOf(params.Key))
 	return body, comments, err
@@ -223,9 +222,13 @@ const maxBody = 65_536
 // TODO: what does not fit moves to Panel's check run.
 func bodyOf(review surfacev1.Publication, host layout.Host, marker string) (string, error) {
 	body := layout.Markdown(review, layout.GitHub.On(host), true) + "\n" + marker
+	return body, fitting("the review", body)
+}
+
+func fitting(what, body string) error {
 	if length := utf8.RuneCountInString(body); length > maxBody {
-		return "", &surfacev1.CouldNotPublish{
-			Message: fmt.Sprintf("the review is %d characters long, and GitHub takes at most %d in one post", length, maxBody)}
+		return &surfacev1.CouldNotPublish{
+			Message: fmt.Sprintf("%s is %d characters long, and GitHub takes at most %d in one post", what, length, maxBody)}
 	}
-	return body, nil
+	return nil
 }
