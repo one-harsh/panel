@@ -111,6 +111,20 @@ func TestReplies_ReadsAndAnswersForItsRisksAlone(t *testing.T) {
 	assert.True(t, replies.Box.Finished())
 }
 
+func TestAnswering_ReadsAndGivesItsAnswerAlone(t *testing.T) {
+	answering := NewAnswering(repository.NewMockReader(t), tools.Trees{}, review.Change{}, tools.Blocks{{Number: "h1"}}, logging.Nop())
+
+	var names []string
+	for _, definition := range answering.Box.Definitions() {
+		names = append(names, definition.Name)
+	}
+	assert.Equal(t, []string{"read_file", "search", "list_directory", "find_files", "file_history", "diff", "blame", "show_commit", "read_blocks", "submit_answer"}, names)
+	assert.False(t, answering.Box.Finished())
+	_, err := answering.Box.Run(t.Context(), "submit_answer", json.RawMessage(`{"text":"No.","citations":[],"may_change_verdict":false}`))
+	require.NoError(t, err)
+	assert.True(t, answering.Box.Finished())
+}
+
 func TestSynthesizer_HasOnlyItsDeclarationAndSubmittingEndsIt(t *testing.T) {
 	synthesizer := NewSynthesizer(nil, []review.Finding{{ID: "p1-tests-1", Lens: review.LensTests, Anchor: review.Anchor{Kind: review.AnchorChange}}}, nil, logging.Nop())
 

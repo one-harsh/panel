@@ -29,6 +29,7 @@ model:
 budget:
   token_cap: 400000
   time_limit: 25m
+  question: {token_cap: 50000}
 transcripts:
   directory: /var/lib/panel/transcripts
 rules:
@@ -103,6 +104,7 @@ func TestLoad_ReadsEverySetting(t *testing.T) {
 	assert.Equal(t, Model{Name: "some-model", Provider: "main", Prices: &Prices{Fresh: 3, Stored: 3.75, Reused: 0.3, Output: 15, Currency: "$"}, Effort: "medium"}, loaded.Model)
 	assert.Equal(t, 400000, loaded.Budget.TokenCap)
 	assert.Equal(t, 25*time.Minute, loaded.Budget.TimeLimit)
+	assert.Equal(t, Question{TokenCap: 50_000, TimeLimit: DefaultQuestionTimeLimit}, loaded.Budget.Question)
 	assert.Equal(t, &Transcripts{Directory: "/var/lib/panel/transcripts"}, loaded.Transcripts)
 	provider := loaded.Providers["main"]
 	assert.Equal(t, APIMessages, provider.API)
@@ -213,6 +215,8 @@ func TestLoad_RejectsWhatIsMissingOrMalformed(t *testing.T) {
 		"a second document":                        {oneProvider + itsModel + aBudget + "---\n" + aBudget, "more than one document"},
 		"an unknown setting":                       {oneProvider + "model: {name: m, provider: main, colour: blue}\n" + aBudget, "colour"},
 		"a negative time limit":                    {oneProvider + itsModel + "budget: {token_cap: 1, time_limit: -1m}\n", "budget.time_limit cannot be negative"},
+		"a negative cap on a question":             {oneProvider + itsModel + "budget: {token_cap: 1, question: {token_cap: -1}}\n", "budget.question.token_cap cannot be negative"},
+		"a negative time limit on a question":      {oneProvider + itsModel + "budget: {token_cap: 1, question: {time_limit: -1m}}\n", "budget.question.time_limit cannot be negative"},
 		"a trailer of two lines":                   {oneProvider + itsModel + aBudget + "trailer: \"one\\ntwo\"\n", "trailer is one line"},
 		"a trailer too long":                       {oneProvider + itsModel + aBudget + "trailer: " + strings.Repeat("x", 201) + "\n", "trailer is one line of at most 200 characters"},
 		"a cache lifetime too short to keep alive": {"providers:\n  main: {api: messages, credential: \"[env:KEY]\", cache_lifetime: 1m}\n" + itsModel + aBudget, "providers.main.cache_lifetime must be longer than 1m0s"},

@@ -74,6 +74,28 @@ func NewReplies(reader repository.Reader, change review.Change, base review.Revi
 	}
 }
 
+type Answering struct {
+	Box       *tools.Box
+	Reads     *tools.Reads
+	Answering *declare.Answering
+}
+
+// The Scout when it answers a question: it reads, and gives one answer.
+func NewAnswering(reader repository.Reader, trees tools.Trees, change review.Change, mapped tools.Blocks, logger *logging.Logger) Answering {
+	reads := tools.NewReads()
+	past := history.New(reader, trees, reads)
+	answering := declare.NewAnswering(reader, trees, reads, change, logger)
+	offered := readTools(files.New(reader, trees, reads), past)
+	if len(mapped) > 0 {
+		offered = append(offered, past.ReadBlocks(mapped))
+	}
+	return Answering{
+		Box:       tools.NewBox(append(offered, answering.SubmitAnswer()), answering.Finished),
+		Reads:     reads,
+		Answering: answering,
+	}
+}
+
 type Synthesizer struct {
 	Box       *tools.Box
 	Synthesis *declare.Synthesis

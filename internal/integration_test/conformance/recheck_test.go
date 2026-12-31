@@ -149,7 +149,7 @@ func onModel(t *testing.T, fixture *integration_test.Repository) (*convener.Conv
 		Gate:          gate.Gate{},
 		Reader:        repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop()),
 		Model:         model,
-		Budget:        settings.Budget{TokenCap: 1_000_000, TimeLimit: operatorSettings(t).Budget.TimeLimit},
+		Budget:        settings.Budget{TokenCap: 1_000_000, TimeLimit: operatorSettings(t).Budget.TimeLimit, Question: operatorSettings(t).Budget.Question},
 		CacheLifetime: operatorSettings(t).Providers[model.Provider].CacheLifetime,
 		OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
 		Operator:      rules.Operator{},

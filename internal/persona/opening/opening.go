@@ -336,11 +336,7 @@ func partitionMaterial(p Partition) (string, []review.CodeRef, error) {
 		parts = append(parts, "The partition's diff shows no lines.")
 	} else {
 		parts = append(parts, wrap(kindDiff, p.Diff.Text))
-		shown = append(shown, p.Diff.New...)
-		for _, old := range p.Diff.Old {
-			old.At = review.SideMergeBase
-			shown = append(shown, old)
-		}
+		shown = append(shown, linesShown(p.Diff, func(string) bool { return true })...)
 	}
 
 	orientation, read, err := excerptMaterial(kindOrientation, p.Orientation)
@@ -360,6 +356,22 @@ func partitionMaterial(p Partition) (string, []review.CodeRef, error) {
 		parts = append(parts, wrap(kindEarlierFinding, describeEarlier(finding)))
 	}
 	return strings.Join(parts, "\n\n"), shown, nil
+}
+
+func linesShown(diff repository.Patch, included func(path string) bool) []review.CodeRef {
+	var shown []review.CodeRef
+	for _, line := range diff.New {
+		if included(line.Path) {
+			shown = append(shown, line)
+		}
+	}
+	for _, old := range diff.Old {
+		if included(old.Path) {
+			old.At = review.SideMergeBase
+			shown = append(shown, old)
+		}
+	}
+	return shown
 }
 
 func excerptMaterial(of kind, excerpts []Excerpt) (parts []string, shown []review.CodeRef, err error) {
