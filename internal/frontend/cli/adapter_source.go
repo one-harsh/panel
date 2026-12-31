@@ -33,9 +33,7 @@ type adapterSource struct {
 // reviewed: the head and merge base it names, and its target, where the
 // repository's rules are read.
 func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, error) {
-	initialized, err := s.client.Initialize(ctx, surfacev1.InitializeParams{
-		Versions: []surfacev1.Version{surfacev1.Version1}, Repository: s.repository, Change: s.change,
-	})
+	initialized, err := s.initialize(ctx)
 	if err != nil {
 		return convener.Request{}, nil, err
 	}
@@ -47,42 +45,18 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	if err != nil {
 		return convener.Request{}, nil, err
 	}
-	for _, held := range []struct {
-		name     string
-		revision surfacev1.Revision
-	}{{"head", read.Change.Head}, {"merge base", read.Change.MergeBase}} {
-		if _, err := s.reader.Resolve(ctx, string(held.revision)); errors.Is(err, repository.ErrUnknownRef) {
-			return convener.Request{}, nil, fmt.Errorf("the change's %s, %s, is not in this checkout; fetch it before reviewing", held.name, held.revision)
-		} else if err != nil {
-			return convener.Request{}, nil, err
-		}
-	}
-	base := s.base
-	if base == "" {
-		if base, err = s.targetTip(ctx, read.Change.Target); err != nil {
-			return convener.Request{}, nil, err
-		}
+	change, base, err := s.held(ctx, read)
+	if err != nil {
+		return convener.Request{}, nil, err
 	}
 	if len(read.Discussion) > 0 || len(read.Checks) > 0 {
 		// TODO: people's comments on files and lines, and the checks on the
 		// head, join a review's material with the reads that use them.
 		s.logger.WithContext(ctx).Info("the surface's checks are not yet read into a review, nor its discussion beyond new comments on the change itself")
 	}
-	var issues []review.Issue
-	for _, issue := range read.Issues {
-		issues = append(issues, review.Issue{Reference: issue.Reference, Title: issue.Title, Body: issue.Body})
-	}
-	change := review.Change{
-		Repository:  read.Change.Repository,
-		Standing:    review.Standing{Head: review.Revision(read.Change.Head), MergeBase: review.Revision(read.Change.MergeBase), Target: read.Change.Target},
-		Description: read.Description,
-		Issues:      issues,
-	}
-	var previous *review.Artifact
-	if record := initialized.Capabilities.Record; record != nil && *record {
-		if previous, err = s.lastReview(ctx, change); err != nil {
-			return convener.Request{}, nil, err
-		}
+	previous, err := s.lastReview(ctx, initialized.Capabilities, change)
+	if err != nil {
+		return convener.Request{}, nil, err
 	}
 	var threads []convener.Thread
 	if keeps := initialized.Capabilities.PreviousReview; previous != nil && keeps != nil && *keeps {
@@ -95,6 +69,44 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 		Change: change, BaseRevision: base, Previous: previous, Threads: threads,
 		Comments: commentsSince(previous, read.Discussion), CommentsRead: reads != nil && reads.Discussion != nil && *reads.Discussion,
 	}, relay, nil
+}
+
+func (s *adapterSource) initialize(ctx context.Context) (surfacev1.InitializeResult, error) {
+	return s.client.Initialize(ctx, surfacev1.InitializeParams{
+		Versions: []surfacev1.Version{surfacev1.Version1}, Repository: s.repository, Change: s.change,
+	})
+}
+
+// The change as the surface names it, which this checkout must hold, and the
+// target's tip.
+func (s *adapterSource) held(ctx context.Context, read surfacev1.ReadChangeResult) (review.Change, review.Revision, error) {
+	for _, held := range []struct {
+		name     string
+		revision surfacev1.Revision
+	}{{"head", read.Change.Head}, {"merge base", read.Change.MergeBase}} {
+		if _, err := s.reader.Resolve(ctx, string(held.revision)); errors.Is(err, repository.ErrUnknownRef) {
+			return review.Change{}, "", fmt.Errorf("the change's %s, %s, is not in this checkout; fetch it before reviewing", held.name, held.revision)
+		} else if err != nil {
+			return review.Change{}, "", err
+		}
+	}
+	base := s.base
+	var err error
+	if base == "" {
+		if base, err = s.targetTip(ctx, read.Change.Target); err != nil {
+			return review.Change{}, "", err
+		}
+	}
+	var issues []review.Issue
+	for _, issue := range read.Issues {
+		issues = append(issues, review.Issue{Reference: issue.Reference, Title: issue.Title, Body: issue.Body})
+	}
+	return review.Change{
+		Repository:  read.Change.Repository,
+		Standing:    review.Standing{Head: review.Revision(read.Change.Head), MergeBase: review.Revision(read.Change.MergeBase), Target: read.Change.Target},
+		Description: read.Description,
+		Issues:      issues,
+	}, base, nil
 }
 
 func commentsSince(previous *review.Artifact, discussion []surfacev1.Comment) []convener.Reply {
@@ -136,9 +148,11 @@ func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) 
 }
 
 // A failed read returns an error, because continuing would silently drop the
-// open findings. An unusable record returns nil, and the whole change is
-// reviewed.
-func (s *adapterSource) lastReview(ctx context.Context, change review.Change) (*review.Artifact, error) {
+// open findings. An unusable record returns nil, as when there is none.
+func (s *adapterSource) lastReview(ctx context.Context, declared surfacev1.Capabilities, change review.Change) (*review.Artifact, error) {
+	if declared.Record == nil || !*declared.Record {
+		return nil, nil
+	}
 	log := s.logger.WithContext(ctx)
 	kept, err := s.client.ReadRecord(ctx)
 	if err != nil {
@@ -153,7 +167,7 @@ func (s *adapterSource) lastReview(ctx context.Context, change review.Change) (*
 		err = convener.Carriable(previous, change)
 	}
 	if err != nil {
-		log.Warn("the surface's record of the last review cannot be used, so the whole change is reviewed", logging.Error(err))
+		log.Warn("the surface's record of the last review cannot be used, so it is left out", logging.Error(err))
 		return nil, nil
 	}
 	return &previous, nil

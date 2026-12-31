@@ -174,11 +174,7 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 		movedFrom := anchorOf(*finding.MovedFrom)
 		out.MovedFrom = &movedFrom
 	}
-	for _, citation := range finding.Citations {
-		out.Citations = append(out.Citations, surfacev1.CodeRef{
-			Path: citation.Path, StartLine: citation.StartLine, EndLine: citation.EndLine, At: optional(surfacev1.CodeRefAt(citation.At)),
-		})
-	}
+	out.Citations = refsOf(finding.Citations)
 	for _, quote := range finding.Quotes {
 		out.Quotes = append(out.Quotes, surfacev1.Quote{Source: surfacev1.QuoteSource(quote.Source), Reference: optional(quote.Reference), Text: quote.Text})
 	}
@@ -194,6 +190,16 @@ func findingOf(finding review.Finding) surfacev1.Finding {
 		})
 	}
 	return out
+}
+
+func refsOf(citations []review.CodeRef) []surfacev1.CodeRef {
+	var refs []surfacev1.CodeRef
+	for _, citation := range citations {
+		refs = append(refs, surfacev1.CodeRef{
+			Path: citation.Path, StartLine: citation.StartLine, EndLine: citation.EndLine, At: optional(surfacev1.CodeRefAt(citation.At)),
+		})
+	}
+	return refs
 }
 
 // Each lens keeps only its latest re-check, appended last, so the last that

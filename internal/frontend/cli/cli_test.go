@@ -25,6 +25,7 @@ func TestRun_TheVersionOrAMistakenCommand(t *testing.T) {
 		"an unknown command":     {[]string{"approve"}, exitMisuse, "", "panel: \"approve\" is not a command; try panel review\n"},
 		"an unknown flag":        {[]string{"--colour"}, exitMisuse, "", "flag provided but not defined: -colour"},
 		"an unknown review flag": {[]string{"review", "--colour"}, exitMisuse, "", "flag provided but not defined: -colour"},
+		"an unknown answer flag": {[]string{"answer", "--target", "main"}, exitMisuse, "", "flag provided but not defined: -target"},
 		"an empty surface":       {[]string{"review", "--surface="}, exitMisuse, "", `invalid value "" for flag -surface: names a surface from the operator's settings`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -77,6 +78,21 @@ func TestValidate_WhatAReviewCannotBeAskedFor(t *testing.T) {
 	assert.NoError(t, with(local, func(o *options) { o.heads = []string{"feature"} }).validate(operator))
 	assert.NoError(t, with(local, func(o *options) { o.given["previous"] = true }).validate(operator))
 	assert.NoError(t, onSurface.validate(operator))
+}
+
+func TestValidateAnswer_NeedsTheQuestionAndWhereItIs(t *testing.T) {
+	operator := settings.Settings{Surfaces: map[settings.SurfaceName]settings.Surface{"github": {}}}
+	asked := options{surface: "github", repository: "a/b", change: "1", message: "7"}
+	assert.NoError(t, asked.validateAnswer(operator))
+	for want, change := range map[string]func(*options){
+		"panel answer needs --surface, --repository, --change and --message": func(o *options) { o.message = "" },
+		`panel answer takes flags alone, not "feature"`:                      func(o *options) { o.heads = []string{"feature"} },
+		`the operator's settings name no surface "gitlab"`:                   func(o *options) { o.surface = "gitlab" },
+	} {
+		o := asked
+		change(&o)
+		assert.ErrorContains(t, o.validateAnswer(operator), want)
+	}
 }
 
 func TestIsTerminal_ABufferIsNotOne(t *testing.T) {

@@ -84,16 +84,20 @@ func describeSaid(of kind, plural, on string, replies []review.Reply) []string {
 		parts = append(parts, fmt.Sprintf("%d earlier or longer %s on %s are not shown.", left, plural, on))
 	}
 	for _, reply := range shown {
-		by := "someone who can write to the repository"
-		if reply.ByAuthor {
-			by = "the change's author"
-		}
-		if reply.By != "" {
-			by = reply.By + ", " + by
-		}
-		parts = append(parts, wrap(of, fmt.Sprintf("On %s, from %s:\n%s", on, by, reply.Body)))
+		parts = append(parts, wrap(of, fmt.Sprintf("On %s, from %s:\n%s", on, saidBy(reply), reply.Body)))
 	}
 	return parts
+}
+
+func saidBy(reply review.Reply) string {
+	by := "someone who can write to the repository"
+	if reply.ByAuthor {
+		by = "the change's author"
+	}
+	if reply.By != "" {
+		by = reply.By + ", " + by
+	}
+	return by
 }
 
 func describeForRecheck(f review.Finding) string {

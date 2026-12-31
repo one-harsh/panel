@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.19.0
 	github.com/muesli/termenv v0.16.0
-	github.com/one-harsh/context-logging v0.1.4
+	github.com/one-harsh/context-logging v1.0.0
 	github.com/one-harsh/panel/protocol v0.0.0
 	github.com/openai/openai-go/v4 v4.16.1
 	github.com/stretchr/testify v1.11.1
