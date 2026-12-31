@@ -80,8 +80,10 @@ func TestDeclared_AReadIsPresentExactlyWhenDeclared(t *testing.T) {
 	}{
 		"calling: what was not declared is dropped, malformed or not": {Calling, `{"reads":{"issues":true}}`,
 			change + `,"issues":[],"discussion":[{"malformed":true}],"checks":"not a list"}`, change + `,"issues":[]}`},
-		"calling: a declared read left out is the adapter failing": {Calling, `{"reads":{"checks":true}}`, change + `}`, ``},
-		"calling: an answer that is no object":                     {Calling, `{}`, `"change"`, ``},
+		"calling: a declared read left out is the adapter failing":       {Calling, `{"reads":{"checks":true}}`, change + `}`, ``},
+		"calling: Panel's answers belong to conversation, not to a read": {Calling, `{"conversation":true}`, change + `}`, ``},
+		"calling: Panel's answers are dropped without it":                {Calling, `{}`, change + `,"answers":[]}`, change + `}`},
+		"calling: an answer that is no object":                           {Calling, `{}`, `"change"`, ``},
 		"answering: a declared read with nothing in it is sent empty": {Answering, `{"reads":{"issues":true,"checks":true}}`,
 			change + `,"discussion":[]}`, change + `,"issues":[],"checks":[]}`},
 	} {
@@ -146,6 +148,31 @@ func TestDeclared_ARequestIsMarkedOnlyWhereDeclared(t *testing.T) {
 		require.NoError(t, err)
 
 		_, _, err = exchange(initialized(t, side, `{}`), surfacev1.MethodAcknowledge, `{"request":"4051"}`, `{}`)
+		assert.Equal(t, jsonrpc.CodeMethodNotFound, codeOf(t, err))
+	}
+}
+
+func TestDeclared_AQuestionIsReadAndAnsweredOnlyWhereDeclared(t *testing.T) {
+	const (
+		asked  = `{"message":{"id":"IC_1","author":"sam","role":"writer","body":"/panel why?","at":"2026-12-30T09:00:00Z"},"can_write":true,"answered":false}`
+		change = `"message":"3312","change":{"repository":"acme/shop","head":"` + head + `","target":"main","merge_base":"` + head + `"}`
+	)
+	for _, side := range []Side{Calling, Answering} {
+		_, _, err := exchange(initialized(t, side, `{"conversation":true}`), surfacev1.MethodReadMessage, `{"message":"3312"}`, asked)
+		require.NoError(t, err)
+		for answer, accepted := range map[string]bool{
+			`{"text":"Yes.","may_change_verdict":false}`:                   true,
+			`{"failed":"out of time"}`:                                     true,
+			`{"text":"Yes."}`:                                              false,
+			`{"text":"Yes.","may_change_verdict":false,"failed":"or not"}`: false,
+		} {
+			_, _, err = exchange(initialized(t, side, `{"conversation":true}`), surfacev1.MethodAnswer, `{`+change+`,"answer":`+answer+`}`, `{}`)
+			assert.Equal(t, accepted, err == nil, answer)
+		}
+
+		_, _, err = exchange(initialized(t, side, `{}`), surfacev1.MethodReadMessage, `{"message":"3312"}`, asked)
+		assert.Equal(t, jsonrpc.CodeMethodNotFound, codeOf(t, err))
+		_, _, err = exchange(initialized(t, side, `{}`), surfacev1.MethodAnswer, `{`+change+`,"answer":{"failed":"out of time"}}`, `{}`)
 		assert.Equal(t, jsonrpc.CodeMethodNotFound, codeOf(t, err))
 	}
 }

@@ -124,6 +124,10 @@ func whereabouts(anchor surfacev1.Anchor, on spot, link string) string {
 	return fmt.Sprintf("**About %s**, %s:\n\n%s\n\n", about, why, link)
 }
 
+func (a *Adapter) link(anchor surfacev1.Anchor, at surfacev1.Revision) string {
+	return linkTo(a.web, at, anchor)
+}
+
 // The adapter's own link, never the review's text: every part of the path is
 // escaped, so a name its author chose stays inside the address.
 func linkTo(web string, head surfacev1.Revision, anchor surfacev1.Anchor) string {

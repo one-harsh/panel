@@ -43,7 +43,8 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{Issues: true, Checks: true, Record: true}, nil).Once()
 	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Times(3)
 	host.EXPECT().MergeBase(mock.Anything, "main", head).Return(mergeBase, nil).Twice()
-	host.EXPECT().Discussion(mock.Anything, pr).Return(nil, nil).Once()
+	host.EXPECT().PeoplesComments(mock.Anything, pr, mock.Anything).Return(nil, nil).Once()
+	host.EXPECT().ConversationMessages(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().ClosingIssues(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().Checks(mock.Anything, head).Return([]surfacev1.Check{{Name: "build", State: surfacev1.CheckStateSuccess, Summary: "Built"}}, nil).Once()
 	calling := served(t, host)
@@ -333,7 +334,8 @@ func TestSession_AReadNotDeclaredNeverCrosses(t *testing.T) {
 	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{}, nil).Once()
 	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Twice()
 	host.EXPECT().MergeBase(mock.Anything, "main", head).Return(mergeBase, nil).Once()
-	host.EXPECT().Discussion(mock.Anything, pr).Return(nil, nil).Once()
+	host.EXPECT().PeoplesComments(mock.Anything, pr, mock.Anything).Return(nil, nil).Once()
+	host.EXPECT().ConversationMessages(mock.Anything, 42).Return(nil, nil).Once()
 	calling := served(t, host)
 
 	initialized, err := calling.Initialize(ctx, asked)
@@ -394,4 +396,46 @@ var review = surfacev1.Publication{
 	Excluded:        []surfacev1.Exclusion{},
 	RulesNotApplied: []surfacev1.RuleNotApplied{},
 	Usage:           []surfacev1.PersonaUsage{},
+}
+
+func TestSession_AQuestionIsReadAndAnsweredOnce(t *testing.T) {
+	ctx := context.Background()
+	host := adapter.NewMockHost(t)
+	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{}, nil).Once()
+	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil)
+	sam := github.Account{ID: 12, Login: "sam"}
+	messages := []github.Message{{Number: 3312, ID: "IC_3312", By: sam, Body: "/panel why retry?"}}
+	host.EXPECT().ConversationMessages(mock.Anything, 42).RunAndReturn(func(context.Context, int) ([]github.Message, error) { return messages, nil })
+	host.EXPECT().Role(mock.Anything, pr, sam).Return(surfacev1.RoleWriter, nil)
+	host.EXPECT().Comment(mock.Anything, 42, mock.Anything).RunAndReturn(func(_ context.Context, _ int, body string) error {
+		messages = append(messages, github.Message{Number: 3313, Own: true, Body: body})
+		return nil
+	}).Once()
+	calling := served(t, host)
+	declared, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+	assert.True(t, *declared.Capabilities.Conversation)
+
+	read, err := calling.ReadMessage(ctx, surfacev1.ReadMessageParams{Message: "3312"})
+	require.NoError(t, err)
+	assert.True(t, read.CanWrite)
+	assert.False(t, read.Answered)
+
+	text, bears := "It carries a key.", false
+	answer := surfacev1.AnswerParams{Message: "3312", Change: change, Answer: surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: &bears}}
+	require.NoError(t, calling.Answer(ctx, answer))
+	require.NoError(t, calling.Answer(ctx, answer), "a retry posts nothing")
+
+	read, err = calling.ReadMessage(ctx, surfacev1.ReadMessageParams{Message: "3312"})
+	require.NoError(t, err)
+	assert.True(t, read.Answered)
+
+	host.EXPECT().MergeBase(mock.Anything, "main", head).Return(mergeBase, nil).Once()
+	host.EXPECT().PeoplesComments(mock.Anything, pr, mock.Anything).Return(nil, nil).Once()
+	again, err := calling.ReadChange(ctx)
+	require.NoError(t, err)
+	require.Len(t, again.Answers, 1)
+	assert.Equal(t, "IC_3312", again.Answers[0].To)
+	assert.Contains(t, again.Answers[0].Text, "It carries a key")
+	assert.NotContains(t, again.Answers[0].Text, "<!--")
 }

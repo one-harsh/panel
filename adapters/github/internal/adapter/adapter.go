@@ -19,7 +19,10 @@ type Host interface {
 	AcknowledgeInvocation(ctx context.Context, comment int64) error
 	MergeBase(ctx context.Context, target string, head surfacev1.Revision) (surfacev1.Revision, error)
 	ClosingIssues(ctx context.Context, number int) ([]surfacev1.Issue, error)
-	Discussion(ctx context.Context, pr github.PullRequest) ([]surfacev1.Comment, error)
+	ConversationMessages(ctx context.Context, number int) ([]github.Message, error)
+	PeoplesComments(ctx context.Context, pr github.PullRequest, conversation []github.Message) ([]surfacev1.Comment, error)
+	Comment(ctx context.Context, number int, body string) error
+	MayWrite(ctx context.Context, by github.Account) (bool, error)
 	Checks(ctx context.Context, head surfacev1.Revision) ([]surfacev1.Check, error)
 	Diff(ctx context.Context, number int) (map[string][]github.Lines, error)
 	OwnReviews(ctx context.Context, number int) ([]github.Review, error)
@@ -103,7 +106,7 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	} else {
 		fmt.Fprintln(a.log, "panel-github: the App's installation cannot write contents, which GitHub asks for to resolve a thread, so Panel replies on the thread of a finding fixed or withdrawn and collapses its own comment")
 	}
-	capabilities := surfacev1.Capabilities{Reads: reads, Threads: threads}
+	capabilities := surfacev1.Capabilities{Reads: reads, Threads: threads, Conversation: &yes}
 	if access.React {
 		capabilities.Acknowledge = &yes
 	} else {
@@ -135,7 +138,12 @@ func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, e
 		Change:      surfacev1.Change{Repository: a.repository, Head: pr.Head, Target: pr.Target, MergeBase: mergeBase},
 		Description: pr.Description,
 	}
-	if result.Discussion, err = a.host.Discussion(ctx, pr); err != nil {
+	conversation, err := a.host.ConversationMessages(ctx, a.number)
+	if err != nil {
+		return surfacev1.ReadChangeResult{}, asRead(err)
+	}
+	result.Answers = a.answersIn(conversation)
+	if result.Discussion, err = a.host.PeoplesComments(ctx, pr, conversation); err != nil {
 		return surfacev1.ReadChangeResult{}, asRead(err)
 	}
 	if a.access.Issues {

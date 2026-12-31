@@ -34,6 +34,12 @@ type Acknowledger interface {
 	Acknowledge(ctx context.Context, params surfacev1.AcknowledgeParams) error
 }
 
+// Required of an adapter that declares the conversation capability.
+type Converser interface {
+	ReadMessage(ctx context.Context, params surfacev1.ReadMessageParams) (surfacev1.ReadMessageResult, error)
+	Answer(ctx context.Context, params surfacev1.AnswerParams) error
+}
+
 func Serve(ctx context.Context, r io.Reader, w io.Writer, adapter Adapter) error {
 	s, err := session.New(session.Answering)
 	if err != nil {
@@ -90,6 +96,22 @@ func dispatch(ctx context.Context, adapter Adapter, method string, raw json.RawM
 			return nil, err
 		}
 		return encode(adapter.Publish(ctx, params))
+	case surfacev1.MethodReadMessage:
+		if converser, ok := adapter.(Converser); ok {
+			var params surfacev1.ReadMessageParams
+			if err := decode(raw, &params); err != nil {
+				return nil, err
+			}
+			return encode(converser.ReadMessage(ctx, params))
+		}
+	case surfacev1.MethodAnswer:
+		if converser, ok := adapter.(Converser); ok {
+			var params surfacev1.AnswerParams
+			if err := decode(raw, &params); err != nil {
+				return nil, err
+			}
+			return encode(surfacev1.AnswerResult{}, converser.Answer(ctx, params))
+		}
 	}
 	return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: method + " is not a method of the protocol"}
 }

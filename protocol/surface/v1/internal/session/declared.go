@@ -37,6 +37,9 @@ func (s *Session) declaredParams(method string, params json.RawMessage) (json.Ra
 	if method == surfacev1.MethodAcknowledge && !on(agreed.Acknowledge) {
 		return nil, broken(jsonrpc.CodeMethodNotFound, "%s cannot be called, since it was not declared", method)
 	}
+	if (method == surfacev1.MethodReadMessage || method == surfacev1.MethodAnswer) && !on(agreed.Conversation) {
+		return nil, broken(jsonrpc.CodeMethodNotFound, "%s cannot be called, since conversation was not declared", method)
+	}
 	if method != surfacev1.MethodPublish {
 		return params, nil
 	}
@@ -86,20 +89,28 @@ func (s *Session) declaredReads(method string, result json.RawMessage) (json.Raw
 	if err := json.Unmarshal(result, &fields); err != nil {
 		return nil, broken(jsonrpc.CodeInternalError, "read_change's result: %v", err)
 	}
-	reads := surfacev1.CapabilitiesReads{}
-	if declared := s.agreed(); declared.Reads != nil {
+	declared, reads := s.agreed(), surfacev1.CapabilitiesReads{}
+	if declared.Reads != nil {
 		reads = *declared.Reads
 	}
-	for field, offered := range map[string]bool{"issues": on(reads.Issues), "discussion": on(reads.Discussion), "checks": on(reads.Checks)} {
+	for field, offers := range map[string]struct {
+		capability string
+		declared   bool
+	}{
+		"issues":     {"reads.issues", on(reads.Issues)},
+		"discussion": {"reads.discussion", on(reads.Discussion)},
+		"checks":     {"reads.checks", on(reads.Checks)},
+		"answers":    {"conversation", on(declared.Conversation)},
+	} {
 		_, present := fields[field]
 		switch {
-		case !offered:
+		case !offers.declared:
 			delete(fields, field)
 		case present:
 		case s.side == Answering:
 			fields[field] = json.RawMessage("[]")
 		default:
-			return nil, broken(jsonrpc.CodeInternalError, "reads.%s is declared but read_change left %s out", field, field)
+			return nil, broken(jsonrpc.CodeInternalError, "%s is declared but read_change left %s out", offers.capability, field)
 		}
 	}
 	return json.Marshal(fields)

@@ -236,6 +236,113 @@ func (_c *MockHost_Collapse_Call) RunAndReturn(run func(context.Context, github.
 	return _c
 }
 
+// Comment provides a mock function with given fields: ctx, number, body
+func (_m *MockHost) Comment(ctx context.Context, number int, body string) error {
+	ret := _m.Called(ctx, number, body)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Comment")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, int, string) error); ok {
+		r0 = rf(ctx, number, body)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_Comment_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Comment'
+type MockHost_Comment_Call struct {
+	*mock.Call
+}
+
+// Comment is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+//   - body string
+func (_e *MockHost_Expecter) Comment(ctx interface{}, number interface{}, body interface{}) *MockHost_Comment_Call {
+	return &MockHost_Comment_Call{Call: _e.mock.On("Comment", ctx, number, body)}
+}
+
+func (_c *MockHost_Comment_Call) Run(run func(ctx context.Context, number int, body string)) *MockHost_Comment_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int), args[2].(string))
+	})
+	return _c
+}
+
+func (_c *MockHost_Comment_Call) Return(_a0 error) *MockHost_Comment_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_Comment_Call) RunAndReturn(run func(context.Context, int, string) error) *MockHost_Comment_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ConversationMessages provides a mock function with given fields: ctx, number
+func (_m *MockHost) ConversationMessages(ctx context.Context, number int) ([]github.Message, error) {
+	ret := _m.Called(ctx, number)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ConversationMessages")
+	}
+
+	var r0 []github.Message
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, int) ([]github.Message, error)); ok {
+		return rf(ctx, number)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, int) []github.Message); ok {
+		r0 = rf(ctx, number)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]github.Message)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, int) error); ok {
+		r1 = rf(ctx, number)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_ConversationMessages_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ConversationMessages'
+type MockHost_ConversationMessages_Call struct {
+	*mock.Call
+}
+
+// ConversationMessages is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+func (_e *MockHost_Expecter) ConversationMessages(ctx interface{}, number interface{}) *MockHost_ConversationMessages_Call {
+	return &MockHost_ConversationMessages_Call{Call: _e.mock.On("ConversationMessages", ctx, number)}
+}
+
+func (_c *MockHost_ConversationMessages_Call) Run(run func(ctx context.Context, number int)) *MockHost_ConversationMessages_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_ConversationMessages_Call) Return(_a0 []github.Message, _a1 error) *MockHost_ConversationMessages_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_ConversationMessages_Call) RunAndReturn(run func(context.Context, int) ([]github.Message, error)) *MockHost_ConversationMessages_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateCheckRun provides a mock function with given fields: ctx, run
 func (_m *MockHost) CreateCheckRun(ctx context.Context, run github.CheckRun) error {
 	ret := _m.Called(ctx, run)
@@ -342,65 +449,6 @@ func (_c *MockHost_Diff_Call) RunAndReturn(run func(context.Context, int) (map[s
 	return _c
 }
 
-// Discussion provides a mock function with given fields: ctx, pr
-func (_m *MockHost) Discussion(ctx context.Context, pr github.PullRequest) ([]surfacev1.Comment, error) {
-	ret := _m.Called(ctx, pr)
-
-	if len(ret) == 0 {
-		panic("no return value specified for Discussion")
-	}
-
-	var r0 []surfacev1.Comment
-	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest) ([]surfacev1.Comment, error)); ok {
-		return rf(ctx, pr)
-	}
-	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest) []surfacev1.Comment); ok {
-		r0 = rf(ctx, pr)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]surfacev1.Comment)
-		}
-	}
-
-	if rf, ok := ret.Get(1).(func(context.Context, github.PullRequest) error); ok {
-		r1 = rf(ctx, pr)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// MockHost_Discussion_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Discussion'
-type MockHost_Discussion_Call struct {
-	*mock.Call
-}
-
-// Discussion is a helper method to define mock.On call
-//   - ctx context.Context
-//   - pr github.PullRequest
-func (_e *MockHost_Expecter) Discussion(ctx interface{}, pr interface{}) *MockHost_Discussion_Call {
-	return &MockHost_Discussion_Call{Call: _e.mock.On("Discussion", ctx, pr)}
-}
-
-func (_c *MockHost_Discussion_Call) Run(run func(ctx context.Context, pr github.PullRequest)) *MockHost_Discussion_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(github.PullRequest))
-	})
-	return _c
-}
-
-func (_c *MockHost_Discussion_Call) Return(_a0 []surfacev1.Comment, _a1 error) *MockHost_Discussion_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *MockHost_Discussion_Call) RunAndReturn(run func(context.Context, github.PullRequest) ([]surfacev1.Comment, error)) *MockHost_Discussion_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // Dismiss provides a mock function with given fields: ctx, number, review, message
 func (_m *MockHost) Dismiss(ctx context.Context, number int, review int64, message string) error {
 	ret := _m.Called(ctx, number, review, message)
@@ -495,6 +543,63 @@ func (_c *MockHost_EditReview_Call) Return(_a0 error) *MockHost_EditReview_Call 
 }
 
 func (_c *MockHost_EditReview_Call) RunAndReturn(run func(context.Context, int, int64, string) error) *MockHost_EditReview_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// MayWrite provides a mock function with given fields: ctx, by
+func (_m *MockHost) MayWrite(ctx context.Context, by github.Account) (bool, error) {
+	ret := _m.Called(ctx, by)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MayWrite")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, github.Account) (bool, error)); ok {
+		return rf(ctx, by)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, github.Account) bool); ok {
+		r0 = rf(ctx, by)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, github.Account) error); ok {
+		r1 = rf(ctx, by)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_MayWrite_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MayWrite'
+type MockHost_MayWrite_Call struct {
+	*mock.Call
+}
+
+// MayWrite is a helper method to define mock.On call
+//   - ctx context.Context
+//   - by github.Account
+func (_e *MockHost_Expecter) MayWrite(ctx interface{}, by interface{}) *MockHost_MayWrite_Call {
+	return &MockHost_MayWrite_Call{Call: _e.mock.On("MayWrite", ctx, by)}
+}
+
+func (_c *MockHost_MayWrite_Call) Run(run func(ctx context.Context, by github.Account)) *MockHost_MayWrite_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(github.Account))
+	})
+	return _c
+}
+
+func (_c *MockHost_MayWrite_Call) Return(_a0 bool, _a1 error) *MockHost_MayWrite_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_MayWrite_Call) RunAndReturn(run func(context.Context, github.Account) (bool, error)) *MockHost_MayWrite_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -788,6 +893,66 @@ func (_c *MockHost_OwnThreads_Call) Return(_a0 []github.Thread, _a1 error) *Mock
 }
 
 func (_c *MockHost_OwnThreads_Call) RunAndReturn(run func(context.Context, int) ([]github.Thread, error)) *MockHost_OwnThreads_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PeoplesComments provides a mock function with given fields: ctx, pr, conversation
+func (_m *MockHost) PeoplesComments(ctx context.Context, pr github.PullRequest, conversation []github.Message) ([]surfacev1.Comment, error) {
+	ret := _m.Called(ctx, pr, conversation)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PeoplesComments")
+	}
+
+	var r0 []surfacev1.Comment
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, []github.Message) ([]surfacev1.Comment, error)); ok {
+		return rf(ctx, pr, conversation)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, []github.Message) []surfacev1.Comment); ok {
+		r0 = rf(ctx, pr, conversation)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]surfacev1.Comment)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, github.PullRequest, []github.Message) error); ok {
+		r1 = rf(ctx, pr, conversation)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_PeoplesComments_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PeoplesComments'
+type MockHost_PeoplesComments_Call struct {
+	*mock.Call
+}
+
+// PeoplesComments is a helper method to define mock.On call
+//   - ctx context.Context
+//   - pr github.PullRequest
+//   - conversation []github.Message
+func (_e *MockHost_Expecter) PeoplesComments(ctx interface{}, pr interface{}, conversation interface{}) *MockHost_PeoplesComments_Call {
+	return &MockHost_PeoplesComments_Call{Call: _e.mock.On("PeoplesComments", ctx, pr, conversation)}
+}
+
+func (_c *MockHost_PeoplesComments_Call) Run(run func(ctx context.Context, pr github.PullRequest, conversation []github.Message)) *MockHost_PeoplesComments_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(github.PullRequest), args[2].([]github.Message))
+	})
+	return _c
+}
+
+func (_c *MockHost_PeoplesComments_Call) Return(_a0 []surfacev1.Comment, _a1 error) *MockHost_PeoplesComments_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_PeoplesComments_Call) RunAndReturn(run func(context.Context, github.PullRequest, []github.Message) ([]surfacev1.Comment, error)) *MockHost_PeoplesComments_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -110,6 +110,7 @@ type comment struct {
 	User      user      `json:"user"`
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	URL       string    `json:"html_url"`
 }
 
@@ -135,16 +136,10 @@ type review struct {
 	SubmittedAt *time.Time         `json:"submitted_at"`
 }
 
-// People's comments, never Panel's own: the conversation on the pull
-// request, its line and file comments, and what each submitted review said.
-func (c *Client) Discussion(ctx context.Context, pr PullRequest) ([]surfacev1.Comment, error) {
-	var (
-		conversation []comment
-		lines        []reviewComment
-	)
-	if err := c.pages(ctx, fmt.Sprintf("%s/issues/%d/comments", c.repository(), pr.number), collect(&conversation)); err != nil {
-		return nil, err
-	}
+// What people said anywhere on the pull request, never Panel itself: the
+// conversation passed in, comments on lines and files, and each submitted review's.
+func (c *Client) PeoplesComments(ctx context.Context, pr PullRequest, conversation []Message) ([]surfacev1.Comment, error) {
+	var lines []reviewComment
 	if err := c.pages(ctx, fmt.Sprintf("%s/pulls/%d/comments", c.repository(), pr.number), collect(&lines)); err != nil {
 		return nil, err
 	}
@@ -169,10 +164,10 @@ func (c *Client) Discussion(ctx context.Context, pr PullRequest) ([]surfacev1.Co
 		return nil
 	}
 	for _, said := range conversation {
-		if said.User.ID == c.bot {
+		if said.Own {
 			continue
 		}
-		if err := add(said.User, surfacev1.Comment{ID: said.NodeID, Body: said.Body, At: said.CreatedAt}); err != nil {
+		if err := add(user(said.By), surfacev1.Comment{ID: said.ID, Body: said.Body, At: said.At}); err != nil {
 			return nil, err
 		}
 	}

@@ -112,7 +112,7 @@ func TestDiscussion_IsPeoplesCommentsNeverPanelsOwn(t *testing.T) {
 		f.on(http.MethodGet, "/repos/acme/shop/collaborators/"+login+"/permission", 200, `{"permission":"`+permission+`"}`, nil)
 	}
 
-	discussion, err := f.client.Discussion(context.Background(), pr)
+	discussion, err := discussed(t, f, pr)
 
 	require.NoError(t, err)
 	at := func(s string) time.Time { v, _ := time.Parse(time.RFC3339, s); return v }
@@ -135,6 +135,13 @@ func TestDiscussion_IsPeoplesCommentsNeverPanelsOwn(t *testing.T) {
 	}, discussion)
 }
 
+func discussed(t *testing.T, f fixture, pr PullRequest) ([]surfacev1.Comment, error) {
+	t.Helper()
+	conversation, err := f.client.ConversationMessages(context.Background(), 42)
+	require.NoError(t, err)
+	return f.client.PeoplesComments(context.Background(), pr, conversation)
+}
+
 func TestDiscussion_AnAccountGitHubCannotPlaceFailsTheRead(t *testing.T) {
 	f := opened(t)
 	f.on(http.MethodGet, "/repos/acme/shop/issues/42/comments", 200, `[{"node_id":"IC_1","user":{"id":2,"login":"bo"},"body":"Hm.","created_at":"2026-12-01T10:00:00Z"}]`, nil)
@@ -142,7 +149,7 @@ func TestDiscussion_AnAccountGitHubCannotPlaceFailsTheRead(t *testing.T) {
 	f.on(http.MethodGet, "/repos/acme/shop/pulls/42/reviews", 200, `[]`, nil)
 	f.on(http.MethodGet, "/repos/acme/shop/collaborators/bo/permission", 502, ``, nil)
 
-	_, err := f.client.Discussion(context.Background(), PullRequest{number: 42})
+	_, err := discussed(t, f, PullRequest{number: 42})
 
 	assert.True(t, surfacev1.Retryable(err))
 }
@@ -152,7 +159,7 @@ func TestDiscussion_AFailedPageFailsTheRead(t *testing.T) {
 	f.on(http.MethodGet, "/repos/acme/shop/issues/42/comments", 200, `[]`, nil)
 	f.on(http.MethodGet, "/repos/acme/shop/pulls/42/comments", 502, ``, nil)
 
-	_, err := f.client.Discussion(context.Background(), PullRequest{number: 42})
+	_, err := discussed(t, f, PullRequest{number: 42})
 
 	assert.True(t, surfacev1.Retryable(err))
 }
@@ -288,4 +295,28 @@ func TestGraphQL_IsFoundBesideTheRESTAPI(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, graphql, client.graphqlURL().String(), given)
 	}
+}
+
+func TestConversation_TellsPanelsOwnCommentsApart(t *testing.T) {
+	f := opened(t)
+	f.on(http.MethodGet, "/repos/acme/shop/issues/42/comments", 200, `[
+		{"id":1,"node_id":"IC_1","user":{"id":2,"login":"bo"},"body":"/panel why?","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:00:00Z"},
+		{"id":2,"node_id":"IC_2","user":{"id":900,"login":"panel-review[bot]"},"body":"Because.","created_at":"2026-12-01T10:01:00Z","updated_at":"2026-12-01T10:02:00Z"}]`, nil)
+
+	got, err := f.client.ConversationMessages(context.Background(), 42)
+
+	require.NoError(t, err)
+	assert.Equal(t, []Message{
+		{Number: 1, ID: "IC_1", By: Account{ID: 2, Login: "bo"}, Body: "/panel why?", At: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+		{Number: 2, ID: "IC_2", By: Account{ID: 900, Login: "panel-review[bot]"}, Body: "Because.", At: time.Date(2026, 12, 1, 10, 1, 0, 0, time.UTC), Own: true, Edited: true},
+	}, got)
+}
+
+func TestComment_GoesToThePullRequestsConversation(t *testing.T) {
+	f := opened(t)
+	sent := asks(t, f, `{"id":9}`)
+
+	require.NoError(t, f.client.Comment(context.Background(), 42, "Because."))
+
+	assert.Equal(t, []map[string]any{{"path": "/repos/acme/shop/issues/42/comments", "body": "Because."}}, *sent)
 }

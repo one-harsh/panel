@@ -94,5 +94,6 @@ packages:
     interfaces:
       Adapter:
       Acknowledger:
+      Converser:
       RecordKeeper:
       ThreadKeeper:

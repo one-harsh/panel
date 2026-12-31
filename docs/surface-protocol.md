@@ -32,7 +32,7 @@ Surfaces differ widely, so the protocol has a small core every adapter implement
 | `previous_review` | Panel's threads, for findings and for risks, the replies on each and who resolved it, returned at the next review by `read_previous` | adapters whose host keeps Panel's threads |
 | `record` | Panel's record of the review, kept by `publish`, and returned at the next review by `read_record` | adapters whose host has a place only Panel's identity can write |
 | `acknowledge` | showing that the review has started: `acknowledge` | adapters whose host can show it |
-| `conversation` | `read_message` and `answer` (a draft) | adapters on which Panel can be addressed |
+| `conversation` | answering a question someone asks Panel: `read_message` and `answer` | adapters on which Panel can be asked |
 
 Three rules make it work:
 
@@ -65,7 +65,11 @@ initialize ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ [
            ─▶ still_stands ─▶ publish ─▶ (stdin closed)
 ```
 
-`acknowledge` is called only when it is declared and the front end named what to mark. `read_record` is called only when `record` is declared, and `read_previous` only when `previous_review` is and Panel holds a usable record of an earlier review. `read_message` and `answer`, with `conversation`, run in a sequence of their own: `initialize ─▶ read_message ─▶ … ─▶ answer`.
+`acknowledge` is called only when it is declared and the front end named what to mark. `read_record` is called only when `record` is declared, and `read_previous` only when `previous_review` is and Panel holds a usable record of an earlier review. A question, with `conversation`, has a sequence of its own, with an adapter process of its own:
+
+```
+initialize ─▶ read_message ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ … ─▶ answer ─▶ (stdin closed)
+```
 
 ## Shapes
 
@@ -75,15 +79,15 @@ initialize ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ [
 
 ### `initialize`
 
-Always first. `change` is the host's own name for the change, as the front end was given it; it is not the `Change` that `read_change` returns. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs. A capability whose calls are still a draft, such as `conversation`, is ignored, though what it needs is still checked.
+Always first. `change` is the host's own name for the change, as the front end was given it; it is not the `Change` that `read_change` returns. The adapter picks the highest version it shares with Panel; with none, it answers `NoSharedVersion`. Any error here and the review does not start. It answers with this repository's capabilities, worked out now by reading the host's plan and settings: `CouldNotRead` when that read fails, `NotPermitted` when the adapter's identity cannot see what it needs.
 
 ### `acknowledge`
 
-Shows on the host that the review has started, with a reaction for example. `request` is the host's own name for what to mark, as the front end was given it. Asked right after `initialize`, so the mark appears as early as it can. Marking again leaves the host as marking once does. An error is logged, and the review goes on without the mark. The operator can turn it off for a surface.
+Shows on the host that the review has started, with a reaction for example. `request` is the host's own name for what to mark, as the front end was given it. Asked right after `initialize`, or after `read_message` for a question, so the mark appears as early as it can. Marking again leaves the host as marking once does. An error is logged, and the review goes on without the mark. The operator can turn it off for a surface.
 
 ### `read_change`
 
-The change as it stands and its description, plus what the adapter declared in `reads`: linked issues in the host's own sense of linked, people's comments (never Panel's own), oldest first, and checks on the head. All of it is material, returned whole: Panel bounds what it takes into a review itself. An error fails the review before any persona runs.
+The change as it stands and its description, plus what the adapter declared in `reads`: linked issues in the host's own sense of linked, people's comments (never Panel's own), oldest first, and checks on the head. With `conversation` it also returns what Panel has answered on the change, in `answers`, each naming the comment it answers, and leaves out one that somebody else has edited, where the host tells. All of it is material, returned whole: Panel bounds what it takes into a review itself. An error fails the review before any persona runs.
 
 A comment's `role` means what a reply's does in [`read_previous`](#read_previous). A re-check weighs what the change's `author` or a `writer` said on the change itself, with no thread or anchor, since the previous review started. A comment that is only a command, such as `/panel`, gives it nothing to weigh.
 
@@ -165,9 +169,24 @@ The threads Panel opened for findings and risks in earlier reviews of the change
 
 An open finding with no thread here, such as one whose thread somebody deleted, stays open: `publish` gives it again, and the adapter opens a new thread for it as for any finding without one.
 
-### `read_message` and `answer` (draft, with `conversation`)
+### `read_message` and `answer`
 
-A draft, joining the OpenRPC document once an adapter implements it. Specified with conversation: the message, who wrote it and their role, and the thread it sits on; then Panel's answer, published once.
+A question someone asked Panel, and its answer, with `conversation`. An answer is not a review: it changes no finding, verdict or action.
+
+`read_message` returns the message as `read_change` would return the comment, and:
+
+- `can_write`: whether whoever wrote it can write to the repository. Panel answers nobody else. The adapter asks the host, as it does for a `writer`, and asks for the change's author too, whose `role` says nothing of it.
+- `answered`: whether Panel has already answered it, told by Panel's own identity and never by what a comment says.
+
+A message that is not on this change is `NotThisAdapters`, so a front end can pass on a name it does not trust.
+
+`answer` posts where the question was asked. The adapter:
+
+- quotes the question where the host has no thread to hold both, escaped like any other text;
+- lays out `text` and `citations`, and names the head they were read at, since the change may have moved;
+- with `may_change_verdict`, says so and how to ask for a review on this host;
+- with `failed` instead, says why there is no answer and that asking again retries. That leaves the question unanswered;
+- posts nothing when the question is already answered, and that is no error.
 
 ## Errors
 
@@ -202,6 +221,16 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 ← {"jsonrpc":"2.0","id":7,"result":{"threads":[{"finding":"f1","thread":"t1"}]}}
 ```
 
+A question is answered like this:
+
+```jsonc
+→ {"jsonrpc":"2.0","id":2,"method":"read_message","params":{"message":"3312"}}
+← {"jsonrpc":"2.0","id":2,"result":{"message":{"id":"3312","author":"sam","role":"writer","body":"/panel why is it safe to retry this call?","at":"2026-12-30T09:00:00Z"},"can_write":true,"answered":false}}
+   … acknowledge, read_change and read_record as above, and Panel works out its answer …
+→ {"jsonrpc":"2.0","id":6,"method":"answer","params":{"message":"3312","change":{…},"answer":{"text":"The call carries an idempotency key, so…","citations":[{"path":"pay/client.go","start_line":40,"end_line":52}],"may_change_verdict":false}}}
+← {"jsonrpc":"2.0","id":6,"result":{}}
+```
+
 A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. A re-review publishes an earlier finding since closed in `closed`, never in `findings`, a blocking one accepted without Panel concurring as a risk too, a finding still open whose thread its author resolved with `reopen`, its code moved to another file since with `moved_from`, a risk still standing whose thread its author resolved with `reopen`, and a finding or a risk that a new reply does not settle with `answer`:
 
 ```jsonc
@@ -211,7 +240,7 @@ A minimal adapter answers `initialize` with `"capabilities":{}`, returns only th
 What an adapter must get right:
 
 - **Never act beyond the request.** Publish exactly the review it is given, once; take the actions it is told and no others.
-- **Escape for the host.** Every string the adapter renders may come from the change or its host: those in a `Publication`, paths included, and the change's repository and target. A path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written, but never where it could start a host command, such as at the start of a line.
+- **Escape for the host.** Every string the adapter renders may come from the change or its host: those in a `Publication` or an answer, paths included, and the change's repository and target. A path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written, but never where it could start a host command, such as at the start of a line.
 - **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
 - **Keep Panel's identity exclusive.** Its record of the last review is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
 - **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.

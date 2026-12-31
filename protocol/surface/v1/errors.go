@@ -12,6 +12,8 @@ const (
 	MethodReadPrevious = "read_previous"
 	MethodStillStands  = "still_stands"
 	MethodPublish      = "publish"
+	MethodReadMessage  = "read_message"
+	MethodAnswer       = "answer"
 )
 
 // Each error says its own wire form, so the layer that carries errors across
