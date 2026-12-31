@@ -43,6 +43,14 @@ func TestReplies_FramesTheRoleThenGivesTheScoutsPartInReplies(t *testing.T) {
 	assert.NotContains(t, text, "## How to plan")
 }
 
+func TestAnswer_FramesTheRoleThenGivesTheScoutsPartInAnswering(t *testing.T) {
+	text := Answer().String()
+
+	assert.Zero(t, strings.Index(text, "# Panel"))
+	assert.Positive(t, strings.Index(text, "## Your role: the Scout, answering a question on a change"))
+	assert.NotContains(t, text, "## How to plan")
+}
+
 func TestSynthesizer_FramesTheRoleThenGivesTheSynthesizers(t *testing.T) {
 	text := Synthesizer().String()
 

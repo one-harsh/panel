@@ -56,6 +56,7 @@ type Surveyed struct {
 	diffBytes      int
 	unplanned      string
 	issuesNotWhole int
+	shown          []review.CodeRef
 }
 
 // The Scout places what it reads: each block of the diff it is shown gets a
@@ -120,7 +121,10 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 			(len(material)+1023)>>10, maxMapBytes>>10)}, nil
 	}
 
-	parts, _, issuesNotWhole := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
+	parts, read, issuesNotWhole := contextMaterial(s.OperatorGuidance, s.Guidance, s.Notes, s.Listing, s.Readme, s.Change)
+	if len(mapped) == 0 {
+		read = append(read, linesShown(s.Diff, func(path string) bool { return !excluded[path] && !marked[path] })...)
+	}
 	return Surveyed{
 		opening:        []inference.Segment{{Text: strings.Join(append(parts, material), "\n\n")}},
 		assignment:     scoutAssignment(s, unchanged, mapped, whole),
@@ -130,11 +134,16 @@ func PrepareSurvey(s Survey) (Surveyed, error) {
 		whole:          whole,
 		diffBytes:      len(diff),
 		issuesNotWhole: issuesNotWhole,
+		shown:          read,
 	}, nil
 }
 
 func (s Surveyed) Opening() []inference.Segment {
 	return slices.Clone(s.opening)
+}
+
+func (s Surveyed) Shown() []review.CodeRef {
+	return slices.Clone(s.shown)
 }
 
 func (s Surveyed) Assignment() string {

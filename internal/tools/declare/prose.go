@@ -14,6 +14,7 @@ const (
 	oneSentenceWords    = 35
 	sentenceOrTwoWords  = 80
 	shortParagraphWords = 250
+	fewParagraphsWords  = 350
 	// Only a sanity cap: on prose no person reads, a refusal costs a whole
 	// rewrite to save a few cheap input tokens.
 	forPersonasWords = 300
@@ -33,6 +34,7 @@ const (
 	widenWords       = oneSentenceWords
 	findingWords     = sentenceOrTwoWords
 	summaryWords     = shortParagraphWords
+	answerWords      = fewParagraphsWords
 )
 
 type prose struct {

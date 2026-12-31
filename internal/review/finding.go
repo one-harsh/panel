@@ -95,6 +95,19 @@ type Reply struct {
 	Body     string
 }
 
+// A question put to Panel, and the answer it gave.
+type Exchange struct {
+	Question Reply
+	Answer   string
+}
+
+type MessageAnswer struct {
+	Text      string
+	Citations []CodeRef
+	// Another review should weigh what was said or found.
+	MayChangeVerdict bool
+}
+
 type QuoteSource string
 
 const (

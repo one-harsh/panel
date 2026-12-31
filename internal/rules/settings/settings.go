@@ -92,7 +92,19 @@ type Budget struct {
 	TokenCap int `yaml:"token_cap"`
 	// Zero for no limit, so a review run by hand is not cut short.
 	TimeLimit time.Duration `yaml:"time_limit"`
+	Question  Question      `yaml:"question"`
 }
+
+// What answering one question may use, apart from any review.
+type Question struct {
+	TokenCap  int           `yaml:"token_cap"`
+	TimeLimit time.Duration `yaml:"time_limit"`
+}
+
+const (
+	DefaultQuestionTokenCap  = 200_000
+	DefaultQuestionTimeLimit = 5 * time.Minute
+)
 
 // A transcript holds the code under review, so only the operator turns it on
 // and chooses where it is kept.
@@ -193,15 +205,19 @@ func Load(path string, source Source) (Settings, error) {
 	}
 
 	// A missing or malformed setting fails here, so nothing downstream guards
-	// against a setting that was never given. Three have defaults: a
+	// against a setting that was never given. These have defaults: a
 	// provider's cache lifetime, as long as its API keeps a store, its output
-	// ceiling, the most its API allows, and the currency prices are in.
+	// ceiling, the most its API allows, the currency prices are in, and what a
+	// question may use.
 	if err := check(loaded); err != nil {
 		return Settings{}, fmt.Errorf("settings %s: %w", path, err)
 	}
 	if prices := loaded.Model.Prices; prices != nil && prices.Currency == "" {
 		prices.Currency = DefaultCurrency
 	}
+	question := &loaded.Budget.Question
+	question.TokenCap = cmp.Or(question.TokenCap, DefaultQuestionTokenCap)
+	question.TimeLimit = cmp.Or(question.TimeLimit, DefaultQuestionTimeLimit)
 	for name, provider := range loaded.Providers {
 		if provider.Companion != "" {
 			continue
@@ -266,6 +282,12 @@ func check(loaded Settings) error {
 	}
 	if loaded.Budget.TimeLimit < 0 {
 		return errors.New("budget.time_limit cannot be negative")
+	}
+	if loaded.Budget.Question.TokenCap < 0 {
+		return errors.New("budget.question.token_cap cannot be negative")
+	}
+	if loaded.Budget.Question.TimeLimit < 0 {
+		return errors.New("budget.question.time_limit cannot be negative")
 	}
 	if err := loaded.Rules.Check(); err != nil {
 		return fmt.Errorf("rules.%w", err)
