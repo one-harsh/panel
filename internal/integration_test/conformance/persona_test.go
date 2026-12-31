@@ -168,22 +168,34 @@ type opened struct {
 // reuse the conversation.
 func firstTurns(t *testing.T, path string) map[opened]persona.Usage {
 	t.Helper()
-	file, err := os.Open(path)
-	require.NoError(t, err)
-	defer func() { _ = file.Close() }()
-
 	turns := map[opened]persona.Usage{}
-	lines := bufio.NewScanner(file)
-	lines.Buffer(nil, 16<<20)
-	for lines.Scan() {
-		var entry persona.Entry
-		require.NoError(t, json.Unmarshal(lines.Bytes(), &entry))
-		if entry.Event == persona.EventReceived && entry.Turn == 1 && entry.Usage != nil {
+	for _, entry := range received(t, path) {
+		if entry.Turn == 1 {
 			t.Logf("%s %s %s, first turn: fresh %d, stored %d, reused %d",
 				entry.Persona, entry.Partition, entry.Lens, entry.Usage.InputTokens, entry.Usage.CacheWriteTokens, entry.Usage.CachedTokens)
 			turns[opened{entry.Partition, entry.Lens}] = *entry.Usage
 		}
 	}
-	require.NoError(t, lines.Err())
 	return turns
+}
+
+// The model's answers a transcript holds, each with what it used.
+func received(t *testing.T, path string) []persona.Entry {
+	t.Helper()
+	file, err := os.Open(path)
+	require.NoError(t, err)
+	defer func() { _ = file.Close() }()
+
+	var answers []persona.Entry
+	lines := bufio.NewScanner(file)
+	lines.Buffer(nil, 16<<20)
+	for lines.Scan() {
+		var entry persona.Entry
+		require.NoError(t, json.Unmarshal(lines.Bytes(), &entry))
+		if entry.Event == persona.EventReceived && entry.Usage != nil {
+			answers = append(answers, entry)
+		}
+	}
+	require.NoError(t, lines.Err())
+	return answers
 }

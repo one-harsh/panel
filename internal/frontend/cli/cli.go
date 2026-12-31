@@ -127,7 +127,7 @@ func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire
 	flags := flag.NewFlagSet("panel", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "usage: panel review [flags] [head]\n       panel --version")
+		fmt.Fprintln(stderr, "usage: panel review [flags] [head]\n       panel answer [flags]\n       panel --version")
 		fmt.Fprintln(stderr, "\n"+exitStatus)
 	}
 	showVersion := flags.Bool("version", false, "print the version and exit")
@@ -141,11 +141,90 @@ func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire
 	case flags.NArg() == 0:
 		fmt.Fprintln(stderr, "panel: no command given; try panel review")
 		return exitMisuse
-	case flags.Arg(0) != "review":
-		fmt.Fprintf(stderr, "panel: %q is not a command; try panel review\n", flags.Arg(0))
-		return exitMisuse
 	}
-	return reviewCommand(version, flags.Args()[1:], stdout, stderr, build)
+	switch rest := flags.Args()[1:]; flags.Arg(0) {
+	case "review":
+		return reviewCommand(version, rest, stdout, stderr, build)
+	case "answer":
+		return answerCommand(version, rest, stderr, build)
+	}
+	fmt.Fprintf(stderr, "panel: %q is not a command; try panel review\n", flags.Arg(0))
+	return exitMisuse
+}
+
+// What a command needs once its arguments are read.
+type session struct {
+	operator             settings.Settings
+	wiring               Wiring
+	git                  *repository.Git
+	top                  string
+	settingsInRepository string
+	logger               *logging.Logger
+}
+
+// checked sees the settings before the wiring takes the credential: its file
+// is deleted once read, so it is read only after everything else the operator
+// gave has been checked.
+func open(ctx context.Context, version string, o options, stderr io.Writer, build Wire, checked func(settings.Settings) error) (*session, error) {
+	logger, err := logging.New(logging.Config{Level: o.logLevel, Output: stderr, Version: version})
+	if err != nil {
+		return nil, misuse{err}
+	}
+	path, err := settings.Locate(o.settings, settings.OS{})
+	if err != nil {
+		return nil, misuse{err}
+	}
+	operator, err := settings.Load(path, settings.OS{})
+	if err != nil {
+		return nil, misuse{err}
+	}
+	if err := checked(operator); err != nil {
+		return nil, misuse{err}
+	}
+	here, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	top, err := repository.NewGit(here, repository.Exec{}, logger).Toplevel(ctx)
+	if err != nil {
+		return nil, err
+	}
+	settingsInRepository, err := within(top, path)
+	if err != nil {
+		return nil, err
+	}
+	wiring, err := build(operator, stderr, logger)
+	if err != nil {
+		return nil, err
+	}
+	return &session{operator: operator, wiring: wiring, git: repository.NewGit(top, repository.Exec{}, logger), top: top, settingsInRepository: settingsInRepository, logger: logger}, nil
+}
+
+func (s *session) convener(recorded persona.Transcript) *convener.Convener {
+	provider := s.operator.Providers[s.operator.Model.Provider]
+	return convener.New(convener.Config{
+		Runner:               s.wiring.Runner(recorded),
+		Gate:                 gate.Gate{},
+		Reader:               s.git,
+		Model:                s.operator.Model,
+		Budget:               s.operator.Budget,
+		CacheLifetime:        provider.CacheLifetime,
+		OutputCeiling:        provider.MaxOutputTokens,
+		Operator:             s.operator.Rules,
+		Repositories:         s.operator.Repositories,
+		SettingsInRepository: s.settingsInRepository,
+		Logger:               s.logger,
+	})
+}
+
+func reporting(stderr io.Writer) func(error) int {
+	return func(err error) int {
+		code, line := exitFor(err)
+		if line != "" {
+			fmt.Fprintln(stderr, line)
+		}
+		return code
+	}
 }
 
 func reviewCommand(version string, args []string, stdout, stderr io.Writer, build Wire) int {
@@ -153,57 +232,24 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	if err != nil {
 		return exitForParsing(err)
 	}
-	report := func(err error) int {
-		code, line := exitFor(err)
-		if line != "" {
-			fmt.Fprintln(stderr, line)
-		}
-		return code
-	}
-	logger, err := logging.New(logging.Config{Level: o.logLevel, Output: stderr, Version: version})
-	if err != nil {
-		return report(misuse{err})
-	}
-	path, err := settings.Locate(o.settings, settings.OS{})
-	if err != nil {
-		return report(misuse{err})
-	}
-	operator, err := settings.Load(path, settings.OS{})
-	if err != nil {
-		return report(misuse{err})
-	}
-	if err := o.validate(operator); err != nil {
-		return report(misuse{err})
-	}
-	previous, err := readPrevious(o.previous)
-	if err != nil {
-		return report(err)
-	}
+	report := reporting(stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	here, err := os.Getwd()
-	if err != nil {
-		return report(err)
-	}
-	top, err := repository.NewGit(here, repository.Exec{}, logger).Toplevel(ctx)
-	if err != nil {
-		return report(err)
-	}
-	git := repository.NewGit(top, repository.Exec{}, logger)
-	settingsInRepository, err := within(top, path)
+	var previous *review.Artifact
+	s, err := open(ctx, version, o, stderr, build, func(operator settings.Settings) error {
+		if err := o.validate(operator); err != nil {
+			return err
+		}
+		previous, err = readPrevious(o.previous)
+		return err
+	})
 	if err != nil {
 		return report(err)
 	}
 	if o.surface != "" {
 		ctx = logging.Bind(ctx, logging.Surface(string(o.surface)))
 	}
-	// The credential's file is deleted once read, so it is read only after
-	// everything else the operator gave has been checked.
-	wiring, err := build(operator, stderr, logger)
-	if err != nil {
-		return report(err)
-	}
-	source, err := newSource(ctx, sourceConfig{options: o, operator: operator, wiring: wiring, git: git, top: top, logger: logger, stdout: stdout, stderr: stderr})
+	source, err := newSource(ctx, sourceConfig{options: o, operator: s.operator, wiring: s.wiring, git: s.git, top: s.top, logger: s.logger, stdout: stdout, stderr: stderr})
 	if err != nil {
 		return report(err)
 	}
@@ -216,31 +262,16 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		request.Previous = previous
 	}
 
-	transcript, transcriptPath, err := openTranscript(operator, request.Change.Standing.Head, time.Now())
+	transcript, transcriptPath, err := openTranscript(s.operator, request.Change.Standing.Head, time.Now())
 	if err != nil {
 		return report(err)
 	}
-	if transcript != nil {
-		defer func() { _ = transcript.Close() }()
-	}
 	var recorded persona.Transcript
 	if transcript != nil {
+		defer func() { _ = transcript.Close() }()
 		recorded = transcript
 	}
-	reviewer := convener.New(convener.Config{
-		Runner:               wiring.Runner(recorded),
-		Gate:                 gate.Gate{},
-		Reader:               git,
-		Model:                operator.Model,
-		Budget:               operator.Budget,
-		CacheLifetime:        operator.Providers[operator.Model.Provider].CacheLifetime,
-		OutputCeiling:        operator.Providers[operator.Model.Provider].MaxOutputTokens,
-		Operator:             operator.Rules,
-		Repositories:         operator.Repositories,
-		SettingsInRepository: settingsInRepository,
-		Logger:               logger,
-	})
-	artifact, err := reviewer.Review(ctx, request)
+	artifact, err := s.convener(recorded).Review(ctx, request)
 	if errors.Is(err, convener.ErrPrevious) {
 		return report(misuse{err})
 	}

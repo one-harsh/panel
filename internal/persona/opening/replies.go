@@ -31,15 +31,18 @@ func PrepareReplies(replied []RepliedRisk) (Replies, error) {
 		return Replies{}, err
 	}
 	for _, each := range replied {
-		at := make([]string, len(each.Risk.Citations))
-		for i, ref := range each.Risk.Citations {
-			at[i] = describeRange(ref)
-		}
-		id := string(each.Risk.ID)
-		parts = append(parts, wrap(kindRisk, id+"\nAt: "+strings.Join(at, "; ")+"\nRisk: "+each.Risk.Reason))
-		parts = append(parts, describeSaid(kindReply, "replies", id, each.Replies)...)
+		parts = append(parts, wrap(kindRisk, describeRisk(each.Risk)))
+		parts = append(parts, describeSaid(kindReply, "replies", string(each.Risk.ID), each.Replies)...)
 	}
 	return Replies{opening: []inference.Segment{{Text: strings.Join(parts, "\n\n")}}, shown: shown}, nil
+}
+
+func describeRisk(risk review.RiskFlag) string {
+	at := make([]string, len(risk.Citations))
+	for i, ref := range risk.Citations {
+		at[i] = describeRange(ref)
+	}
+	return string(risk.ID) + "\nAt: " + strings.Join(at, "; ") + "\nRisk: " + risk.Reason
 }
 
 func (r Replies) Opening() []inference.Segment {

@@ -23,6 +23,7 @@ type options struct {
 	repository  string
 	change      string
 	request     string
+	message     string
 	settings    string
 	logLevel    string
 	heads       []string
@@ -69,6 +70,38 @@ func parseReview(args []string, stderr io.Writer) (options, error) {
 	return o, nil
 }
 
+func parseAnswer(args []string, stderr io.Writer) (options, error) {
+	flags := flag.NewFlagSet("panel answer", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "usage: panel answer [flags]")
+		flags.PrintDefaults()
+		fmt.Fprintln(stderr, "\n"+answerExitStatus)
+	}
+	var o options
+	flags.StringVar((*string)(&o.surface), "surface", "", "the surface adapter, named in the operator's settings, to read the question from and answer on")
+	flags.StringVar(&o.repository, "repository", "", "the repository as its host names it")
+	flags.StringVar(&o.change, "change", "", "the change as its host names it, such as a pull request number")
+	flags.StringVar(&o.message, "message", "", "the question as its host names it, such as a comment's number")
+	flags.StringVar(&o.settings, "settings", "", "the operator's settings file; "+settings.PathEnv+" otherwise")
+	flags.StringVar(&o.logLevel, "log-level", "warn", "the least severe log line written to stderr")
+	if err := flags.Parse(args); err != nil {
+		return options{}, err
+	}
+	o.heads = flags.Args()
+	return o, nil
+}
+
+func (o options) validateAnswer(operator settings.Settings) error {
+	switch {
+	case len(o.heads) > 0:
+		return fmt.Errorf("panel answer takes flags alone, not %q", o.heads[0])
+	case o.surface == "" || o.repository == "" || o.change == "" || o.message == "":
+		return errors.New("panel answer needs --surface, --repository, --change and --message")
+	}
+	return o.validateSurface(operator)
+}
+
 // Everything the command was asked for is checked here, once the operator's
 // settings are known. A change read from a surface is the host's, so what
 // names one from local revisions does not go with it; and the host's names go
@@ -109,6 +142,10 @@ func (o options) validate(operator settings.Settings) error {
 	case o.repository == "" || o.change == "":
 		return errors.New("--surface needs --repository and --change: the repository and the change as the surface's host names them")
 	}
+	return o.validateSurface(operator)
+}
+
+func (o options) validateSurface(operator settings.Settings) error {
 	surface, named := operator.Surfaces[o.surface]
 	if !named {
 		return fmt.Errorf("the operator's settings name no surface %q", o.surface)

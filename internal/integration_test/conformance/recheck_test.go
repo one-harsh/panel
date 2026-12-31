@@ -103,27 +103,9 @@ func TestConformance_AReReviewClosesOnlyTheFindingsThatWereFixed(t *testing.T) {
 
 func reviewedAgain(t *testing.T, fixture *integration_test.Repository, request convener.Request) review.Artifact {
 	t.Helper()
-	provider, model := configuredProvider(t)
-	transcriptPath := filepath.Join(t.TempDir(), "review.jsonl")
-	transcript, err := persona.CreateTranscriptFile(transcriptPath)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = transcript.Close() })
-	t.Logf("transcript: %s", transcriptPath)
-	c := convener.New(convener.Config{
-		Runner:        persona.NewRunner(provider, transcript, logging.Nop()),
-		Gate:          gate.Gate{},
-		Reader:        repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop()),
-		Model:         model,
-		Budget:        settings.Budget{TokenCap: 1_000_000, TimeLimit: operatorSettings(t).Budget.TimeLimit},
-		CacheLifetime: operatorSettings(t).Providers[model.Provider].CacheLifetime,
-		OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
-		Operator:      rules.Operator{},
-		Logger:        logging.Nop(),
-	})
-
+	c, transcriptPath := onModel(t, fixture)
 	artifact, err := c.Review(t.Context(), request)
 	require.NoError(t, err)
-	require.NoError(t, transcript.Close())
 
 	t.Logf("verdict: %s %v", artifact.Verdict.Outcome, artifact.Verdict.Holds)
 	t.Logf("summary, %d words: %s", len(strings.Fields(artifact.Summary)), artifact.Summary)
@@ -152,6 +134,27 @@ func reviewedAgain(t *testing.T, fixture *integration_test.Repository, request c
 	}
 	firstTurns(t, transcriptPath)
 	return artifact
+}
+
+func onModel(t *testing.T, fixture *integration_test.Repository) (*convener.Convener, string) {
+	t.Helper()
+	provider, model := configuredProvider(t)
+	transcriptPath := filepath.Join(t.TempDir(), "review.jsonl")
+	transcript, err := persona.CreateTranscriptFile(transcriptPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = transcript.Close() })
+	t.Logf("transcript: %s", transcriptPath)
+	return convener.New(convener.Config{
+		Runner:        persona.NewRunner(provider, transcript, logging.Nop()),
+		Gate:          gate.Gate{},
+		Reader:        repository.NewGit(fixture.Dir, repository.Exec{}, logging.Nop()),
+		Model:         model,
+		Budget:        settings.Budget{TokenCap: 1_000_000, TimeLimit: operatorSettings(t).Budget.TimeLimit},
+		CacheLifetime: operatorSettings(t).Providers[model.Provider].CacheLifetime,
+		OutputCeiling: operatorSettings(t).Providers[model.Provider].MaxOutputTokens,
+		Operator:      rules.Operator{},
+		Logger:        logging.Nop(),
+	}), transcriptPath
 }
 
 const repliedOrders = `RATES = {"eu": 20, "us": 0}

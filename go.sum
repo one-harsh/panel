@@ -128,8 +128,8 @@ github.com/modelcontextprotocol/go-sdk v1.3.1 h1:TfqtNKOIWN4Z1oqmPAiWDC2Jq7K9OdJ
 github.com/modelcontextprotocol/go-sdk v1.3.1/go.mod h1:DgVX498dMD8UJlseK1S5i1T4tFz2fkBk4xogC3D15nw=
 github.com/muesli/termenv v0.16.0 h1:S5AlUN9dENB57rsbnkPyfdGuWIlkmzJjbFf0Tf5FWUc=
 github.com/muesli/termenv v0.16.0/go.mod h1:ZRfOIKPFDYQoDFF4Olj7/QJbW60Ol/kL1pU3VfY/Cnk=
-github.com/one-harsh/context-logging v0.1.4 h1:70h6DxlNxqP0/XZyqUOpLPxkfop0Punn0fhzFZm3Of4=
-github.com/one-harsh/context-logging v0.1.4/go.mod h1:YEPWM10L6WYq0Gb3weUhPzZ1pfITTln4KlDnoX2U06w=
+github.com/one-harsh/context-logging v1.0.0 h1:oioz23MewL0g/a5HxlADIAndblpvqOfC6DfhSgWffiM=
+github.com/one-harsh/context-logging v1.0.0/go.mod h1:YEPWM10L6WYq0Gb3weUhPzZ1pfITTln4KlDnoX2U06w=
 github.com/openai/openai-go/v4 v4.16.1 h1:7Eda6PLOpVs5PTeTAxXvDxRvnCxB5Hp+ADEAui5t56c=
 github.com/openai/openai-go/v4 v4.16.1/go.mod h1:5o5YleDbWHJ9f84nSxO6nt31bvBij/aD1mB0Ust0eTI=
 github.com/pb33f/ordered-map/v2 v2.3.1 h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=
