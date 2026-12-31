@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,16 +27,16 @@ func resolvedBy(by gitlab.Account, replies ...string) gitlab.Discussion {
 	return thread
 }
 
-func reopenedBy(key string, at surfacev1.Revision) string {
-	return "**Reopened**.\n\n" + reopenedMarker(at) + "\n" + markerOf(key) + "\n" + layout.ThreadMarker("resolved")
+func reopenedBy(key string) string {
+	return "**Reopened**.\n\n" + reopenedMarker + "\n" + markerOf(key) + "\n" + layout.ThreadMarker("resolved")
 }
 
 func TestPublish_AThreadItsAuthorResolvedIsReopenedByAReplyPublishedWithTheReview(t *testing.T) {
 	a, host := initialized(t)
-	thread := resolvedBy(ann, reopenedBy("k0", moved))
+	thread := resolvedBy(ann, reopenedBy("k0"))
 	discussing(host, thread)
 	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
-	body := "**Reopened** at `9f2c000`: this still holds. Nothing rounds it\\.\n\n" + reopenedMarker(head) + "\n" + markerOf("k1") + "\n" + layout.ThreadMarker("resolved")
+	body := "**Reopened** at `9f2c000`: this still holds. Nothing rounds it\\.\n\n" + reopenedMarker + "\n" + markerOf("k1") + "\n" + layout.ThreadMarker("resolved")
 	host.EXPECT().AddReply(ctx, "7", 42, "d1", body, false).Return(nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	var summary string
@@ -50,7 +51,7 @@ func TestPublish_AThreadItsAuthorResolvedIsReopenedByAReplyPublishedWithTheRevie
 
 	_, err := a.Publish(ctx, reopening())
 
-	require.NoError(t, err, "a thread told at an earlier head is told again")
+	require.NoError(t, err, "a thread an earlier review told is told again")
 }
 
 func TestPublish_AThreadAnotherResolvedSinceIsLeftAsItIs(t *testing.T) {
@@ -69,25 +70,20 @@ func TestPublish_AThreadAnotherResolvedSinceIsLeftAsItIs(t *testing.T) {
 }
 
 // GitLab can publish the reply and leave its thread resolved.
-func TestPublish_ARetryReopensOnlyAThreadThisReviewToldThatIsStillResolved(t *testing.T) {
+func TestPublish_ARetryReopensAThreadThisReviewToldThatIsStillResolved(t *testing.T) {
 	for name, tc := range map[string]struct {
-		told     string
-		answer   error
-		reopened bool
-		want     error
+		answer error
+		want   error
 	}{
-		"this review":                        {reopenedBy("k1", head), nil, true, nil},
-		"this review, failing again":         {reopenedBy("k1", head), down, true, &surfacev1.CouldNotPublish{Published: true, Retryable: true, Message: "down"}},
-		"an earlier review at the same head": {reopenedBy("k0", head), nil, false, nil},
+		"this review":                {nil, nil},
+		"this review, failing again": {down, &surfacev1.CouldNotPublish{Published: true, Retryable: true, Message: "down"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, host := initialized(t)
 			params := reopening()
-			thread := resolvedBy(ann, tc.told)
+			thread := resolvedBy(ann, reopenedBy("k1"))
 			discussing(host, thread, summaryFor(t, a, params, thread))
-			if tc.reopened {
-				host.EXPECT().Unresolve(ctx, "7", 42, "d1").Return(tc.answer).Once()
-			}
+			host.EXPECT().Unresolve(ctx, "7", 42, "d1").Return(tc.answer).Once()
 
 			_, err := a.Publish(ctx, params)
 
@@ -97,20 +93,27 @@ func TestPublish_ARetryReopensOnlyAThreadThisReviewToldThatIsStillResolved(t *te
 }
 
 func TestPublish_AReplyThatReopenedAThreadDoesNotTellItsClosing(t *testing.T) {
-	a, host := initialized(t)
-	params := closing(closed("resolved", surfacev1.ClosedFindingCauseFixed))
-	thread := opened("d1", "resolved", false, reopenedBy("k0", moved))
-	summary := summaryFor(t, a, params, thread)
-	discussing(host, thread, summary)
-	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
-	host.EXPECT().AddReply(ctx, "7", 42, "d1", mock.Anything, true).Return(nil).Once()
-	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
-	host.EXPECT().PublishDrafts(ctx, "7", 42, "").Return(nil).Once()
-	discussing(host, opened("d1", "resolved", true, reopenedBy("k0", moved), replyBy("k1", "resolved")), summary)
+	for name, told := range map[string]string{
+		"now":                 reopenedBy("k0"),
+		"by an earlier Panel": strings.Replace(reopenedBy("k0"), "panel:reopened", "panel:reopened:"+string(moved), 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, host := initialized(t)
+			params := closing(closed("resolved", surfacev1.ClosedFindingCauseFixed))
+			thread := opened("d1", "resolved", false, told)
+			summary := summaryFor(t, a, params, thread)
+			discussing(host, thread, summary)
+			host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
+			host.EXPECT().AddReply(ctx, "7", 42, "d1", mock.Anything, true).Return(nil).Once()
+			host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
+			host.EXPECT().PublishDrafts(ctx, "7", 42, "").Return(nil).Once()
+			discussing(host, opened("d1", "resolved", true, told, replyBy("k1", "resolved")), summary)
 
-	_, err := a.Publish(ctx, params)
+			_, err := a.Publish(ctx, params)
 
-	require.NoError(t, err)
+			require.NoError(t, err)
+		})
+	}
 }
 
 func reopeningRisk() surfacev1.PublishParams {
@@ -132,15 +135,16 @@ func riskResolvedBy(by gitlab.Account, replies ...string) gitlab.Discussion {
 func TestPublish_ARisksThreadItsAuthorResolvedIsReopenedByAReplyPublishedWithTheReview(t *testing.T) {
 	a, host := initialized(t)
 	params := reopeningRisk()
-	thread := riskResolvedBy(ann)
+	earlier := "**Reopened**.\n\n" + reopenedMarker + "\n" + markerOf("k0") + "\n" + layout.RiskMarker("r1")
+	thread := riskResolvedBy(ann, earlier)
 	discussing(host, thread)
 	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
-	body := "**Reopened** at `9f2c000`: raised again on the code as it now is.\n\nDrops totals\n\n" + reopenedMarker(head) + "\n" + markerOf("k1") + "\n" + layout.RiskMarker("r1")
+	body := "**Reopened** at `9f2c000`: raised again on the code as it now is.\n\nDrops totals\n\n" + reopenedMarker + "\n" + markerOf("k1") + "\n" + layout.RiskMarker("r1")
 	host.EXPECT().AddReply(ctx, "7", 42, "d1", body, false).Return(nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).Return(nil).Once()
 	// GitLab published the reply and left the thread resolved.
-	told := riskResolvedBy(ann, body)
+	told := riskResolvedBy(ann, earlier, body)
 	discussing(host, told, summaryFor(t, a, params, told))
 	host.EXPECT().Unresolve(ctx, "7", 42, "d1").Return(nil).Once()
 
@@ -151,10 +155,9 @@ func TestPublish_ARisksThreadItsAuthorResolvedIsReopenedByAReplyPublishedWithThe
 
 func TestPublish_ARisksThreadAnotherResolvedOrThisReviewToldIsLeftAsItIs(t *testing.T) {
 	for name, thread := range map[string]gitlab.Discussion{
-		"a person":    riskResolvedBy(jo),
-		"a push":      riskResolvedBy(gitlab.Account{}),
-		"a retry":     riskThread("d1", "k0", "r1", false, "**Reopened**.\n\n"+reopenedMarker(head)+"\n"+markerOf("k1")+"\n"+layout.RiskMarker("r1")),
-		"another run": riskResolvedBy(ann, "**Reopened**.\n\n"+reopenedMarker(head)+"\n"+markerOf("k0")+"\n"+layout.RiskMarker("r1")),
+		"a person": riskResolvedBy(jo),
+		"a push":   riskResolvedBy(gitlab.Account{}),
+		"a retry":  riskThread("d1", "k0", "r1", false, "**Reopened**.\n\n"+reopenedMarker+"\n"+markerOf("k1")+"\n"+layout.RiskMarker("r1")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, host := initialized(t)

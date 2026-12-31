@@ -26,23 +26,23 @@ func reopening(t *testing.T, access github.Access, threads ...github.Thread) (*A
 	return a, host, params
 }
 
-var resolved = threadOf(1, "resolved", "**Fixed**.\n\n"+closedMarker, "**Reopened**.\n\n"+reopenedMarker("41ab"))
+var resolved = threadOf(1, "resolved", "**Fixed**.\n\n"+closedMarker, "**Reopened**.\n\n"+markerOf("k0"))
 
 func TestPublish_AThreadItsAuthorResolvedIsReopenedThenTold(t *testing.T) {
 	a, host, params := reopening(t, github.Access{Resolve: true}, resolved, threadOf(2, "open"))
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	reopened := host.EXPECT().Unresolve(ctx, pr, resolved).Return(true, nil).Once()
-	host.EXPECT().Reply(ctx, 42, resolved, "**Reopened** at `9f2c000`: this still holds. Nothing rounds it, see \\#\u200b12\\.\n\n"+reopenedMarker(head)).
+	host.EXPECT().Reply(ctx, 42, resolved, "**Reopened** at `9f2c000`: this still holds. Nothing rounds it, see \\#\u200b12\\.\n\n"+markerOf("k1")).
 		Return(nil).Once().NotBefore(reopened)
 
 	_, err := a.Publish(ctx, params)
 
-	require.NoError(t, err, "a thread told at an earlier head is told again")
+	require.NoError(t, err, "a thread an earlier review told is told again")
 }
 
 func TestPublish_WithoutResolvingAThreadItsAuthorResolvedIsOnlyTold(t *testing.T) {
 	a, host, params := reopening(t, github.Access{}, resolved)
-	host.EXPECT().Reply(ctx, 42, resolved, "**Still holds** at `9f2c000`. Nothing rounds it, see \\#\u200b12\\.\n\n"+reopenedMarker(head)).Return(nil).Once()
+	host.EXPECT().Reply(ctx, 42, resolved, "**Still holds** at `9f2c000`. Nothing rounds it, see \\#\u200b12\\.\n\n"+markerOf("k1")).Return(nil).Once()
 
 	_, err := a.Publish(ctx, params)
 
@@ -50,7 +50,7 @@ func TestPublish_WithoutResolvingAThreadItsAuthorResolvedIsOnlyTold(t *testing.T
 }
 
 func TestPublish_ARetryTellsNoThreadTwice(t *testing.T) {
-	told := threadOf(1, "resolved", "**Reopened**.\n\n"+reopenedMarker(head))
+	told := threadOf(1, "resolved", "**Reopened**.\n\n"+markerOf("k1"))
 	a, _, params := reopening(t, github.Access{Resolve: true}, told)
 
 	_, err := a.Publish(ctx, params)
@@ -94,13 +94,13 @@ func reopenedRisks() []surfacev1.Risk {
 	}
 }
 
-var resolvedRisk = github.Thread{ID: "PRRC_9", Body: "Drops totals\n\n" + layout.RiskMarker("r1"), Replies: []string{"**Reopened**.\n\n" + reopenedMarker("41ab")}}
+var resolvedRisk = github.Thread{ID: "PRRC_9", Body: "Drops totals\n\n" + layout.RiskMarker("r1"), Replies: []string{"**Reopened**.\n\n" + markerOf("k0")}}
 
 func TestPublish_ARisksThreadItsAuthorResolvedIsReopenedThenTold(t *testing.T) {
 	a, host, params := reopeningRisk(t, github.Access{Resolve: true}, resolvedRisk)
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	reopened := host.EXPECT().Unresolve(ctx, pr, resolvedRisk).Return(true, nil).Once()
-	host.EXPECT().Reply(ctx, 42, resolvedRisk, "**Reopened** at `9f2c000`: raised again on the code as it now is.\n\nDrops totals\n\n"+reopenedMarker(head)).
+	host.EXPECT().Reply(ctx, 42, resolvedRisk, "**Reopened** at `9f2c000`: raised again on the code as it now is.\n\nDrops totals\n\n"+markerOf("k1")).
 		Return(nil).Once().NotBefore(reopened)
 
 	_, err := a.Publish(ctx, params)
@@ -110,7 +110,7 @@ func TestPublish_ARisksThreadItsAuthorResolvedIsReopenedThenTold(t *testing.T) {
 
 func TestPublish_WithoutResolvingARisksThreadIsOnlyTold(t *testing.T) {
 	a, host, params := reopeningRisk(t, github.Access{}, resolvedRisk)
-	host.EXPECT().Reply(ctx, 42, resolvedRisk, "**Still holds** at `9f2c000`. Raised again on the code as it now is.\n\nDrops totals\n\n"+reopenedMarker(head)).Return(nil).Once()
+	host.EXPECT().Reply(ctx, 42, resolvedRisk, "**Still holds** at `9f2c000`. Raised again on the code as it now is.\n\nDrops totals\n\n"+markerOf("k1")).Return(nil).Once()
 
 	_, err := a.Publish(ctx, params)
 
@@ -129,7 +129,7 @@ func TestPublish_ARisksThreadAPersonResolvedSinceIsLeftAsItIs(t *testing.T) {
 }
 
 func TestPublish_ARetryTellsNoRisksThreadTwice(t *testing.T) {
-	told := github.Thread{ID: "PRRC_9", Body: resolvedRisk.Body, Replies: []string{"**Reopened**.\n\n" + reopenedMarker(head)}}
+	told := github.Thread{ID: "PRRC_9", Body: resolvedRisk.Body, Replies: []string{"**Reopened**.\n\n" + markerOf("k1")}}
 	a, _, params := reopeningRisk(t, github.Access{Resolve: true}, told)
 
 	_, err := a.Publish(ctx, params)

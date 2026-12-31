@@ -292,11 +292,11 @@ func TestSession_AClosedFindingsThreadIsToldOnceAndPanelsReplyIsNeverReadBack(t 
 	}
 }
 
-func TestSession_AThreadItsAuthorResolvedIsReopenedAndToldOnceAtAHead(t *testing.T) {
+func TestSession_AThreadItsAuthorResolvesAgainIsReopenedByTheNextReviewOfTheSameHead(t *testing.T) {
 	ctx := context.Background()
 	host := adapter.NewMockHost(t)
 	host.EXPECT().Open(mock.Anything, "acme", "shop").Return(github.Access{Resolve: true}, nil).Once()
-	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Twice()
+	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Times(3)
 	calling := served(t, host)
 	initialized, err := calling.Initialize(ctx, asked)
 	require.NoError(t, err)
@@ -314,14 +314,14 @@ func TestSession_AThreadItsAuthorResolvedIsReopenedAndToldOnceAtAHead(t *testing
 		return []github.Thread{thread}, nil
 	}).Times(4)
 	host.EXPECT().Review(mock.Anything, 42, head, mock.Anything, mock.Anything, []github.LineComment(nil)).Return(7, nil).Twice()
-	unresolved := host.EXPECT().Unresolve(mock.Anything, pr, thread).Return(true, nil).Once()
-	host.EXPECT().Reply(mock.Anything, 42, thread, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ github.Thread, body string) error {
-		assert.True(t, strings.HasPrefix(body, "**Reopened** at `9f2c000`: this still holds. Totals still drift\\."), body)
-		thread.Replies = append(thread.Replies, body)
-		return nil
-	}).Once().NotBefore(unresolved)
 
 	for _, key := range []string{"a", "b"} {
+		unresolved := host.EXPECT().Unresolve(mock.Anything, pr, thread).Return(true, nil).Once()
+		host.EXPECT().Reply(mock.Anything, 42, thread, mock.Anything).RunAndReturn(func(_ context.Context, _ int, _ github.Thread, body string) error {
+			assert.True(t, strings.HasPrefix(body, "**Reopened** at `9f2c000`: this still holds. Totals still drift\\."), body)
+			thread.Replies = append(thread.Replies, body)
+			return nil
+		}).Once().NotBefore(unresolved)
 		_, err := calling.Publish(ctx, surfacev1.PublishParams{Key: key, Change: change, Review: reopened,
 			Actions: surfacev1.Actions{RequestChanges: surfacev1.ActionsRequestChangesLeave, Check: surfacev1.ActionsCheckNone}})
 		require.NoError(t, err)
