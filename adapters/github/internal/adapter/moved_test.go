@@ -70,7 +70,7 @@ func TestPublish_AMovedFindingItsAuthorResolvedGetsOneReplyThatReopensAndTellsWh
 	reopened := host.EXPECT().Unresolve(ctx, pr, thread).Return(true, nil).Once()
 	host.EXPECT().Reply(ctx, 42, thread, "**Reopened** at `9f2c000`: this still holds. Y is unchecked\\.\n\n"+
 		"This finding's code moved: it is now at [`app/tax.py:2–3`](https://github.com/acme/shop/blob/"+string(head)+"/app/tax.py#L2-L3).\n\n"+
-		reopenedMarker(head)+"\n"+layout.MovedMarker(head)).Return(nil).Once().NotBefore(reopened)
+		markerOf("k1")+"\n"+layout.MovedMarker(head)).Return(nil).Once().NotBefore(reopened)
 
 	_, err := a.Publish(ctx, params)
 

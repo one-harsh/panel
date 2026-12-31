@@ -9,34 +9,29 @@ import (
 
 type toAnswer struct {
 	id, to, told, marker string
-	// The marker of the reply that also holds the answer: the one that reopens
-	// the thread or tells where the code moved.
+	// The marker of the reply that also holds the answer and tells where the
+	// code moved.
 	within string
 }
 
+// The reply that reopens a thread holds its answer too.
 func answers(review surfacev1.Publication, head surfacev1.Revision) []toAnswer {
 	var asked []toAnswer
 	for _, finding := range review.Findings {
-		if finding.Answer == nil {
+		if finding.Answer == nil || reopens(finding) {
 			continue
 		}
 		within := ""
-		if reopens(finding) {
-			within = reopenedMarker(head)
-		} else if finding.MovedFrom != nil {
+		if finding.MovedFrom != nil {
 			within = layout.MovedMarker(head)
 		}
 		asked = append(asked, toAnswer{finding.ID, finding.Answer.To, layout.AnsweredFinding(*finding.Answer, head, layout.GitLab), layout.ThreadMarker(finding.ID), within})
 	}
 	for _, risk := range review.Risks {
-		if risk.ID == nil || risk.Answer == nil {
+		if risk.ID == nil || risk.Answer == nil || reopensRisk(risk) {
 			continue
 		}
-		within := ""
-		if reopensRisk(risk) {
-			within = reopenedMarker(head)
-		}
-		asked = append(asked, toAnswer{*risk.ID, risk.Answer.To, layout.AnsweredRisk(*risk.Answer, head, layout.GitLab), layout.RiskMarker(*risk.ID), within})
+		asked = append(asked, toAnswer{*risk.ID, risk.Answer.To, layout.AnsweredRisk(*risk.Answer, head, layout.GitLab), layout.RiskMarker(*risk.ID), ""})
 	}
 	return asked
 }

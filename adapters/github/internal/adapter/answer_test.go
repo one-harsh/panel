@@ -44,22 +44,12 @@ func TestPublish_ARetryAnswersNoReplyTwice(t *testing.T) {
 }
 
 func TestPublish_ARiskReopenedAndAnsweredGetsOneReply(t *testing.T) {
-	a, host, params, thread := answering(t)
+	a, host, params, thread := answering(t, "**Reopened**.\n\n"+markerOf("k0"))
 	params.Review.Risks[0].Reopen, params.Review.Risks[0].ReopenReason = reopenedRisks()[0].Reopen, reopenedRisks()[0].ReopenReason
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	host.EXPECT().Unresolve(ctx, pr, thread).Return(true, nil).Once()
 	host.EXPECT().Reply(ctx, 42, thread, "**Reopened** at `9f2c000`: raised again on the code as it now is. "+said+"\n\nDrops totals\n\n"+
-		reopenedMarker(head)+"\n"+layout.AnsweredMarker("second")).Return(nil).Once()
-
-	_, err := a.Publish(ctx, params)
-
-	require.NoError(t, err)
-}
-
-func TestPublish_AThreadAlreadyReopenedAtTheHeadIsStillAnswered(t *testing.T) {
-	a, host, params, thread := answering(t, "**Reopened**.\n\n"+reopenedMarker(head))
-	params.Review.Risks[0].Reopen, params.Review.Risks[0].ReopenReason = reopenedRisks()[0].Reopen, reopenedRisks()[0].ReopenReason
-	host.EXPECT().Reply(ctx, 42, thread, answeredAt+layout.AnsweredMarker("second")).Return(nil).Once()
+		markerOf("k1")+"\n"+layout.AnsweredMarker("second")).Return(nil).Once()
 
 	_, err := a.Publish(ctx, params)
 
@@ -91,7 +81,7 @@ func TestPublish_AnAnswerWithNoThreadsReadSaysTheReviewIsOut(t *testing.T) {
 func TestPublish_AReplyThatDoesNotSettleAFindingIsAnsweredOnce(t *testing.T) {
 	const told = "**Still holds** at `9f2c000`. " + said + "\n\n"
 	answer := layout.AnsweredMarker("second")
-	reopenedReply := "**Reopened** at `9f2c000`: this still holds. Nothing rounds it, see \\#\u200b12\\.\n\n" + reopenedMarker(head) + "\n" + answer
+	reopenedReply := "**Reopened** at `9f2c000`: this still holds. Nothing rounds it, see \\#\u200b12\\.\n\n" + markerOf("k1") + "\n" + answer
 	movedReply := told + "This finding's code moved: it is now at [`app/tax.py:2–3`](https://github.com/acme/shop/blob/" + string(head) + "/app/tax.py#L2-L3).\n\n" +
 		layout.MovedMarker(head) + "\n" + answer
 	for name, tc := range map[string]struct {
@@ -102,7 +92,7 @@ func TestPublish_AReplyThatDoesNotSettleAFindingIsAnsweredOnce(t *testing.T) {
 		"an earlier one is answered":    {replies: []string{told + layout.AnsweredMarker("first")}, want: told + answer},
 		"it is answered":                {replies: []string{told + answer}},
 		"with its reopening":            {reopens: true, want: reopenedReply},
-		"reopened already at this head": {reopens: true, replies: []string{"**Reopened**.\n\n" + reopenedMarker(head)}, want: told + answer},
+		"reopened by an earlier review": {reopens: true, replies: []string{"**Reopened**.\n\n" + markerOf("k0")}, want: reopenedReply},
 		"with its move":                 {moved: true, want: movedReply},
 		"its move told already here":    {moved: true, replies: []string{"Moved.\n\n" + layout.MovedMarker(head)}, want: told + answer},
 		"reopened, moved and answered":  {reopens: true, moved: true, replies: []string{reopenedReply + "\n" + layout.MovedMarker(head)}},

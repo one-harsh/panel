@@ -62,7 +62,7 @@ func movedAndReopened() surfacev1.PublishParams {
 }
 
 func reopenedAndMoved(key string) string {
-	return "**Reopened**.\n\nMoved.\n\n" + reopenedMarker(head) + "\n" + markerOf(key) + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("resolved")
+	return "**Reopened**.\n\nMoved.\n\n" + reopenedMarker + "\n" + markerOf(key) + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("resolved")
 }
 
 func TestPublish_AMovedFindingsThreadBeingReopenedGetsOneReplyThatSaysBoth(t *testing.T) {
@@ -72,7 +72,7 @@ func TestPublish_AMovedFindingsThreadBeingReopenedGetsOneReplyThatSaysBoth(t *te
 	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
 	body := "**Reopened** at `9f2c000`: this still holds. Nothing rounds it\\.\n\n" +
 		"This finding's code moved: it is now at [`tax.py:2–3`](" + mr.Web + "/-/blob/" + string(head) + "/tax.py#L2-3).\n\n" +
-		reopenedMarker(head) + "\n" + markerOf("k1") + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("resolved")
+		reopenedMarker + "\n" + markerOf("k1") + "\n" + layout.MovedMarker(head) + "\n" + layout.ThreadMarker("resolved")
 	host.EXPECT().AddReply(ctx, "7", 42, "d1", body, false).Return(nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	var summary string

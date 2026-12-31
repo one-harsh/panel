@@ -25,28 +25,20 @@ func answerTo(to, key string) string {
 }
 
 func TestPublish_AReplyThatDoesNotSettleARiskIsAnsweredLeavingItsThreadAsItIs(t *testing.T) {
-	reopenedHere := "**Reopened**.\n\n" + reopenedMarker(head) + "\n" + markerOf("k0") + "\n" + layout.RiskMarker("r1")
-	for name, tc := range map[string]struct {
-		reopen bool
-		thread gitlab.Discussion
-	}{
-		"an open thread":                    {thread: riskThread("d1", "k0", "r1", false)},
-		"one a push resolved":               {thread: riskResolvedBy(gitlab.Account{})},
-		"one answered before":               {thread: riskThread("d1", "k0", "r1", false, answerTo("first", "k0"))},
-		"one reopened already at this head": {reopen: true, thread: riskResolvedBy(ann, reopenedHere)},
+	for name, thread := range map[string]gitlab.Discussion{
+		"an open thread":      riskThread("d1", "k0", "r1", false),
+		"one a push resolved": riskResolvedBy(gitlab.Account{}),
+		"one answered before": riskThread("d1", "k0", "r1", false, answerTo("first", "k0")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, host := initialized(t)
 			params := answering()
-			if tc.reopen {
-				params.Review.Risks[0].Reopen = reopeningRisk().Review.Risks[0].Reopen
-			}
-			discussing(host, tc.thread)
+			discussing(host, thread)
 			host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
-			host.EXPECT().AddReply(ctx, "7", 42, "d1", answerTo("second", "k1"), tc.thread.Resolved).Return(nil).Once()
+			host.EXPECT().AddReply(ctx, "7", 42, "d1", answerTo("second", "k1"), thread.Resolved).Return(nil).Once()
 			host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 			host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).Return(nil).Once()
-			told := tc.thread
+			told := thread
 			told.Replies = append(told.Replies, answerTo("second", "k1"))
 			discussing(host, told, summaryFor(t, a, params, told))
 
@@ -65,7 +57,7 @@ func TestPublish_ARiskReopenedAndAnsweredGetsOneReply(t *testing.T) {
 	discussing(host, thread)
 	host.EXPECT().Drafts(ctx, "7", 42).Return(nil, nil).Once()
 	body := "**Reopened** at `9f2c000`: raised again on the code as it now is. Nothing shows it\n\nDrops totals\n\n" +
-		reopenedMarker(head) + "\n" + markerOf("k1") + "\n" + layout.AnsweredMarker("second") + "\n" + layout.RiskMarker("r1")
+		reopenedMarker + "\n" + markerOf("k1") + "\n" + layout.AnsweredMarker("second") + "\n" + layout.RiskMarker("r1")
 	host.EXPECT().AddReply(ctx, "7", 42, "d1", body, false).Return(nil).Once()
 	host.EXPECT().MergeRequest(ctx, "7", 42).Return(mr, nil).Once()
 	host.EXPECT().PublishDrafts(ctx, "7", 42, mock.Anything).Return(nil).Once()
@@ -152,7 +144,7 @@ func TestPublish_AReplyThatDoesNotSettleAFindingIsAnsweredOnce(t *testing.T) {
 	}{
 		"an earlier one is answered": {replies: []string{told + "\n\n" + layout.AnsweredMarker("first") + "\n" + markerOf("k0") + "\n" + marker}, want: alone},
 		"with its reopening": {reopens: true, want: "**Reopened** at `9f2c000`: this still holds. Nothing rounds it\\.\n\n" +
-			ends("k1", reopenedMarker(head)+"\n") + answer + marker},
+			ends("k1", reopenedMarker+"\n") + answer + marker},
 		"with its move": {moved: true, want: told + "\n\nThis finding's code moved: it is now at [`tax.py:2–3`](" + mr.Web + "/-/blob/" + string(head) + "/tax.py#L2-3).\n\n" +
 			ends("k1", "") + layout.MovedMarker(head) + "\n" + answer + marker},
 	} {

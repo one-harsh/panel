@@ -24,7 +24,7 @@ func TestReadPrevious_GivesEachThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T
 		{ID: "PRRC_4", Body: "A comment that holds no finding."},
 		{ID: "PRRC_6", Body: "Leaks." + layout.ThreadMarker("f4"), Edited: true, Answers: []github.Answer{{By: jo, Body: "Not a leak."}}},
 		{ID: "PRRC_5", Body: "Drops totals." + layout.RiskMarker("r1"), Answers: []github.Answer{{By: jo, Body: "Kept in the ledger."}},
-			Replies: []string{"**Reopened**." + reopenedMarker("41ab"), "**Still a risk**." + layout.AnsweredMarker("first")}},
+			Replies: []string{"**Reopened**." + markerOf("k0"), "**Still a risk**." + layout.AnsweredMarker("first")}},
 	}, nil).Once()
 	host.EXPECT().Resolutions(ctx, pr).Return(map[string]github.Resolution{
 		"PRRC_1": {By: surfacev1.ThreadResolvedByPerson, Login: "reviewer"},

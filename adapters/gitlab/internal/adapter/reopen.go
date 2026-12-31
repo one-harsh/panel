@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"strings"
 
 	"github.com/one-harsh/panel/adapters/internal/layout"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
@@ -9,11 +10,13 @@ import (
 
 func reopens(finding surfacev1.Finding) bool { return finding.Reopen != nil && *finding.Reopen }
 
-// Naming the head lets a retry of this review skip a thread it told, while a
-// later review that finds the thread resolved again tells it again.
-func reopenedMarker(head surfacev1.Revision) string { return reopenedPrefix + string(head) + " -->" }
+const reopenedMarker = "<!-- panel:reopened -->"
 
-const reopenedPrefix = "<!-- panel:reopened:"
+// Earlier versions of Panel also named the head in the marker.
+func tellsReopening(reply string) bool { return strings.Contains(reply, "<!-- panel:reopened") }
+
+// Naming the review lets only a retry of it skip a thread it told.
+func reopenedIn(marker string) string { return reopenedMarker + "\n" + marker }
 
 func reopensRisk(risk surfacev1.Risk) bool {
 	return risk.ID != nil && risk.Reopen != nil && *risk.Reopen
@@ -38,14 +41,14 @@ func reopenings(review surfacev1.Publication, head surfacev1.Revision) []toReope
 	return asked
 }
 
-// Returns the threads still to be reopened and told at the head, and the ids of
+// Returns the threads this review has still to reopen and tell, and the ids of
 // those someone other than the change's author resolved, a push included, which
 // stand.
-func (v visible) unreopened(asked []toReopen, head surfacev1.Revision, author int64) (due []toReopen, standing []string) {
+func (v visible) unreopened(asked []toReopen, marker string, author int64) (due []toReopen, standing []string) {
 	for _, each := range asked {
 		thread, threaded := v.threads[each.id]
 		switch {
-		case !threaded || repliedWith(thread, reopenedMarker(head)):
+		case !threaded || repliedWith(thread, reopenedIn(marker)):
 		case thread.Resolved && thread.ResolvedBy.ID != author:
 			standing = append(standing, each.id)
 		default:
@@ -64,7 +67,7 @@ func (a *Adapter) reopeningReplies(due []toReopen, moved map[string]surfacev1.Fi
 		if finding, movedToo := moved[each.id]; movedToo {
 			said, moveTold = layout.Moved(finding, true, a.profile(head)), "\n"+layout.MovedMarker(head)
 		}
-		body := said + "\n\n" + reopenedMarker(head) + "\n" + marker + moveTold + "\n" + each.markers
+		body := said + "\n\n" + reopenedIn(marker) + moveTold + "\n" + each.markers
 		replies = append(replies, reply{each.id, body, false})
 	}
 	return replies
@@ -77,7 +80,7 @@ func (a *Adapter) finishReopening(ctx context.Context, params surfacev1.PublishP
 	asked := reopenings(params.Review, params.Change.Head)
 	for _, each := range asked {
 		thread, threaded := now.threads[each.id]
-		told := repliedWith(thread, reopenedMarker(params.Change.Head)+"\n"+marker)
+		told := repliedWith(thread, reopenedIn(marker))
 		if !threaded || !told || !thread.Resolved || thread.ResolvedBy.ID != a.author {
 			continue
 		}
@@ -85,7 +88,7 @@ func (a *Adapter) finishReopening(ctx context.Context, params surfacev1.PublishP
 			return err
 		}
 	}
-	due, _ := now.unreopened(asked, params.Change.Head, a.author)
+	due, _ := now.unreopened(asked, marker, a.author)
 	var untold []string
 	for _, each := range due {
 		untold = append(untold, each.id)

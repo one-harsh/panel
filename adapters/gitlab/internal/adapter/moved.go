@@ -43,7 +43,7 @@ func (a *Adapter) movingReplies(unmoved []surfacev1.Finding, head surfacev1.Revi
 // GitLab can drop a reply as it publishes it. A move told with a reopening is
 // checked with the reopening.
 func (a *Adapter) finishMoving(params surfacev1.PublishParams, now visible, marker string) error {
-	reopening, _ := now.unreopened(reopenings(params.Review, params.Change.Head), params.Change.Head, a.author)
+	reopening, _ := now.unreopened(reopenings(params.Review, params.Change.Head), marker, a.author)
 	unmoved, _ := now.unmoved(params.Review.Findings, reopening, params.Change.Head, marker)
 	var untold []string
 	for _, finding := range unmoved {

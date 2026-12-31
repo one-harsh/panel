@@ -12,35 +12,30 @@ import (
 
 type toAnswer struct {
 	id, to, told string
-	// The marker of the reply that also holds the answer: the one that reopens
-	// the thread or tells where the code moved.
+	// The marker of the reply that also holds the answer and tells where the
+	// code moved.
 	within string
 }
 
+// The reply that reopens a thread holds its answer too.
 func answers(params surfacev1.PublishParams) []toAnswer {
 	head := params.Change.Head
 	var asked []toAnswer
 	for _, finding := range params.Review.Findings {
-		if finding.Answer == nil {
+		if finding.Answer == nil || reopens(finding) {
 			continue
 		}
 		within := ""
-		if reopens(finding) {
-			within = reopenedMarker(head)
-		} else if codeMoved(finding) {
+		if codeMoved(finding) {
 			within = layout.MovedMarker(head)
 		}
 		asked = append(asked, toAnswer{finding.ID, finding.Answer.To, layout.AnsweredFinding(*finding.Answer, head, layout.GitHub), within})
 	}
 	for _, risk := range params.Review.Risks {
-		if risk.ID == nil || risk.Answer == nil {
+		if risk.ID == nil || risk.Answer == nil || reopensRisk(risk) {
 			continue
 		}
-		within := ""
-		if reopensRisk(risk) {
-			within = reopenedMarker(head)
-		}
-		asked = append(asked, toAnswer{*risk.ID, risk.Answer.To, layout.AnsweredRisk(*risk.Answer, head, layout.GitHub), within})
+		asked = append(asked, toAnswer{*risk.ID, risk.Answer.To, layout.AnsweredRisk(*risk.Answer, head, layout.GitHub), ""})
 	}
 	return asked
 }

@@ -15,21 +15,10 @@ func reopensRisk(risk surfacev1.Risk) bool {
 	return risk.ID != nil && risk.Reopen != nil && *risk.Reopen
 }
 
-// Naming the head lets a retry of this review skip a thread it told, while a
-// later review that finds the thread resolved again tells it again.
-func reopenedMarker(head surfacev1.Revision) string {
-	return "<!-- panel:reopened:" + string(head) + " -->"
-}
-
 type toReopen struct {
 	id     string
 	told   func(reopened bool) string
 	marker string
-}
-
-// A thread that is already told at the head is not reopened there again.
-func toldReopened(thread github.Thread, head surfacev1.Revision) bool {
-	return toldWith(thread, reopenedMarker(head))
 }
 
 func (a *Adapter) reopenings(params surfacev1.PublishParams) []toReopen {
@@ -55,10 +44,12 @@ func (a *Adapter) reopenings(params surfacev1.PublishParams) []toReopen {
 }
 
 func (a *Adapter) reopenThreads(ctx context.Context, params surfacev1.PublishParams, threads map[string]github.Thread) []error {
+	marker := markerOf(params.Key)
 	var due []toReopen
 	for _, asked := range a.reopenings(params) {
 		thread, found := threads[asked.id]
-		if found && !toldReopened(thread, params.Change.Head) {
+		// Only a retry of this review finds its own reply there.
+		if found && !toldWith(thread, marker) {
 			due = append(due, asked)
 		}
 	}
@@ -87,7 +78,7 @@ func (a *Adapter) reopenThreads(ctx context.Context, params surfacev1.PublishPar
 			}
 		}
 		// The reply is posted last, because a thread that has one is not tried again.
-		body := asked.told(a.access.Resolve) + "\n\n" + reopenedMarker(params.Change.Head) + asked.marker
+		body := asked.told(a.access.Resolve) + "\n\n" + marker + asked.marker
 		if err := a.host.Reply(ctx, a.number, thread, body); err != nil {
 			failed = append(failed, err)
 		}

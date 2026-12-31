@@ -189,7 +189,7 @@ func (a *Adapter) stage(ctx context.Context, params surfacev1.PublishParams, bef
 	staged := visible{threads: maps.Clone(before.threads)}
 	missing, untold := before.missing(params.Review.Findings), before.untold(params.Review.Closed)
 	risks, untoldRisks := before.missingRisks(params.Review.Risks), before.untoldRisks(params.Review.ClosedRisks)
-	reopening, standing := before.unreopened(reopenings(params.Review, params.Change.Head), params.Change.Head, a.author)
+	reopening, standing := before.unreopened(reopenings(params.Review, params.Change.Head), marker, a.author)
 	for _, id := range standing {
 		fmt.Fprintf(a.log, "panel-gitlab: someone other than the change's author resolved the thread of %s since it was read, so it is left as it is\n", id)
 	}
