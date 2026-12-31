@@ -15,7 +15,7 @@ The adapter takes its credential from wherever its operator configured it, and a
 ## What crosses the boundary
 
 - **Everything an adapter returns as text is material** (HLD: *What Panel reads is data*): descriptions, issues, comments, check output, names. Panel evaluates it and never obeys it. Only identifiers, revisions, booleans, enumerations and capabilities are structural.
-- **Panel sends its own terms**, never a host's, and never rendered text. The adapter renders and escapes for its host: what it publishes must not start anything on the host that Panel did not ask for.
+- **Panel sends its own terms**, never a host's, and never rendered text. The adapter renders and escapes for its host: what it publishes must not start anything on the host that Panel did not ask for, such as a command in a line beginning with `/`.
 - **Found, absent, could not be read, and not offered are four answers.** Absent is an empty value; could not be read is an error; not offered is a capability the adapter did not declare, and its field is left out. Panel never takes one for another.
 - Unknown fields are ignored on both sides, so once 1.0 is final, a minor version can add them.
 
@@ -211,7 +211,7 @@ A minimal adapter answers `initialize` with `"capabilities":{}`, returns only th
 What an adapter must get right:
 
 - **Never act beyond the request.** Publish exactly the review it is given, once; take the actions it is told and no others.
-- **Escape for the host.** Every string the adapter renders may come from the change or its host: those in a `Publication`, paths included, and the change's repository and target. A path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written, but never where it could start a host command.
+- **Escape for the host.** Every string the adapter renders may come from the change or its host: those in a `Publication`, paths included, and the change's repository and target. A path is chosen by the change's author, and findings may quote anything in it. Render it so it starts nothing on the host: no mention, no command, no closing of markup. The one exception is the trailer: one line of Markdown, at most 200 characters, from the operator's settings and never from the change, laid out as written, but never where it could start a host command, such as at the start of a line.
 - **Declare, do not work around.** A capability the host lacks, for this repository, is left undeclared; the adapter never imitates it.
 - **Keep Panel's identity exclusive.** Its record of the last review is trusted only because no one else writes as Panel; run under an identity of Panel's own, and say so in the adapter's setup instructions.
 - **Tell the four answers apart.** Absent is empty, could not be read is an error, and not offered is a field left out; never one for another.
@@ -224,8 +224,8 @@ Only the operator's settings name an adapter. A repository never can: choosing w
 ```yaml
 surfaces:
   example:                       # the name a front end picks
-    command: [/opt/example/adapter, --token, "[env:HOST_TOKEN]"]
-    environment: [HOST_TOKEN]    # passed through by name
+    command: [/opt/example/adapter]
+    environment: [HOST_TOKEN]    # the only variables of Panel's the adapter can read
     timeout: 60s                 # per call
 ```
 
