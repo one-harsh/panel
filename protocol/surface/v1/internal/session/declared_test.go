@@ -161,10 +161,11 @@ func TestDeclared_AQuestionIsReadAndAnsweredOnlyWhereDeclared(t *testing.T) {
 		_, _, err := exchange(initialized(t, side, `{"conversation":true}`), surfacev1.MethodReadMessage, `{"message":"3312"}`, asked)
 		require.NoError(t, err)
 		for answer, accepted := range map[string]bool{
-			`{"text":"Yes.","may_change_verdict":false}`:                   true,
-			`{"failed":"out of time"}`:                                     true,
-			`{"text":"Yes."}`:                                              false,
-			`{"text":"Yes.","may_change_verdict":false,"failed":"or not"}`: false,
+			`{"text":"Yes."}`:                         true,
+			`{"text":"Yes.","next":"ask_for_review"}`: true,
+			`{"failed":"out of time"}`:                true,
+			`{"text":"Yes.","next":"something else"}`: false,
+			`{"text":"Yes.","failed":"or not"}`:       false,
 		} {
 			_, _, err = exchange(initialized(t, side, `{"conversation":true}`), surfacev1.MethodAnswer, `{`+change+`,"answer":`+answer+`}`, `{}`)
 			assert.Equal(t, accepted, err == nil, answer)

@@ -61,8 +61,20 @@ func (r *Relay) Acknowledge(ctx context.Context, request string) {
 // to a message, however often it is asked.
 func (r *Relay) Answer(ctx context.Context, message string, change surfacev1.Change, answer review.MessageAnswer) error {
 	return r.answer(ctx, surfacev1.AnswerParams{Message: message, Change: change, Answer: surfacev1.MessageAnswer{
-		Text: &answer.Text, Citations: refsOf(answer.Citations), MayChangeVerdict: &answer.MayChangeVerdict, Unreviewed: optional(answer.Unreviewed),
+		Text: &answer.Text, Citations: refsOf(answer.Citations), Next: optional(nextAfter(answer)),
 	}})
+}
+
+func nextAfter(answer review.MessageAnswer) surfacev1.AnswerNext {
+	switch {
+	case answer.ReviewFollows:
+		return surfacev1.AnswerNextReviewStarting
+	case answer.Unreviewed:
+		return surfacev1.AnswerNextFirstReviewPending
+	case answer.MayChangeVerdict:
+		return surfacev1.AnswerNextAskForReview
+	}
+	return ""
 }
 
 func (r *Relay) CouldNotAnswer(ctx context.Context, message string, change surfacev1.Change, reason string) error {

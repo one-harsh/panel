@@ -36,11 +36,13 @@ func MessageAnswer(answer surfacev1.MessageAnswer, question string, change surfa
 		}
 		said = append(said, "**Code:** "+strings.Join(places, ", "))
 	}
-	switch {
-	case valueOf(answer.Unreviewed):
+	switch valueOf(answer.Next) {
+	case surfacev1.AnswerNextReviewStarting:
+		said = append(said, "**A review of this change is starting.**")
+	case surfacev1.AnswerNextFirstReviewPending:
 		said = append(said, "*No review of this change has finished yet, and the first one won't take this conversation into account. "+
 			"If it still matters once that review is posted, "+ask+".*")
-	case valueOf(answer.MayChangeVerdict):
+	case surfacev1.AnswerNextAskForReview:
 		said = append(said, "**This may change the verdict.** To review again, "+ask+".")
 	}
 	return literal(strings.Join(append(said, "*Read at "+short(change.Head)+".*"), "\n\n"))

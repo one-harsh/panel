@@ -100,8 +100,10 @@ type Reply struct {
 type MessageAnswer struct {
 	Text      string
 	Citations []CodeRef
-	// Another review should weigh what was said or found.
+	// The question calls for another review.
 	MayChangeVerdict bool
+	// Whoever ran Panel starts that review once the answer is posted.
+	ReviewFollows bool
 	// No review of the change had finished.
 	Unreviewed bool
 }

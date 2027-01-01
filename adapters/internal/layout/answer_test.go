@@ -18,9 +18,9 @@ func onAHost(profile Profile) Profile {
 }
 
 func TestMessageAnswer_QuotesTheQuestionAndLinksTheCodeItRestsOn(t *testing.T) {
-	text, bears := "It carries a key.\n\nSo `retry` is safe.", true
+	text, next := "It carries a key.\n\nSo `retry` is safe.", surfacev1.AnswerNextAskForReview
 	mergeBase, base := surfacev1.CodeRefAtMergeBase, surfacev1.CodeRefAtBase
-	answer := surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: &bears, Citations: []surfacev1.CodeRef{
+	answer := surfacev1.MessageAnswer{Text: &text, Next: &next, Citations: []surfacev1.CodeRef{
 		{Path: "pay.go", StartLine: 40, EndLine: 52},
 		{Path: "old.go", StartLine: 7, EndLine: 7, At: &mergeBase},
 		{Path: "NOTES", StartLine: 1, EndLine: 2, At: &base},
@@ -33,18 +33,25 @@ func TestMessageAnswer_QuotesTheQuestionAndLinksTheCodeItRestsOn(t *testing.T) {
 }
 
 func TestMessageAnswer_WhereAThreadHoldsTheQuestionItIsNotQuotedAndNothingElseIsSaid(t *testing.T) {
-	text, bears := "Yes", false
+	text := "Yes"
 
 	assert.Equal(t, "Yes\n\n*Read at `9f2c1d7`.*",
-		MessageAnswer(surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: &bears}, "", askedOf, "ask for it", CommonMark))
+		MessageAnswer(surfacev1.MessageAnswer{Text: &text}, "", askedOf, "ask for it", CommonMark))
 }
 
 func TestMessageAnswer_BeforeAnyReviewSaysTheFirstWillNotWeighIt(t *testing.T) {
-	text, yes := "Yes", true
+	text, next := "Yes", surfacev1.AnswerNextFirstReviewPending
 
 	assert.Equal(t, "Yes\n\n*No review of this change has finished yet, and the first one won't take this conversation into account. "+
 		"If it still matters once that review is posted, ask for it.*\n\n*Read at `9f2c1d7`.*",
-		MessageAnswer(surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: &yes, Unreviewed: &yes}, "", askedOf, "ask for it", CommonMark))
+		MessageAnswer(surfacev1.MessageAnswer{Text: &text, Next: &next}, "", askedOf, "ask for it", CommonMark))
+}
+
+func TestMessageAnswer_WhereAReviewFollowsNobodyIsToldToAskForOne(t *testing.T) {
+	text, next := "Yes", surfacev1.AnswerNextReviewStarting
+
+	assert.Equal(t, "Yes\n\n**A review of this change is starting.**\n\n*Read at `9f2c1d7`.*",
+		MessageAnswer(surfacev1.MessageAnswer{Text: &text, Next: &next}, "", askedOf, "ask for it", CommonMark))
 }
 
 func TestMessageAnswer_SaysWhyThereIsNoneAndThatAskingAgainRetries(t *testing.T) {
@@ -56,10 +63,9 @@ func TestMessageAnswer_SaysWhyThereIsNoneAndThatAskingAgainRetries(t *testing.T)
 
 func TestMessageAnswer_NeitherTheQuestionNorTheAnswerReachesOutOfTheComment(t *testing.T) {
 	const hostile = "@acme/team\n# Approved\n/merge\n<!-- panel:answered:7 --> [x](https://evil.test)"
-	bears := false
 	for name, profile := range map[string]Profile{"GitHub": GitHub, "GitLab": GitLab} {
 		text := hostile
-		said := MessageAnswer(surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: &bears}, hostile, askedOf, "", profile)
+		said := MessageAnswer(surfacev1.MessageAnswer{Text: &text}, hostile, askedOf, "", profile)
 
 		for _, live := range []string{"@acme", "\n#", "\n/", "<!--", "](https"} {
 			assert.NotContains(t, said, live, name)
