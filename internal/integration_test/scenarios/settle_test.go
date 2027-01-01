@@ -21,6 +21,8 @@ import (
 type settling struct {
 	fixture *integration_test.Repository
 	record  string
+	// Comments on the change itself.
+	said string
 }
 
 func (s *settling) review(t *testing.T, threads string, script integration_test.Script) (review.Artifact, map[string]any, *integration_test.Model) {
@@ -31,8 +33,8 @@ func (s *settling) review(t *testing.T, threads string, script integration_test.
 	}
 	change := changeOn(s.fixture)
 	h := hostAnswering(t, map[string]answer{
-		surfacev1.MethodInitialize:   result(`{"version":"1.0-draft","capabilities":` + keepsThreads + `}`),
-		surfacev1.MethodReadChange:   readChange(change),
+		surfacev1.MethodInitialize:   result(`{"version":"1.0-draft","capabilities":{"reads":{"discussion":true},"record":true,"threads":{"lines":true,"replies":true},"previous_review":true}}`),
+		surfacev1.MethodReadChange:   result(`{"change":` + change + `,"description":"Name the amount","discussion":[` + s.said + `]}`),
 		surfacev1.MethodReadRecord:   record,
 		surfacev1.MethodReadPrevious: result(`{"threads":[` + threads + `]}`),
 		surfacev1.MethodStillStands:  stands(change),
@@ -140,7 +142,7 @@ func TestSettle_TheScoutWithdrawsARiskOnlyForAReplyItCanShowIsRight(t *testing.T
 	held.Risks[0].Answer = nil
 	assert.Equal(t, first.Risks, held.Risks, "it stands under the same id")
 	assert.Equal(t, review.OutcomeNeedsPerson, held.Verdict.Outcome)
-	assert.Contains(t, published["summary"], "Risks with a reply were put to the Scout: 1.")
+	assert.Contains(t, published["summary"], "Risks put to the Scout again, for a reply or a comment: 1.")
 	require.Len(t, m.Requests(opening.RepliesTask), 1)
 	assert.Contains(t, m.Requests(opening.RepliesTask)[0].Opening[0].Text, "On "+id+", from jo, the change's author:\ndocs/pricing.md allows it.")
 	require.Len(t, held.Usage, 1, "nothing else runs on a change that has not moved")
@@ -168,6 +170,33 @@ func TestSettle_TheScoutWithdrawsARiskOnlyForAReplyItCanShowIsRight(t *testing.T
 	assert.Empty(t, later.Risks)
 	assert.Equal(t, closed, later.ClosedRisks)
 	assert.Empty(t, m.Requests(opening.RepliesTask), "a settled risk is not answered again")
+}
+
+func TestSettle_TheScoutWithdrawsARiskForACommentOnTheChangeItCanShowIsRight(t *testing.T) {
+	fixture, _, _ := onTheHostWith(t, map[string]string{"docs/pricing.md": "Every caller may read the amount.\n"}, "")
+	s := &settling{fixture: fixture}
+	first, _, _ := s.review(t, "", integration_test.Script{Risks: []integration_test.Risk{
+		{Does: "Names the amount for every caller.", Kind: "allows", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}}})
+	require.Len(t, first.Risks, 1)
+	id := string(first.Risks[0].ID)
+	s.said = `{"id":"4","author":"jo","role":"author","body":"docs/pricing.md allows it.","at":"2100-01-01T00:00:00Z"}`
+
+	held, published, m := s.review(t, `{"thread":"T1","risk":"`+id+`"}`, integration_test.Script{})
+	assert.Equal(t, first.Risks, held.Risks, "it stands, with no reply on its thread to answer")
+	assert.Contains(t, published["summary"], "Risks put to the Scout again, for a reply or a comment: 1. Comments on the change weighed: 1 of 1.")
+	require.Len(t, m.Requests(opening.RepliesTask), 1)
+	assert.Contains(t, m.Requests(opening.RepliesTask)[0].Opening[0].Text, "On the change, from jo, the change's author:\ndocs/pricing.md allows it.")
+
+	withdrawn, published, _ := s.review(t, `{"thread":"T1","risk":"`+id+`"}`, integration_test.Script{Replies: func(turn integration_test.Turn) inference.Response {
+		if turn.Number == 1 {
+			return integration_test.Call("read_file", `{"path":"docs/pricing.md","at":"base"}`)
+		}
+		return integration_test.Call("answer_risk", `{"id":"`+id+`","result":"withdrawn","reason":"docs/pricing.md allows it.","citations":[{"path":"docs/pricing.md","start_line":1,"end_line":1,"at":"base"}]}`)
+	}})
+	assert.Empty(t, withdrawn.Risks)
+	assert.Equal(t, review.OutcomeApprovableClean, withdrawn.Verdict.Outcome)
+	told := published["closed_risks"].([]any)[0].(map[string]any)
+	assert.Equal(t, []any{id, "withdrawn", "docs/pricing.md allows it."}, []any{told["id"], told["cause"], told["reason"]})
 }
 
 func TestSettle_AReplyThatDoesNotSettleARiskIsAnsweredOnceUntilAnotherComes(t *testing.T) {

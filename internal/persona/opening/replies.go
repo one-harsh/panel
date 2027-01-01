@@ -21,7 +21,7 @@ type Replies struct {
 	shown   []review.CodeRef
 }
 
-func PrepareReplies(replied []RepliedRisk) (Replies, error) {
+func PrepareReplies(replied []RepliedRisk, comments []review.Reply) (Replies, error) {
 	var concerned []Excerpt
 	for _, each := range replied {
 		concerned = append(concerned, each.Lines...)
@@ -30,6 +30,7 @@ func PrepareReplies(replied []RepliedRisk) (Replies, error) {
 	if err != nil {
 		return Replies{}, err
 	}
+	parts = append(parts, describeSaid(kindComment, "comments", "the change", comments)...)
 	for _, each := range replied {
 		parts = append(parts, wrap(kindRisk, describeRisk(each.Risk)))
 		parts = append(parts, describeSaid(kindReply, "replies", string(each.Risk.ID), each.Replies)...)

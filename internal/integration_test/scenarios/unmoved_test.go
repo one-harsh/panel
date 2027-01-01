@@ -86,11 +86,11 @@ func TestUnmoved_OnlyOpenFindingsWithSomethingNewAreReChecked(t *testing.T) {
 		"a linked issue edited": {same, "Totals must be rounded.", "", "", "", nil, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeBlocked,
 			"Since then its linked issues changed, so open findings were sent to a re-check: 2 of 2."},
 		"a comment on the change": {same, plainly, "", comment("writer"), "", []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
-			"Since then it has new comments, so open findings were sent to a re-check: 2 of 2. Comments on the change put to a re-check: 1 of 1."},
+			"Since then it has new comments, so open findings were sent to a re-check: 2 of 2. Comments on the change weighed: 1 of 1."},
 		"a stranger's comment": {same, plainly, "", comment("other"), "", nil, nil, review.OutcomeBlocked,
 			nothingNew + " New comments left out, their writers being neither the change's author nor able to write to the repository: 1."},
 		"a question answered long before": {same, plainly, "", "", `{"to":"1","text":"The caller rounds it.","at":"2020-01-01T00:01:00Z"}`, []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
-			"Panel answered questions on the change, so open findings were sent to a re-check: 2 of 2. Comments on the change put to a re-check: 1 of 1."},
+			"Panel answered questions on the change, so open findings were sent to a re-check: 2 of 2. Comments on the change weighed: 1 of 1."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture, _, record, first := raisedOnHost(t, func(lens review.Lens) inference.Response {

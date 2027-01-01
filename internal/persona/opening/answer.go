@@ -69,7 +69,11 @@ func lastReview(previous review.Artifact, head review.Revision) []string {
 		parts = append(parts, wrap(kindEarlierFinding, describeEarlier(finding)))
 	}
 	for _, risk := range previous.Risks {
-		parts = append(parts, wrap(kindRisk, "Status: open\n"+describeRisk(risk)))
+		status := "Status: open"
+		if risk.Source == review.RiskFromRules {
+			status += ", raised by the rules"
+		}
+		parts = append(parts, wrap(kindRisk, status+"\n"+describeRisk(risk)))
 	}
 	for _, closed := range previous.ClosedRisks {
 		status := "Status: closed as " + string(closed.Cause)

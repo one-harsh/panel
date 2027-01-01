@@ -17,22 +17,24 @@ import (
 	"github.com/one-harsh/panel/internal/tools/declare"
 )
 
-// The Scout answers replies on the risks it raised that still stand, once it
-// has judged which do. Before the Specialists, so what it spends comes out of
+// The Scout answers what people said of the risks it raised that still stand,
+// once it has judged which do. A comment made before a risk was raised says
+// nothing of it. Before the Specialists, so what it spends comes out of
 // what they share.
 func (c *Convener) answerReplies(ctx context.Context, r *reviewing) error {
 	var replied []opening.RepliedRisk
-	shown := map[review.RiskID]int{}
+	shown, comments := map[review.RiskID]int{}, len(opening.ShownReplies(r.comments))
 	for _, risk := range slices.Concat(r.carriedRisks, r.planned.Risks) {
 		replies := r.riskReplies[risk.ID]
-		if risk.ID == "" || len(replies) == 0 {
+		raisedEarlier := slices.ContainsFunc(r.earlierRisks, func(earlier review.RiskFlag) bool { return earlier.ID == risk.ID })
+		if risk.ID == "" || len(replies) == 0 && (comments == 0 || !raisedEarlier) {
 			continue
 		}
 		each := opening.RepliedRisk{Risk: risk, Replies: replies}
 		for _, ref := range risk.Citations {
 			each.Lines = append(each.Lines, c.excerpt(ctx, r.trees, ref))
 		}
-		replied, shown[risk.ID] = append(replied, each), len(opening.ShownReplies(replies))
+		replied, shown[risk.ID] = append(replied, each), comments+len(opening.ShownReplies(replies))
 	}
 	if r.risksReplied = len(replied); r.risksReplied == 0 {
 		return nil
@@ -50,7 +52,7 @@ func (c *Convener) answerReplies(ctx context.Context, r *reviewing) error {
 		unanswered("the review ran out of time")
 		return nil
 	}
-	prepared, err := opening.PrepareReplies(replied)
+	prepared, err := opening.PrepareReplies(replied, r.comments)
 	if err != nil {
 		return fmt.Errorf("convener: %w", err)
 	}
@@ -103,6 +105,10 @@ func (c *Convener) settle(ctx context.Context, r *reviewing, answers map[review.
 // Each answer is published once, so one that has been posted is not given
 // again, however many reviews find that the risk still holds.
 func (c *Convener) answerTo(ctx context.Context, r *reviewing, risk review.RiskFlag, reason string) *review.Answer {
+	if len(r.riskReplies[risk.ID]) == 0 {
+		c.logger.WithContext(ctx).Info("risk still holds: no comment on the change settles it, and its thread has no reply to answer", logging.Reason(reason))
+		return nil
+	}
 	last := nameOfLast(r.riskReplies[risk.ID])
 	if hasAnswer(r.request.Threads, last, func(thread Thread) bool { return thread.Risk == risk.ID }) {
 		c.logger.WithContext(ctx).Info("risk still holds: nobody has replied since Panel's answer, so its thread is not answered again", logging.Reason(reason))

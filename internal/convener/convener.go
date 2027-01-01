@@ -191,7 +191,7 @@ type reviewing struct {
 	// By finding, the name of the last reply that counts, when Panel has not
 	// answered it.
 	unanswered map[review.FindingID]string
-	// Risks whose replies were put to the Scout.
+	// Risks put to the Scout again, for a reply or a comment.
 	risksReplied int
 	// Open findings, and earlier risks, whose thread the change's author resolved.
 	resolvedByAuthor      map[review.FindingID]bool
