@@ -71,6 +71,12 @@ type Answer struct {
 	To string `json:"to"`
 }
 
+type AnswerNext string
+
+const AnswerNextAskForReview AnswerNext = "ask_for_review"
+const AnswerNextFirstReviewPending AnswerNext = "first_review_pending"
+const AnswerNextReviewStarting AnswerNext = "review_starting"
+
 type AnswerParams struct {
 	// Answer corresponds to the JSON schema field "answer".
 	Answer MessageAnswer `json:"answer"`
@@ -485,18 +491,12 @@ type MessageAnswer struct {
 	// Why Panel could not answer. The adapter says so, and that asking again retries.
 	Failed *string `json:"failed,omitempty,omitzero"`
 
-	// It bears on the verdict, which only another review changes. The adapter says
-	// so, and how to ask for one.
-	MayChangeVerdict *bool `json:"may_change_verdict,omitempty,omitzero"`
+	// Next corresponds to the JSON schema field "next".
+	Next *AnswerNext `json:"next,omitempty,omitzero"`
 
 	// Text to escape like any other, with a blank line between paragraphs and code
 	// between backticks.
 	Text *string `json:"text,omitempty,omitzero"`
-
-	// No review of the change had finished. The first one does not weigh questions,
-	// so the adapter says that, and to ask for another after it, in place of what
-	// may_change_verdict calls for. Left out when false.
-	Unreviewed *bool `json:"unreviewed,omitempty,omitzero"`
 }
 
 // A finding as a Specialist raised it, before it was composed into another.

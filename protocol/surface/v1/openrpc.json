@@ -1070,14 +1070,22 @@
           }
         }
       },
+      "AnswerNext": {
+        "type": "string",
+        "description": "What people are told comes after an answer, left out when there is nothing to tell. review_starting: a review starts once the answer is posted. first_review_pending: no review has finished, and the first one does not weigh questions, so they can ask for another after it. ask_for_review: only another review can change the verdict, and they can ask for one.",
+        "enum": [
+          "review_starting",
+          "first_review_pending",
+          "ask_for_review"
+        ]
+      },
       "MessageAnswer": {
         "type": "object",
         "description": "Panel's answer to a question, or why it has none.",
         "oneOf": [
           {
             "required": [
-              "text",
-              "may_change_verdict"
+              "text"
             ]
           },
           {
@@ -1099,13 +1107,8 @@
               "$ref": "#/components/schemas/CodeRef"
             }
           },
-          "may_change_verdict": {
-            "type": "boolean",
-            "description": "It bears on the verdict, which only another review changes. The adapter says so, and how to ask for one."
-          },
-          "unreviewed": {
-            "type": "boolean",
-            "description": "No review of the change had finished. The first one does not weigh questions, so the adapter says that, and to ask for another after it, in place of what may_change_verdict calls for. Left out when false."
+          "next": {
+            "$ref": "#/components/schemas/AnswerNext"
           },
           "failed": {
             "type": "string",

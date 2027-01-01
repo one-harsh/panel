@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"bytes"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +12,7 @@ import (
 	"github.com/one-harsh/panel/internal/inference"
 	"github.com/one-harsh/panel/internal/integration_test"
 	"github.com/one-harsh/panel/internal/persona/opening"
+	"github.com/one-harsh/panel/protocol/jsonrpc"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -27,10 +29,11 @@ func message(canWrite, answered string) answer {
 	return result(`{"message":` + asked + `,"can_write":` + canWrite + `,"answered":` + answered + `}`)
 }
 
-func answerOnHost(t *testing.T, settingsPath string, provider inference.Provider, h *host) (int, string) {
+func answerOnHost(t *testing.T, settingsPath string, provider inference.Provider, h *host, flags ...string) (int, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	args := []string{"answer", "--settings", settingsPath, "--surface", "github", "--repository", "acme/shop", "--change", "42", "--message", "7"}
+	args = append(args, flags...)
 	code := cli.RunWith("v1", args, &stdout, &stderr, wiredToHost(t, provider, h))
 	return code, stderr.String()
 }
@@ -60,7 +63,7 @@ func TestAnswer_AQuestionIsAnsweredFromTheChangeItsLastReviewAndWhatWasAskedBefo
 	assert.Equal(t, map[string]any{"request": "7"}, h.sent("acknowledge")[0])
 	sent := h.sent("answer")[0]
 	assert.Equal(t, "7", sent["message"])
-	assert.Equal(t, map[string]any{"text": "So the total reads plainly.", "may_change_verdict": true,
+	assert.Equal(t, map[string]any{"text": "So the total reads plainly.", "next": "ask_for_review",
 		"citations": []any{map[string]any{"path": "app/orders.py", "start_line": 2.0, "end_line": 2.0}}}, sent["answer"])
 	requests := m.Requests(opening.AnswerTask)
 	require.Len(t, requests, 1)
@@ -83,7 +86,47 @@ func TestAnswer_BeforeAnyReviewHasFinishedTheAnswerSaysSo(t *testing.T) {
 	code, stderr := answerOnHost(t, settingsPath, m.Provider, h)
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, map[string]any{"text": "So the total reads plainly.", "may_change_verdict": false, "unreviewed": true}, h.sent("answer")[0]["answer"])
+	assert.Equal(t, map[string]any{"text": "So the total reads plainly.", "next": "first_review_pending"}, h.sent("answer")[0]["answer"])
+}
+
+func TestAnswer_AReviewIsWantedOnlyOnceTheAnswerThatCallsForItIsPosted(t *testing.T) {
+	refused := func(int) (string, error) {
+		return "", &jsonrpc.Error{Code: surfacev1.CodeNotPermitted, Message: "it cannot comment"}
+	}
+	for name, tc := range map[string]struct {
+		calls   string
+		posting answer
+		code    int
+		said    any
+		wanted  bool
+	}{
+		"the question calls for one": {calls: "true", posting: result(`{}`), said: "review_starting", wanted: true},
+		"it does not":                {calls: "false", posting: result(`{}`), said: "first_review_pending"},
+		"the answer is not posted":   {calls: "true", posting: refused, code: 1, said: "review_starting"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, settingsPath, change := onTheHost(t)
+			m := integration_test.NewModel(t, integration_test.Script{Answer: func(integration_test.Turn) inference.Response {
+				return integration_test.Call("submit_answer", `{"text":"It reads plainly.","citations":[],"may_change_verdict":`+tc.calls+`}`)
+			}})
+			h := hostAnswering(t, map[string]answer{
+				surfacev1.MethodInitialize: result(converses), surfacev1.MethodReadMessage: message("true", "false"), surfacev1.MethodAcknowledge: result(`{}`),
+				surfacev1.MethodReadChange: result(`{"change":` + change + `,"description":"Name the amount","discussion":[` + asked + `],"answers":[]}`),
+				surfacev1.MethodReadRecord: result(`{}`), surfacev1.MethodAnswer: tc.posting,
+			})
+			file := filepath.Join(t.TempDir(), "wanted")
+
+			code, stderr := answerOnHost(t, settingsPath, m.Provider, h, "--review-wanted", file)
+
+			assert.Equal(t, tc.code, code, stderr)
+			assert.Equal(t, tc.said, h.sent("answer")[0]["answer"].(map[string]any)["next"])
+			if tc.wanted {
+				assert.FileExists(t, file)
+			} else {
+				assert.NoFileExists(t, file)
+			}
+		})
+	}
 }
 
 func TestAnswer_AQuestionNotToAnswerIsLeftAloneAndAFailureIsSaidOnTheChange(t *testing.T) {

@@ -1,9 +1,9 @@
 # Panel reviews its own pull requests and answers questions on them.
 #
-# This job has the App's key and the model's API key, so it must never build, run
-# or test code from the pull request. The workflow, its settings and Panel itself
-# come from the default branch. The pull request's commits are only fetched, for
-# Panel to read. Actions are pinned to commits, because a tag can be moved.
+# These jobs have the App's key and the model's API key, so they must never build,
+# run or test code from the pull request. The workflow, its settings and Panel
+# itself come from the default branch. The pull request's commits are only fetched,
+# for Panel to read. Actions are pinned to commits, because a tag can be moved.
 name: panel review
 
 on:
@@ -15,36 +15,27 @@ on:
 permissions:
   contents: read
 
+env:
+  NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+
+# Runs cost money, so only the owner, a member or a collaborator can start one.
 jobs:
-  review:
-    name: review
-    # Runs cost money, so only the owner, a member or a collaborator can start
-    # one. They start a review by pushing to their own pull request once it is not
-    # a draft, or by commenting /panel, alone on the first line, on any pull
-    # request. They ask a question by commenting /panel and the question.
+  # Answers a comment that is /panel and a question, on any pull request.
+  answer:
+    name: answer
     if: >-
-      (github.event_name == 'pull_request_target'
-        && !github.event.pull_request.draft
-        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association))
-      || (github.event_name == 'issue_comment'
-        && github.event.issue.pull_request
-        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
-        && (github.event.comment.body == '/panel'
-          || startsWith(github.event.comment.body, '/panel ')
-          || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\n"')))
-          || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\r\n"')))))
-    # A new push or /panel cancels the review already running; a question cancels
-    # nothing. This is set on the job because every comment starts the workflow,
-    # and set there, an unrelated comment would cancel a review.
-    concurrency:
-      group: ${{ startsWith(github.event.comment.body, '/panel ') && format('panel-answer-{0}', github.event.comment.id) || format('panel-review-{0}', github.event.pull_request.number || github.event.issue.number) }}
-      cancel-in-progress: true
+      github.event_name == 'issue_comment'
+      && github.event.issue.pull_request
+      && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+      && startsWith(github.event.comment.body, '/panel ')
+      && github.event.comment.body != '/panel '
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    env:
-      NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+    timeout-minutes: 15
+    outputs:
+      review: ${{ steps.answer.outputs.review }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           # Panel needs the merge base, which can be any earlier commit.
@@ -55,7 +46,8 @@ jobs:
       # Git cannot fetch into a branch that is checked out, hence the detach. A
       # private repository asks for a login. The token must not outlast this
       # command: the empty helper turns off any other, which might save it.
-      - name: Fetch the pull request as objects to read
+      - &fetch
+        name: Fetch the pull request as objects to read
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -63,13 +55,15 @@ jobs:
           git -c credential.helper= -c credential.helper='!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f' \
             fetch --no-tags origin '+refs/heads/*:refs/heads/*' "+refs/pull/$NUMBER/head:refs/panel/head"
 
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      - &go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
           cache: true
 
       # .github/panel.yaml expects the adapter at this path.
-      - name: Build Panel from the default branch
+      - &build
+        name: Build Panel from the default branch
         run: |
           mkdir -m 700 /home/runner/panel
           go build -o /home/runner/panel/panel ./cmd/panel
@@ -77,7 +71,8 @@ jobs:
 
       # A separate step, so that Panel's environment never holds the key. The
       # adapter deletes the file after reading it.
-      - name: Hand the App's key to the adapter
+      - &key
+        name: Hand the App's key to the adapter
         env:
           PANEL_APP_KEY: ${{ secrets.PANEL_APP_KEY }}
         run: |
@@ -85,20 +80,54 @@ jobs:
           printf '%s\n' "$PANEL_APP_KEY" > /home/runner/panel/app.pem
 
       - name: Answer
-        if: startsWith(github.event.comment.body, '/panel ')
+        id: answer
         env:
           REVIEW_API_KEY: ${{ secrets.REVIEW_API_KEY }}
           COMMENT: ${{ github.event.comment.id }}
         run: |
           /home/runner/panel/panel answer \
             --surface github --repository "$GITHUB_REPOSITORY" --change "$NUMBER" --message "$COMMENT" \
-            --settings .github/panel.yaml
+            --settings .github/panel.yaml --review-wanted "$RUNNER_TEMP/review-wanted"
+          if [ -e "$RUNNER_TEMP/review-wanted" ]; then echo "review=true" >> "$GITHUB_OUTPUT"; fi
+
+  # Reviews their own pull requests on every push, once they are not drafts. Reviews
+  # any pull request on a comment of theirs that is /panel, alone on the first line,
+  # or on a question of theirs that calls for a review.
+  review:
+    name: review
+    needs: answer
+    if: >-
+      !cancelled()
+      && (needs.answer.outputs.review == 'true'
+        || (github.event_name == 'pull_request_target'
+          && !github.event.pull_request.draft
+          && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association))
+        || (github.event_name == 'issue_comment'
+          && github.event.issue.pull_request
+          && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+          && (github.event.comment.body == '/panel'
+            || github.event.comment.body == '/panel '
+            || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\n"')))
+            || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\r\n"'))))))
+    # A new review cancels the one already running. This is set on the job because
+    # every comment starts the workflow, and set there, an unrelated comment would
+    # cancel a review.
+    concurrency:
+      group: panel-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - *checkout
+      - *fetch
+      - *go
+      - *build
+      - *key
 
       - name: Review
-        if: ${{ !startsWith(github.event.comment.body, '/panel ') }}
         env:
           REVIEW_API_KEY: ${{ secrets.REVIEW_API_KEY }}
-          # The /panel comment, or empty when a push started this run.
+          # The comment that asked, or empty when a push started this run.
           COMMENT: ${{ github.event.comment.id }}
         run: |
           /home/runner/panel/panel review \

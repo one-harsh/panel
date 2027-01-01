@@ -584,9 +584,9 @@ func TestClosedOf_EachCauseCrossesUnderItsProtocolName(t *testing.T) {
 
 func TestRelay_AnAnswerIsPublishedWhereverTheChangeStandsAndRetriedWhenThatMayHelp(t *testing.T) {
 	adapter := NewMockAdapter(t)
-	text, mayChange, line := "It carries a key.", true, surfacev1.CodeRefAt(review.SideBase)
+	text, next, line := "It carries a key.", surfacev1.AnswerNextAskForReview, surfacev1.CodeRefAt(review.SideBase)
 	params := surfacev1.AnswerParams{Message: "7", Change: asReviewed, Answer: surfacev1.MessageAnswer{
-		Text: &text, MayChangeVerdict: &mayChange, Citations: []surfacev1.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2, At: &line}},
+		Text: &text, Next: &next, Citations: []surfacev1.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2, At: &line}},
 	}}
 	adapter.EXPECT().Answer(mock.Anything, params).Return(&surfacev1.CouldNotPublish{Retryable: true}).Once()
 	adapter.EXPECT().Answer(mock.Anything, params).Return(nil).Once()
@@ -595,6 +595,27 @@ func TestRelay_AnAnswerIsPublishedWhereverTheChangeStandsAndRetriedWhenThatMayHe
 		review.MessageAnswer{Text: text, MayChangeVerdict: true, Citations: []review.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2, At: review.SideBase}}})
 
 	assert.NoError(t, err)
+}
+
+func TestRelay_AnAnswerSaysOneThingAtMostOfWhatComesNext(t *testing.T) {
+	starting, pending := surfacev1.AnswerNextReviewStarting, surfacev1.AnswerNextFirstReviewPending
+	for name, tc := range map[string]struct {
+		answer review.MessageAnswer
+		want   *surfacev1.AnswerNext
+	}{
+		"nothing":                           {},
+		"a review starts, even the first":   {review.MessageAnswer{MayChangeVerdict: true, Unreviewed: true, ReviewFollows: true}, &starting},
+		"the first review has not finished": {review.MessageAnswer{MayChangeVerdict: true, Unreviewed: true}, &pending},
+	} {
+		t.Run(name, func(t *testing.T) {
+			adapter := NewMockAdapter(t)
+			tc.answer.Text = "Yes."
+			adapter.EXPECT().Answer(mock.Anything, surfacev1.AnswerParams{Message: "7", Change: asReviewed,
+				Answer: surfacev1.MessageAnswer{Text: &tc.answer.Text, Next: tc.want}}).Return(nil).Once()
+
+			assert.NoError(t, NewRelay(adapter, surfacev1.Capabilities{}, "", noRetryWait, logging.Nop()).Answer(t.Context(), "7", asReviewed, tc.answer))
+		})
+	}
 }
 
 func TestRelay_WhyThereIsNoAnswerIsPublishedInItsPlace(t *testing.T) {

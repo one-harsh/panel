@@ -421,8 +421,8 @@ func TestSession_AQuestionIsReadAndAnsweredOnce(t *testing.T) {
 	assert.True(t, read.CanWrite)
 	assert.False(t, read.Answered)
 
-	text, bears := "It carries a key.", false
-	answer := surfacev1.AnswerParams{Message: "3312", Change: change, Answer: surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: &bears}}
+	text := "It carries a key."
+	answer := surfacev1.AnswerParams{Message: "3312", Change: change, Answer: surfacev1.MessageAnswer{Text: &text}}
 	require.NoError(t, calling.Answer(ctx, answer))
 	require.NoError(t, calling.Answer(ctx, answer), "a retry posts nothing")
 

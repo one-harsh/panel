@@ -51,7 +51,7 @@ func (a *Answering) SubmitAnswer() tools.Tool {
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"text":{"type":"string","description":"The answer, as the people on the change will read it: paragraphs, and code between backticks."},` +
 				`"citations":{"type":"array","description":"The lines the answer rests on; empty when it rests on none.","items":` + citationSchema + `},` +
-				`"may_change_verdict":{"type":"boolean","description":"Whether another review should weigh what was said or found here."}},` +
+				`"may_change_verdict":{"type":"boolean","description":"Whether Panel should review the change again: the question asks for it, or disputes an open finding and may be right."}},` +
 				`"required":["text","citations","may_change_verdict"],"additionalProperties":false}`),
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (string, error) {

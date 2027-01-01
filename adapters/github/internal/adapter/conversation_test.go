@@ -25,7 +25,8 @@ func panelSaid(body string) github.Message {
 }
 
 func answerSaying(text string) surfacev1.AnswerParams {
-	return surfacev1.AnswerParams{Message: "3312", Change: change, Answer: surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: yes()}}
+	next := surfacev1.AnswerNextAskForReview
+	return surfacev1.AnswerParams{Message: "3312", Change: change, Answer: surfacev1.MessageAnswer{Text: &text, Next: &next}}
 }
 
 func TestReadMessage_SaysWhetherWhoeverAskedCanWrite(t *testing.T) {

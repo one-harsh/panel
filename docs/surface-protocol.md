@@ -184,8 +184,7 @@ A message that is not on this change is `NotThisAdapters`, so a front end can pa
 
 - quotes the question where the host has no thread to hold both, escaped like any other text;
 - lays out `text` and `citations`, and names the head they were read at, since the change may have moved;
-- with `may_change_verdict`, says so and how to ask for a review on this host;
-- with `unreviewed`, says instead that no review has finished yet, that the first one does not weigh questions, and how to ask for another once it is posted;
+- with `next`, says what comes after: a review is starting, the first review is still to finish and does not weigh questions, or how to ask for a review on this host;
 - with `failed` instead, says why there is no answer and that asking again retries. That leaves the question unanswered;
 - posts nothing when the question is already answered, and that is no error.
 
@@ -228,7 +227,7 @@ A question is answered like this:
 → {"jsonrpc":"2.0","id":2,"method":"read_message","params":{"message":"3312"}}
 ← {"jsonrpc":"2.0","id":2,"result":{"message":{"id":"3312","author":"sam","role":"writer","body":"/panel why is it safe to retry this call?","at":"2026-12-30T09:00:00Z"},"can_write":true,"answered":false}}
    … acknowledge, read_change and read_record as above, and Panel works out its answer …
-→ {"jsonrpc":"2.0","id":6,"method":"answer","params":{"message":"3312","change":{…},"answer":{"text":"The call carries an idempotency key, so…","citations":[{"path":"pay/client.go","start_line":40,"end_line":52}],"may_change_verdict":false}}}
+→ {"jsonrpc":"2.0","id":6,"method":"answer","params":{"message":"3312","change":{…},"answer":{"text":"The call carries an idempotency key, so…","citations":[{"path":"pay/client.go","start_line":40,"end_line":52}]}}}
 ← {"jsonrpc":"2.0","id":6,"result":{}}
 ```
 

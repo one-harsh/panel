@@ -39,10 +39,11 @@ func answerCommand(version string, args []string, stdout, stderr io.Writer, buil
 		return report(err)
 	}
 	defer func() { _ = source.Close(context.WithoutCancel(ctx)) }()
-	return report(s.answer(ctx, source, o.message, stdout, stderr))
+	return report(s.answer(ctx, source, o, stdout, stderr))
 }
 
-func (s *session) answer(ctx context.Context, source *adapterSource, message string, stdout, stderr io.Writer) error {
+func (s *session) answer(ctx context.Context, source *adapterSource, o options, stdout, stderr io.Writer) error {
+	message := o.message
 	initialized, err := source.initialize(ctx)
 	if err != nil {
 		return err
@@ -69,7 +70,15 @@ func (s *session) answer(ctx context.Context, source *adapterSource, message str
 	}
 	answer, err := s.ask(ctx, source, initialized.Capabilities, read, asked.Message, stdout)
 	if err == nil {
-		return relay.Answer(ctx, message, read.Change, answer)
+		answer.ReviewFollows = answer.MayChangeVerdict && o.wanted != ""
+		if err := relay.Answer(ctx, message, read.Change, answer); err != nil || !answer.ReviewFollows {
+			return err
+		}
+		// Only once the answer is posted, since the review reads it.
+		if err := os.WriteFile(o.wanted, nil, 0o600); err != nil {
+			return fmt.Errorf("the review the question calls for: %w", err)
+		}
+		return nil
 	}
 	// Only a reason meant for people is posted; the log holds any other.
 	reason := "something went wrong while looking into it"
