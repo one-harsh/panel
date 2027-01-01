@@ -52,9 +52,9 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	if len(read.Discussion) > 0 || len(read.Checks) > 0 {
 		// TODO: people's comments on files and lines, and the checks on the
 		// head, join a review's material with the reads that use them.
-		s.logger.WithContext(ctx).Info("the surface's checks are not yet read into a review, nor its discussion beyond new comments on the change itself")
+		s.logger.WithContext(ctx).Info("the surface's checks are not yet read into a review, nor its discussion beyond comments on the change itself")
 	}
-	previous, err := s.lastReview(ctx, initialized.Capabilities, change)
+	previous, _, err := s.lastReview(ctx, initialized.Capabilities, change)
 	if err != nil {
 		return convener.Request{}, nil, err
 	}
@@ -67,7 +67,7 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	reads := initialized.Capabilities.Reads
 	return convener.Request{
 		Change: change, BaseRevision: base, Previous: previous, Threads: threads,
-		Comments: commentsSince(previous, read.Discussion), CommentsRead: reads != nil && reads.Discussion != nil && *reads.Discussion,
+		Comments: commentsFor(previous, read), CommentsRead: reads != nil && reads.Discussion != nil && *reads.Discussion,
 	}, relay, nil
 }
 
@@ -107,14 +107,24 @@ func (s *adapterSource) held(ctx context.Context, read surfacev1.ReadChangeResul
 	}, base, nil
 }
 
-func commentsSince(previous *review.Artifact, discussion []surfacev1.Comment) []convener.Reply {
-	var since []convener.Reply
-	for _, comment := range discussion {
-		if previous != nil && comment.Thread == nil && comment.Anchor == nil && comment.At.After(previous.StartedAt) {
-			since = append(since, convener.Reply{By: comment.Author, Role: convener.ReplyRole(comment.Role), Body: comment.Body})
+// A question may have been asked before any review that could weigh it, so one
+// Panel answered counts whenever it was asked.
+func commentsFor(previous *review.Artifact, read surfacev1.ReadChangeResult) []convener.Reply {
+	if previous == nil {
+		return nil
+	}
+	answers := map[string]string{}
+	for _, given := range read.Answers {
+		answers[given.To] = given.Text
+	}
+	var comments []convener.Reply
+	for _, comment := range read.Discussion {
+		answer := answers[comment.ID]
+		if comment.Thread == nil && comment.Anchor == nil && (answer != "" || comment.At.After(previous.StartedAt)) {
+			comments = append(comments, convener.Reply{By: comment.Author, Role: convener.ReplyRole(comment.Role), Body: comment.Body, Answer: answer})
 		}
 	}
-	return since
+	return comments
 }
 
 func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) {
@@ -147,18 +157,20 @@ func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) 
 
 // A failed read returns an error, because continuing would silently drop the
 // open findings. An unusable record returns nil, as when there is none.
-func (s *adapterSource) lastReview(ctx context.Context, declared surfacev1.Capabilities, change review.Change) (*review.Artifact, error) {
+// none is true only where the surface says so, never where its record cannot be
+// used.
+func (s *adapterSource) lastReview(ctx context.Context, declared surfacev1.Capabilities, change review.Change) (last *review.Artifact, none bool, err error) {
 	if declared.Record == nil || !*declared.Record {
-		return nil, nil
+		return nil, false, nil
 	}
 	log := s.logger.WithContext(ctx)
 	kept, err := s.client.ReadRecord(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("the surface's record of the last review could not be read: %w", err)
+		return nil, false, fmt.Errorf("the surface's record of the last review could not be read: %w", err)
 	}
 	if kept.Record == nil {
 		log.Info("the surface holds no record of an earlier review of the change")
-		return nil, nil
+		return nil, true, nil
 	}
 	previous, err := herald.OpenRecord(*kept.Record)
 	if err == nil {
@@ -166,9 +178,9 @@ func (s *adapterSource) lastReview(ctx context.Context, declared surfacev1.Capab
 	}
 	if err != nil {
 		log.Warn("the surface's record of the last review cannot be used, so it is left out", logging.Error(err))
-		return nil, nil
+		return nil, false, nil
 	}
-	return &previous, nil
+	return &previous, false, nil
 }
 
 // TODO: a checkout made for one change may hold its target only as a remote's

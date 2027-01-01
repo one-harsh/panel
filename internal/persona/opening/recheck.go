@@ -70,9 +70,9 @@ func (r Recheck) Assignment() string {
 // answers takes the same ones.
 func ShownReplies(replies []review.Reply) []review.Reply {
 	first, left := len(replies), maxRepliesBytes
-	for first > 0 && len(replies[first-1].Body) <= left {
+	for first > 0 && len(replies[first-1].Body)+len(replies[first-1].Answer) <= left {
 		first--
-		left -= len(replies[first].Body)
+		left -= len(replies[first].Body) + len(replies[first].Answer)
 	}
 	return replies[first:]
 }
@@ -85,6 +85,9 @@ func describeSaid(of kind, plural, on string, replies []review.Reply) []string {
 	}
 	for _, reply := range shown {
 		parts = append(parts, wrap(of, fmt.Sprintf("On %s, from %s:\n%s", on, saidBy(reply), reply.Body)))
+		if reply.Answer != "" {
+			parts = append(parts, describeAnswer(reply))
+		}
 	}
 	return parts
 }

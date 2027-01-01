@@ -14,7 +14,7 @@ import (
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-const reviewAgain = "Comment `/panel` to review again."
+const askForReview = "comment `/panel`"
 
 func (a *Adapter) ReadMessage(ctx context.Context, params surfacev1.ReadMessageParams) (surfacev1.ReadMessageResult, error) {
 	asked, answered, err := a.asked(ctx, params.Message)
@@ -60,7 +60,7 @@ func (a *Adapter) Answer(ctx context.Context, params surfacev1.AnswerParams) err
 		fmt.Fprintf(a.log, "panel-github: comment %d is already answered, so it is not answered again\n", asked.Number)
 		return nil
 	}
-	body := layout.MessageAnswer(params.Answer, asked.Body, params.Change, reviewAgain, layout.GitHub.On(layout.Host{LinkTo: a.link, Reviewed: params.Change.Head}))
+	body := layout.MessageAnswer(params.Answer, asked.Body, params.Change, askForReview, layout.GitHub.On(layout.Host{LinkTo: a.link, Reviewed: params.Change.Head}))
 	if params.Answer.Failed == nil {
 		body += "\n\n" + answerMarker(asked)
 	}

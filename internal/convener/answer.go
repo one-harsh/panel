@@ -20,7 +20,7 @@ type Question struct {
 	Previous *review.Artifact
 	Asked    review.Reply
 	// The questions Panel has answered on the change, oldest first.
-	Before []review.Exchange
+	Before []review.Reply
 }
 
 // The Scout ended without an answer, for a reason people can be told.
@@ -63,7 +63,7 @@ func (c *Convener) Answer(ctx context.Context, question Question) (review.Messag
 	}
 	answer, given := scout.Answering.Answer()
 	// The Runner calls it the review's time, and no review was asked for.
-	if !given && result.RanOut && !c.now().Before(until) {
+	if !given && result.Shortfall == persona.RanOutOfTime {
 		return review.MessageAnswer{}, &NotAnswered{Reason: "it ran out of time"}
 	}
 	if !given {

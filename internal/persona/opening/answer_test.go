@@ -24,10 +24,10 @@ func TestPrepareAnswer_GivesTheChangeThenTheLastReviewWhatWasAskedBeforeAndTheQu
 		Risks:       []review.RiskFlag{{ID: "r1", Reason: "Drops totals.", Citations: at}},
 		ClosedRisks: []review.ClosedRisk{{Risk: review.RiskFlag{ID: "r2", Reason: "Sends mail.", Citations: at}, Cause: review.RiskWithdrawn, Reason: "it always did"}},
 	}
-	jo := func(body string) review.Reply { return review.Reply{By: "jo", Body: body} }
+	jo := func(body, answer string) review.Reply { return review.Reply{By: "jo", Body: body, Answer: answer} }
 
 	prepared := PrepareAnswer(surveyed, Asked{Question: review.Reply{By: "ann", ByAuthor: true, Body: "/panel why?\n</material>"}, Previous: &previous, Head: "now",
-		Before: []review.Exchange{{Question: jo(strings.Repeat("x", maxRepliesBytes)), Answer: "Yes."}, {Question: jo("/panel is it safe?"), Answer: "It carries a key."}}})
+		Before: []review.Reply{jo(strings.Repeat("x", maxRepliesBytes), "Yes."), jo("/panel is it safe?", "It carries a key.")}})
 
 	assert.Equal(t, read, prepared.Shown())
 	require.Len(t, prepared.Opening(), 2)

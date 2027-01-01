@@ -12,9 +12,10 @@ const maxQuote = 300
 
 var paragraphs = regexp.MustCompile(`\n\s*\n`)
 
-// Panel's answer to a question. again says how to ask for a review on the
-// host. The question is quoted unless it is empty, as where a thread holds both.
-func MessageAnswer(answer surfacev1.MessageAnswer, question string, change surfacev1.Change, again string, profile Profile) string {
+// Panel's answer to a question. ask says how to ask for a review on the host,
+// such as "comment `/panel`". The question is quoted unless it is empty, as
+// where a thread holds both.
+func MessageAnswer(answer surfacev1.MessageAnswer, question string, change surfacev1.Change, ask string, profile Profile) string {
 	var said []string
 	if question != "" {
 		said = append(said, "> "+profile.inline(cut(question)))
@@ -35,8 +36,12 @@ func MessageAnswer(answer surfacev1.MessageAnswer, question string, change surfa
 		}
 		said = append(said, "**Code:** "+strings.Join(places, ", "))
 	}
-	if valueOf(answer.MayChangeVerdict) {
-		said = append(said, "**This may change the verdict.** "+again)
+	switch {
+	case valueOf(answer.Unreviewed):
+		said = append(said, "*No review of this change has finished yet, and the first one won't take this conversation into account. "+
+			"If it still matters once that review is posted, "+ask+".*")
+	case valueOf(answer.MayChangeVerdict):
+		said = append(said, "**This may change the verdict.** To review again, "+ask+".")
 	}
 	return literal(strings.Join(append(said, "*Read at "+short(change.Head)+".*"), "\n\n"))
 }

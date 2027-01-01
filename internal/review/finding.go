@@ -93,12 +93,8 @@ type Reply struct {
 	By       string
 	ByAuthor bool
 	Body     string
-}
-
-// A question put to Panel, and the answer it gave.
-type Exchange struct {
-	Question Reply
-	Answer   string
+	// Panel's, where the message was a question Panel answered.
+	Answer string
 }
 
 type MessageAnswer struct {
@@ -106,6 +102,8 @@ type MessageAnswer struct {
 	Citations []CodeRef
 	// Another review should weigh what was said or found.
 	MayChangeVerdict bool
+	// No review of the change had finished.
+	Unreviewed bool
 }
 
 type QuoteSource string

@@ -208,7 +208,7 @@ func TestCompanion_TheReviewDeadlineEndsAWaitForBudget(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, result.RanOut)
-	assert.Equal(t, ranOutOfTime, result.Shortfall)
+	assert.Equal(t, RanOutOfTime, result.Shortfall)
 	require.Len(t, given(), 1)
 	assert.Contains(t, given()[0].Content, "your time is spent")
 }
@@ -218,7 +218,7 @@ func TestCompanion_TheDeadlineTakesPrecedenceWithoutAPool(t *testing.T) {
 	result := examining(t, newFixture(t), conn, Budget{Tokens: 1000, Until: time.Now().Add(-time.Second)})
 
 	assert.True(t, result.RanOut)
-	assert.Equal(t, ranOutOfTime, result.Shortfall)
+	assert.Equal(t, RanOutOfTime, result.Shortfall)
 }
 
 func TestCompanion_AnEmptyPoolLeavesOnlyDeclarations(t *testing.T) {
@@ -368,7 +368,7 @@ func TestCompanion_ASilentCompanionIsStoppedWhenTheClosingTimeIsUp(t *testing.T)
 
 	assert.True(t, result.RanOut)
 	assert.False(t, result.Finished)
-	assert.Equal(t, ranOutOfTime, result.Shortfall)
+	assert.Equal(t, RanOutOfTime, result.Shortfall)
 }
 
 func TestCompanion_ACancelledReviewIsAnErrorAndItsTranscriptHasNoEnd(t *testing.T) {

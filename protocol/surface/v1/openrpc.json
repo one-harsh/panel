@@ -1103,6 +1103,10 @@
             "type": "boolean",
             "description": "It bears on the verdict, which only another review changes. The adapter says so, and how to ask for one."
           },
+          "unreviewed": {
+            "type": "boolean",
+            "description": "No review of the change had finished. The first one does not weigh questions, so the adapter says that, and to ask for another after it, in place of what may_change_verdict calls for. Left out when false."
+          },
           "failed": {
             "type": "string",
             "minLength": 1,

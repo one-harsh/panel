@@ -91,6 +91,8 @@ type Reply struct {
 	By   string
 	Role ReplyRole
 	Body string
+	// Panel's, where the message was a question Panel answered.
+	Answer string
 }
 
 // Anyone may comment on a public repository, so only replies by the
@@ -139,7 +141,7 @@ func ofAuthorAndWriters(replies []Reply) (kept []review.Reply, left int) {
 			left++
 			continue
 		}
-		kept = append(kept, review.Reply{By: reply.By, ByAuthor: reply.Role == ReplyRoleAuthor, Body: reply.Body})
+		kept = append(kept, review.Reply{By: reply.By, ByAuthor: reply.Role == ReplyRoleAuthor, Body: reply.Body, Answer: reply.Answer})
 	}
 	return kept, left
 }

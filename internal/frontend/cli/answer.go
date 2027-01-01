@@ -85,7 +85,7 @@ func (s *session) ask(ctx context.Context, source *adapterSource, declared surfa
 	if err != nil {
 		return review.MessageAnswer{}, err
 	}
-	previous, err := source.lastReview(ctx, declared, change)
+	previous, none, err := source.lastReview(ctx, declared, change)
 	if err != nil {
 		return review.MessageAnswer{}, err
 	}
@@ -99,20 +99,27 @@ func (s *session) ask(ctx context.Context, source *adapterSource, declared surfa
 		defer fmt.Fprintf(stdout, "Transcript: %s\n", path)
 		recorded = transcript
 	}
-	return s.convener(recorded).Answer(ctx, convener.Question{
-		Change: change, BaseRevision: base, Previous: previous, Asked: saidIn(message), Before: answeredBefore(read),
+	answer, err := s.convener(recorded).Answer(ctx, convener.Question{
+		Change: change, BaseRevision: base, Previous: previous, Asked: saidIn(message), Before: s.answeredBefore(ctx, read),
 	})
+	answer.Unreviewed = none
+	return answer, err
 }
 
 // A question deleted since leaves its answer with nothing to answer, so both
 // are left out.
-func answeredBefore(read surfacev1.ReadChangeResult) []review.Exchange {
-	var before []review.Exchange
+func (s *session) answeredBefore(ctx context.Context, read surfacev1.ReadChangeResult) []review.Reply {
+	var before []review.Reply
 	for _, given := range read.Answers {
 		at := slices.IndexFunc(read.Discussion, func(comment surfacev1.Comment) bool { return comment.ID == given.To })
 		if at >= 0 {
-			before = append(before, review.Exchange{Question: saidIn(read.Discussion[at]), Answer: given.Text})
+			asked := saidIn(read.Discussion[at])
+			asked.Answer = given.Text
+			before = append(before, asked)
 		}
+	}
+	if left := len(read.Answers) - len(before); left > 0 {
+		s.logger.WithContext(ctx).Warn("earlier answers not shown to the Scout: the surface gives no comment they answer", logging.Problems(left))
 	}
 	return before
 }
