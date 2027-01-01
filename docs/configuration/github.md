@@ -38,7 +38,7 @@ panel review --settings panel.yaml --surface github \
 
 This workflow uses a model API key. Use [Codex with ChatGPT sign-in](settings.md#codex) for local reviews only.
 
-[Panel's own workflow](../../.github/workflows/panel-review.yml) runs on every push to a pull request by the owner, a member or a collaborator, and on any pull request when one of them comments `/panel`. To use it in yours:
+[Panel's own workflow](../../.github/workflows/panel-review.yml) runs on every push to a pull request by the owner, a member or a collaborator, and on any pull request when one of them comments `/panel`. When one of them comments `/panel` and a question, such as `/panel why is this retried?`, Panel answers it there. To use it in yours:
 
 1. **Download a [release of Panel](https://github.com/one-harsh/panel/releases)** instead of building it. Put this step in place of the workflow's Go setup and build steps, with the checksum of the `linux_amd64` archive from the release's `checksums.txt`. A release can be changed, so the job runs only the archive you chose.
 
