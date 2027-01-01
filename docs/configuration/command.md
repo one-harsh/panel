@@ -39,10 +39,18 @@ Set up [GitHub](github.md) or [GitLab](gitlab.md) first.
 | `--repository <name>`, `--change <name>` | Which change, such as `acme/shop` and `42` |
 | `--request <name>` | The comment that asked for the review, such as `4051`, to mark as seen |
 
+## Answering a question
+
+```sh
+panel answer --settings panel.yaml --surface github --repository acme/shop --change 42 --message 4051
+```
+
+This answers one question about a change, on the change. `--message` is the comment that asks it. Panel answers only people who can write to the repository, and answers each comment once. An answer closes no finding and leaves the verdict as it is. It needs the change's commits and its target branch in the checkout, as a review does.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | A review was recorded, whatever its verdict. This includes one not published because the change moved while it ran |
-| 1 | Nothing was reviewed, or publishing failed |
+| 0 | A review was recorded, whatever its verdict. This includes one not published because the change moved while it ran. For `panel answer`: the question was answered, or was not one to answer |
+| 1 | Nothing was reviewed or answered, or publishing failed |
 | 2 | The command was misused |

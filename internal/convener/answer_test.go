@@ -57,6 +57,10 @@ func TestAnswer_WhatKeepsTheScoutFromAnsweringIsSaid(t *testing.T) {
 	_, err = newConvener(t, runner, newReader(t, files(), changePatch()), 500_000).Answer(t.Context(), asking())
 	assert.Equal(t, &NotAnswered{Reason: "its budget ran out before it finished"}, err)
 
+	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{Shortfall: "the review ran out of time", RanOut: true}, nil).Once()
+	_, err = newConvener(t, runner, newReader(t, files(), changePatch()), 500_000).Answer(t.Context(), asking())
+	assert.Equal(t, &NotAnswered{Reason: "it ran out of time"}, err)
+
 	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{}, errors.New("cancelled")).Once()
 	_, err = newConvener(t, runner, newReader(t, files(), changePatch()), 500_000).Answer(t.Context(), asking())
 	assert.EqualError(t, err, "convener: cancelled")

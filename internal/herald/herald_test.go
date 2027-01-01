@@ -581,3 +581,29 @@ func TestClosedOf_EachCauseCrossesUnderItsProtocolName(t *testing.T) {
 		assert.Equal(t, "the author", *closed.By, string(cause))
 	}
 }
+
+func TestRelay_AnAnswerIsPublishedWhereverTheChangeStandsAndRetriedWhenThatMayHelp(t *testing.T) {
+	adapter := NewMockAdapter(t)
+	text, mayChange, line := "It carries a key.", true, surfacev1.CodeRefAt(review.SideBase)
+	params := surfacev1.AnswerParams{Message: "7", Change: asReviewed, Answer: surfacev1.MessageAnswer{
+		Text: &text, MayChangeVerdict: &mayChange, Citations: []surfacev1.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2, At: &line}},
+	}}
+	adapter.EXPECT().Answer(mock.Anything, params).Return(&surfacev1.CouldNotPublish{Retryable: true}).Once()
+	adapter.EXPECT().Answer(mock.Anything, params).Return(nil).Once()
+
+	err := NewRelay(adapter, surfacev1.Capabilities{}, "", noRetryWait, logging.Nop()).Answer(t.Context(), "7", asReviewed,
+		review.MessageAnswer{Text: text, MayChangeVerdict: true, Citations: []review.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2, At: review.SideBase}}})
+
+	assert.NoError(t, err)
+}
+
+func TestRelay_WhyThereIsNoAnswerIsPublishedInItsPlace(t *testing.T) {
+	adapter := NewMockAdapter(t)
+	reason := "the change is empty"
+	adapter.EXPECT().Answer(mock.Anything, surfacev1.AnswerParams{Message: "7", Change: asReviewed, Answer: surfacev1.MessageAnswer{Failed: &reason}}).
+		Return(&surfacev1.NotPermitted{Message: "read-only"}).Once()
+
+	err := NewRelay(adapter, surfacev1.Capabilities{}, "", noRetryWait, logging.Nop()).CouldNotAnswer(t.Context(), "7", asReviewed, reason)
+
+	assert.EqualError(t, err, "herald: not permitted: read-only")
+}

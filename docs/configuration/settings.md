@@ -104,6 +104,8 @@ providers:
 |---|---|---|
 | `budget.token_cap` | Required | The most tokens one review may use |
 | `budget.time_limit` | None | The longest one review may take, such as `25m`. Set it below any limit around it, such as a CI job's |
+| `budget.question.token_cap` | `200000` | The most tokens answering one question may use, apart from any review |
+| `budget.question.time_limit` | `5m` | How long Panel may look into one question before it has to answer |
 
 A review that runs out is still published. It is marked incomplete, says what was not examined, and is never approvable. Reviewers stop a little early to report what they found, which can take a review slightly past the token cap.
 

@@ -62,6 +62,10 @@ func (c *Convener) Answer(ctx context.Context, question Question) (review.Messag
 		return review.MessageAnswer{}, fmt.Errorf("convener: %w", err)
 	}
 	answer, given := scout.Answering.Answer()
+	// The Runner calls it the review's time, and no review was asked for.
+	if !given && result.RanOut && !c.now().Before(until) {
+		return review.MessageAnswer{}, &NotAnswered{Reason: "it ran out of time"}
+	}
 	if !given {
 		return review.MessageAnswer{}, &NotAnswered{Reason: result.Shortfall}
 	}

@@ -69,6 +69,53 @@ func (_c *MockAdapter_Acknowledge_Call) RunAndReturn(run func(context.Context, s
 	return _c
 }
 
+// Answer provides a mock function with given fields: ctx, params
+func (_m *MockAdapter) Answer(ctx context.Context, params surfacev1.AnswerParams) error {
+	ret := _m.Called(ctx, params)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Answer")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, surfacev1.AnswerParams) error); ok {
+		r0 = rf(ctx, params)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockAdapter_Answer_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Answer'
+type MockAdapter_Answer_Call struct {
+	*mock.Call
+}
+
+// Answer is a helper method to define mock.On call
+//   - ctx context.Context
+//   - params surfacev1.AnswerParams
+func (_e *MockAdapter_Expecter) Answer(ctx interface{}, params interface{}) *MockAdapter_Answer_Call {
+	return &MockAdapter_Answer_Call{Call: _e.mock.On("Answer", ctx, params)}
+}
+
+func (_c *MockAdapter_Answer_Call) Run(run func(ctx context.Context, params surfacev1.AnswerParams)) *MockAdapter_Answer_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(surfacev1.AnswerParams))
+	})
+	return _c
+}
+
+func (_c *MockAdapter_Answer_Call) Return(_a0 error) *MockAdapter_Answer_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockAdapter_Answer_Call) RunAndReturn(run func(context.Context, surfacev1.AnswerParams) error) *MockAdapter_Answer_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Publish provides a mock function with given fields: ctx, params
 func (_m *MockAdapter) Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error) {
 	ret := _m.Called(ctx, params)

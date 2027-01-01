@@ -3,14 +3,25 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"slices"
+	"time"
+
+	"github.com/one-harsh/panel/internal/convener"
+	"github.com/one-harsh/panel/internal/herald"
+	"github.com/one-harsh/panel/internal/logging"
+	"github.com/one-harsh/panel/internal/persona"
+	"github.com/one-harsh/panel/internal/review"
+	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-const answerExitStatus = "Exit status: 1, since answering questions is not available yet; 2 when the command was misused."
+const answerExitStatus = "Exit status: 0 when the question was answered, or was not one to answer: already answered, or asked by someone who " +
+	"cannot write to the repository; 1 when it could not be answered; 2 when the command was misused."
 
-func answerCommand(version string, args []string, stderr io.Writer, build Wire) int {
+func answerCommand(version string, args []string, stdout, stderr io.Writer, build Wire) int {
 	o, err := parseAnswer(args, stderr)
 	if err != nil {
 		return exitForParsing(err)
@@ -18,9 +29,94 @@ func answerCommand(version string, args []string, stderr io.Writer, build Wire) 
 	report := reporting(stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if _, err := open(ctx, version, o, stderr, build, o.validateAnswer); err != nil {
+	s, err := open(ctx, version, o, stderr, build, o.validateAnswer)
+	if err != nil {
 		return report(err)
 	}
-	// TODO: read the question from the surface, and answer it there.
-	return report(errors.New("answering questions is not available yet"))
+	ctx = logging.Bind(ctx, logging.Surface(string(o.surface)))
+	source, err := newAdapterSource(ctx, sourceConfig{options: o, operator: s.operator, wiring: s.wiring, git: s.git, logger: s.logger}, o.message)
+	if err != nil {
+		return report(err)
+	}
+	defer func() { _ = source.Close(context.WithoutCancel(ctx)) }()
+	return report(s.answer(ctx, source, o.message, stdout, stderr))
+}
+
+func (s *session) answer(ctx context.Context, source *adapterSource, message string, stdout, stderr io.Writer) error {
+	initialized, err := source.initialize(ctx)
+	if err != nil {
+		return err
+	}
+	asked, err := source.client.ReadMessage(ctx, surfacev1.ReadMessageParams{Message: message})
+	if err != nil {
+		return err
+	}
+	switch {
+	case !asked.CanWrite:
+		fmt.Fprintln(stderr, "panel: not answered: whoever asked cannot write to the repository")
+		return nil
+	case asked.Answered:
+		fmt.Fprintln(stderr, "panel: not answered again: Panel has already answered this")
+		return nil
+	}
+	relay := herald.NewRelay(source.client, initialized.Capabilities, "", source.retry, s.logger)
+	if source.request != "" {
+		relay.Acknowledge(ctx, source.request)
+	}
+	read, err := source.client.ReadChange(ctx)
+	if err != nil {
+		return err
+	}
+	answer, err := s.ask(ctx, source, initialized.Capabilities, read, asked.Message, stdout)
+	if err == nil {
+		return relay.Answer(ctx, message, read.Change, answer)
+	}
+	// Only a reason meant for people is posted; the log holds any other.
+	reason := "something went wrong while looking into it"
+	var notAnswered *convener.NotAnswered
+	if errors.As(err, &notAnswered) {
+		reason = notAnswered.Reason
+	}
+	return errors.Join(err, relay.CouldNotAnswer(ctx, message, read.Change, reason))
+}
+
+func (s *session) ask(ctx context.Context, source *adapterSource, declared surfacev1.Capabilities, read surfacev1.ReadChangeResult, message surfacev1.Comment, stdout io.Writer) (review.MessageAnswer, error) {
+	change, base, err := source.held(ctx, read)
+	if err != nil {
+		return review.MessageAnswer{}, err
+	}
+	previous, err := source.lastReview(ctx, declared, change)
+	if err != nil {
+		return review.MessageAnswer{}, err
+	}
+	transcript, path, err := openTranscript(s.operator, change.Standing.Head, time.Now())
+	if err != nil {
+		return review.MessageAnswer{}, err
+	}
+	var recorded persona.Transcript
+	if transcript != nil {
+		defer func() { _ = transcript.Close() }()
+		defer fmt.Fprintf(stdout, "Transcript: %s\n", path)
+		recorded = transcript
+	}
+	return s.convener(recorded).Answer(ctx, convener.Question{
+		Change: change, BaseRevision: base, Previous: previous, Asked: saidIn(message), Before: answeredBefore(read),
+	})
+}
+
+// A question deleted since leaves its answer with nothing to answer, so both
+// are left out.
+func answeredBefore(read surfacev1.ReadChangeResult) []review.Exchange {
+	var before []review.Exchange
+	for _, given := range read.Answers {
+		at := slices.IndexFunc(read.Discussion, func(comment surfacev1.Comment) bool { return comment.ID == given.To })
+		if at >= 0 {
+			before = append(before, review.Exchange{Question: saidIn(read.Discussion[at]), Answer: given.Text})
+		}
+	}
+	return before
+}
+
+func saidIn(comment surfacev1.Comment) review.Reply {
+	return review.Reply{By: comment.Author, ByAuthor: comment.Role == surfacev1.RoleAuthor, Body: comment.Body}
 }
