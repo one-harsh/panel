@@ -146,13 +146,12 @@ func RunWith(version string, args []string, stdout, stderr io.Writer, build Wire
 	case "review":
 		return reviewCommand(version, rest, stdout, stderr, build)
 	case "answer":
-		return answerCommand(version, rest, stderr, build)
+		return answerCommand(version, rest, stdout, stderr, build)
 	}
 	fmt.Fprintf(stderr, "panel: %q is not a command; try panel review\n", flags.Arg(0))
 	return exitMisuse
 }
 
-// What a command needs once its arguments are read.
 type session struct {
 	operator             settings.Settings
 	wiring               Wiring

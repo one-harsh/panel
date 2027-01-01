@@ -17,6 +17,7 @@ type Adapter interface {
 	Acknowledge(ctx context.Context, params surfacev1.AcknowledgeParams) error
 	StillStands(ctx context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error)
 	Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error)
+	Answer(ctx context.Context, params surfacev1.AnswerParams) error
 }
 
 type Retry struct {
@@ -41,18 +42,41 @@ func NewRelay(adapter Adapter, declared surfacev1.Capabilities, trailer string, 
 	return &Relay{adapter: adapter, acknowledges: acknowledges, records: records, trailer: trailer, retries: retry, logger: logger}
 }
 
-// The review is what was asked for, so a mark that fails never stops it.
+// A mark that fails never stops what was asked for.
 func (r *Relay) Acknowledge(ctx context.Context, request string) {
 	log := r.logger.WithContext(ctx)
 	if !r.acknowledges {
-		log.Info("the surface cannot mark the request that asked for this review")
+		log.Info("the surface cannot mark the request")
 		return
 	}
 	if err := r.adapter.Acknowledge(ctx, surfacev1.AcknowledgeParams{Request: request}); err != nil {
-		log.Warn("the request that asked for this review was not marked; the review goes on", logging.Error(err))
+		log.Warn("the request was not marked; the work goes on", logging.Error(err))
 		return
 	}
-	log.Info("the request that asked for this review was marked")
+	log.Info("the request was marked")
+}
+
+// Unlike a review, an answer is published even if the change has moved: it says
+// where it was read, and no later run replaces it. The adapter posts one answer
+// to a message, however often it is asked.
+func (r *Relay) Answer(ctx context.Context, message string, change surfacev1.Change, answer review.MessageAnswer) error {
+	return r.answer(ctx, surfacev1.AnswerParams{Message: message, Change: change, Answer: surfacev1.MessageAnswer{
+		Text: &answer.Text, Citations: refsOf(answer.Citations), MayChangeVerdict: &answer.MayChangeVerdict,
+	}})
+}
+
+func (r *Relay) CouldNotAnswer(ctx context.Context, message string, change surfacev1.Change, reason string) error {
+	return r.answer(ctx, surfacev1.AnswerParams{Message: message, Change: change, Answer: surfacev1.MessageAnswer{Failed: &reason}})
+}
+
+func (r *Relay) answer(ctx context.Context, params surfacev1.AnswerParams) error {
+	log := r.logger.WithContext(ctx)
+	err := r.retry(ctx, log, func(int) error { return r.adapter.Answer(ctx, params) })
+	if err != nil {
+		return fmt.Errorf("herald: %w", err)
+	}
+	log.Info("answer published")
+	return nil
 }
 
 // A review publishes once, and only while its change still stands as

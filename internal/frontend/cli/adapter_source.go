@@ -77,8 +77,6 @@ func (s *adapterSource) initialize(ctx context.Context) (surfacev1.InitializeRes
 	})
 }
 
-// The change as the surface names it, which this checkout must hold, and the
-// target's tip.
 func (s *adapterSource) held(ctx context.Context, read surfacev1.ReadChangeResult) (review.Change, review.Revision, error) {
 	for _, held := range []struct {
 		name     string

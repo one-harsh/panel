@@ -35,6 +35,7 @@ type Script struct {
 	Lens        func(lens review.Lens, partition review.PartitionID, turn Turn) inference.Response
 	Recheck     func(lens review.Lens, turn Turn) inference.Response
 	Replies     func(Turn) inference.Response
+	Answer      func(Turn) inference.Response
 	Synthesizer func(Turn) inference.Response
 }
 
@@ -105,6 +106,8 @@ func NewModel(t *testing.T, script Script) *Model {
 			return script.Replies(turn), nil
 		case task == opening.RepliesTask:
 			return heldRisks(request), nil
+		case task == opening.AnswerTask && script.Answer != nil:
+			return script.Answer(turn), nil
 		case synthesizer && script.Synthesizer != nil:
 			return script.Synthesizer(turn), nil
 		case synthesizer:

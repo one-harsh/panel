@@ -43,12 +43,16 @@ func newSource(ctx context.Context, c sourceConfig) (Source, error) {
 			out:      c.stdout,
 		}, nil
 	}
+	return newAdapterSource(ctx, c, c.options.request)
+}
+
+// request is the message to mark as seen, or empty.
+func newAdapterSource(ctx context.Context, c sourceConfig, request string) (*adapterSource, error) {
 	surface := c.operator.Surfaces[c.options.surface]
 	client, err := c.wiring.Adapter(ctx, surface, c.logger)
 	if err != nil {
 		return nil, err
 	}
-	request := c.options.request
 	if !surface.Acknowledges() {
 		request = ""
 	}
