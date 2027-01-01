@@ -89,7 +89,7 @@ Shows on the host that the review has started, with a reaction for example. `req
 
 The change as it stands and its description, plus what the adapter declared in `reads`: linked issues in the host's own sense of linked, people's comments (never Panel's own), oldest first, and checks on the head. With `conversation` it also returns what Panel has answered on the change, in `answers`, each naming the comment it answers, and leaves out one that somebody else has edited, where the host tells. All of it is material, returned whole: Panel bounds what it takes into a review itself. An error fails the review before any persona runs.
 
-A comment's `role` means what a reply's does in [`read_previous`](#read_previous). A re-check weighs what the change's `author` or a `writer` said on the change itself, with no thread or anchor, since the previous review started. A comment that is only a command, such as `/panel`, gives it nothing to weigh.
+A comment's `role` means what a reply's does in [`read_previous`](#read_previous). A re-check weighs what the change's `author` or a `writer` said on the change itself, with no thread or anchor, since the previous review started, and every question Panel has answered there, whenever it was asked. A comment that is only a command, such as `/panel`, gives it nothing to weigh.
 
 ### `read_record`
 

@@ -444,8 +444,8 @@ const averagedOrders = `def average(totals):
     return sum(totals) // len(totals)
 `
 
-// The model's wording varies, so match several phrasings.
-var ofNoTotals = regexp.MustCompile(`(?i)\bempty\b|ZeroDivision|\bby zero\b|\bno (\w+ )?(orders?|totals?)\b`)
+// The model's wording varies, so match several phrasings, but not "non-empty".
+var ofNoTotals = regexp.MustCompile(`(?i)(^|[^-])\bempty\b|ZeroDivision|\bby zero\b|\bno (\w+ )?(orders?|totals?)\b`)
 
 // The withdrawal rests on the callers, so average itself is the same in both
 // cases.

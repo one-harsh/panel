@@ -1,4 +1,4 @@
-# Panel reviews its own pull requests.
+# Panel reviews its own pull requests and answers questions on them.
 #
 # This job has the App's key and the model's API key, so it must never build, run
 # or test code from the pull request. The workflow, its settings and Panel itself
@@ -18,9 +18,10 @@ permissions:
 jobs:
   review:
     name: review
-    # Reviews cost money, so only the owner, a member or a collaborator can start
-    # one: by pushing to their own pull request once it is not a draft, or by
-    # commenting /panel, alone on the first line, on any pull request.
+    # Runs cost money, so only the owner, a member or a collaborator can start
+    # one. They start a review by pushing to their own pull request once it is not
+    # a draft, or by commenting /panel, alone on the first line, on any pull
+    # request. They ask a question by commenting /panel and the question.
     if: >-
       (github.event_name == 'pull_request_target'
         && !github.event.pull_request.draft
@@ -29,13 +30,14 @@ jobs:
         && github.event.issue.pull_request
         && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
         && (github.event.comment.body == '/panel'
+          || startsWith(github.event.comment.body, '/panel ')
           || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\n"')))
           || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\r\n"')))))
-    # A new push or /panel cancels the review already running. This is set on the
-    # job because every comment starts the workflow, and set there, an unrelated
-    # comment would cancel a review.
+    # A new push or /panel cancels the review already running; a question cancels
+    # nothing. This is set on the job because every comment starts the workflow,
+    # and set there, an unrelated comment would cancel a review.
     concurrency:
-      group: panel-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: ${{ startsWith(github.event.comment.body, '/panel ') && format('panel-answer-{0}', github.event.comment.id) || format('panel-review-{0}', github.event.pull_request.number || github.event.issue.number) }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -82,7 +84,18 @@ jobs:
           umask 077
           printf '%s\n' "$PANEL_APP_KEY" > /home/runner/panel/app.pem
 
+      - name: Answer
+        if: startsWith(github.event.comment.body, '/panel ')
+        env:
+          REVIEW_API_KEY: ${{ secrets.REVIEW_API_KEY }}
+          COMMENT: ${{ github.event.comment.id }}
+        run: |
+          /home/runner/panel/panel answer \
+            --surface github --repository "$GITHUB_REPOSITORY" --change "$NUMBER" --message "$COMMENT" \
+            --settings .github/panel.yaml
+
       - name: Review
+        if: ${{ !startsWith(github.event.comment.body, '/panel ') }}
         env:
           REVIEW_API_KEY: ${{ secrets.REVIEW_API_KEY }}
           # The /panel comment, or empty when a push started this run.
