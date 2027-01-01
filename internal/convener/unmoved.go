@@ -98,12 +98,14 @@ func (r *reviewing) toWeigh(open []review.Finding) (weighed []review.Finding, to
 	if edited := changedAround(r.request.Previous.Change, r.request.Change); edited != "" {
 		news = append(news, "its "+edited+" changed")
 	}
-	if len(r.comments) > 0 {
+	asked := func(comment review.Reply) bool { return comment.Answer != "" }
+	if slices.ContainsFunc(r.comments, func(comment review.Reply) bool { return !asked(comment) }) {
 		news = append(news, "it has new comments")
 	}
+	questions := slices.ContainsFunc(r.comments, asked)
 	for _, finding := range open {
 		lensOn := slices.ContainsFunc(raisedBy(finding), func(lens review.Lens) bool { return slices.Contains(r.applied.Lenses, lens) })
-		if lensOn && (len(news) > 0 || len(r.replies[finding.ID]) > 0) {
+		if lensOn && (len(news) > 0 || questions || len(r.replies[finding.ID]) > 0) {
 			weighed = append(weighed, finding)
 		}
 	}
@@ -113,6 +115,8 @@ func (r *reviewing) toWeigh(open []review.Finding) (weighed []review.Finding, to
 		said = append(said, "No finding was open to re-check.")
 	case len(news) > 0:
 		said = append(said, fmt.Sprintf("Since then %s, so open findings were sent to a re-check: %d of %d.", strings.Join(news, " and "), len(weighed), len(open)))
+	case questions:
+		said = append(said, fmt.Sprintf("Panel answered questions on the change, so open findings were sent to a re-check: %d of %d.", len(weighed), len(open)))
 	case len(weighed) == 0:
 		same := "the description and linked issues are the same"
 		if r.request.CommentsRead {
@@ -141,7 +145,7 @@ func (r *reviewing) commentsTold(rechecking bool) []string {
 		if rechecking {
 			shown = len(opening.ShownReplies(r.comments))
 		}
-		said = append(said, fmt.Sprintf("New comments on the change put to a re-check: %d of %d.", shown, all))
+		said = append(said, fmt.Sprintf("Comments on the change put to a re-check: %d of %d.", shown, all))
 		if rechecking && shown < all {
 			said = append(said, "The others were older or too long.")
 		}

@@ -69,6 +69,23 @@ func TestAnswer_AQuestionIsAnsweredFromTheChangeItsLastReviewAndWhatWasAskedBefo
 	assert.NotContains(t, text, "Gone.")
 }
 
+func TestAnswer_BeforeAnyReviewHasFinishedTheAnswerSaysSo(t *testing.T) {
+	_, settingsPath, change := onTheHost(t)
+	m := integration_test.NewModel(t, integration_test.Script{Answer: func(integration_test.Turn) inference.Response {
+		return integration_test.Call("submit_answer", `{"text":"So the total reads plainly.","citations":[],"may_change_verdict":false}`)
+	}})
+	h := hostAnswering(t, map[string]answer{
+		surfacev1.MethodInitialize: result(converses), surfacev1.MethodReadMessage: message("true", "false"), surfacev1.MethodAcknowledge: result(`{}`),
+		surfacev1.MethodReadChange: result(`{"change":` + change + `,"description":"Name the amount","discussion":[` + asked + `],"answers":[]}`),
+		surfacev1.MethodReadRecord: result(`{}`), surfacev1.MethodAnswer: result(`{}`),
+	})
+
+	code, stderr := answerOnHost(t, settingsPath, m.Provider, h)
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, map[string]any{"text": "So the total reads plainly.", "may_change_verdict": false, "unreviewed": true}, h.sent("answer")[0]["answer"])
+}
+
 func TestAnswer_AQuestionNotToAnswerIsLeftAloneAndAFailureIsSaidOnTheChange(t *testing.T) {
 	for name, tc := range map[string]struct {
 		asked  answer

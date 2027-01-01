@@ -185,6 +185,7 @@ A message that is not on this change is `NotThisAdapters`, so a front end can pa
 - quotes the question where the host has no thread to hold both, escaped like any other text;
 - lays out `text` and `citations`, and names the head they were read at, since the change may have moved;
 - with `may_change_verdict`, says so and how to ask for a review on this host;
+- with `unreviewed`, says instead that no review has finished yet, that the first one does not weigh questions, and how to ask for another once it is posted;
 - with `failed` instead, says why there is no answer and that asking again retries. That leaves the question unanswered;
 - posts nothing when the question is already answered, and that is no error.
 

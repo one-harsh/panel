@@ -492,6 +492,11 @@ type MessageAnswer struct {
 	// Text to escape like any other, with a blank line between paragraphs and code
 	// between backticks.
 	Text *string `json:"text,omitempty,omitzero"`
+
+	// No review of the change had finished. The first one does not weigh questions,
+	// so the adapter says that, and to ask for another after it, in place of what
+	// may_change_verdict calls for. Left out when false.
+	Unreviewed *bool `json:"unreviewed,omitempty,omitzero"`
 }
 
 // A finding as a Specialist raised it, before it was composed into another.

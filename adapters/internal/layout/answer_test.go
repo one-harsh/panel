@@ -28,22 +28,30 @@ func TestMessageAnswer_QuotesTheQuestionAndLinksTheCodeItRestsOn(t *testing.T) {
 
 	assert.Equal(t, "> why is it safe?\n\nIt carries a key\\.\n\nSo `retry` is safe\\.\n\n"+
 		"**Code:** [`pay.go:40–52`](https://host.test/9f2c1d7e/pay.go), [`old.go:7`](https://host.test/41ab2c9d/old.go) as of `41ab2c9`, `NOTES:1–2` on `main`\n\n"+
-		"**This may change the verdict.** Ask for a review.\n\n*Read at `9f2c1d7`.*",
-		MessageAnswer(answer, "why is it safe?", askedOf, "Ask for a review.", onAHost(CommonMark)))
+		"**This may change the verdict.** To review again, ask for it.\n\n*Read at `9f2c1d7`.*",
+		MessageAnswer(answer, "why is it safe?", askedOf, "ask for it", onAHost(CommonMark)))
 }
 
 func TestMessageAnswer_WhereAThreadHoldsTheQuestionItIsNotQuotedAndNothingElseIsSaid(t *testing.T) {
 	text, bears := "Yes", false
 
 	assert.Equal(t, "Yes\n\n*Read at `9f2c1d7`.*",
-		MessageAnswer(surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: &bears}, "", askedOf, "Ask for a review.", CommonMark))
+		MessageAnswer(surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: &bears}, "", askedOf, "ask for it", CommonMark))
+}
+
+func TestMessageAnswer_BeforeAnyReviewSaysTheFirstWillNotWeighIt(t *testing.T) {
+	text, yes := "Yes", true
+
+	assert.Equal(t, "Yes\n\n*No review of this change has finished yet, and the first one won't take this conversation into account. "+
+		"If it still matters once that review is posted, ask for it.*\n\n*Read at `9f2c1d7`.*",
+		MessageAnswer(surfacev1.MessageAnswer{Text: &text, MayChangeVerdict: &yes, Unreviewed: &yes}, "", askedOf, "ask for it", CommonMark))
 }
 
 func TestMessageAnswer_SaysWhyThereIsNoneAndThatAskingAgainRetries(t *testing.T) {
 	why := "the model did not answer in time"
 
 	assert.Equal(t, "> why?\n\n**I could not answer this:** the model did not answer in time\n\nAsk again to retry.",
-		MessageAnswer(surfacev1.MessageAnswer{Failed: &why}, "why?", askedOf, "Ask for a review.", CommonMark))
+		MessageAnswer(surfacev1.MessageAnswer{Failed: &why}, "why?", askedOf, "ask for it", CommonMark))
 }
 
 func TestMessageAnswer_NeitherTheQuestionNorTheAnswerReachesOutOfTheComment(t *testing.T) {

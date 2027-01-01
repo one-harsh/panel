@@ -69,26 +69,28 @@ func TestUnmoved_OnlyOpenFindingsWithSomethingNewAreReChecked(t *testing.T) {
 		return `,"replies":[{"by":"jo","role":"` + role + `","body":"The caller rounds."}]`
 	}
 	for name, tc := range map[string]struct {
-		description, issue, replies, comment string
-		withdrawn                            []review.Lens
-		rechecked                            []review.Lens
-		outcome                              review.Outcome
-		told                                 string
+		description, issue, replies, comment, answers string
+		withdrawn                                     []review.Lens
+		rechecked                                     []review.Lens
+		outcome                                       review.Outcome
+		told                                          string
 	}{
-		"only /panel": {same, plainly, "", "", nil, nil, review.OutcomeBlocked,
+		"only /panel": {same, plainly, "", "", "", nil, nil, review.OutcomeBlocked,
 			nothingNew},
-		"a stranger's reply": {same, plainly, reply("other"), "", nil, nil, review.OutcomeBlocked,
+		"a stranger's reply": {same, plainly, reply("other"), "", "", nil, nil, review.OutcomeBlocked,
 			nothingNew},
-		"a right reply on one": {same, plainly, reply("writer"), "", []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness}, review.OutcomeApprovableWithAdvisories,
+		"a right reply on one": {same, plainly, reply("writer"), "", "", []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness}, review.OutcomeApprovableWithAdvisories,
 			"Open findings with a reply were sent to a re-check: 1 of 2."},
-		"the description edited": {edited, plainly, reply("writer"), "", []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
+		"the description edited": {edited, plainly, reply("writer"), "", "", []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
 			"Since then its description changed, so open findings were sent to a re-check: 2 of 2."},
-		"a linked issue edited": {same, "Totals must be rounded.", "", "", nil, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeBlocked,
+		"a linked issue edited": {same, "Totals must be rounded.", "", "", "", nil, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeBlocked,
 			"Since then its linked issues changed, so open findings were sent to a re-check: 2 of 2."},
-		"a comment on the change": {same, plainly, "", comment("writer"), []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
-			"Since then it has new comments, so open findings were sent to a re-check: 2 of 2. New comments on the change put to a re-check: 1 of 1."},
-		"a stranger's comment": {same, plainly, "", comment("other"), nil, nil, review.OutcomeBlocked,
+		"a comment on the change": {same, plainly, "", comment("writer"), "", []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
+			"Since then it has new comments, so open findings were sent to a re-check: 2 of 2. Comments on the change put to a re-check: 1 of 1."},
+		"a stranger's comment": {same, plainly, "", comment("other"), "", nil, nil, review.OutcomeBlocked,
 			nothingNew + " New comments left out, their writers being neither the change's author nor able to write to the repository: 1."},
+		"a question answered long before": {same, plainly, "", "", `{"to":"1","text":"The caller rounds it.","at":"2020-01-01T00:01:00Z"}`, []review.Lens{review.LensCorrectness}, []review.Lens{review.LensCorrectness, review.LensTests}, review.OutcomeApprovableWithAdvisories,
+			"Panel answered questions on the change, so open findings were sent to a re-check: 2 of 2. Comments on the change put to a re-check: 1 of 1."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture, _, record, first := raisedOnHost(t, func(lens review.Lens) inference.Response {
@@ -104,11 +106,11 @@ func TestUnmoved_OnlyOpenFindingsWithSomethingNewAreReChecked(t *testing.T) {
 			replied := first.Findings[slices.IndexFunc(first.Findings, func(f review.Finding) bool { return f.Lens == review.LensCorrectness })]
 			change := changeOn(fixture)
 			h := hostAnswering(t, map[string]answer{
-				surfacev1.MethodInitialize: result(`{"version":"1.0-draft","capabilities":{"reads":{"issues":true,"discussion":true},"record":true,"threads":{"lines":true,"replies":true},"previous_review":true}}`),
+				surfacev1.MethodInitialize: result(`{"version":"1.0-draft","capabilities":{"reads":{"issues":true,"discussion":true},"record":true,"threads":{"lines":true,"replies":true},"previous_review":true,"conversation":true}}`),
 				surfacev1.MethodReadChange: result(`{"change":` + change + `,"description":"` + tc.description + `","issues":[{"reference":"#12","title":"Totals","body":"` + tc.issue + `"}],"discussion":[` + tc.comment +
 					`{"id":"1","author":"jo","role":"writer","body":"Long before.","at":"2020-01-01T00:00:00Z"},` +
 					`{"id":"2","author":"jo","role":"writer","body":"/panel","at":"2100-01-01T00:00:00Z"},` +
-					`{"id":"3","author":"jo","role":"writer","body":"On a line.","at":"2100-01-01T00:00:00Z","thread":"T9","anchor":{"kind":"file","path":"app/orders.py"}}]}`),
+					`{"id":"3","author":"jo","role":"writer","body":"On a line.","at":"2100-01-01T00:00:00Z","thread":"T9","anchor":{"kind":"file","path":"app/orders.py"}}],"answers":[` + tc.answers + `]}`),
 				surfacev1.MethodReadRecord:   kept(record),
 				surfacev1.MethodReadPrevious: result(`{"threads":[{"thread":"T1","finding":"` + string(replied.ID) + `"` + tc.replies + `}]}`),
 				surfacev1.MethodStillStands:  stands(change),

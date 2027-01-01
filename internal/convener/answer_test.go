@@ -53,11 +53,11 @@ func TestAnswer_WhatKeepsTheScoutFromAnsweringIsSaid(t *testing.T) {
 	assert.Equal(t, &NotAnswered{Reason: "the change is too large"}, err)
 
 	runner := NewMockRunner(t)
-	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{Shortfall: "its budget ran out before it finished"}, nil).Once()
+	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{Shortfall: "its budget ran out before it finished", RanOut: true}, nil).Once()
 	_, err = newConvener(t, runner, newReader(t, files(), changePatch()), 500_000).Answer(t.Context(), asking())
 	assert.Equal(t, &NotAnswered{Reason: "its budget ran out before it finished"}, err)
 
-	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{Shortfall: "the review ran out of time", RanOut: true}, nil).Once()
+	runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).Return(persona.Result{Shortfall: persona.RanOutOfTime, RanOut: true}, nil).Once()
 	_, err = newConvener(t, runner, newReader(t, files(), changePatch()), 500_000).Answer(t.Context(), asking())
 	assert.Equal(t, &NotAnswered{Reason: "it ran out of time"}, err)
 

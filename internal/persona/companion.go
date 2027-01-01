@@ -123,7 +123,7 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 		}
 		if calling.Err() != nil {
 			result.RanOut = true
-			return end(ranOutOfTime)
+			return end(RanOutOfTime)
 		}
 		if err != nil {
 			// A shortfall is published, and the companion's reason can name its
@@ -174,7 +174,7 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 			now := time.Now()
 			if tools.spentWhat, spent = allowance.spent(now); spent != "" {
 				if allowance.outOfTime(now) {
-					tools.spentWhat, spent = "time", ranOutOfTime
+					tools.spentWhat, spent = "time", RanOutOfTime
 				}
 				result.RanOut = true
 			}
@@ -199,7 +199,7 @@ func (c Companion) examine(ctx context.Context, conn Conn, a Assignment, tools r
 						return result, fmt.Errorf("persona %s: %w", a.Persona, ctx.Err())
 					}
 					if allowance.outOfTime(time.Now()) {
-						tools.spentWhat, spent = "time", ranOutOfTime
+						tools.spentWhat, spent = "time", RanOutOfTime
 					} else if allowance.left() > 0 {
 						tools.spentWhat, spent = "", ""
 						result.RanOut = false

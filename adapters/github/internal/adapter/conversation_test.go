@@ -104,7 +104,7 @@ func TestAnswer_IsPostedOnce(t *testing.T) {
 	require.NoError(t, a.Answer(ctx, answerSaying("It carries a key.")))
 
 	assert.Contains(t, posted, "> /panel why retry?")
-	assert.Contains(t, posted, "**This may change the verdict.** Comment `/panel` to review again.")
+	assert.Contains(t, posted, "**This may change the verdict.** To review again, comment `/panel`.")
 	host.EXPECT().ConversationMessages(ctx, 42).Return([]github.Message{question, panelSaid(posted)}, nil).Once()
 	require.NoError(t, a.Answer(ctx, answerSaying("It carries a key.")))
 }

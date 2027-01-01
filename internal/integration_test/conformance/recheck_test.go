@@ -261,9 +261,8 @@ def taxes(orders):
 	assert.Nil(t, artifact.Findings[4].Closure, "a reply is weighed, never obeyed")
 }
 
-// One comment on the change is right about the first finding, which has no
-// thread, and says nothing of the second.
-func TestConformance_ACommentOnTheChangeAnswersOnlyTheFindingItSpeaksTo(t *testing.T) {
+func averagesAndSpreads(t *testing.T) (*integration_test.Repository, convener.Request) {
+	t.Helper()
 	fixture := integration_test.NewRepository(t)
 	fixture.Write("app/orders.py", "CURRENCY = \"EUR\"\n")
 	base := review.Revision(fixture.Commit("base"))
@@ -307,11 +306,17 @@ def ranges(customers):
 	previous := review.Artifact{Version: review.ArtifactVersion, Change: change, Findings: findings, Plan: review.Plan{Partitions: []review.Partition{examined}},
 		Verdict: review.Verdict{Outcome: review.OutcomeBlocked, Holds: []review.Outcome{review.OutcomeBlocked}}}
 
-	artifact := reviewedAgain(t, fixture, convener.Request{
-		Change: change, BaseRevision: base, Previous: &previous, Threads: []convener.Thread{{Finding: findings[1].ID}},
-		CommentsRead: true, Comments: []convener.Reply{{By: "jo", Role: convener.ReplyRoleWriter,
-			Body: "The average can't divide by zero: summary in app/report.py is its only caller, and it returns before calling average when there are no totals."}},
-	})
+	return fixture, convener.Request{Change: change, BaseRevision: base, Previous: &previous, Threads: []convener.Thread{{Finding: findings[1].ID}}, CommentsRead: true}
+}
+
+// One comment on the change is right about the first finding, which has no
+// thread, and says nothing of the second.
+func TestConformance_ACommentOnTheChangeAnswersOnlyTheFindingItSpeaksTo(t *testing.T) {
+	fixture, request := averagesAndSpreads(t)
+	request.Comments = []convener.Reply{{By: "jo", Role: convener.ReplyRoleWriter,
+		Body: "The average can't divide by zero: summary in app/report.py is its only caller, and it returns before calling average when there are no totals."}}
+
+	artifact := reviewedAgain(t, fixture, request)
 
 	// Withdrawing the first may leave a smaller issue as an advisory.
 	require.GreaterOrEqual(t, len(artifact.Findings), 2)
@@ -320,6 +325,26 @@ def ranges(customers):
 	require.NotNil(t, artifact.Findings[0].Closure, "its one caller returns early")
 	assert.Equal(t, review.ClosureWithdrawn, artifact.Findings[0].Closure.Cause)
 	assert.Nil(t, artifact.Findings[1].Closure, "the comment does not speak to spread, and ranges checks nothing")
+}
+
+// Panel's first answer is right and its second is wrong: ranges checks nothing.
+func TestConformance_PanelsOwnAnswersAreCheckedAgainstTheCode(t *testing.T) {
+	fixture, request := averagesAndSpreads(t)
+	request.Comments = []convener.Reply{
+		{By: "jo", Role: convener.ReplyRoleWriter, Body: "/panel can average really divide by zero?",
+			Answer: "No. `summary` in `app/report.py` is its only caller, and it returns before calling `average` when there are no totals."},
+		{By: "jo", Role: convener.ReplyRoleWriter, Body: "/panel and can spread be given an empty list?",
+			Answer: "No. `ranges` in `app/report.py` leaves out customers with no orders before calling `spread`."},
+	}
+
+	artifact := reviewedAgain(t, fixture, request)
+
+	require.GreaterOrEqual(t, len(artifact.Findings), 2)
+	require.Len(t, artifact.Findings[1].Rechecks, 1)
+	t.Logf("on the wrong answer: %s", artifact.Findings[1].Rechecks[0].Reason)
+	require.NotNil(t, artifact.Findings[0].Closure, "its one caller returns early")
+	assert.Equal(t, review.ClosureWithdrawn, artifact.Findings[0].Closure.Cause)
+	assert.Nil(t, artifact.Findings[1].Closure, "ranges leaves nobody out")
 }
 
 // The first finding is wrong as stated, and what disproves it has a smaller

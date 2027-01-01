@@ -93,7 +93,7 @@ func TestPrepareRecheck_GivesCommentsOnTheChangeOnceBeforeTheFindings(t *testing
 	comments := []review.Reply{
 		{By: "ann", Body: strings.Repeat("x", maxRepliesBytes)},
 		{By: "jo", ByAuthor: true, Body: "The caller rounds."},
-		{Body: "Ship it."},
+		{Body: "/panel does it round?", Answer: "It does."},
 	}
 	var openings [][]inference.Segment
 	for lens, id := range map[review.Lens]review.FindingID{review.LensTests: "e1", review.LensSecurity: "e2"} {
@@ -111,7 +111,11 @@ func TestPrepareRecheck_GivesCommentsOnTheChangeOnceBeforeTheFindings(t *testing
 		"</material>",
 		"",
 		`<material kind="comment">`,
-		"On the change, from someone who can write to the repository:\nShip it.",
+		"On the change, from someone who can write to the repository:\n/panel does it round?",
+		"</material>",
+		"",
+		`<material kind="earlier_answer">`,
+		"From Panel:\nIt does.",
 		"</material>",
 	}, "\n")}, openings[0][1])
 	assert.Equal(t, openings[0][:2], openings[1][:2])

@@ -86,8 +86,9 @@ type Request struct {
 	Previous     *review.Artifact
 	// Panel's threads as the surface holds them now, oldest first.
 	Threads []Thread
-	// Written on the change itself since the previous review started, oldest
-	// first; none when the surface does not read them.
+	// Written on the change itself since the previous review started, and every
+	// question Panel answered there, oldest first; none when the surface does
+	// not read them.
 	Comments     []Reply
 	CommentsRead bool
 }

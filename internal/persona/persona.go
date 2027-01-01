@@ -222,7 +222,7 @@ func (r *run) examine(ctx context.Context) (Result, error) {
 				// A wait the review's time ended is why the persona ends, not
 				// its budget.
 				if r.allowance.outOfTime(r.runner.now()) {
-					what, shortfall = "time", ranOutOfTime
+					what, shortfall = "time", RanOutOfTime
 				}
 			}
 			return r.close(ctx, what, shortfall)

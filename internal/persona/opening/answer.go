@@ -14,7 +14,7 @@ const AnswerTask = `<assignment role="answer"/>`
 type Asked struct {
 	Question review.Reply
 	// Oldest first.
-	Before []review.Exchange
+	Before []review.Reply
 	// Nil when Panel has not reviewed the change.
 	Previous *review.Artifact
 	Head     review.Revision
@@ -81,21 +81,18 @@ func lastReview(previous review.Artifact, head review.Revision) []string {
 	return parts
 }
 
-// The newest that fit, as with replies.
-func describeBefore(before []review.Exchange) []string {
-	first, left := len(before), maxRepliesBytes
-	for first > 0 && len(before[first-1].Question.Body)+len(before[first-1].Answer) <= left {
-		first--
-		left -= len(before[first].Question.Body) + len(before[first].Answer)
-	}
+func describeBefore(before []review.Reply) []string {
+	shown := ShownReplies(before)
 	var parts []string
-	if first > 0 {
-		parts = append(parts, fmt.Sprintf("%d earlier or longer questions and their answers are not shown.", first))
+	if left := len(before) - len(shown); left > 0 {
+		parts = append(parts, fmt.Sprintf("%d earlier or longer questions and their answers are not shown.", left))
 	}
-	for _, each := range before[first:] {
-		parts = append(parts,
-			wrap(kindEarlierQuestion, "From "+saidBy(each.Question)+":\n"+each.Question.Body),
-			wrap(kindEarlierAnswer, "From Panel:\n"+each.Answer))
+	for _, each := range shown {
+		parts = append(parts, wrap(kindEarlierQuestion, "From "+saidBy(each)+":\n"+each.Body), describeAnswer(each))
 	}
 	return parts
+}
+
+func describeAnswer(asked review.Reply) string {
+	return wrap(kindEarlierAnswer, "From Panel:\n"+asked.Answer)
 }
