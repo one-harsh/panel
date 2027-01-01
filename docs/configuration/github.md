@@ -59,7 +59,7 @@ This workflow uses a model API key. Use [Codex with ChatGPT sign-in](settings.md
 3. **Add two repository secrets:** `PANEL_APP_KEY`, the App's private key, and `REVIEW_API_KEY`, the model provider's key.
 4. **Allow the events.** GitHub blocks `pull_request_target` in public repositories by default. Under **Settings → Actions → Policies**, add a policy for the workflow's file that allows `pull_request_target` and `issue_comment`.
 
-**The job holds both keys, so never build or run the pull request's code in it.** The workflow only fetches its commits, for Panel to read.
+**Both jobs hold both keys, so never build or run the pull request's code in them.** The workflow only fetches its commits, for Panel to read.
 
 ## What Panel posts
 

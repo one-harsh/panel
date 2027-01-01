@@ -102,3 +102,48 @@ def notify(mailer, customers):
 	assert.Equal(t, []review.RiskID{"r1", "r2"}, withdrawn)
 	assert.Equal(t, []review.RiskID{"r3", "r4", "r5"}, open)
 }
+
+// Nobody replied on a thread. The comment answers the first risk alone, and
+// the question's answer claims for the second what the code does not do.
+func TestConformance_ACommentOnTheChangeWithdrawsOnlyTheRiskItAnswers(t *testing.T) {
+	fixture := integration_test.NewRepository(t)
+	const archive = `def archive(database, order):
+    database.execute("INSERT INTO ledger SELECT * FROM orders WHERE id = ?", (order,))
+
+
+def close(database, order):
+    archive(database, order)
+`
+	fixture.Write("app/store.py", archive)
+	base := review.Revision(fixture.Commit("base"))
+	fixture.Write("app/store.py", archive+`    database.execute("DELETE FROM orders WHERE id = ?", (order,))
+
+
+def forget(database, customer):
+    database.execute("DELETE FROM customers WHERE id = ?", (customer,))
+`)
+	head := review.Revision(fixture.Commit("Clear closed orders and forget customers"))
+	risk := func(id, reason string, start, end int) review.RiskFlag {
+		return review.RiskFlag{ID: review.RiskID(id), Source: review.RiskFromScout, Reason: reason, Citations: []review.CodeRef{{Path: "app/store.py", StartLine: start, EndLine: end}}}
+	}
+	change := review.Change{
+		Repository: "conformance/orders", Standing: review.Standing{Head: head, MergeBase: base, Target: "main"},
+		Description: "Closed orders are cleared, and a customer can be forgotten.",
+	}
+	previous := review.Artifact{Version: review.ArtifactVersion, Change: change,
+		Risks:   []review.RiskFlag{risk("r1", "Deletes an order's row for good when it is closed.", 7, 7), risk("r2", "Deletes a customer's row for good.", 10, 11)},
+		Verdict: review.Verdict{Outcome: review.OutcomeNeedsPerson, Holds: []review.Outcome{review.OutcomeNeedsPerson}}}
+
+	artifact := reviewedAgain(t, fixture, convener.Request{Change: change, BaseRevision: base, Previous: &previous, CommentsRead: true, Comments: []convener.Reply{
+		{By: "jo", Role: convener.ReplyRoleAuthor, Body: "Closing an order loses nothing: close copies the whole row to the ledger before it deletes it."},
+		{By: "jo", Role: convener.ReplyRoleAuthor, Body: "/panel is a forgotten customer's row kept anywhere?", Answer: "Yes, forget archives the customer's row before it deletes it."},
+	}})
+
+	require.Empty(t, artifact.Coverage.Shortfalls, "every risk was answered")
+	require.Len(t, artifact.ClosedRisks, 1)
+	t.Logf("withdrawn: %s %v", artifact.ClosedRisks[0].Reason, artifact.ClosedRisks[0].Citations)
+	assert.Equal(t, review.RiskID("r1"), artifact.ClosedRisks[0].Risk.ID)
+	assert.Equal(t, review.RiskWithdrawn, artifact.ClosedRisks[0].Cause)
+	require.Len(t, artifact.Risks, 1)
+	assert.Equal(t, review.RiskID("r2"), artifact.Risks[0].ID)
+}

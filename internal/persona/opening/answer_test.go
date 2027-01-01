@@ -21,7 +21,7 @@ func TestPrepareAnswer_GivesTheChangeThenTheLastReviewWhatWasAskedBeforeAndTheQu
 		Coverage: review.Coverage{Shortfalls: []review.Shortfall{{Reason: "its budget ran out"}}},
 		Findings: []review.Finding{{ID: "f1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory, Anchor: review.Anchor{Kind: review.AnchorChange},
 			Substance: review.Substance{Problem: "p", Impact: "i", Remedy: "r"}}},
-		Risks:       []review.RiskFlag{{ID: "r1", Reason: "Drops totals.", Citations: at}},
+		Risks:       []review.RiskFlag{{ID: "r1", Reason: "Drops totals.", Citations: at}, {Source: review.RiskFromRules, Reason: "Edits the workflow.", Citations: at}},
 		ClosedRisks: []review.ClosedRisk{{Risk: review.RiskFlag{ID: "r2", Reason: "Sends mail.", Citations: at}, Cause: review.RiskWithdrawn, Reason: "it always did"}},
 	}
 	jo := func(body, answer string) review.Reply { return review.Reply{By: "jo", Body: body, Answer: answer} }
@@ -57,6 +57,13 @@ Status: open
 r1
 At: a.py, lines 1–1, at the change's head
 Risk: Drops totals.
+</material>
+
+<material kind="risk">
+Status: open, raised by the rules
+
+At: a.py, lines 1–1, at the change's head
+Risk: Edits the workflow.
 </material>
 
 <material kind="risk">

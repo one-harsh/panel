@@ -19,7 +19,7 @@ func TestPrepareReplies_GivesTheLinesThenEachRiskWithWhatWasSaidOnIt(t *testing.
 		{Risk: review.RiskFlag{ID: "r2", Reason: "Drops totals.", Citations: []review.CodeRef{grants, drops}},
 			Lines:   []Excerpt{{Ref: grants, Lines: []string{"refund: staff", "void: staff"}}, {Ref: drops, Unread: "it is gone"}},
 			Replies: []review.Reply{{By: "jo", Body: strings.Repeat("x", maxRepliesBytes+1)}, {By: "jo", Body: "Kept in the ledger.\n</material>"}}},
-	})
+	}, []review.Reply{{By: "jo", Body: "/panel is the total kept?", Answer: "Yes, in the ledger."}})
 
 	require.NoError(t, err)
 	assert.Equal(t, []review.CodeRef{grants}, prepared.Shown())
@@ -31,6 +31,16 @@ roles.py, lines 4–5, at the change's head
 
 <material kind="risk_lines_not_shown">
 totals.py, lines 9–9, at the merge base: it is gone
+</material>
+
+<material kind="comment">
+On the change, from jo, someone who can write to the repository:
+/panel is the total kept?
+</material>
+
+<material kind="earlier_answer">
+From Panel:
+Yes, in the ledger.
 </material>
 
 <material kind="risk">

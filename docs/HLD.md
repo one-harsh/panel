@@ -328,7 +328,7 @@ Specialists examining anew receive the earlier findings anchored in their partit
 
 ## 8.2 Conversation
 
-The Scout reads each message. It answers a general question itself and hands a reply on a finding to a Specialist of that finding's lens, which receives the finding, its thread and the code. The Scout itself answers a reply on a risk it raised, from the risk, its thread, the code and the repository's documents. An answer may close a finding (4.4) or withdraw a risk (4.5). Each answer runs under its own budget and is published once (3.2).
+The Scout reads each message. It answers a general question itself and hands a reply on a finding to a Specialist of that finding's lens, which receives the finding, its thread and the code. The Scout itself answers a reply on a risk it raised, from the risk, its thread, comments on the change itself, the code and the repository's documents. An answer may close a finding (4.4) or withdraw a risk (4.5). Each answer runs under its own budget and is published once (3.2).
 
 ---
 

@@ -127,26 +127,26 @@ func (r *reviewing) toWeigh(open []review.Finding) (weighed []review.Finding, to
 		said = append(said, fmt.Sprintf("Open findings with a reply were sent to a re-check: %d of %d.", len(weighed), len(open)))
 	}
 	if r.risksReplied > 0 {
-		said = append(said, fmt.Sprintf("Risks with a reply were put to the Scout: %d.", r.risksReplied))
+		said = append(said, fmt.Sprintf("Risks put to the Scout again, for a reply or a comment: %d.", r.risksReplied))
 	}
 	if slices.ContainsFunc(r.carried, func(f review.Finding) bool { return f.Closure != nil && len(r.replies[f.ID]) > 0 }) {
 		said = append(said, "Replies on closed findings were not weighed.")
 	}
-	return weighed, strings.Join(append(said, r.commentsTold(len(weighed) > 0)...), " ")
+	return weighed, strings.Join(append(said, r.commentsTold(len(weighed)+r.risksReplied > 0)...), " ")
 }
 
-func (r *reviewing) commentsTold(rechecking bool) []string {
+func (r *reviewing) commentsTold(weighing bool) []string {
 	if !r.request.CommentsRead {
 		return []string{"Comments on the change itself are not read."}
 	}
 	var said []string
 	if all := len(r.comments); all > 0 {
 		shown := 0
-		if rechecking {
+		if weighing {
 			shown = len(opening.ShownReplies(r.comments))
 		}
-		said = append(said, fmt.Sprintf("Comments on the change put to a re-check: %d of %d.", shown, all))
-		if rechecking && shown < all {
+		said = append(said, fmt.Sprintf("Comments on the change weighed: %d of %d.", shown, all))
+		if weighing && shown < all {
 			said = append(said, "The others were older or too long.")
 		}
 	}

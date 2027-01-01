@@ -1,6 +1,7 @@
 package convener
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -44,6 +45,41 @@ func TestAnswerReplies_WithNothingLeftToSpendTheRisksStandAndTheReviewFallsShort
 			assert.Equal(t, []review.Shortfall{{Reason: "replies on risks were not answered, so the risks stay open: " + tc.reason}}, r.shortfalls)
 		})
 	}
+}
+
+func TestAnswerReplies_ACommentOnTheChangeBearsOnlyOnARiskRaisedEarlier(t *testing.T) {
+	carried, again, fresh := scoutRisk("It drops w."), scoutRisk("It opens y."), scoutRisk("It sends mail.")
+	carried.ID, again.ID, fresh.ID = "r1", "r2", "r3"
+	for name, tc := range map[string]struct {
+		comments []review.Reply
+		put      int
+	}{
+		"a comment":                  {[]review.Reply{{By: "jo", Body: "It is kept."}}, 2},
+		"a comment too long to show": {[]review.Reply{{By: "jo", Body: strings.Repeat("x", 9<<10)}}, 0},
+		"no comment":                 {nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1)
+			r := afterPlan(review.Plan{}, time.Time{})
+			r.earlierRisks = []review.RiskFlag{carried, again}
+			r.carriedRisks, r.planned.Risks = []review.RiskFlag{carried}, []review.RiskFlag{again, fresh}
+			r.comments = tc.comments
+
+			require.NoError(t, c.answerReplies(t.Context(), r))
+
+			assert.Equal(t, tc.put, r.risksReplied)
+		})
+	}
+}
+
+func TestSettle_ARiskThatHoldsWithNoReplyOnItsThreadIsNotAnsweredThere(t *testing.T) {
+	c := newConvener(t, NewMockRunner(t), repository.NewMockReader(t), 1_000_000)
+	r := afterPlan(review.Plan{}, time.Time{})
+	r.carriedRisks = []review.RiskFlag{{ID: "r1"}}
+
+	c.settle(t.Context(), r, map[review.RiskID]declare.RiskAnswer{"r1": {Result: review.RecheckHolds, Reason: "Nothing keeps it."}})
+
+	assert.Equal(t, []review.RiskFlag{{ID: "r1"}}, r.carriedRisks)
 }
 
 func TestSettle_OnlyTheLastReplyThatCountsIsAnsweredAndOnlyOnce(t *testing.T) {
