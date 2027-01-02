@@ -7,8 +7,8 @@
 | Decide who manages Panel, for one repository or several | [Managing Panel](managing.md) |
 | Choose the model, the budget and the rules for every repository | [Settings](settings.md) |
 | Give one repository its own rules or guidance | [A repository's rules](repository.md) |
-| Review pull requests on GitHub | [GitHub](github.md) |
-| Review merge requests on GitLab | [GitLab](gitlab.md) |
+| See what Panel can do on GitHub, and set it up | [GitHub](github.md) |
+| See what Panel can do on GitLab, and set it up | [GitLab](gitlab.md) |
 | Connect another code host | [The surface protocol](../surface-protocol.md) |
 
 ## Which file does what

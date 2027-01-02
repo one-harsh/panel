@@ -4,16 +4,72 @@ Panel reviews a merge request through `panel-gitlab`, a separate program. It can
 
 To set it up for several projects at once, read [Managing Panel](managing.md) first.
 
+- [What you can get](#what-you-can-get)
 - [Set it up](#set-it-up)
 - [Run it in GitLab CI](#run-it-in-gitlab-ci)
-- [What Panel posts](#what-panel-posts)
 - [Block a merge](#block-a-merge)
 - [Approve and request changes](#approve-and-request-changes)
 - [What Panel leaves out](#what-panel-leaves-out)
 
+If Panel does something you did not expect, see [Questions and corner cases](../faq.md).
+
+## What you can get
+
+Panel works through a GitLab account that only it uses. The account always needs the Reporter role on the project, and an access token with the `api` scope. The rest depends on what you want:
+
+| You get | The account also needs | You also turn on |
+|---|---|---|
+| [Reviews started by a push, or by requesting one](#start-a-review) | | [The job](#run-it-in-gitlab-ci) |
+| [👀 on the merge request, once the review starts](#start-a-review) | | `--request`, as in the job |
+| [A review, with findings on their lines](#a-review-with-findings-on-their-lines) | | |
+| The issues a merge request closes, read as part of the review, [except confidential ones](#what-panel-leaves-out) | | |
+| [Answers to your replies, and reviews that follow up on the last one](#answer-a-finding) | | |
+| [A check that fails on a blocked change](#block-a-merge) | Developer | [`acting`](settings.md#acting-on-the-verdict), and "Pipelines must succeed" |
+| [Requests for changes](#approve-and-request-changes) | Developer, on Premium or Ultimate | `acting`, unless the settings name the project |
+| [Approvals](#approve-and-request-changes) | Developer, on Premium or Ultimate | `acting` |
+
+A Developer's token can also push to branches that are not protected.
+
+### Start a review
+
+| You | Panel |
+|---|---|
+| Open a merge request, push to it, reopen it or mark it ready | Reviews it, unless it is a draft |
+| Request a review from Panel's account | Reviews it as it stands, drafts included |
+
+You need at least the Developer role. A comment does not start a review, and Panel does not answer questions on GitLab yet. Panel adds a 👀 reaction to the merge request when the review starts, and leaves it there.
+
+<img src="../assets/gitlab-eyes.png" width="636" alt="A merge request with a 👀 reaction under its description.">
+
+### A review, with findings on their lines
+
+- **One summary comment** gives the verdict, what matters most, and any risk for a person to weigh. It also hides Panel's record of the review, which anyone who can read the merge request can read, and which emails about the comment can show as text. Panel removes the record once a later review is out. If anyone else edits the comment first, the next review covers the whole change.
+- **Each finding gets a thread** on its lines, or on the nearest place the diff shows. A thread that is not on exactly what its finding is about says so first. The summary sets out an advisory finding about no changed file, and any finding whose thread GitLab does not take.
+
+<img src="../assets/gitlab-review.png" width="636" alt="Panel's review of a merge request. Its verdict is Blocked, and it lists one blocking finding with its file and lines.">
+
+<img src="../assets/gitlab-finding.png" width="636" alt="A thread on two lines of a Python file. Panel's blocking finding there says that an order of exactly ten items gets no discount.">
+
+**If the project merges only once every thread is resolved,** it waits for Panel's too, advisory ones included.
+
+### Answer a finding
+
+| You | At the next review, Panel |
+|---|---|
+| Push a fix | Replies on the finding's thread that it is fixed, and resolves it |
+| Reply on the thread of a finding or a risk | Withdraws it if the code or the repository's documents show you are right, and otherwise answers why it still holds |
+| Resolve the thread of someone else's merge request | Takes the finding or risk as settled |
+| Resolve a thread on your own merge request | Checks it again, and reopens the thread if it still holds |
+
+After you reply, push or request a review from Panel's account. Panel reads replies from the merge request's author and from people with at least the Developer role.
+
+<img src="../assets/gitlab-reply.png" width="636" alt="Replies on a finding. The author says that they added a test, Panel answers why the finding still holds, and after a better test it says that the finding is fixed.">
+
 ## Set it up
 
-**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Give the account the Reporter role on the project, or Developer if Panel is to [block a merge](#block-a-merge), or to [approve or request changes](#approve-and-request-changes). A Developer's token can also push to branches that are not protected. Reviews appear under its name.
+**1. Create an access token** with the `api` scope, for an account that only Panel uses, such as a [service account](https://docs.gitlab.com/user/profile/service_accounts/). Give the account the role that [what you want](#what-you-can-get) needs. Reviews appear under its name. The account is only who Panel posts as: [the job](#run-it-in-gitlab-ci) is what runs Panel.
+
+**Use the account for nothing else.** GitLab publishes all of an account's draft comments together, so Panel does not publish a review with new threads or replies while the account has a draft that someone else wrote. Panel also takes back any approval the account gave, once a review does not support it.
 
 **2. Add the adapter to the [settings](settings.md):**
 
@@ -39,13 +95,7 @@ panel review --settings panel.yaml --surface gitlab \
 
 This job uses a model API key. Use [Codex with ChatGPT sign-in](settings.md#codex) for local reviews only.
 
-[An example job](../../adapters/gitlab/panel-review.gitlab-ci.yml) reviews a merge request when:
-
-- it is opened, reopened or marked ready;
-- commits are pushed to it;
-- someone requests a review from Panel's account, which is also how a draft gets one.
-
-Only a person with at least the Developer role starts a review. The job runs on the default branch, started by a webhook, so a merge request cannot change the job that holds the keys. To set it up:
+[An example job](../../adapters/gitlab/panel-review.gitlab-ci.yml) reviews a merge request [when someone starts a review](#start-a-review). It runs on the default branch, started by a webhook, so a merge request cannot change the job that holds the keys. To set it up:
 
 1. **Add the job** to `.gitlab-ci.yml` on the default branch, with the [release of Panel](https://github.com/one-harsh/panel/releases) it downloads and that archive's checksum.
 2. **Add the settings** as `.gitlab/panel.yaml`, set up as above but with the job's own paths: `[/panel/panel-gitlab, --token, "[file:/panel/token]"]`.
@@ -63,33 +113,23 @@ Only a person with at least the Developer role starts a review. The job runs on 
 **The job holds both keys, so never build or run the merge request's code in it.**
 
 - **Every merge request event starts a pipeline.** One that asks for no review ends early, and its log says why.
-- **Wait for a running review to finish** before you ask for another of the same commit, or both may open the same threads.
-
-## What Panel posts
-
-- **A 👀 reaction on the merge request** when a review starts. It needs `--request` in the job, and stays after the review.
-- **One summary comment.** It also hides Panel's record of the review, which anyone who can read the merge request can read, and which emails about the comment can show as text. Panel removes the record once a later review is out. If anyone else edits the comment first, the next review covers the whole change.
-- **A thread for each finding,** on its lines, or on the nearest place the diff shows. A thread that is not on exactly what its finding is about says so first. The summary sets out an advisory finding about no changed file, and any finding whose thread GitLab does not take.
-- **A reply when a finding is fixed or withdrawn,** in the same thread, which Panel then resolves.
-
-**If the project merges only once every thread is resolved,** it waits for Panel's too, advisory ones included.
-
-**Use the account for nothing else.** GitLab publishes all of an account's draft comments together, so Panel does not publish a review with new threads or replies while the account has a draft that someone else wrote. Panel also takes back any approval the account gave, once a review does not support it.
+- **Wait for a running review to finish** before you ask for another of the same commit, or [you pay for both](../faq.md#why-did-panel-post-two-reviews-of-the-same-commit).
 
 ## Block a merge
 
 Panel can set a check named "Panel" on the commit it reviewed, on every GitLab plan. To have it block a merge:
 
 1. **Turn on [`acting`](settings.md#acting-on-the-verdict)** for the project.
-2. **Give Panel's account the Developer role,** the lowest that may set a check. The token can then also push to branches that are not protected.
+2. **Give Panel's account the Developer role,** the lowest that may set a check.
 3. **Select "Pipelines must succeed"** in *Settings > Merge requests*. The check joins the merge request's pipeline, and fails it.
+
+<img src="../assets/gitlab-check.png" width="636" alt="A merge request that cannot be merged, because its pipeline failed on a blocked change.">
 
 | Verdict | The check |
 |---|---|
 | Approvable | Passes |
 | Blocked | Fails |
 | Needs a person, or incomplete | Is not set. If it failed on the same commit before, it now passes |
-
 
 **What it does not stop:**
 
