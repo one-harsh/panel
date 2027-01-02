@@ -100,6 +100,8 @@ type Reply struct {
 type MessageAnswer struct {
 	Text      string
 	Citations []CodeRef
+	// Problems no review has reported, for the next one to check.
+	Reported []Finding
 	// The question calls for another review.
 	MayChangeVerdict bool
 	// Whoever ran Panel starts that review once the answer is posted.
@@ -154,6 +156,16 @@ type Finding struct {
 // replaced at a lower severity, or retracted under the sway of the material,
 // is never silently lost, and never published, since what stands is what it
 // raised (DL-005).
+// The first lines cited at the head, or the change as a whole where none are.
+func AnchorOn(citations []CodeRef) Anchor {
+	for _, cited := range citations {
+		if cited.At == "" {
+			return Anchor{Kind: AnchorLines, Path: cited.Path, StartLine: cited.StartLine, EndLine: cited.EndLine}
+		}
+	}
+	return Anchor{Kind: AnchorChange}
+}
+
 type Retracted struct {
 	Finding
 	ReplacedBy FindingID `json:"replaced_by,omitempty"`

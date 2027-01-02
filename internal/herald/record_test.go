@@ -64,7 +64,7 @@ func TestOpenRecord_RefusesWhatItCannotOpenWhole(t *testing.T) {
 		"not base64":            {"1.====", "opening the record"},
 		"not gzipped":           {"1.aGVsbG8gdGhlcmU=", "opening the record"},
 		"cut short":             {whole[:len(whole)-8], "opening the record"},
-		"not an artifact":       {sealed(t, `[]`), "does not hold an artifact"},
+		"not an artifact":       {sealed(t, `[]`), "does not hold what Panel sealed"},
 		"more than it may hold": {sealed(t, `"`+strings.Repeat(" ", maxOpened)+`"`), "opens to more than 16777216 bytes"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -104,4 +104,17 @@ func TestRelay_TheRecordIsSentOnlyToASurfaceThatKeepsItAndIsTheSameOnARetry(t *t
 			assert.Equal(t, []*string{tc.want, tc.want}, sent)
 		})
 	}
+}
+
+func TestOpenReported_IsWhatTheAnswerReported(t *testing.T) {
+	problems := []review.Finding{{ID: "a1", Lens: review.LensCorrectness, Severity: review.SeverityAdvisory}}
+	record, err := reportedOf(problems)
+	require.NoError(t, err)
+
+	opened, err := OpenReported(record)
+
+	require.NoError(t, err)
+	assert.Equal(t, problems, opened)
+	_, err = OpenReported("2." + record)
+	assert.Error(t, err)
 }

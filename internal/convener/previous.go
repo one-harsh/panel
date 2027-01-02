@@ -719,6 +719,22 @@ func recordedAt(finding review.Finding) []review.Revision {
 
 var fullCommitID = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
+// Each problem is checked once: one confirmed is a finding, and one rejected is
+// kept among the retracted for as long as its answer stands. A lens turned off
+// checks none.
+func toCheck(reported []review.Finding, lenses []review.Lens, taken []review.FindingID, retracted []review.Retracted) (left []review.Finding, rejected []review.Retracted) {
+	for _, problem := range reported {
+		at := slices.IndexFunc(retracted, func(each review.Retracted) bool { return each.ID == problem.ID })
+		switch {
+		case at >= 0:
+			rejected = append(rejected, retracted[at])
+		case !slices.Contains(taken, problem.ID) && slices.Contains(lenses, problem.Lens):
+			left = append(left, problem)
+		}
+	}
+	return left, rejected
+}
+
 // Every id a carried finding holds, its merged members' included, so no new
 // id meets one.
 func takenIDs(carried []review.Finding) []review.FindingID {

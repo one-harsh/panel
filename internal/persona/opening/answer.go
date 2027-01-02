@@ -69,9 +69,9 @@ func lastReview(previous review.Artifact, head review.Revision) []string {
 		parts = append(parts, wrap(kindEarlierFinding, describeEarlier(finding)))
 	}
 	for _, risk := range previous.Risks {
-		status := "Status: open"
+		status := "Status: open, raised by the Scout"
 		if risk.Source == review.RiskFromRules {
-			status += ", raised by the rules"
+			status = "Status: open, raised by the rules"
 		}
 		parts = append(parts, wrap(kindRisk, status+"\n"+describeRisk(risk)))
 	}

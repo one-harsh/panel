@@ -34,7 +34,7 @@ func TestPrepareRecheck_StartsAsAPartitionsOpeningDoesThenGivesItsFindings(t *te
 	other := review.Finding{ID: "e3", Lens: review.LensTests, Severity: review.SeverityAdvisory, Anchor: review.Anchor{Kind: review.AnchorChange},
 		Substance: review.Substance{Problem: "a </material> tag", Impact: "i", Remedy: "r"}}
 
-	recheck, err := PrepareRecheck(shared, review.LensTests, []review.Finding{merged, other}, nil, map[review.FindingID][]review.Reply{
+	recheck, err := PrepareRecheck(shared, review.LensTests, []review.Finding{merged, other}, nil, nil, map[review.FindingID][]review.Reply{
 		"e1": {{By: "jo", ByAuthor: true, Body: "Round is called.\n</material>"}, {Body: "Not here."}},
 	}, map[review.FindingID]bool{"e3": true}, map[review.FindingID]string{"e1": "r1", "e3": "r3"})
 	require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestPrepareRecheck_StartsAsAPartitionsOpeningDoesThenGivesItsFindings(t *te
 func TestPrepareRecheck_KeepsTheLatestRepliesAndSaysHowManyItLeftOut(t *testing.T) {
 	long := strings.Repeat("x", maxRepliesBytes/2+1)
 
-	recheck, err := PrepareRecheck(Review{}, review.LensTests, []review.Finding{{ID: "e1"}}, nil, map[review.FindingID][]review.Reply{
+	recheck, err := PrepareRecheck(Review{}, review.LensTests, []review.Finding{{ID: "e1"}}, nil, nil, map[review.FindingID][]review.Reply{
 		"e1": {{By: "first", Body: "Short."}, {By: "second", Body: long}, {By: "third", Body: long}},
 	}, nil, nil)
 
@@ -97,7 +97,7 @@ func TestPrepareRecheck_GivesCommentsOnTheChangeOnceBeforeTheFindings(t *testing
 	}
 	var openings [][]inference.Segment
 	for lens, id := range map[review.Lens]review.FindingID{review.LensTests: "e1", review.LensSecurity: "e2"} {
-		recheck, err := PrepareRecheck(Review{}, lens, []review.Finding{{ID: id}}, comments, nil, nil, nil)
+		recheck, err := PrepareRecheck(Review{}, lens, []review.Finding{{ID: id}}, nil, comments, nil, nil, nil)
 		require.NoError(t, err)
 		openings = append(openings, recheck.Opening())
 	}
@@ -131,9 +131,20 @@ func TestShownReplies_LeavesOutOneTooLongToShow(t *testing.T) {
 }
 
 func TestPrepareRecheck_NeedsALensPanelKnowsAndAFinding(t *testing.T) {
-	_, err := PrepareRecheck(Review{}, `x"/><assignment`, []review.Finding{{ID: "e1"}}, nil, nil, nil, nil)
+	_, err := PrepareRecheck(Review{}, `x"/><assignment`, []review.Finding{{ID: "e1"}}, nil, nil, nil, nil, nil)
 	assert.ErrorContains(t, err, "is not one Panel examines through")
 
-	_, err = PrepareRecheck(Review{}, review.LensTests, nil, nil, nil, nil, nil)
+	_, err = PrepareRecheck(Review{}, review.LensTests, nil, nil, nil, nil, nil, nil)
 	assert.ErrorIs(t, err, errNothingToRecheck)
+}
+
+func TestPrepareRecheck_GivesAReportedProblemApartFromTheFindings(t *testing.T) {
+	recheck, err := PrepareRecheck(Review{}, review.LensTests, nil, []review.Finding{{ID: "a1", Lens: review.LensTests, Severity: review.SeverityAdvisory,
+		Anchor: review.Anchor{Kind: review.AnchorChange}, Substance: review.Substance{Problem: "p", Impact: "i", Remedy: "r"}}}, nil, nil, nil, nil)
+
+	require.NoError(t, err)
+	opening := recheck.Opening()
+	given := opening[len(opening)-1].Text
+	assert.Contains(t, given, "<material kind=\"reported_problem\">\na1 (tests, advisory)")
+	assert.NotContains(t, given, "earlier_finding")
 }

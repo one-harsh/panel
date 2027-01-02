@@ -22,6 +22,8 @@ type Earlier struct {
 	FoundAt   []review.Revision
 	Untouched []Untouched
 	Replies   []review.Reply
+	// From an answer of Panel's to a question, and no finding until confirmed.
+	Reported bool
 	// Panel reopens its thread with the reason a re-check gives.
 	ResolvedByAuthor bool
 	// Panel answers the last reply on its thread with that reason.
@@ -138,7 +140,11 @@ func (s *Toolset) acceptable(ctx context.Context, id review.FindingID, answer re
 	// right says why with holds, citing the code that contradicts it. The
 	// finding stays open and a reply on its thread shows the doubt to a person,
 	// once replies are posted there; no later re-check is shown it.
-	if err := answerable(answer, s.earlier[given].Replies); err != nil {
+	if s.earlier[given].Reported {
+		if err := confirmable(answer); err != nil {
+			return err
+		}
+	} else if err := answerable(answer, s.earlier[given].Replies); err != nil {
 		return err
 	}
 	if answer.Result == review.RecheckHolds && answer.Reason == "" && s.earlier[given].ResolvedByAuthor {
@@ -198,8 +204,8 @@ func (s *Toolset) grounded(ctx context.Context, citations []review.CodeRef) (unr
 func (s *Toolset) remaining(ctx context.Context, id review.FindingID, answer review.Recheck, issue remaining) (review.Finding, error) {
 	given := slices.IndexFunc(s.earlier, func(e Earlier) bool { return e.Finding.ID == id })
 	withdrawn := s.earlier[given].Finding
-	if answer.Result != review.RecheckWithdrawn || withdrawn.Severity != review.SeverityBlocking {
-		return review.Finding{}, errors.New("remains goes only with withdrawn, and only for a blocking finding: leave it out")
+	if answer.Result != review.RecheckWithdrawn || withdrawn.Severity != review.SeverityBlocking || s.earlier[given].Reported {
+		return review.Finding{}, errors.New("remains goes only with withdrawn, and only for a blocking finding a review raised: leave it out")
 	}
 	if len(issue.Citations) == 0 {
 		return review.Finding{}, errors.New("cite the lines that what remains rests on")
@@ -228,6 +234,22 @@ func (s *Toolset) remaining(ctx context.Context, id review.FindingID, answer rev
 		return review.Finding{}, err
 	}
 	return finding, nil
+}
+
+// Nobody has checked a reported problem yet, so either answer needs evidence.
+func confirmable(answer review.Recheck) error {
+	switch {
+	case answer.Result == review.RecheckHolds && len(answer.Citations) == 0:
+		return errors.New("this problem was reported in an answer and never checked: cite the lines that show it, or answer withdrawn")
+	case answer.Result == review.RecheckHolds:
+	case answer.Result != review.RecheckFixed && answer.Result != review.RecheckWithdrawn:
+		return fmt.Errorf("this problem was reported in an answer and never checked: result must be holds, fixed or withdrawn, not %q", answer.Result)
+	case answer.Reason == "":
+		return errors.New("say in reason what shows that it is not a problem")
+	case answer.Result == review.RecheckWithdrawn && len(answer.Citations) == 0:
+		return errors.New("cite the lines that show that it is not a problem")
+	}
+	return nil
 }
 
 func answerable(answer review.Recheck, replies []review.Reply) error {

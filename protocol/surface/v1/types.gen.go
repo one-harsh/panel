@@ -426,6 +426,9 @@ type GivenAnswer struct {
 	// At corresponds to the JSON schema field "at".
 	At time.Time `json:"at"`
 
+	// The record given with it, left out when there was none.
+	Record *string `json:"record,omitempty,omitzero"`
+
 	// The answer as it stands on the host.
 	Text string `json:"text"`
 
@@ -493,6 +496,11 @@ type MessageAnswer struct {
 
 	// Next corresponds to the JSON schema field "next".
 	Next *AnswerNext `json:"next,omitempty,omitzero"`
+
+	// Panel's own note, kept unread with the answer, out of people's sight where the
+	// host allows, and returned by read_change in answers. Left out when there is
+	// none.
+	Record *string `json:"record,omitempty,omitzero"`
 
 	// Text to escape like any other, with a blank line between paragraphs and code
 	// between backticks.

@@ -373,3 +373,33 @@ func TestRecheckFinding_ARecheckRaisesNothingAndALensOnAPartitionRechecksNothing
 	_, err = run(t, newToolset(t).RecheckFinding(review.LensTests), `{"id":"e1","result":"holds"}`)
 	assert.ErrorContains(t, err, `"e1" is not an earlier finding you were given to re-check`)
 }
+
+// Nobody has checked a reported problem, so confirming one takes evidence too,
+// and rejecting one takes no reply.
+func TestRecheckFinding_AReportedProblemIsConfirmedOrRejectedOnEvidence(t *testing.T) {
+	const cited = `,"citations":[{"path":"a.go","start_line":3,"end_line":4}]`
+	for name, tc := range map[string]struct{ answer, refused string }{
+		"confirmed":                      {answer: `"result":"holds"` + cited},
+		"rejected":                       {answer: `"result":"withdrawn","reason":"It rounds."` + cited},
+		"fixed":                          {answer: `"result":"fixed","reason":"It rounds now."` + cited},
+		"confirmed with nothing cited":   {`"result":"holds"`, "cite the lines that show it"},
+		"rejected with no reason":        {`"result":"withdrawn"` + cited, "say in reason what shows that it is not a problem"},
+		"rejected with nothing cited":    {`"result":"withdrawn","reason":"It rounds."`, "cite the lines that show that it is not a problem"},
+		"accepted":                       {`"result":"accepted","reason":"Rare.","concurs":false`, "result must be holds, fixed or withdrawn"},
+		"rejected with something for it": {`"result":"withdrawn","reason":"It rounds."` + cited + `,"remains":{` + drifts + cited + `}`, "only for a blocking finding a review raised"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newRecheck(t, Earlier{Finding: review.Finding{ID: "a1", Severity: review.SeverityBlocking}, Reported: true})
+
+			_, err := run(t, s.RecheckFinding(review.LensTests), `{"id":"a1",`+tc.answer+`}`)
+
+			_, answered := s.Declared(t.Context()).Rechecked["a1"]
+			assert.Equal(t, tc.refused == "", answered)
+			if tc.refused != "" {
+				assert.ErrorContains(t, err, tc.refused)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

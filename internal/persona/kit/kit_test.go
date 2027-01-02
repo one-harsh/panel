@@ -112,7 +112,7 @@ func TestReplies_ReadsAndAnswersForItsRisksAlone(t *testing.T) {
 }
 
 func TestAnswering_ReadsAndGivesItsAnswerAlone(t *testing.T) {
-	answering := NewAnswering(repository.NewMockReader(t), tools.Trees{}, review.Change{}, tools.Blocks{{Number: "h1"}}, logging.Nop())
+	answering := NewAnswering(repository.NewMockReader(t), tools.Trees{}, review.Change{}, tools.Blocks{{Number: "h1"}}, "7c41e0a9d2b6", nil, logging.Nop())
 
 	var names []string
 	for _, definition := range answering.Box.Definitions() {

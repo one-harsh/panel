@@ -70,7 +70,9 @@ func (s *session) answer(ctx context.Context, source *adapterSource, o options, 
 	}
 	answer, err := s.ask(ctx, source, initialized.Capabilities, read, asked.Message, stdout)
 	if err == nil {
-		answer.ReviewFollows = answer.MayChangeVerdict && o.wanted != ""
+		// A first review has no earlier one to weigh a reported problem after.
+		checks := len(answer.Reported) > 0 && !answer.Unreviewed
+		answer.ReviewFollows = (answer.MayChangeVerdict || checks) && o.wanted != ""
 		if err := relay.Answer(ctx, message, read.Change, answer); err != nil || !answer.ReviewFollows {
 			return err
 		}

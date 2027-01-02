@@ -23,6 +23,19 @@ func recordOf(artifact review.Artifact) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return seal(encoded)
+}
+
+// The problems an answer reports, kept with it for the next review.
+func reportedOf(problems []review.Finding) (string, error) {
+	encoded, err := json.Marshal(problems)
+	if err != nil {
+		return "", err
+	}
+	return seal(encoded)
+}
+
+func seal(encoded []byte) (string, error) {
 	var packed bytes.Buffer
 	writer := gzip.NewWriter(&packed)
 	if _, err := writer.Write(encoded); err != nil {
@@ -38,24 +51,39 @@ func recordOf(artifact review.Artifact) (string, error) {
 const maxOpened = 16 << 20
 
 func OpenRecord(record string) (review.Artifact, error) {
+	var artifact review.Artifact
+	if err := open(record, &artifact); err != nil {
+		return review.Artifact{}, err
+	}
+	return artifact, nil
+}
+
+func OpenReported(record string) ([]review.Finding, error) {
+	var problems []review.Finding
+	if err := open(record, &problems); err != nil {
+		return nil, err
+	}
+	return problems, nil
+}
+
+func open(record string, held any) error {
 	sealed, known := strings.CutPrefix(record, sealedForm)
 	if !known {
-		return review.Artifact{}, fmt.Errorf("herald: the record is not in the sealed form this Panel opens, %q", sealedForm)
+		return fmt.Errorf("herald: the record is not in the sealed form this Panel opens, %q", sealedForm)
 	}
 	unpacked, err := gzip.NewReader(base64.NewDecoder(base64.StdEncoding, strings.NewReader(sealed)))
 	if err != nil {
-		return review.Artifact{}, fmt.Errorf("herald: opening the record: %w", err)
+		return fmt.Errorf("herald: opening the record: %w", err)
 	}
 	encoded, err := io.ReadAll(io.LimitReader(unpacked, maxOpened+1))
 	if err != nil {
-		return review.Artifact{}, fmt.Errorf("herald: opening the record: %w", err)
+		return fmt.Errorf("herald: opening the record: %w", err)
 	}
 	if len(encoded) > maxOpened {
-		return review.Artifact{}, fmt.Errorf("herald: the record opens to more than %d bytes", maxOpened)
+		return fmt.Errorf("herald: the record opens to more than %d bytes", maxOpened)
 	}
-	var artifact review.Artifact
-	if err := json.Unmarshal(encoded, &artifact); err != nil {
-		return review.Artifact{}, fmt.Errorf("herald: the record does not hold an artifact: %w", err)
+	if err := json.Unmarshal(encoded, held); err != nil {
+		return fmt.Errorf("herald: the record does not hold what Panel sealed: %w", err)
 	}
-	return artifact, nil
+	return nil
 }

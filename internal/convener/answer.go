@@ -46,7 +46,8 @@ func (c *Convener) Answer(ctx context.Context, question Question) (review.Messag
 	prepared := opening.PrepareAnswer(r.surveyed, opening.Asked{
 		Question: question.Asked, Before: question.Before, Previous: question.Previous, Head: question.Change.Standing.Head,
 	})
-	scout := kit.NewAnswering(c.reader, r.trees, question.Change, r.surveyed.Mapped(), c.logger)
+	scout := kit.NewAnswering(c.reader, r.trees, question.Change, r.surveyed.Mapped(),
+		reviewID(question.Change.Standing.Head, r.started), r.applied.Lenses, c.logger)
 	scout.Reads.Mark(prepared.Shown()...)
 	result, err := c.runner.Run(ctx, persona.Assignment{
 		Persona:       "scout",

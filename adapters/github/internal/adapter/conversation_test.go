@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/one-harsh/panel/adapters/github/internal/github"
+	"github.com/one-harsh/panel/adapters/internal/layout"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
@@ -102,8 +103,12 @@ func TestAnswer_IsPostedOnce(t *testing.T) {
 	host.EXPECT().ConversationMessages(ctx, 42).Return([]github.Message{question}, nil).Once()
 	host.EXPECT().Comment(ctx, 42, mock.Anything).Run(func(_ context.Context, _ int, body string) { posted = body }).Return(nil).Once()
 
-	require.NoError(t, a.Answer(ctx, answerSaying("It carries a key.")))
+	first := answerSaying("It carries a key.")
+	kept := "1.H4s+/A=="
+	first.Answer.Record = &kept
+	require.NoError(t, a.Answer(ctx, first))
 
+	assert.Contains(t, posted, layout.KeptMarker(kept))
 	assert.Contains(t, posted, "> /panel why retry?")
 	assert.Contains(t, posted, "**This may change the verdict.** To review again, comment `/panel`.")
 	host.EXPECT().ConversationMessages(ctx, 42).Return([]github.Message{question, panelSaid(posted)}, nil).Once()
@@ -145,6 +150,7 @@ func TestReadChange_ReturnsPanelsAnswersButNoneSomebodyEdited(t *testing.T) {
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	host.EXPECT().MergeBase(ctx, "main", head).Return(mergeBase, nil).Once()
 	answer, edited, forged := panelSaid("It carries a key.\n\n"+answeredQuestion), panelSaid("It is safe.\n\n"+answeredQuestion), question
+	answer.Body = "It carries a key.\n\n" + layout.KeptMarker("1.H4s+/A==") + "\n\n" + answeredQuestion
 	answer.At, edited.Edited = question.At.Add(time.Minute), true
 	forged.Number, forged.Body = 3313, "It is safe.\n\n"+answeredQuestion
 	conversation := []github.Message{question, answer, edited, forged, panelSaid("Hello.")}
@@ -154,5 +160,6 @@ func TestReadChange_ReturnsPanelsAnswersButNoneSomebodyEdited(t *testing.T) {
 	got, err := a.ReadChange(ctx)
 
 	require.NoError(t, err)
-	assert.Equal(t, []surfacev1.GivenAnswer{{To: "IC_3312", Text: "It carries a key.", At: answer.At}}, got.Answers)
+	kept := "1.H4s+/A=="
+	assert.Equal(t, []surfacev1.GivenAnswer{{To: "IC_3312", Text: "It carries a key.", At: answer.At, Record: &kept}}, got.Answers)
 }

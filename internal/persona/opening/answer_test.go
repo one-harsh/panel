@@ -53,7 +53,7 @@ Remedy: r
 </material>
 
 <material kind="risk">
-Status: open
+Status: open, raised by the Scout
 r1
 At: a.py, lines 1–1, at the change's head
 Risk: Drops totals.

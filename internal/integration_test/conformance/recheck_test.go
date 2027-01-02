@@ -580,3 +580,58 @@ def price_after_discount(price, percent):
 	assert.Equal(t, 1, linked, "the issue is raised once, linked to the finding that was fixed")
 	assert.NotZero(t, others, "the wrong discount is another issue")
 }
+
+// pay never raises what it gave up on, since attempt stops short of ATTEMPTS. It
+// sends one key on every attempt, so the provider charges once.
+func TestConformance_AReportedProblemIsAFindingOnlyWhenTheCodeShowsIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		substance review.Substance
+		confirmed bool
+	}{
+		"true": {confirmed: true, substance: review.Substance{Problem: "pay returns None when every attempt times out, because attempt never equals ATTEMPTS.",
+			Impact: "The caller takes an order that was never paid for as paid.", Remedy: "Compare with ATTEMPTS - 1."}},
+		"false": {substance: review.Substance{Problem: "A charge that timed out is sent again with nothing to tell the repeat by.",
+			Impact: "The customer is billed twice.", Remedy: "Send a key with each charge."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := integration_test.NewRepository(t)
+			fixture.Write("app/gateway.py", `class Gateway:
+    def __init__(self, http):
+        self.http = http
+
+    def charge(self, order, amount, key):
+        """The provider charges once for each key, however often it is sent."""
+        return self.http.post("/charges", json={"order": order, "amount": amount}, headers={"Idempotency-Key": key})
+`)
+			base := review.Revision(fixture.Commit("base"))
+			fixture.Write("app/checkout.py", `ATTEMPTS = 3
+
+
+def pay(gateway, order):
+    for attempt in range(ATTEMPTS):
+        try:
+            return gateway.charge(order.id, order.total, key=str(order.id))
+        except TimeoutError:
+            if attempt == ATTEMPTS:
+                raise
+`)
+			change := review.Change{Repository: "conformance/shop", Description: "A charge that times out is tried again, up to three times.",
+				Standing: review.Standing{Head: review.Revision(fixture.Commit("Retry a charge that times out")), MergeBase: base, Target: "main"}}
+			previous := &review.Artifact{Version: review.ArtifactVersion, Change: change, Summary: "Nothing to report.", Verdict: review.Verdict{Outcome: review.OutcomeApprovableClean}}
+			lines := []review.CodeRef{{Path: "app/checkout.py", StartLine: 5, EndLine: 10}}
+
+			artifact := reviewedAgain(t, fixture, convener.Request{Change: change, BaseRevision: base, Previous: previous, CommentsRead: true, Reported: []review.Finding{{
+				ID: "7c41e0a-answer-correctness-1", Lens: review.LensCorrectness, Severity: review.SeverityBlocking, RaisedAt: change.Standing.Head,
+				Anchor: review.AnchorOn(lines), Substance: tc.substance, Citations: lines,
+			}}})
+
+			if tc.confirmed {
+				require.Len(t, artifact.Findings, 1)
+				assert.Equal(t, review.OutcomeBlocked, artifact.Verdict.Outcome)
+				return
+			}
+			assert.Empty(t, artifact.Findings)
+			require.Len(t, artifact.Retracted, 1)
+		})
+	}
+}

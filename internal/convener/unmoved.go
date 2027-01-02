@@ -132,7 +132,7 @@ func (r *reviewing) toWeigh(open []review.Finding) (weighed []review.Finding, to
 	if slices.ContainsFunc(r.carried, func(f review.Finding) bool { return f.Closure != nil && len(r.replies[f.ID]) > 0 }) {
 		said = append(said, "Replies on closed findings were not weighed.")
 	}
-	return weighed, strings.Join(append(said, r.commentsTold(len(weighed)+r.risksReplied > 0)...), " ")
+	return weighed, strings.Join(append(said, r.commentsTold(len(weighed)+r.risksReplied+len(r.reported) > 0)...), " ")
 }
 
 func (r *reviewing) commentsTold(weighing bool) []string {

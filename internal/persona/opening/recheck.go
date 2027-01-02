@@ -10,7 +10,7 @@ import (
 	"github.com/one-harsh/panel/internal/review"
 )
 
-var errNothingToRecheck = errors.New("opening: there are no earlier findings to re-check")
+var errNothingToRecheck = errors.New("opening: there is nothing to re-check")
 
 // What a finding's replies, or the comments on the change, may take of an
 // opening, newest first: the last word is what a re-check has to weigh.
@@ -24,11 +24,11 @@ type Recheck struct {
 
 // Starts with the bytes every partition's opening starts with, so the
 // provider reuses what the partitions' Specialists stored.
-func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding, comments []review.Reply, replies map[review.FindingID][]review.Reply, resolvedByAuthor map[review.FindingID]bool, unanswered map[review.FindingID]string) (Recheck, error) {
+func PrepareRecheck(r Review, lens review.Lens, earlier, reported []review.Finding, comments []review.Reply, replies map[review.FindingID][]review.Reply, resolvedByAuthor map[review.FindingID]bool, unanswered map[review.FindingID]string) (Recheck, error) {
 	if !slices.Contains(lenses, lens) {
 		return Recheck{}, fmt.Errorf("opening: lens %q is not one Panel examines through", lens)
 	}
-	if len(earlier) == 0 {
+	if len(earlier)+len(reported) == 0 {
 		return Recheck{}, errNothingToRecheck
 	}
 	shared, shown := reviewMaterial(r)
@@ -46,6 +46,9 @@ func PrepareRecheck(r Review, lens review.Lens, earlier []review.Finding, commen
 		}
 		parts = append(parts, wrap(kindEarlierFinding, described))
 		parts = append(parts, describeSaid(kindReply, "replies", string(finding.ID), replies[finding.ID])...)
+	}
+	for _, problem := range reported {
+		parts = append(parts, wrap(kindReported, describeFinding(problem)))
 	}
 	return Recheck{
 		opening: append(opening, inference.Segment{Text: strings.Join(parts, "\n\n")}),

@@ -1110,6 +1110,11 @@
           "next": {
             "$ref": "#/components/schemas/AnswerNext"
           },
+          "record": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Panel's own note, kept unread with the answer, out of people's sight where the host allows, and returned by read_change in answers. Left out when there is none."
+          },
           "failed": {
             "type": "string",
             "minLength": 1,
@@ -1133,6 +1138,10 @@
           "text": {
             "type": "string",
             "description": "The answer as it stands on the host."
+          },
+          "record": {
+            "type": "string",
+            "description": "The record given with it, left out when there was none."
           },
           "at": {
             "type": "string",
