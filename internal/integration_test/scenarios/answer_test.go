@@ -125,7 +125,9 @@ func TestAnswer_AReviewIsWantedOnlyOnceTheAnswerThatCallsForItIsPosted(t *testin
 			code, stderr := answerOnHost(t, settingsPath, m.Provider, h, "--review-wanted", file)
 
 			assert.Equal(t, tc.code, code, stderr)
-			assert.Equal(t, tc.said, h.sent("answer")[0]["answer"].(map[string]any)["next"])
+			sent := h.sent("answer")[0]["answer"].(map[string]any)
+			assert.Equal(t, tc.said, sent["next"])
+			assert.Equal(t, tc.reports != "", sent["record"] != nil, "a problem is kept for the review that can check it")
 			if tc.wanted {
 				assert.FileExists(t, file)
 			} else {

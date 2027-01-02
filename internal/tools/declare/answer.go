@@ -114,6 +114,9 @@ func (a *Answering) finding(ctx context.Context, number int, problem reported) (
 		return review.Finding{}, errors.New("cite the lines it rests on")
 	}
 	normalize(problem.Citations)
+	if err := validCitations(problem.Citations); err != nil {
+		return review.Finding{}, err
+	}
 	finding := review.Finding{
 		ID: review.FindingID(a.code.mint(fmt.Sprintf("answer-%s-%d", problem.Lens, number))), Lens: problem.Lens, Severity: problem.Severity,
 		Anchor: review.AnchorOn(problem.Citations), Substance: review.Substance{Problem: problem.Problem, Impact: problem.Impact, Remedy: problem.Remedy},

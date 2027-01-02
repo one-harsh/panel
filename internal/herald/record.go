@@ -13,7 +13,8 @@ import (
 )
 
 // Before the first dot, which form the rest is sealed in, so a later Panel can
-// tell what it holds: 1 is the artifact, gzipped, then base64.
+// tell how to open it: 1 is JSON, gzipped, then base64. A review's record holds
+// its artifact, and an answer's the problems it reports.
 const sealedForm = "1."
 
 // Panel's record of a review is the whole artifact, sealed: an adapter keeps

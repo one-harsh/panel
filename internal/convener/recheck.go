@@ -215,12 +215,17 @@ func (c *Convener) settleReported(ctx context.Context, r *reviewing, answered ma
 	stands := r.lastReviewStands()
 	said := []string{r.told}
 	for _, problem := range r.reported {
-		answer, ok := answered[problem.Lens].Rechecked[problem.ID]
+		declared, finished := answered[problem.Lens]
+		answer, ok := declared.Rechecked[problem.ID]
 		var came string
 		switch {
 		case !ok:
 			came, stands = "the check did not finish. The next review tries again.", false
 			log.Info("problem reported in an answer not checked", logging.Finding(problem.ID), logging.Lens(problem.Lens))
+			if finished {
+				// Nothing is silently lost: a re-check that did not finish is a shortfall already.
+				r.shortfalls = append(r.shortfalls, review.Shortfall{Lens: problem.Lens, Reason: "a problem Panel reported in an answer got no answer from its re-check, so the next review checks it"})
+			}
 		case answer.Result == review.RecheckHolds:
 			came, stands = "it holds. It is now a finding.", false
 			// The lines may have moved since the answer.

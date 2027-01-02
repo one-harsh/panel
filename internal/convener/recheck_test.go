@@ -66,7 +66,8 @@ func movedReader(t *testing.T, hunks ...review.Hunk) *repository.MockReader {
 }
 
 // A runner whose re-checks give each lens's answers and finish, except those
-// of a lens with none, and whose other lenses find nothing.
+// of a lens with none, and whose other lenses find nothing. One given an empty
+// list finishes a second time, which leaves its findings unanswered.
 func answering(t *testing.T, answers map[review.Lens][]string) (*MockRunner, func() []persona.Assignment) {
 	var mu sync.Mutex
 	var given []persona.Assignment
@@ -88,6 +89,9 @@ func answering(t *testing.T, answers map[review.Lens][]string) (*MockRunner, fun
 						return persona.Result{}, err
 					}
 				}
+			}
+			if given := answers[a.Lens]; given != nil && len(given) == 0 {
+				_, _ = box.Run(ctx, "finish", nil)
 			}
 			if _, _ = box.Run(ctx, "finish", nil); !box.Finished() {
 				return persona.Result{Shortfall: "it never finished"}, nil
@@ -505,7 +509,8 @@ func TestExamine_AReportedProblemIsAFindingOnlyOnceConfirmed(t *testing.T) {
 		"rejected on a change that moved": {moved: true, answers: []string{`{"id":"a1","result":"withdrawn","reason":"The caller rounds.",` + cited + `}`},
 			retracted: []review.Retracted{{Finding: problem, Reason: "The caller rounds."}},
 			told:      reportedP + "it does not hold: The caller rounds."},
-		"never answered": {short: true, told: reportedP + "the check did not finish. The next review tries again."},
+		"finished without an answer": {answers: []string{}, short: true, told: reportedP + "the check did not finish. The next review tries again."},
+		"never answered":             {short: true, told: reportedP + "the check did not finish. The next review tries again."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: tc.answers})
@@ -522,7 +527,7 @@ func TestExamine_AReportedProblemIsAFindingOnlyOnceConfirmed(t *testing.T) {
 			assert.Equal(t, tc.findings, r.findings)
 			assert.Equal(t, tc.retracted, r.retracted)
 			assert.True(t, strings.HasSuffix(r.told, tc.told), r.told)
-			assert.Equal(t, tc.short, len(r.shortfalls) > 0)
+			assert.Equal(t, tc.short, len(r.shortfalls) == 1, "%v", r.shortfalls)
 		})
 	}
 }

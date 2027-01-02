@@ -47,7 +47,7 @@ panel answer --settings panel.yaml --surface github --repository acme/shop --cha
 
 This answers one question about a change, on the change. `--message` is the comment that asks it. Panel answers only people who can write to the repository, and answers each comment once. An answer closes no finding and leaves the verdict as it is. It needs the change's commits and its target branch in the checkout, as a review does.
 
-A question can call for a review, by asking for one or by arguing against an open finding. With `--review-wanted <file>`, Panel then creates that file once the answer is posted, and the answer says that a review is starting: start it when the file is there. Without it, the answer says how to ask for one.
+A question can call for a review, by asking for one or by arguing against an open finding or a risk the Scout raised, and so does a new problem Panel finds while answering. With `--review-wanted <file>`, Panel then creates that file once the answer is posted, and the answer says that a review is starting: start it when the file is there. Without it, the answer says how to ask for one.
 
 ## Exit codes
 

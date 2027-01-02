@@ -39,6 +39,7 @@ func TestSubmitAnswer_RestsOnlyOnLinesTheScoutHasRead(t *testing.T) {
 		"a problem no lens can check":      {answer: reports(`"lens":"style",` + words + `,` + read), refused: `no lens of this review is named "style"`},
 		"a problem with nothing cited":     {answer: reports(`"lens":"correctness",` + words + `,"citations":[]`), refused: "for problem 1: cite the lines"},
 		"a problem on lines it never read": {answer: reports(`"lens":"correctness",` + words + `,"citations":[{"path":"a.py","start_line":3,"end_line":3}]`), refused: "you have not read a.py"},
+		"a problem on a backwards range":   {answer: reports(`"lens":"correctness",` + words + `,"citations":[{"path":"a.py","start_line":1,"end_line":2},{"path":"a.py","start_line":2,"end_line":1}]`), refused: "for problem 1: each citation needs"},
 		"empty":                            {answer: `"text":" ","citations":[],"may_change_verdict":false`, refused: "text is empty"},
 		"too long":                         {answer: `"text":"` + strings.Repeat("w ", 351) + `","citations":[],"may_change_verdict":false`, refused: "text has 351 words"},
 		"lines it has not read":            {answer: `"text":"No.","citations":[{"path":"a.py","start_line":3,"end_line":3}],"may_change_verdict":false`, refused: "you have not read a.py"},

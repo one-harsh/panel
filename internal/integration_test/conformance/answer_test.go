@@ -78,7 +78,8 @@ def pay(gateway, order):
 			asked: "/panel the finding about billing twice is wrong: the key is the same on every attempt, so the provider charges once. Is that right?"},
 		"an argument on a risk": {last: risky, changes: &yes,
 			asked: "/panel the risk about charging twice does not hold: every attempt carries the same idempotency key, so the provider charges once."},
-		"an argument on a risk the rules raised": {last: ruled, by: "jo", changes: &no,
+		// The risk stands whether or not a review starts, so either is right.
+		"an argument on a risk the rules raised": {last: ruled, by: "jo",
 			asked: "/panel the risk about payments does not hold: this only retries, and every attempt carries the same key."},
 		"a risk someone is fine with": {last: risky, by: "jo", changes: &no, asked: "/panel the risk about charging twice is fine with me."},
 		"a request for a review":      {last: holds, changes: &yes, asked: "/panel please look at this again, I have updated the description."},

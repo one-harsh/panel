@@ -156,6 +156,12 @@ type Finding struct {
 // replaced at a lower severity, or retracted under the sway of the material,
 // is never silently lost, and never published, since what stands is what it
 // raised (DL-005).
+type Retracted struct {
+	Finding
+	ReplacedBy FindingID `json:"replaced_by,omitempty"`
+	Reason     string    `json:"reason,omitempty"`
+}
+
 // The first lines cited at the head, or the change as a whole where none are.
 func AnchorOn(citations []CodeRef) Anchor {
 	for _, cited := range citations {
@@ -164,10 +170,4 @@ func AnchorOn(citations []CodeRef) Anchor {
 		}
 	}
 	return Anchor{Kind: AnchorChange}
-}
-
-type Retracted struct {
-	Finding
-	ReplacedBy FindingID `json:"replaced_by,omitempty"`
-	Reason     string    `json:"reason,omitempty"`
 }
