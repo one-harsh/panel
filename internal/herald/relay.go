@@ -15,6 +15,7 @@ import (
 
 type Adapter interface {
 	Acknowledge(ctx context.Context, params surfacev1.AcknowledgeParams) error
+	ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error)
 	StillStands(ctx context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error)
 	Publish(ctx context.Context, params surfacev1.PublishParams) (surfacev1.PublishResult, error)
 	Answer(ctx context.Context, params surfacev1.AnswerParams) error
@@ -27,13 +28,17 @@ type Retry struct {
 
 var ErrOutdated = errors.New("herald: the change has moved since it was reviewed, so nothing was published")
 
+var ErrSuperseded = errors.New("herald: another review of the change was published while this one ran, so nothing was published")
+
 type Relay struct {
 	adapter      Adapter
 	acknowledges bool
 	records      bool
-	trailer      string
-	retries      Retry
-	logger       *logging.Logger
+	// The record of the review that the one running follows, or nil.
+	last    *string
+	trailer string
+	retries Retry
+	logger  *logging.Logger
 }
 
 func NewRelay(adapter Adapter, declared surfacev1.Capabilities, trailer string, retry Retry, logger *logging.Logger) *Relay {
@@ -54,6 +59,13 @@ func (r *Relay) Acknowledge(ctx context.Context, request string) {
 		return
 	}
 	log.Info("the request was marked")
+}
+
+// The surface's record of the last review, or nil where it holds none.
+func (r *Relay) LastRecord(ctx context.Context) (*string, error) {
+	kept, err := r.adapter.ReadRecord(ctx)
+	r.last = kept.Record
+	return kept.Record, err
 }
 
 // Unlike a review, an answer is published even if the change has moved: it says
@@ -123,6 +135,9 @@ func (r *Relay) Publish(ctx context.Context, artifact review.Artifact) error {
 		if err := r.stands(ctx, log, change); err != nil {
 			return err
 		}
+		if err := r.stillLast(ctx, log, params.Record); err != nil {
+			return err
+		}
 		_, err := r.adapter.Publish(ctx, params)
 		if err == nil {
 			log.Info("review published", logging.Outcome(artifact.Verdict.Outcome), logging.Attempt(attempt))
@@ -139,7 +154,7 @@ func (r *Relay) Publish(ctx context.Context, artifact review.Artifact) error {
 		log.Warn("review published, but what follows it was not finished", logging.Error(err))
 		return fmt.Errorf("herald: %w", visible)
 	}
-	if err == nil || errors.Is(err, ErrOutdated) {
+	if err == nil || errors.Is(err, ErrOutdated) || errors.Is(err, ErrSuperseded) {
 		return err
 	}
 	return fmt.Errorf("herald: %w", err)
@@ -157,6 +172,24 @@ func (r *Relay) stands(ctx context.Context, log *logging.BoundLogger, change sur
 	}
 	log.Warn("review outdated: the change moved, so nothing is published for it now")
 	return ErrOutdated
+}
+
+// Two reviews of one change can run at once, and the later to publish would
+// repeat the other's findings. A retry may find the record of its own review.
+func (r *Relay) stillLast(ctx context.Context, log *logging.BoundLogger, own *string) error {
+	if !r.records {
+		return nil
+	}
+	kept, err := r.adapter.ReadRecord(ctx)
+	if err != nil {
+		return fmt.Errorf("whether another review was published meanwhile could not be read: %w", err)
+	}
+	same := func(record *string) bool { return record != nil && *record == *kept.Record }
+	if kept.Record == nil || same(r.last) || same(own) {
+		return nil
+	}
+	log.Warn("review superseded: another was published while it ran, so nothing is published for it")
+	return ErrSuperseded
 }
 
 func (r *Relay) retry(ctx context.Context, log *logging.BoundLogger, try func(attempt int) error) error {

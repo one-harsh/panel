@@ -175,7 +175,7 @@
     {
       "name": "read_record",
       "summary": "Return Panel's record of its last review of the change.",
-      "description": "Called only when record is declared, after read_change. The adapter returns only a record that it can tell Panel's own identity wrote for this change. A host that could not be read is CouldNotRead, never a record left out, and fails the review.",
+      "description": "Called only when record is declared, after read_change, and again just before publish, since another review may have been published meanwhile. The adapter reads its host each time, and returns only a record that it can tell Panel's own identity wrote for this change. A host that could not be read is CouldNotRead, never a record left out, and fails the review.",
       "paramStructure": "by-name",
       "params": [],
       "result": {

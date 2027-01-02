@@ -62,7 +62,7 @@ Once 1.0 is final, a new capability arrives in a minor version, optional, and an
 
 ```
 initialize ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ [read_previous] ─▶ … review runs …
-           ─▶ still_stands ─▶ publish ─▶ (stdin closed)
+           ─▶ still_stands ─▶ [read_record] ─▶ publish ─▶ (stdin closed)
 ```
 
 `acknowledge` is called only when it is declared and the front end named what to mark. `read_record` is called only when `record` is declared, and `read_previous` only when `previous_review` is and Panel holds a usable record of an earlier review. A question, with `conversation`, has a sequence of its own, with an adapter process of its own:
@@ -98,6 +98,8 @@ Panel's record of its last review of the change, asked for when `record` is decl
 - With none, it leaves `record` out: Panel has not reviewed the change, the last review's record was not kept, or it is no longer whole. A record missing a part is logged and never returned in part, and an older review's never stands in for the last one's.
 - A host that could not be read is `CouldNotRead`, never a record left out, and fails the review before any persona runs.
 
+Panel asks again just before `publish`, so the adapter reads its host each time. Where the record is now another review's, published while this one ran, Panel publishes nothing and starts again at `read_change`, with the same adapter process.
+
 Panel opens the record and reconciles against it. One it cannot open, or that is of another repository, widens the review to the whole change, and Panel logs why.
 
 ### `still_stands`
@@ -131,7 +133,7 @@ The whole review, once, as the host allows: staged, then made visible in one ste
 
 `findings` holds only open findings: a closed one laid out among them would read as open.
 
-`key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and nothing is; true, and the review is out and only an action, a reply, or keeping the record, failed. Either way Panel tries again within its bound when `retryable` says it may help, asking `still_stands` first, and the adapter does only what is still missing. When the retries run out, or the change has moved, a review that is out stays out, and Panel reports what failed after it.
+`key` makes a retry safe: an adapter that finds a review already staged under the same key finishes or discards it rather than publishing a second. A `CouldNotPublish` error says in `published` whether anything is visible yet: false, and nothing is; true, and the review is out and only an action, a reply, or keeping the record, failed. Either way Panel tries again within its bound when `retryable` says it may help, asking `still_stands` and `read_record` first, and the adapter does only what is still missing. When the retries run out, or the change has moved, a review that is out stays out, and Panel reports what failed after it.
 
 `record` is Panel's own record of the review, sealed as one line of text, so that a later review of the change can trust what it says of this one (HLD: *Where state lives*; DL-006). To an adapter it is opaque: what is inside, and how it is sealed, can change without a new version of this protocol. The adapter:
 
@@ -218,8 +220,10 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
    … the review runs …
 → {"jsonrpc":"2.0","id":6,"method":"still_stands","params":{"change":{…}}}
 ← {"jsonrpc":"2.0","id":6,"result":{"stands":true,"now":{…}}}
-→ {"jsonrpc":"2.0","id":7,"method":"publish","params":{"key":"…","change":{…},"review":{…},"actions":{"request_changes":"set","approve":false,"check":"failure"},"record":"1.H4sI…"}}
-← {"jsonrpc":"2.0","id":7,"result":{"threads":[{"finding":"f1","thread":"t1"}]}}
+→ {"jsonrpc":"2.0","id":7,"method":"read_record","params":{}}
+← {"jsonrpc":"2.0","id":7,"result":{"record":"1.H4sI…"}}
+→ {"jsonrpc":"2.0","id":8,"method":"publish","params":{"key":"…","change":{…},"review":{…},"actions":{"request_changes":"set","approve":false,"check":"failure"},"record":"1.H4sI…"}}
+← {"jsonrpc":"2.0","id":8,"result":{"threads":[{"finding":"f1","thread":"t1"}]}}
 ```
 
 A question is answered like this:

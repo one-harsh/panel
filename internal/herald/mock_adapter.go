@@ -173,6 +173,62 @@ func (_c *MockAdapter_Publish_Call) RunAndReturn(run func(context.Context, surfa
 	return _c
 }
 
+// ReadRecord provides a mock function with given fields: ctx
+func (_m *MockAdapter) ReadRecord(ctx context.Context) (surfacev1.ReadRecordResult, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReadRecord")
+	}
+
+	var r0 surfacev1.ReadRecordResult
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) (surfacev1.ReadRecordResult, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) surfacev1.ReadRecordResult); ok {
+		r0 = rf(ctx)
+	} else {
+		r0 = ret.Get(0).(surfacev1.ReadRecordResult)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockAdapter_ReadRecord_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReadRecord'
+type MockAdapter_ReadRecord_Call struct {
+	*mock.Call
+}
+
+// ReadRecord is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockAdapter_Expecter) ReadRecord(ctx interface{}) *MockAdapter_ReadRecord_Call {
+	return &MockAdapter_ReadRecord_Call{Call: _e.mock.On("ReadRecord", ctx)}
+}
+
+func (_c *MockAdapter_ReadRecord_Call) Run(run func(ctx context.Context)) *MockAdapter_ReadRecord_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context))
+	})
+	return _c
+}
+
+func (_c *MockAdapter_ReadRecord_Call) Return(_a0 surfacev1.ReadRecordResult, _a1 error) *MockAdapter_ReadRecord_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockAdapter_ReadRecord_Call) RunAndReturn(run func(context.Context) (surfacev1.ReadRecordResult, error)) *MockAdapter_ReadRecord_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StillStands provides a mock function with given fields: ctx, params
 func (_m *MockAdapter) StillStands(ctx context.Context, params surfacev1.StillStandsParams) (surfacev1.StillStandsResult, error) {
 	ret := _m.Called(ctx, params)

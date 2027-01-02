@@ -461,7 +461,7 @@ func TestSurface_ASecondReviewReadsTheFirstsRecordAndNarrows(t *testing.T) {
 	code, _, stderr := reviewOnHost(t, settingsPath, integration_test.NewModel(t, integration_test.Script{}).Provider, h, "--artifact", artifactPath)
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, []string{"initialize", "read_change", "read_record", "still_stands", "publish"}, h.asked())
+	assert.Equal(t, []string{"initialize", "read_change", "read_record", "still_stands", "read_record", "publish"}, h.asked())
 	second := writtenArtifact(t, artifactPath)
 	assert.Equal(t, review.ScopeDelta, second.Plan.Scope)
 	assert.Equal(t, first.Change.Standing.Head, second.Plan.Since)
@@ -561,7 +561,7 @@ func TestSurface_AFindingWhoseThreadAnotherPersonResolvedIsClosedAtTheNextReview
 		h, first, code, stderr, artifactPath := review2(t, resolvedBy("person"))
 
 		require.Equal(t, 0, code, stderr)
-		assert.Equal(t, []string{"initialize", "read_change", "read_record", "read_previous", "still_stands", "publish"}, h.asked())
+		assert.Equal(t, []string{"initialize", "read_change", "read_record", "read_previous", "still_stands", "read_record", "publish"}, h.asked())
 		second := writtenArtifact(t, artifactPath)
 		assert.Equal(t, review.OutcomeApprovableClean, second.Verdict.Outcome)
 		assert.Equal(t, &review.Closure{Cause: review.ClosureResolvedByPerson, By: "someone", At: second.Change.Standing.Head}, second.Findings[0].Closure)
@@ -646,6 +646,56 @@ func TestSurface_AnUnmovedChangeReopensAThreadItsAuthorResolvedWithNoPersonaRun(
 	assert.True(t, second.Findings[0].Reopen)
 	published := h.sent("publish")[0]["review"].(map[string]any)["findings"].([]any)[0].(map[string]any)
 	assert.Equal(t, []any{true, first.Findings[0].Substance.Problem}, []any{published["reopen"], published["reason"]}, "never re-checked, it is reopened with its own problem")
+}
+
+func TestSurface_AReviewOvertakenByAnotherStartsAgainFromThatOne(t *testing.T) {
+	fixture, _, _ := onTheHostWith(t, nil, "")
+	oneFinding := integration_test.Script{Lens: func(lens review.Lens, _ review.PartitionID, _ integration_test.Turn) inference.Response {
+		if lens == review.LensCorrectness {
+			return found("advisory", "app/orders.py", 1, 3)
+		}
+		return integration_test.Call("finish", `{}`)
+	}}
+	published := func() string {
+		s := &settling{fixture: fixture}
+		s.review(t, "", oneFinding)
+		return s.record
+	}
+	first, second := published(), published()
+	reading := func(records ...string) answer {
+		return func(attempt int) (string, error) {
+			if record := records[attempt-1]; record != "" {
+				return `{"record":"` + record + `"}`, nil
+			}
+			return `{}`, nil
+		}
+	}
+	change := changeOn(fixture)
+
+	t.Run("once", func(t *testing.T) {
+		h := keepingRecords(t, change, reading("", first, first, first))
+		artifactPath := filepath.Join(t.TempDir(), "review.json")
+
+		code, _, stderr := reviewOnHost(t, hostSettings(t, ""), integration_test.NewModel(t, oneFinding).Provider, h, "--artifact", artifactPath)
+
+		require.Equal(t, 0, code, stderr)
+		assert.Equal(t, []string{"initialize", "read_change", "read_record", "still_stands", "read_record",
+			"read_change", "read_record", "still_stands", "read_record", "publish"}, h.asked())
+		overtaking, err := herald.OpenRecord(first)
+		require.NoError(t, err)
+		artifact := writtenArtifact(t, artifactPath)
+		require.Len(t, artifact.Findings, 1, "the same problem is not raised a second time")
+		assert.Equal(t, overtaking.Findings[0].ID, artifact.Findings[0].ID)
+	})
+	t.Run("every time", func(t *testing.T) {
+		h := keepingRecords(t, change, reading("", first, first, second, second, first))
+
+		code, _, stderr := reviewOnHost(t, hostSettings(t, ""), integration_test.NewModel(t, oneFinding).Provider, h)
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr, "another review of the change was published while this one ran")
+		assert.Empty(t, h.sent("publish"))
+	})
 }
 
 func TestSurface_ARepliedFindingIsWeighedAtTheNextReview(t *testing.T) {
