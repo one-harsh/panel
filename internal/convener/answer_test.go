@@ -43,6 +43,28 @@ func TestAnswer_TheScoutAnswersUnderTheQuestionsOwnBudget(t *testing.T) {
 	assert.Equal(t, persona.Budget{Tokens: 60_000, Until: fixed.Add(2 * time.Minute)}, given.Budget)
 }
 
+func TestAnswer_TheScoutIsToldWhoResolvedTheThread(t *testing.T) {
+	for by, want := range map[Resolver]string{
+		"": "nobody has resolved", ResolverPerson: "someone other than the change's author has resolved",
+		ResolverAuthor: "which the change's author has resolved", ResolverProgram: "a program has resolved",
+	} {
+		runner := NewMockRunner(t)
+		var given persona.Assignment
+		runner.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+			func(_ context.Context, a persona.Assignment, _ persona.Toolbox) (persona.Result, error) {
+				given = a
+				return persona.Result{Shortfall: "stopped"}, nil
+			}).Once()
+		question := asking()
+		question.On = &AskedOn{Thread: Thread{Risk: "r1", ResolvedBy: by}}
+
+		_, err := newConvener(t, runner, newReader(t, files(), changePatch()), 500_000).Answer(t.Context(), question)
+
+		require.Error(t, err)
+		assert.Contains(t, given.Opening[len(given.Opening)-1].Text, want)
+	}
+}
+
 func TestAnswer_WhatKeepsTheScoutFromAnsweringIsSaid(t *testing.T) {
 	c := newConvener(t, NewMockRunner(t), newReaderOf(t, files(), repository.Patch{}, nil), 500_000)
 	_, err := c.Answer(t.Context(), asking())
