@@ -48,8 +48,8 @@ A review can take longer when the provider is slow.
 | Where | What you get |
 |---|---|
 | Your terminal | A review of a local branch, printed or saved as Markdown or JSON |
-| GitHub | A review on the pull request, with findings on their lines. If you let it, Panel also approves or requests changes. Early: it reviews its own pull requests this way |
-| GitLab | A review on the merge request, with findings on their lines. If you let it, Panel also approves, requests changes, and fails a check on a blocked change |
+| [GitHub](docs/configuration/github.md#what-you-can-get) | A review on the pull request, with findings on their lines. If you let it, Panel also approves or requests changes. Early: it reviews its own pull requests this way |
+| [GitLab](docs/configuration/gitlab.md#what-you-can-get) | A review on the merge request, with findings on their lines. If you let it, Panel also approves, requests changes, and fails a check on a blocked change |
 
 Any other code host can be connected with a small program that speaks Panel's [surface protocol](docs/surface-protocol.md).
 
@@ -125,6 +125,7 @@ Both setups compare the branch with `main` and print the review. Panel changes n
 ## Learn more
 
 - [Configuration](docs/configuration/README.md): settings, a repository's own rules, and reviewing on GitHub and GitLab
+- [Questions and corner cases](docs/faq.md): why Panel did that
 - [Design](docs/HLD.md): how Panel works, and why
 - [Contributing](CONTRIBUTING.md), including how to report a security issue
 

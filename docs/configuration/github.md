@@ -4,15 +4,97 @@ Panel reviews a pull request through `panel-github`, a separate program. It is e
 
 To set it up for several repositories at once, read [Managing Panel](managing.md) first.
 
+- [What you can get](#what-you-can-get)
 - [Set it up](#set-it-up)
 - [Run it in GitHub Actions](#run-it-in-github-actions)
-- [What Panel posts](#what-panel-posts)
 - [When Panel acts on its verdict](#when-panel-acts-on-its-verdict)
-- [The App's permissions](#the-apps-permissions)
+
+If Panel does something you did not expect, see [Questions and corner cases](../faq.md).
+
+## What you can get
+
+Panel runs as a GitHub App that you create. The App always needs *Pull requests: write* and *Contents: read*. Give it more only for what you want:
+
+| You get | The App also needs | You also turn on |
+|---|---|---|
+| [Reviews started by a push, or by a `/panel` comment](#start-a-review) | | [The workflow](#run-it-in-github-actions) |
+| [A review, with findings on their lines](#a-review-with-findings-on-their-lines) | | |
+| The issues a pull request closes, read as part of the review | *Issues: read* | |
+| [👀 on the `/panel` comment, once the review starts](#start-a-review) | *Issues: write* | |
+| [Answers to your questions about the pull request](#ask-a-question) | | The workflow |
+| [Answers to your replies, and reviews that follow up on the last one](#answer-a-finding) | *Checks: write* | |
+| [Threads resolved once their finding is closed](#answer-a-finding) | *Checks: write* and *Contents: write* | |
+| [A check that fails on a blocked change](#a-check-that-fails-on-a-blocked-change) | *Checks: write* | [`acting`](settings.md#acting-on-the-verdict) |
+| [Requests for changes](#approvals-and-requests-for-changes) | *Contents: write* | `acting`, unless the settings name the repository |
+| [Approvals](#approvals-and-requests-for-changes) | *Contents: write* | `acting` |
+
+If you add a permission later, whoever installed the App has to accept it on GitHub before it takes effect.
+
+### Start a review
+
+| You | Panel |
+|---|---|
+| Open a pull request, push to it, reopen it or mark it ready | Reviews it, unless it is a draft |
+| Comment `/panel`, alone on the first line | Reviews it as it stands, drafts and other people's pull requests included |
+
+The repository's owner, members and collaborators can do either, the first on their own pull requests. A new push or `/panel` cancels the review already running. For reviews only on request, leave out the workflow's `pull_request_target` trigger.
+
+With *Issues: write*, Panel reacts with 👀 to the comment once the review has started. That permission also allows editing and closing issues; GitHub has no smaller one for a reaction.
+
+<img src="../assets/github-eyes.png" width="628" alt="A comment that says /panel, with a 👀 reaction.">
+
+### A review, with findings on their lines
+
+One review under the App's name: the verdict, what matters most, and any risk for a person to weigh.
+
+<img src="../assets/github-review.png" width="636" alt="Panel's review of a pull request. Its verdict is Blocked, and it lists one blocking finding with its file and lines.">
+
+Each finding gets a thread on its lines, where GitHub allows, with the problem, its impact and a remedy.
+
+<img src="../assets/github-finding.png" width="596" alt="A thread on four lines of a workflow file. Panel's finding there is an advisory about security.">
+
+### Answer a finding
+
+| You | At the next review, Panel |
+|---|---|
+| Push a fix | Replies on the finding's thread that it is fixed |
+| Reply on the thread of a finding or a risk | Withdraws it if the code or the repository's documents show you are right, and otherwise answers why it still holds |
+| Resolve the thread of someone else's pull request | Takes the finding or risk as settled |
+| Resolve a thread on your own pull request | Checks it again, and says so if it still holds |
+
+A reply does not start a review: push, or comment `/panel`. Panel reads replies from the pull request's author and from people who can write to the repository.
+
+<img src="../assets/github-reply.png" width="596" alt="A resolved thread. Panel raised a risk, the author replied, and Panel answered that it is no longer a risk.">
+
+Without *Checks: write*, every review starts over and reads no replies. With it, Panel keeps its record of each review in a check named "Panel". Anyone who can read the repository's checks can read the record. GitHub deletes it with other checks, after 90 days by default.
+
+With *Contents: write* too, Panel resolves the thread, as here. Without it, Panel replies and collapses its own comment.
+
+### Ask a question
+
+Comment `/panel` and a question on the pull request, such as `/panel why is this retried?`. Panel reads the code and answers in a new comment, with links to the lines it rests on. Ask a follow-up the same way: Panel sees the questions and answers before it.
+
+<img src="../assets/github-question.png" width="636" alt="Panel's answer to a question on a pull request. It quotes the question, answers no, explains why, and links to the lines of code.">
+
+An answer leaves the verdict as it is. Panel answers and then starts a review when you ask for one, when you argue against an open finding or a risk Panel raised, or when it finds a new problem while answering. Whoever can start a review can ask, if they can write to the repository.
+
+### A check that fails on a blocked change
+
+The "Panel" check fails when the change is blocked. Make it a required check to stop the merge, once you have read [what it does for each verdict](#when-panel-acts-on-its-verdict).
+
+<img src="../assets/github-check.png" width="820" alt="The Panel check on a pull request, failed because the change is blocked.">
+
+### Approvals and requests for changes
+
+Panel approves a change it finds approvable, and requests changes on one it blocks. Both count toward what the branch requires, [where its rules allow that](#when-it-only-comments).
+
+<img src="../assets/github-approval.png" width="636" alt="Panel's review approving a pull request, with the verdict Approvable, with advisories.">
+
+**Leave *Contents: write* off unless you need it.** GitHub counts only reviews from an App that has it, but it also lets anyone who steals the App's key push to unprotected branches.
 
 ## Set it up
 
-**1. Create a GitHub App** and install it on the repository. Give it at least *Pull requests: write* and *Contents: read*; [the others](#the-apps-permissions) are optional. For an organization's repositories, create it in the organization, so that it does not depend on one person's account.
+**1. Create a GitHub App** and install it on the repository. The App is only Panel's account: [the workflow](#run-it-in-github-actions) is what runs Panel. Give it *Pull requests: write*, *Contents: read*, and the permissions for [what else you want](#what-you-can-get). For an organization's repositories, create it in the organization, so that it does not depend on one person's account.
 
 If you administer a repository but do not own its organization, create the App under your own account and make it public, since a private one can be installed only on the account that owns it. You can then install it on that repository, unless the organization's owners have stopped repository administrators from installing Apps. If you leave, the owners should remove the App from the repository. Never use another project's App: its key works everywhere that App is installed.
 
@@ -38,7 +120,7 @@ panel review --settings panel.yaml --surface github \
 
 This workflow uses a model API key. Use [Codex with ChatGPT sign-in](settings.md#codex) for local reviews only.
 
-[Panel's own workflow](../../.github/workflows/panel-review.yml) runs on every push to a pull request by the owner, a member or a collaborator, and on any pull request when one of them comments `/panel`. When one of them comments `/panel` and a question, such as `/panel why is this retried?`, Panel answers it there, and starts a review if they ask for one, if they argue against an open finding or risk, or if it finds a new problem. To use it in yours:
+[Panel's own workflow](../../.github/workflows/panel-review.yml) reviews a pull request [when someone starts a review](#start-a-review), and [answers questions](#ask-a-question). To use it in yours:
 
 1. **Download a [release of Panel](https://github.com/one-harsh/panel/releases)** instead of building it. Put this step in place of the first job's Go setup and build steps, and `- *download` in place of `- *go` and `- *build` in the second job, with the checksum of the `linux_amd64` archive from the release's `checksums.txt`. A release can be changed, so the job runs only the archive you chose.
 
@@ -60,11 +142,6 @@ This workflow uses a model API key. Use [Codex with ChatGPT sign-in](settings.md
 4. **Allow the events.** GitHub blocks `pull_request_target` in public repositories by default. Under **Settings → Actions → Policies**, add a policy for the workflow's file that allows `pull_request_target` and `issue_comment`.
 
 **Both jobs hold both keys, so never build or run the pull request's code in them.** The workflow only fetches its commits, for Panel to read.
-
-## What Panel posts
-
-- **One review,** under the App's name, with each finding on its lines where GitHub allows. A finding keeps one thread across reviews, and Panel replies there once it is fixed or withdrawn.
-- **A check named "Panel",** which holds Panel's record of the review. Anyone who can read the repository's checks can read it. GitHub deletes it with other checks, after 90 days by default.
 
 ## When Panel acts on its verdict
 
@@ -100,17 +177,3 @@ The adapter logs which of these keeps Panel from approving. A review says so whe
 - **GitHub fails to answer:** the review stops with an error before it starts.
 - **GitHub refuses to show the rulesets,** as for a private repository on a free plan: only branch protection counts, and the adapter logs it.
 - **Branch protection is in use:** GitHub does not say whether it requires a pull request, so Panel requests changes either way.
-
-## The App's permissions
-
-| Permission | | Why |
-|---|---|---|
-| Pull requests: write | Required | Read the pull request and post the review |
-| Contents: read | Required | Work out where the change starts |
-| Issues: read | Optional | Read the issues the change says it resolves |
-| Issues: write | Optional | React with 👀 to the comment that asked for a review. It also allows editing and closing issues; GitHub has no smaller permission for it |
-| Checks and commit statuses: read | Optional | Read the results of other checks |
-| Checks: write | Optional | Keep Panel's record of each review, so the next one starts from it, and fail the check of a blocked change where `acting` is on |
-| Contents: write | Optional | Make Panel's approvals and requests for changes count, and resolve the thread of a finding that is fixed or withdrawn. Without it, Panel makes neither, and replies in the thread and collapses its comment instead |
-
-**Leave *Contents: write* off unless you need it.** It lets anyone who steals the App's key push to unprotected branches.
