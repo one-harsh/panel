@@ -529,7 +529,8 @@ func following(citations []review.CodeRef, side review.Side, moved []review.Hunk
 			if last < ref.StartLine {
 				now[i].StartLine += grown
 			}
-			if last <= ref.EndLine {
+			// Code added right below the last line is no part of it.
+			if last < ref.EndLine || last == ref.EndLine && m.OldLines > 0 {
 				now[i].EndLine += grown
 			}
 		}
