@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -90,6 +91,9 @@ func TestRelay_TheRecordIsSentOnlyToASurfaceThatKeepsItAndIsTheSameOnARetry(t *t
 		t.Run(name, func(t *testing.T) {
 			adapter, now := NewMockAdapter(t), asReviewed
 			adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Twice()
+			if tc.want != nil {
+				adapter.EXPECT().ReadRecord(mock.Anything).Return(surfacev1.ReadRecordResult{}, nil).Twice()
+			}
 			var sent []*string
 			adapter.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, p surfacev1.PublishParams) (surfacev1.PublishResult, error) {
 				sent = append(sent, p.Record)
@@ -102,6 +106,50 @@ func TestRelay_TheRecordIsSentOnlyToASurfaceThatKeepsItAndIsTheSameOnARetry(t *t
 			require.NoError(t, NewRelay(adapter, tc.declared, "", noRetryWait, logging.Nop()).Publish(t.Context(), onAHost()))
 
 			assert.Equal(t, []*string{tc.want, tc.want}, sent)
+		})
+	}
+}
+
+func TestRelay_AReviewPublishesOnlyWhileTheLastOneIsTheOneItFollows(t *testing.T) {
+	keeps, now := true, asReviewed
+	own, err := recordOf(onAHost())
+	require.NoError(t, err)
+	before, another := "1.before", "1.another"
+	holding := func(record *string) surfacev1.ReadRecordResult { return surfacev1.ReadRecordResult{Record: record} }
+	for name, tc := range map[string]struct {
+		follows, held *string
+		unread        error
+		superseded    bool
+		failed        string
+	}{
+		"the same review":                  {follows: &before, held: &before},
+		"still none":                       {},
+		"none now":                         {follows: &before},
+		"its own, from an earlier attempt": {follows: &before, held: &own},
+		"another":                          {follows: &before, held: &another, superseded: true},
+		"another, where there was none":    {held: &another, superseded: true},
+		"a record that could not be read":  {follows: &before, unread: &surfacev1.CouldNotRead{Message: "no"}, failed: "whether another review was published meanwhile could not be read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			adapter := NewMockAdapter(t)
+			adapter.EXPECT().ReadRecord(mock.Anything).Return(holding(tc.follows), nil).Once()
+			adapter.EXPECT().ReadRecord(mock.Anything).Return(holding(tc.held), tc.unread).Once()
+			adapter.EXPECT().StillStands(mock.Anything, mock.Anything).Return(standing(true, &now), nil).Once()
+			if !tc.superseded && tc.failed == "" {
+				adapter.EXPECT().Publish(mock.Anything, mock.Anything).Return(surfacev1.PublishResult{}, nil).Once()
+			}
+			relay := NewRelay(adapter, surfacev1.Capabilities{Record: &keeps}, "", noRetryWait, logging.Nop())
+			_, err := relay.LastRecord(t.Context())
+			require.NoError(t, err)
+
+			err = relay.Publish(t.Context(), onAHost())
+
+			assert.Equal(t, tc.superseded, errors.Is(err, ErrSuperseded))
+			if tc.failed != "" {
+				assert.ErrorContains(t, err, tc.failed)
+				return
+			}
+			assert.Equal(t, tc.superseded, err != nil)
 		})
 	}
 }

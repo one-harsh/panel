@@ -253,9 +253,26 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 		return report(err)
 	}
 	defer func() { _ = source.Close(context.WithoutCancel(ctx)) }()
+	return report(s.reviewFrom(ctx, source, previous, o, stdout))
+}
+
+// Bounds the cost when other reviews keep being published first.
+const maxStarts = 3
+
+func (s *session) reviewFrom(ctx context.Context, source Source, previous *review.Artifact, o options, stdout io.Writer) error {
+	for start := 1; ; start++ {
+		err := s.reviewOnce(ctx, source, previous, o, stdout)
+		if !errors.Is(err, herald.ErrSuperseded) || start == maxStarts {
+			return err
+		}
+		s.logger.WithContext(ctx).Info("reviewing again, from the review published meanwhile", logging.Attempt(start+1))
+	}
+}
+
+func (s *session) reviewOnce(ctx context.Context, source Source, previous *review.Artifact, o options, stdout io.Writer) error {
 	request, publisher, err := source.Read(ctx)
 	if err != nil {
-		return report(err)
+		return err
 	}
 	if previous != nil {
 		request.Previous = previous
@@ -263,7 +280,7 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 
 	transcript, transcriptPath, err := openTranscript(s.operator, request.Change.Standing.Head, time.Now())
 	if err != nil {
-		return report(err)
+		return err
 	}
 	var recorded persona.Transcript
 	if transcript != nil {
@@ -272,13 +289,13 @@ func reviewCommand(version string, args []string, stdout, stderr io.Writer, buil
 	}
 	artifact, err := s.convener(recorded).Review(ctx, request)
 	if errors.Is(err, convener.ErrPrevious) {
-		return report(misuse{err})
+		return misuse{err}
 	}
 	if err != nil {
-		return report(err)
+		return err
 	}
 	ctx = logging.Bind(ctx, logging.Review(artifact.Change)...)
-	return report(record(ctx, artifact, publisher, o, transcriptPath, stdout))
+	return record(ctx, artifact, publisher, o, transcriptPath, stdout)
 }
 
 func within(top, file string) (string, error) {

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/one-harsh/panel/internal/convener"
-	"github.com/one-harsh/panel/internal/herald"
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona"
 	"github.com/one-harsh/panel/internal/review"
@@ -44,8 +43,7 @@ func answerCommand(version string, args []string, stdout, stderr io.Writer, buil
 
 func (s *session) answer(ctx context.Context, source *adapterSource, o options, stdout, stderr io.Writer) error {
 	message := o.message
-	initialized, err := source.initialize(ctx)
-	if err != nil {
+	if err := source.begin(ctx); err != nil {
 		return err
 	}
 	asked, err := source.client.ReadMessage(ctx, surfacev1.ReadMessageParams{Message: message})
@@ -60,7 +58,7 @@ func (s *session) answer(ctx context.Context, source *adapterSource, o options, 
 		fmt.Fprintln(stderr, "panel: not answered again: Panel has already answered this")
 		return nil
 	}
-	relay := herald.NewRelay(source.client, initialized.Capabilities, "", source.retry, s.logger)
+	relay := source.relay
 	if source.request != "" {
 		relay.Acknowledge(ctx, source.request)
 	}
@@ -68,7 +66,7 @@ func (s *session) answer(ctx context.Context, source *adapterSource, o options, 
 	if err != nil {
 		return err
 	}
-	answer, err := s.ask(ctx, source, initialized.Capabilities, read, asked.Message, stdout)
+	answer, err := s.ask(ctx, source, read, asked.Message, stdout)
 	if err == nil {
 		// A first review has no earlier one to weigh a reported problem after.
 		checks := len(answer.Reported) > 0 && !answer.Unreviewed
@@ -91,12 +89,12 @@ func (s *session) answer(ctx context.Context, source *adapterSource, o options, 
 	return errors.Join(err, relay.CouldNotAnswer(ctx, message, read.Change, reason))
 }
 
-func (s *session) ask(ctx context.Context, source *adapterSource, declared surfacev1.Capabilities, read surfacev1.ReadChangeResult, message surfacev1.Comment, stdout io.Writer) (review.MessageAnswer, error) {
+func (s *session) ask(ctx context.Context, source *adapterSource, read surfacev1.ReadChangeResult, message surfacev1.Comment, stdout io.Writer) (review.MessageAnswer, error) {
 	change, base, err := source.held(ctx, read)
 	if err != nil {
 		return review.MessageAnswer{}, err
 	}
-	previous, none, err := source.lastReview(ctx, declared, change)
+	previous, none, err := source.lastReview(ctx, change)
 	if err != nil {
 		return review.MessageAnswer{}, err
 	}

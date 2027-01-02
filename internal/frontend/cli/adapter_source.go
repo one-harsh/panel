@@ -27,19 +27,23 @@ type adapterSource struct {
 	trailer string
 	retry   herald.Retry
 	logger  *logging.Logger
+	// What begin learns.
+	declared surfacev1.Capabilities
+	relay    *herald.Relay
 }
 
 // On a surface, the host names the change, and the checkout holds what is
 // reviewed: the head and merge base it names, and its target, where the
 // repository's rules are read.
 func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, error) {
-	initialized, err := s.initialize(ctx)
-	if err != nil {
-		return convener.Request{}, nil, err
-	}
-	relay := herald.NewRelay(s.client, initialized.Capabilities, s.trailer, s.retry, s.logger)
-	if s.request != "" {
-		relay.Acknowledge(ctx, s.request)
+	// A review that starts again reads the change again, from the same adapter.
+	if s.relay == nil {
+		if err := s.begin(ctx); err != nil {
+			return convener.Request{}, nil, err
+		}
+		if s.request != "" {
+			s.relay.Acknowledge(ctx, s.request)
+		}
 	}
 	read, err := s.client.ReadChange(ctx)
 	if err != nil {
@@ -54,28 +58,34 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 		// head, join a review's material with the reads that use them.
 		s.logger.WithContext(ctx).Info("the surface's checks are not yet read into a review, nor its discussion beyond comments on the change itself")
 	}
-	previous, _, err := s.lastReview(ctx, initialized.Capabilities, change)
+	previous, _, err := s.lastReview(ctx, change)
 	if err != nil {
 		return convener.Request{}, nil, err
 	}
 	var threads []convener.Thread
-	if keeps := initialized.Capabilities.PreviousReview; previous != nil && keeps != nil && *keeps {
+	if keeps := s.declared.PreviousReview; previous != nil && keeps != nil && *keeps {
 		if threads, err = s.threads(ctx); err != nil {
 			return convener.Request{}, nil, err
 		}
 	}
-	reads := initialized.Capabilities.Reads
+	reads := s.declared.Reads
 	return convener.Request{
 		Change: change, BaseRevision: base, Previous: previous, Threads: threads,
 		Comments: commentsFor(previous, read), CommentsRead: reads != nil && reads.Discussion != nil && *reads.Discussion,
 		Reported: s.reportedIn(ctx, read.Answers),
-	}, relay, nil
+	}, s.relay, nil
 }
 
-func (s *adapterSource) initialize(ctx context.Context) (surfacev1.InitializeResult, error) {
-	return s.client.Initialize(ctx, surfacev1.InitializeParams{
+func (s *adapterSource) begin(ctx context.Context) error {
+	initialized, err := s.client.Initialize(ctx, surfacev1.InitializeParams{
 		Versions: []surfacev1.Version{surfacev1.Version1}, Repository: s.repository, Change: s.change,
 	})
+	if err != nil {
+		return err
+	}
+	s.declared = initialized.Capabilities
+	s.relay = herald.NewRelay(s.client, s.declared, s.trailer, s.retry, s.logger)
+	return nil
 }
 
 func (s *adapterSource) held(ctx context.Context, read surfacev1.ReadChangeResult) (review.Change, review.Revision, error) {
@@ -176,20 +186,20 @@ func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) 
 // open findings. An unusable record returns nil, as when there is none.
 // none is true only where the surface says so, never where its record cannot be
 // used.
-func (s *adapterSource) lastReview(ctx context.Context, declared surfacev1.Capabilities, change review.Change) (last *review.Artifact, none bool, err error) {
-	if declared.Record == nil || !*declared.Record {
+func (s *adapterSource) lastReview(ctx context.Context, change review.Change) (last *review.Artifact, none bool, err error) {
+	if s.declared.Record == nil || !*s.declared.Record {
 		return nil, false, nil
 	}
 	log := s.logger.WithContext(ctx)
-	kept, err := s.client.ReadRecord(ctx)
+	kept, err := s.relay.LastRecord(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("the surface's record of the last review could not be read: %w", err)
 	}
-	if kept.Record == nil {
+	if kept == nil {
 		log.Info("the surface holds no record of an earlier review of the change")
 		return nil, true, nil
 	}
-	previous, err := herald.OpenRecord(*kept.Record)
+	previous, err := herald.OpenRecord(*kept)
 	if err == nil {
 		err = convener.Carriable(previous, change)
 	}
