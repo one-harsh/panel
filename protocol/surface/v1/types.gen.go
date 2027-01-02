@@ -73,7 +73,6 @@ type Answer struct {
 
 type AnswerNext string
 
-const AnswerNextAskForReview AnswerNext = "ask_for_review"
 const AnswerNextFirstReviewPending AnswerNext = "first_review_pending"
 const AnswerNextReviewStarting AnswerNext = "review_starting"
 

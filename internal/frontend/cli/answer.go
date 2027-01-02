@@ -18,7 +18,7 @@ import (
 )
 
 const answerExitStatus = "Exit status: 0 when the question was answered, or was not one to answer: already answered, or asked by someone who " +
-	"cannot write to the repository; 1 when it could not be answered; 2 when the command was misused."
+	"cannot write to the repository; 1 when it could not be answered, or the review it started failed; 2 when the command was misused."
 
 func answerCommand(version string, args []string, stdout, stderr io.Writer, build Wire) int {
 	o, err := parseAnswer(args, stderr)
@@ -68,17 +68,11 @@ func (s *session) answer(ctx context.Context, source *adapterSource, o options, 
 	}
 	answer, err := s.ask(ctx, source, read, asked.Message, stdout)
 	if err == nil {
-		// A first review has no earlier one to weigh a reported problem after.
-		checks := len(answer.Reported) > 0 && !answer.Unreviewed
-		answer.ReviewFollows = (answer.MayChangeVerdict || checks) && o.wanted != ""
-		if err := relay.Answer(ctx, message, read.Change, answer); err != nil || !answer.ReviewFollows {
+		// The review reads the answer back from the surface, so it starts only once the answer is posted.
+		if err := relay.Answer(ctx, message, read.Change, answer); err != nil || !answer.ReviewFollows() {
 			return err
 		}
-		// Only once the answer is posted, since the review reads it.
-		if err := os.WriteFile(o.wanted, nil, 0o600); err != nil {
-			return fmt.Errorf("the review the question calls for: %w", err)
-		}
-		return nil
+		return s.reviewFrom(ctx, source, nil, o, stdout)
 	}
 	// Only a reason meant for people is posted; the log holds any other.
 	reason := "something went wrong while looking into it"

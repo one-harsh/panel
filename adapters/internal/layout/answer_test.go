@@ -18,7 +18,7 @@ func onAHost(profile Profile) Profile {
 }
 
 func TestMessageAnswer_QuotesTheQuestionAndLinksTheCodeItRestsOn(t *testing.T) {
-	text, next := "It carries a key.\n\nSo `retry` is safe.", surfacev1.AnswerNextAskForReview
+	text, next := "It carries a key.\n\nSo `retry` is safe.", surfacev1.AnswerNextReviewStarting
 	mergeBase, base := surfacev1.CodeRefAtMergeBase, surfacev1.CodeRefAtBase
 	answer := surfacev1.MessageAnswer{Text: &text, Next: &next, Citations: []surfacev1.CodeRef{
 		{Path: "pay.go", StartLine: 40, EndLine: 52},
@@ -28,7 +28,7 @@ func TestMessageAnswer_QuotesTheQuestionAndLinksTheCodeItRestsOn(t *testing.T) {
 
 	assert.Equal(t, "> why is it safe?\n\nIt carries a key\\.\n\nSo `retry` is safe\\.\n\n"+
 		"**Code:** [`pay.go:40–52`](https://host.test/9f2c1d7e/pay.go), [`old.go:7`](https://host.test/41ab2c9d/old.go) as of `41ab2c9`, `NOTES:1–2` on `main`\n\n"+
-		"**This may change the verdict.** To review again, ask for it.\n\n*Read at `9f2c1d7`.*",
+		"**A review of this change is starting.**\n\n*Read at `9f2c1d7`.*",
 		MessageAnswer(answer, "why is it safe?", askedOf, "ask for it", onAHost(CommonMark)))
 }
 
@@ -44,13 +44,6 @@ func TestMessageAnswer_BeforeAnyReviewSaysTheFirstWillNotWeighIt(t *testing.T) {
 
 	assert.Equal(t, "Yes\n\n*No review of this change has finished yet, and the first one won't take this conversation into account. "+
 		"If it still matters once that review is posted, ask for it.*\n\n*Read at `9f2c1d7`.*",
-		MessageAnswer(surfacev1.MessageAnswer{Text: &text, Next: &next}, "", askedOf, "ask for it", CommonMark))
-}
-
-func TestMessageAnswer_WhereAReviewFollowsNobodyIsToldToAskForOne(t *testing.T) {
-	text, next := "Yes", surfacev1.AnswerNextReviewStarting
-
-	assert.Equal(t, "Yes\n\n**A review of this change is starting.**\n\n*Read at `9f2c1d7`.*",
 		MessageAnswer(surfacev1.MessageAnswer{Text: &text, Next: &next}, "", askedOf, "ask for it", CommonMark))
 }
 

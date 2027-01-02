@@ -500,6 +500,7 @@ func TestExamine_AReportedProblemIsAFindingOnlyOnceConfirmed(t *testing.T) {
 		retracted []review.Retracted
 		told      string
 		moved     bool
+		change    func(*reviewing)
 		short     bool
 	}{
 		"confirmed": {answers: []string{`{"id":"a1","result":"holds",` + cited + `}`}, findings: []review.Finding{confirmed}, told: reportedP + "it holds. It is now a finding."},
@@ -507,6 +508,14 @@ func TestExamine_AReportedProblemIsAFindingOnlyOnceConfirmed(t *testing.T) {
 			retracted: []review.Retracted{{Finding: problem, Reason: "The caller rounds."}},
 			told:      reportedP + "it does not hold: The caller rounds. Nothing else changed, so the last review stands."},
 		"rejected on a change that moved": {moved: true, answers: []string{`{"id":"a1","result":"withdrawn","reason":"The caller rounds.",` + cited + `}`},
+			retracted: []review.Retracted{{Finding: problem, Reason: "The caller rounds."}},
+			told:      reportedP + "it does not hold: The caller rounds."},
+		"rejected where the description was edited": {change: func(r *reviewing) { r.request.Change.Description = "edited" },
+			answers:   []string{`{"id":"a1","result":"withdrawn","reason":"The caller rounds.",` + cited + `}`},
+			retracted: []review.Retracted{{Finding: problem, Reason: "The caller rounds."}},
+			told:      reportedP + "it does not hold: The caller rounds."},
+		"rejected where a risk was settled": {change: func(r *reviewing) { r.closedRisks = append(r.closedRisks, review.ClosedRisk{}) },
+			answers:   []string{`{"id":"a1","result":"withdrawn","reason":"The caller rounds.",` + cited + `}`},
 			retracted: []review.Retracted{{Finding: problem, Reason: "The caller rounds."}},
 			told:      reportedP + "it does not hold: The caller rounds."},
 		"finished without an answer": {answers: []string{}, short: true, told: reportedP + "the check did not finish. The next review tries again."},
@@ -519,6 +528,9 @@ func TestExamine_AReportedProblemIsAFindingOnlyOnceConfirmed(t *testing.T) {
 			r.reported = []review.Finding{problem}
 			if !tc.moved {
 				r.scoping.since = head
+			}
+			if tc.change != nil {
+				tc.change(r)
 			}
 
 			err := c.examine(t.Context(), r)

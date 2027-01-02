@@ -65,11 +65,13 @@ initialize ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ [
            ─▶ still_stands ─▶ [read_record] ─▶ publish ─▶ (stdin closed)
 ```
 
-`acknowledge` is called only when it is declared and the front end named what to mark. `read_record` is called only when `record` is declared, and `read_previous` only when `previous_review` is and Panel holds a usable record of an earlier review. A question, with `conversation`, has a sequence of its own, with an adapter process of its own:
+`acknowledge` is called only when it is declared and the front end named what to mark. `read_record` is called only when `record` is declared, and `read_previous` only when `previous_review` is and Panel holds a usable record of an earlier review. A question, with `conversation`, has a sequence of its own:
 
 ```
 initialize ─▶ read_message ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ … ─▶ answer ─▶ (stdin closed)
 ```
+
+Where the answer starts a review, that review follows from `read_change`, with the same adapter process.
 
 ## Shapes
 
@@ -186,7 +188,7 @@ A message that is not on this change is `NotThisAdapters`, so a front end can pa
 
 - quotes the question where the host has no thread to hold both, escaped like any other text;
 - lays out `text` and `citations`, and names the head they were read at, since the change may have moved;
-- with `next`, says what comes after: a review is starting, the first review is still to finish and does not weigh questions, or how to ask for a review on this host;
+- with `next`, says what comes after: a review is starting, or the first review is still to finish and does not weigh questions, and how to ask for another on this host;
 - keeps `record`, when given, with the answer, and returns it in `answers`, unread;
 - with `failed` instead, says why there is no answer and that asking again retries. That leaves the question unanswered;
 - posts nothing when the question is already answered, and that is no error.

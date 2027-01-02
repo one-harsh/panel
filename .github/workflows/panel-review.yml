@@ -20,7 +20,8 @@ env:
 
 # Runs cost money, so only the owner, a member or a collaborator can start one.
 jobs:
-  # Answers a comment that is /panel and a question, on any pull request.
+  # Answers a comment that is /panel and a question, on any pull request, and reviews
+  # again when the question calls for it.
   answer:
     name: answer
     if: >-
@@ -30,9 +31,7 @@ jobs:
       && startsWith(github.event.comment.body, '/panel ')
       && github.event.comment.body != '/panel '
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      review: ${{ steps.answer.outputs.review }}
+    timeout-minutes: 45
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,35 +79,39 @@ jobs:
           printf '%s\n' "$PANEL_APP_KEY" > /home/runner/panel/app.pem
 
       - name: Answer
-        id: answer
         env:
           REVIEW_API_KEY: ${{ secrets.REVIEW_API_KEY }}
           COMMENT: ${{ github.event.comment.id }}
         run: |
           /home/runner/panel/panel answer \
             --surface github --repository "$GITHUB_REPOSITORY" --change "$NUMBER" --message "$COMMENT" \
-            --settings .github/panel.yaml --review-wanted "$RUNNER_TEMP/review-wanted"
-          if [ -e "$RUNNER_TEMP/review-wanted" ]; then echo "review=true" >> "$GITHUB_OUTPUT"; fi
+            --settings .github/panel.yaml \
+            --artifact "$RUNNER_TEMP/review.json"
+
+      # Saved even if publishing fails, so that a finished review is not lost.
+      - &keep
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: panel-review
+          path: ${{ runner.temp }}/review.json
+          if-no-files-found: ignore
 
   # Reviews their own pull requests on every push, once they are not drafts. Reviews
-  # any pull request on a comment of theirs that is /panel, alone on the first line,
-  # or on a question of theirs that calls for a review.
+  # any pull request on a comment of theirs that is /panel, alone on the first line.
   review:
     name: review
-    needs: answer
     if: >-
-      !cancelled()
-      && (needs.answer.outputs.review == 'true'
-        || (github.event_name == 'pull_request_target'
-          && !github.event.pull_request.draft
-          && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association))
-        || (github.event_name == 'issue_comment'
-          && github.event.issue.pull_request
-          && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
-          && (github.event.comment.body == '/panel'
-            || github.event.comment.body == '/panel '
-            || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\n"')))
-            || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\r\n"'))))))
+      (github.event_name == 'pull_request_target'
+        && !github.event.pull_request.draft
+        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association))
+      || (github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+        && (github.event.comment.body == '/panel'
+          || github.event.comment.body == '/panel '
+          || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\n"')))
+          || startsWith(github.event.comment.body, format('/panel{0}', fromJSON('"\r\n"')))))
     # A new review cancels the one already running. This is set on the job because
     # every comment starts the workflow, and set there, an unrelated comment would
     # cancel a review.
@@ -135,10 +138,4 @@ jobs:
             --settings .github/panel.yaml \
             --artifact "$RUNNER_TEMP/review.json"
 
-      # Saved even if publishing fails, so that a finished review is not lost.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: panel-review
-          path: ${{ runner.temp }}/review.json
-          if-no-files-found: ignore
+      - *keep
