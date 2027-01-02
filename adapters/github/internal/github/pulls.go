@@ -137,12 +137,8 @@ type review struct {
 }
 
 // What people said anywhere on the pull request, never Panel itself: the
-// conversation passed in, comments on lines and files, and each submitted review's.
-func (c *Client) PeoplesComments(ctx context.Context, pr PullRequest, conversation []Message) ([]surfacev1.Comment, error) {
-	var lines []reviewComment
-	if err := c.pages(ctx, fmt.Sprintf("%s/pulls/%d/comments", c.repository(), pr.number), collect(&lines)); err != nil {
-		return nil, err
-	}
+// messages passed in and each submitted review's.
+func (c *Client) PeoplesComments(ctx context.Context, pr PullRequest, messages []Message) ([]surfacev1.Comment, error) {
 	reviews, err := c.reviews(ctx, pr.number)
 	if err != nil {
 		return nil, err
@@ -163,33 +159,11 @@ func (c *Client) PeoplesComments(ctx context.Context, pr PullRequest, conversati
 		discussion = append(discussion, comment)
 		return nil
 	}
-	for _, said := range conversation {
+	for _, said := range messages {
 		if said.Own {
 			continue
 		}
-		if err := add(user(said.By), surfacev1.Comment{ID: said.ID, Body: said.Body, At: said.At}); err != nil {
-			return nil, err
-		}
-	}
-	roots := map[int64]string{}
-	for _, said := range lines {
-		roots[said.ID] = said.NodeID
-	}
-	for _, said := range lines {
-		if said.User.ID == c.bot {
-			continue
-		}
-		placed := surfacev1.Comment{ID: said.NodeID, Body: said.Body, At: said.CreatedAt, Anchor: said.anchor()}
-		root := said.ID
-		if said.InReplyTo != 0 {
-			root = said.InReplyTo
-		}
-		// TODO: a thread is named here by its first comment, and read_previous
-		// must name it as publish's placements do.
-		if thread, ok := roots[root]; ok {
-			placed.Thread = &thread
-		}
-		if err := add(said.User, placed); err != nil {
+		if err := add(user(said.By), said.Comment()); err != nil {
 			return nil, err
 		}
 	}

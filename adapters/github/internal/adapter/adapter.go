@@ -19,8 +19,8 @@ type Host interface {
 	AcknowledgeInvocation(ctx context.Context, comment int64) error
 	MergeBase(ctx context.Context, target string, head surfacev1.Revision) (surfacev1.Revision, error)
 	ClosingIssues(ctx context.Context, number int) ([]surfacev1.Issue, error)
-	ConversationMessages(ctx context.Context, number int) ([]github.Message, error)
-	PeoplesComments(ctx context.Context, pr github.PullRequest, conversation []github.Message) ([]surfacev1.Comment, error)
+	Messages(ctx context.Context, number int) ([]github.Message, error)
+	PeoplesComments(ctx context.Context, pr github.PullRequest, messages []github.Message) ([]surfacev1.Comment, error)
 	Comment(ctx context.Context, number int, body string) error
 	MayWrite(ctx context.Context, by github.Account) (bool, error)
 	Checks(ctx context.Context, head surfacev1.Revision) ([]surfacev1.Check, error)
@@ -138,12 +138,12 @@ func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, e
 		Change:      surfacev1.Change{Repository: a.repository, Head: pr.Head, Target: pr.Target, MergeBase: mergeBase},
 		Description: pr.Description,
 	}
-	conversation, err := a.host.ConversationMessages(ctx, a.number)
+	messages, err := a.host.Messages(ctx, a.number)
 	if err != nil {
 		return surfacev1.ReadChangeResult{}, asRead(err)
 	}
-	result.Answers = a.answersIn(conversation)
-	if result.Discussion, err = a.host.PeoplesComments(ctx, pr, conversation); err != nil {
+	result.Answers = a.answersIn(messages)
+	if result.Discussion, err = a.host.PeoplesComments(ctx, pr, messages); err != nil {
 		return surfacev1.ReadChangeResult{}, asRead(err)
 	}
 	if a.access.Issues {

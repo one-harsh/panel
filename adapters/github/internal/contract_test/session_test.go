@@ -44,7 +44,7 @@ func TestSession_AReviewReadsThePullRequestAndIsPublishedOnce(t *testing.T) {
 	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Times(3)
 	host.EXPECT().MergeBase(mock.Anything, "main", head).Return(mergeBase, nil).Twice()
 	host.EXPECT().PeoplesComments(mock.Anything, pr, mock.Anything).Return(nil, nil).Once()
-	host.EXPECT().ConversationMessages(mock.Anything, 42).Return(nil, nil).Once()
+	host.EXPECT().Messages(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().ClosingIssues(mock.Anything, 42).Return(nil, nil).Once()
 	host.EXPECT().Checks(mock.Anything, head).Return([]surfacev1.Check{{Name: "build", State: surfacev1.CheckStateSuccess, Summary: "Built"}}, nil).Once()
 	calling := served(t, host)
@@ -335,7 +335,7 @@ func TestSession_AReadNotDeclaredNeverCrosses(t *testing.T) {
 	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil).Twice()
 	host.EXPECT().MergeBase(mock.Anything, "main", head).Return(mergeBase, nil).Once()
 	host.EXPECT().PeoplesComments(mock.Anything, pr, mock.Anything).Return(nil, nil).Once()
-	host.EXPECT().ConversationMessages(mock.Anything, 42).Return(nil, nil).Once()
+	host.EXPECT().Messages(mock.Anything, 42).Return(nil, nil).Once()
 	calling := served(t, host)
 
 	initialized, err := calling.Initialize(ctx, asked)
@@ -405,7 +405,7 @@ func TestSession_AQuestionIsReadAndAnsweredOnce(t *testing.T) {
 	host.EXPECT().PullRequest(mock.Anything, 42).Return(pr, nil)
 	sam := github.Account{ID: 12, Login: "sam"}
 	messages := []github.Message{{Number: 3312, ID: "IC_3312", By: sam, Body: "/panel why retry?"}}
-	host.EXPECT().ConversationMessages(mock.Anything, 42).RunAndReturn(func(context.Context, int) ([]github.Message, error) { return messages, nil })
+	host.EXPECT().Messages(mock.Anything, 42).RunAndReturn(func(context.Context, int) ([]github.Message, error) { return messages, nil })
 	host.EXPECT().Role(mock.Anything, pr, sam).Return(surfacev1.RoleWriter, nil)
 	host.EXPECT().Comment(mock.Anything, 42, mock.Anything).RunAndReturn(func(_ context.Context, _ int, body string) error {
 		messages = append(messages, github.Message{Number: 3313, Own: true, Body: body})

@@ -284,65 +284,6 @@ func (_c *MockHost_Comment_Call) RunAndReturn(run func(context.Context, int, str
 	return _c
 }
 
-// ConversationMessages provides a mock function with given fields: ctx, number
-func (_m *MockHost) ConversationMessages(ctx context.Context, number int) ([]github.Message, error) {
-	ret := _m.Called(ctx, number)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ConversationMessages")
-	}
-
-	var r0 []github.Message
-	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, int) ([]github.Message, error)); ok {
-		return rf(ctx, number)
-	}
-	if rf, ok := ret.Get(0).(func(context.Context, int) []github.Message); ok {
-		r0 = rf(ctx, number)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]github.Message)
-		}
-	}
-
-	if rf, ok := ret.Get(1).(func(context.Context, int) error); ok {
-		r1 = rf(ctx, number)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// MockHost_ConversationMessages_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ConversationMessages'
-type MockHost_ConversationMessages_Call struct {
-	*mock.Call
-}
-
-// ConversationMessages is a helper method to define mock.On call
-//   - ctx context.Context
-//   - number int
-func (_e *MockHost_Expecter) ConversationMessages(ctx interface{}, number interface{}) *MockHost_ConversationMessages_Call {
-	return &MockHost_ConversationMessages_Call{Call: _e.mock.On("ConversationMessages", ctx, number)}
-}
-
-func (_c *MockHost_ConversationMessages_Call) Run(run func(ctx context.Context, number int)) *MockHost_ConversationMessages_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(int))
-	})
-	return _c
-}
-
-func (_c *MockHost_ConversationMessages_Call) Return(_a0 []github.Message, _a1 error) *MockHost_ConversationMessages_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *MockHost_ConversationMessages_Call) RunAndReturn(run func(context.Context, int) ([]github.Message, error)) *MockHost_ConversationMessages_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // CreateCheckRun provides a mock function with given fields: ctx, run
 func (_m *MockHost) CreateCheckRun(ctx context.Context, run github.CheckRun) error {
 	ret := _m.Called(ctx, run)
@@ -662,6 +603,65 @@ func (_c *MockHost_MergeBase_Call) RunAndReturn(run func(context.Context, string
 	return _c
 }
 
+// Messages provides a mock function with given fields: ctx, number
+func (_m *MockHost) Messages(ctx context.Context, number int) ([]github.Message, error) {
+	ret := _m.Called(ctx, number)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Messages")
+	}
+
+	var r0 []github.Message
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, int) ([]github.Message, error)); ok {
+		return rf(ctx, number)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, int) []github.Message); ok {
+		r0 = rf(ctx, number)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]github.Message)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, int) error); ok {
+		r1 = rf(ctx, number)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_Messages_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Messages'
+type MockHost_Messages_Call struct {
+	*mock.Call
+}
+
+// Messages is a helper method to define mock.On call
+//   - ctx context.Context
+//   - number int
+func (_e *MockHost_Expecter) Messages(ctx interface{}, number interface{}) *MockHost_Messages_Call {
+	return &MockHost_Messages_Call{Call: _e.mock.On("Messages", ctx, number)}
+}
+
+func (_c *MockHost_Messages_Call) Run(run func(ctx context.Context, number int)) *MockHost_Messages_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_Messages_Call) Return(_a0 []github.Message, _a1 error) *MockHost_Messages_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_Messages_Call) RunAndReturn(run func(context.Context, int) ([]github.Message, error)) *MockHost_Messages_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Open provides a mock function with given fields: ctx, owner, name
 func (_m *MockHost) Open(ctx context.Context, owner string, name string) (github.Access, error) {
 	ret := _m.Called(ctx, owner, name)
@@ -897,9 +897,9 @@ func (_c *MockHost_OwnThreads_Call) RunAndReturn(run func(context.Context, int) 
 	return _c
 }
 
-// PeoplesComments provides a mock function with given fields: ctx, pr, conversation
-func (_m *MockHost) PeoplesComments(ctx context.Context, pr github.PullRequest, conversation []github.Message) ([]surfacev1.Comment, error) {
-	ret := _m.Called(ctx, pr, conversation)
+// PeoplesComments provides a mock function with given fields: ctx, pr, messages
+func (_m *MockHost) PeoplesComments(ctx context.Context, pr github.PullRequest, messages []github.Message) ([]surfacev1.Comment, error) {
+	ret := _m.Called(ctx, pr, messages)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PeoplesComments")
@@ -908,10 +908,10 @@ func (_m *MockHost) PeoplesComments(ctx context.Context, pr github.PullRequest, 
 	var r0 []surfacev1.Comment
 	var r1 error
 	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, []github.Message) ([]surfacev1.Comment, error)); ok {
-		return rf(ctx, pr, conversation)
+		return rf(ctx, pr, messages)
 	}
 	if rf, ok := ret.Get(0).(func(context.Context, github.PullRequest, []github.Message) []surfacev1.Comment); ok {
-		r0 = rf(ctx, pr, conversation)
+		r0 = rf(ctx, pr, messages)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]surfacev1.Comment)
@@ -919,7 +919,7 @@ func (_m *MockHost) PeoplesComments(ctx context.Context, pr github.PullRequest, 
 	}
 
 	if rf, ok := ret.Get(1).(func(context.Context, github.PullRequest, []github.Message) error); ok {
-		r1 = rf(ctx, pr, conversation)
+		r1 = rf(ctx, pr, messages)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -935,12 +935,12 @@ type MockHost_PeoplesComments_Call struct {
 // PeoplesComments is a helper method to define mock.On call
 //   - ctx context.Context
 //   - pr github.PullRequest
-//   - conversation []github.Message
-func (_e *MockHost_Expecter) PeoplesComments(ctx interface{}, pr interface{}, conversation interface{}) *MockHost_PeoplesComments_Call {
-	return &MockHost_PeoplesComments_Call{Call: _e.mock.On("PeoplesComments", ctx, pr, conversation)}
+//   - messages []github.Message
+func (_e *MockHost_Expecter) PeoplesComments(ctx interface{}, pr interface{}, messages interface{}) *MockHost_PeoplesComments_Call {
+	return &MockHost_PeoplesComments_Call{Call: _e.mock.On("PeoplesComments", ctx, pr, messages)}
 }
 
-func (_c *MockHost_PeoplesComments_Call) Run(run func(ctx context.Context, pr github.PullRequest, conversation []github.Message)) *MockHost_PeoplesComments_Call {
+func (_c *MockHost_PeoplesComments_Call) Run(run func(ctx context.Context, pr github.PullRequest, messages []github.Message)) *MockHost_PeoplesComments_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		run(args[0].(context.Context), args[1].(github.PullRequest), args[2].([]github.Message))
 	})
