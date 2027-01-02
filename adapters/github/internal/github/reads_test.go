@@ -137,9 +137,11 @@ func TestDiscussion_IsPeoplesCommentsNeverPanelsOwn(t *testing.T) {
 
 func discussed(t *testing.T, f fixture, pr PullRequest) ([]surfacev1.Comment, error) {
 	t.Helper()
-	conversation, err := f.client.ConversationMessages(context.Background(), 42)
-	require.NoError(t, err)
-	return f.client.PeoplesComments(context.Background(), pr, conversation)
+	messages, err := f.client.Messages(context.Background(), 42)
+	if err != nil {
+		return nil, err
+	}
+	return f.client.PeoplesComments(context.Background(), pr, messages)
 }
 
 func TestDiscussion_AnAccountGitHubCannotPlaceFailsTheRead(t *testing.T) {
@@ -297,18 +299,25 @@ func TestGraphQL_IsFoundBesideTheRESTAPI(t *testing.T) {
 	}
 }
 
-func TestConversation_TellsPanelsOwnCommentsApart(t *testing.T) {
+func TestMessages_TellPanelsOwnCommentsApartAndWhichThreadEachIsOn(t *testing.T) {
 	f := opened(t)
 	f.on(http.MethodGet, "/repos/acme/shop/issues/42/comments", 200, `[
 		{"id":1,"node_id":"IC_1","user":{"id":2,"login":"bo"},"body":"/panel why?","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:00:00Z"},
 		{"id":2,"node_id":"IC_2","user":{"id":900,"login":"panel-review[bot]"},"body":"Because.","created_at":"2026-12-01T10:01:00Z","updated_at":"2026-12-01T10:02:00Z"}]`, nil)
+	f.on(http.MethodGet, pullPath+"/comments", 200, `[
+		{"id":3,"node_id":"RC_3","user":{"id":900,"login":"panel-review[bot]"},"body":"Drifts.","created_at":"2026-12-01T10:03:00Z","updated_at":"2026-12-01T10:03:00Z","path":"a.go","line":4,"side":"RIGHT"},
+		{"id":4,"node_id":"RC_4","in_reply_to_id":3,"user":{"id":2,"login":"bo"},"body":"/panel how?","created_at":"2026-12-01T10:04:00Z","updated_at":"2026-12-01T10:04:00Z","path":"a.go","line":4,"side":"RIGHT"}]`, nil)
 
-	got, err := f.client.ConversationMessages(context.Background(), 42)
+	got, err := f.client.Messages(context.Background(), 42)
 
 	require.NoError(t, err)
+	path, line := "a.go", 4
+	on := &CodeThread{Root: 3, ID: "RC_3", Anchor: &surfacev1.Anchor{Kind: surfacev1.AnchorKindLines, Path: &path, StartLine: &line, EndLine: &line}}
 	assert.Equal(t, []Message{
 		{Number: 1, ID: "IC_1", By: Account{ID: 2, Login: "bo"}, Body: "/panel why?", At: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
 		{Number: 2, ID: "IC_2", By: Account{ID: 900, Login: "panel-review[bot]"}, Body: "Because.", At: time.Date(2026, 12, 1, 10, 1, 0, 0, time.UTC), Own: true, Edited: true},
+		{Number: 3, ID: "RC_3", By: Account{ID: 900, Login: "panel-review[bot]"}, Body: "Drifts.", At: time.Date(2026, 12, 1, 10, 3, 0, 0, time.UTC), Own: true, On: on},
+		{Number: 4, ID: "RC_4", By: Account{ID: 2, Login: "bo"}, Body: "/panel how?", At: time.Date(2026, 12, 1, 10, 4, 0, 0, time.UTC), On: on},
 	}, got)
 }
 

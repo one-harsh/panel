@@ -36,11 +36,9 @@ func (a *Adapter) ReadMessage(ctx context.Context, params surfacev1.ReadMessageP
 			return surfacev1.ReadMessageResult{}, err
 		}
 	}
-	return surfacev1.ReadMessageResult{
-		Message:  surfacev1.Comment{ID: asked.ID, Author: asked.By.Login, Role: role, Body: asked.Body, At: asked.At},
-		CanWrite: writes,
-		Answered: answered,
-	}, nil
+	message := asked.Comment()
+	message.Role = role
+	return surfacev1.ReadMessageResult{Message: message, CanWrite: writes, Answered: answered}, nil
 }
 
 func (a *Adapter) Answer(ctx context.Context, params surfacev1.AnswerParams) error {
@@ -60,7 +58,11 @@ func (a *Adapter) Answer(ctx context.Context, params surfacev1.AnswerParams) err
 		fmt.Fprintf(a.log, "panel-github: comment %d is already answered, so it is not answered again\n", asked.Number)
 		return nil
 	}
-	body := layout.MessageAnswer(params.Answer, asked.Body, params.Change, askForReview, layout.GitHub.On(layout.Host{LinkTo: a.link, Reviewed: params.Change.Head}))
+	quoted := asked.Body
+	if asked.On != nil {
+		quoted = ""
+	}
+	body := layout.MessageAnswer(params.Answer, quoted, params.Change, askForReview, layout.GitHub.On(layout.Host{LinkTo: a.link, Reviewed: params.Change.Head}))
 	if params.Answer.Record != nil {
 		body += "\n\n" + layout.KeptMarker(*params.Answer.Record)
 	}
@@ -70,7 +72,12 @@ func (a *Adapter) Answer(ctx context.Context, params surfacev1.AnswerParams) err
 	if err := fitting("the answer", body); err != nil {
 		return err
 	}
-	if err := a.host.Comment(ctx, a.number, body); err != nil {
+	if asked.On != nil {
+		err = a.host.Reply(ctx, a.number, github.Thread{Comment: asked.On.Root}, body)
+	} else {
+		err = a.host.Comment(ctx, a.number, body)
+	}
+	if err != nil {
 		return transport.NotPublished(err)
 	}
 	return nil
@@ -83,23 +90,22 @@ func (a *Adapter) asked(ctx context.Context, name string) (github.Message, bool,
 	if err != nil {
 		return github.Message{}, false, err
 	}
-	messages, err := a.host.ConversationMessages(ctx, a.number)
+	messages, err := a.host.Messages(ctx, a.number)
 	if err != nil {
 		return github.Message{}, false, asRead(err)
 	}
 	at := slices.IndexFunc(messages, func(each github.Message) bool { return each.Number == number && !each.Own })
 	if at < 0 {
-		return github.Message{}, false, &surfacev1.NotThisAdapters{Message: fmt.Sprintf("pull request %d has no comment %d by a person in its conversation", a.number, number)}
+		return github.Message{}, false, &surfacev1.NotThisAdapters{Message: fmt.Sprintf("pull request %d has no comment %d by a person", a.number, number)}
 	}
-	marker := answerMarker(messages[at])
-	answered := slices.ContainsFunc(messages, func(each github.Message) bool { return endsWith(each, marker) })
+	answered := slices.ContainsFunc(messages, func(each github.Message) bool { return isAnswer(each, messages[at]) })
 	return messages[at], answered, nil
 }
 
 func (a *Adapter) answersIn(messages []github.Message) []surfacev1.GivenAnswer {
-	var answers []surfacev1.GivenAnswer
+	var given []surfacev1.GivenAnswer
 	for _, said := range messages {
-		to := slices.IndexFunc(messages, func(each github.Message) bool { return !each.Own && endsWith(said, answerMarker(each)) })
+		to := slices.IndexFunc(messages, func(each github.Message) bool { return !each.Own && isAnswer(said, each) })
 		switch {
 		case to < 0:
 		// Anyone who can write to the repository can edit Panel's comments.
@@ -107,19 +113,19 @@ func (a *Adapter) answersIn(messages []github.Message) []surfacev1.GivenAnswer {
 			fmt.Fprintf(a.log, "panel-github: Panel's answer in comment %d has been edited, so it is left out\n", said.Number)
 		default:
 			text, record := layout.Kept(strings.TrimSuffix(strings.TrimSpace(said.Body), answerMarker(messages[to])))
-			given := surfacev1.GivenAnswer{To: messages[to].ID, Text: strings.TrimSpace(text), At: said.At}
+			answer := surfacev1.GivenAnswer{To: messages[to].ID, Text: strings.TrimSpace(text), At: said.At}
 			if record != "" {
-				given.Record = &record
+				answer.Record = &record
 			}
-			answers = append(answers, given)
+			given = append(given, answer)
 		}
 	}
-	return answers
+	return given
 }
 
 // Only at the end: a path in the answer above it can quote a marker.
-func endsWith(said github.Message, marker string) bool {
-	return said.Own && strings.HasSuffix(strings.TrimSpace(said.Body), marker)
+func isAnswer(said, asked github.Message) bool {
+	return said.Own && strings.HasSuffix(strings.TrimSpace(said.Body), answerMarker(asked))
 }
 
 func answerMarker(asked github.Message) string {

@@ -155,7 +155,7 @@ func TestReadChange_IsTheHeadAsReadWithEverythingDeclared(t *testing.T) {
 	checks := []surfacev1.Check{{Name: "build", State: surfacev1.CheckStateSuccess, Summary: "Built"}}
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	host.EXPECT().MergeBase(ctx, "main", head).Return(mergeBase, nil).Once()
-	host.EXPECT().ConversationMessages(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().Messages(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().PeoplesComments(ctx, pr, mock.Anything).Return(discussion, nil).Once()
 	host.EXPECT().ClosingIssues(ctx, 42).Return(issues, nil).Once()
 	host.EXPECT().Checks(ctx, head).Return(checks, nil).Once()
@@ -172,7 +172,7 @@ func TestReadChange_ReadsNothingItDidNotDeclare(t *testing.T) {
 	a, host := initialized(t, github.Access{})
 	host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 	host.EXPECT().MergeBase(ctx, "main", head).Return(mergeBase, nil).Once()
-	host.EXPECT().ConversationMessages(ctx, 42).Return(nil, nil).Once()
+	host.EXPECT().Messages(ctx, 42).Return(nil, nil).Once()
 	host.EXPECT().PeoplesComments(ctx, pr, mock.Anything).Return(nil, nil).Once()
 
 	got, err := a.ReadChange(ctx)
@@ -196,25 +196,25 @@ func TestReadChange_AnyFailedReadFailsItAsARead(t *testing.T) {
 		"the conversation": func(host *MockHost) {
 			host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 			host.EXPECT().MergeBase(ctx, "main", head).Return(mergeBase, nil).Once()
-			host.EXPECT().ConversationMessages(ctx, 42).Return(nil, gone).Once()
+			host.EXPECT().Messages(ctx, 42).Return(nil, gone).Once()
 		},
 		"the discussion": func(host *MockHost) {
 			host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 			host.EXPECT().MergeBase(ctx, "main", head).Return(mergeBase, nil).Once()
-			host.EXPECT().ConversationMessages(ctx, 42).Return(nil, nil).Once()
+			host.EXPECT().Messages(ctx, 42).Return(nil, nil).Once()
 			host.EXPECT().PeoplesComments(ctx, pr, mock.Anything).Return(nil, gone).Once()
 		},
 		"the issues": func(host *MockHost) {
 			host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 			host.EXPECT().MergeBase(ctx, "main", head).Return(mergeBase, nil).Once()
-			host.EXPECT().ConversationMessages(ctx, 42).Return(nil, nil).Once()
+			host.EXPECT().Messages(ctx, 42).Return(nil, nil).Once()
 			host.EXPECT().PeoplesComments(ctx, pr, mock.Anything).Return(nil, nil).Once()
 			host.EXPECT().ClosingIssues(ctx, 42).Return(nil, gone).Once()
 		},
 		"the checks": func(host *MockHost) {
 			host.EXPECT().PullRequest(ctx, 42).Return(pr, nil).Once()
 			host.EXPECT().MergeBase(ctx, "main", head).Return(mergeBase, nil).Once()
-			host.EXPECT().ConversationMessages(ctx, 42).Return(nil, nil).Once()
+			host.EXPECT().Messages(ctx, 42).Return(nil, nil).Once()
 			host.EXPECT().PeoplesComments(ctx, pr, mock.Anything).Return(nil, nil).Once()
 			host.EXPECT().ClosingIssues(ctx, 42).Return(nil, nil).Once()
 			host.EXPECT().Checks(ctx, head).Return(nil, gone).Once()
