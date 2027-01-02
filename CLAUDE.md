@@ -90,6 +90,18 @@ Only surface adapters know a code host, and only the provider seam and companion
 
 `protocol/surface/v1/openrpc.json` (OpenRPC), in the protocol module that embeds it and generates its Go code from it, is the surface protocol's contract: every method, field, type and error of the version it names, complete enough to build an adapter without reading Panel's code. `docs/surface-protocol.md` is its guide: what the shapes mean, the rules an adapter follows, an example session, and drafts of calls until they join the contract. A change to anything that crosses the protocol — a call, a field, an error, a capability, the transport or the sequence — updates both in the same change, the example session included where the shape changed; a call still drafted in the guide changes only the guide. Once a version is final, a change that would break an existing adapter is a new major version, never a silent edit.
 
+## Threat models (binding)
+
+`THREAT-MODEL.md` covers Panel. Each adapter, and the Codex companion, has its own beside its code. A change that adds an adapter or a companion writes one. Any other change updates the one it affects, in the same change, when it alters:
+
+- **who can make Panel act,** or whose words it weighs;
+- **what Panel, an adapter or the companion may do,** or the permissions it asks for;
+- **where a credential or private code goes,** or who can read it;
+- **what Panel trusts,** such as its record, an identity or a file;
+- **a control a threat model names,** whether added, weakened or removed.
+
+Changes that alter none of these leave them alone. They state the threat, what is done about it and what remains, never how the code does it.
+
 ## Token economics (binding)
 
 Panel is economical by construction (HLD, *Context and Token Economics*). Any change to what reaches the model — the order of a persona's opening, what goes into shared material, the tools offered, a prompt, the model per persona — must keep shared openings reusable:

@@ -46,6 +46,8 @@ Every commit carries a `Signed-off-by` line (`git commit -s`), certifying the [D
 
 Not in a public issue. Use this repository's private vulnerability reporting, under its Security tab.
 
+The [threat model](THREAT-MODEL.md) says what Panel protects against, and what it leaves to whoever runs it.
+
 ## Licence
 
 Panel is licensed under the [Apache License 2.0](LICENSE), and contributions to it are made under the same licence.
