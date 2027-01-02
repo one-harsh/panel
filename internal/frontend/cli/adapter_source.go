@@ -68,6 +68,7 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	return convener.Request{
 		Change: change, BaseRevision: base, Previous: previous, Threads: threads,
 		Comments: commentsFor(previous, read), CommentsRead: reads != nil && reads.Discussion != nil && *reads.Discussion,
+		Reported: s.reportedIn(ctx, read.Answers),
 	}, relay, nil
 }
 
@@ -105,6 +106,22 @@ func (s *adapterSource) held(ctx context.Context, read surfacev1.ReadChangeResul
 		Description: read.Description,
 		Issues:      issues,
 	}, base, nil
+}
+
+func (s *adapterSource) reportedIn(ctx context.Context, answers []surfacev1.GivenAnswer) []review.Finding {
+	var reported []review.Finding
+	for _, given := range answers {
+		if given.Record == nil {
+			continue
+		}
+		problems, err := herald.OpenReported(*given.Record)
+		if err != nil {
+			s.logger.WithContext(ctx).Warn("problems reported in an answer left out: they cannot be read", logging.Error(err))
+			continue
+		}
+		reported = append(reported, problems...)
+	}
+	return reported
 }
 
 // A question may have been asked before any review that could weigh it, so one

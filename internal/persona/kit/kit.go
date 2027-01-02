@@ -81,10 +81,10 @@ type Answering struct {
 }
 
 // The Scout when it answers a question: it reads, and gives one answer.
-func NewAnswering(reader repository.Reader, trees tools.Trees, change review.Change, mapped tools.Blocks, logger *logging.Logger) Answering {
+func NewAnswering(reader repository.Reader, trees tools.Trees, change review.Change, mapped tools.Blocks, answerID string, lenses []review.Lens, logger *logging.Logger) Answering {
 	reads := tools.NewReads()
 	past := history.New(reader, trees, reads)
-	answering := declare.NewAnswering(reader, trees, reads, change, logger)
+	answering := declare.NewAnswering(reader, trees, reads, change, answerID, lenses, logger)
 	offered := readTools(files.New(reader, trees, reads), past)
 	if len(mapped) > 0 {
 		offered = append(offered, past.ReadBlocks(mapped))

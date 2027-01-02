@@ -598,7 +598,7 @@ func TestRelay_AnAnswerIsPublishedWhereverTheChangeStandsAndRetriedWhenThatMayHe
 }
 
 func TestRelay_AnAnswerSaysOneThingAtMostOfWhatComesNext(t *testing.T) {
-	starting, pending := surfacev1.AnswerNextReviewStarting, surfacev1.AnswerNextFirstReviewPending
+	starting, pending, ask := surfacev1.AnswerNextReviewStarting, surfacev1.AnswerNextFirstReviewPending, surfacev1.AnswerNextAskForReview
 	for name, tc := range map[string]struct {
 		answer review.MessageAnswer
 		want   *surfacev1.AnswerNext
@@ -606,12 +606,19 @@ func TestRelay_AnAnswerSaysOneThingAtMostOfWhatComesNext(t *testing.T) {
 		"nothing":                           {},
 		"a review starts, even the first":   {review.MessageAnswer{MayChangeVerdict: true, Unreviewed: true, ReviewFollows: true}, &starting},
 		"the first review has not finished": {review.MessageAnswer{MayChangeVerdict: true, Unreviewed: true}, &pending},
+		"a new problem and no review":       {review.MessageAnswer{Reported: []review.Finding{{ID: "a1"}}}, &ask},
 	} {
 		t.Run(name, func(t *testing.T) {
 			adapter := NewMockAdapter(t)
 			tc.answer.Text = "Yes."
+			var record *string
+			if len(tc.answer.Reported) > 0 {
+				sealed, err := reportedOf(tc.answer.Reported)
+				require.NoError(t, err)
+				record = &sealed
+			}
 			adapter.EXPECT().Answer(mock.Anything, surfacev1.AnswerParams{Message: "7", Change: asReviewed,
-				Answer: surfacev1.MessageAnswer{Text: &tc.answer.Text, Next: tc.want}}).Return(nil).Once()
+				Answer: surfacev1.MessageAnswer{Text: &tc.answer.Text, Next: tc.want, Record: record}}).Return(nil).Once()
 
 			assert.NoError(t, NewRelay(adapter, surfacev1.Capabilities{}, "", noRetryWait, logging.Nop()).Answer(t.Context(), "7", asReviewed, tc.answer))
 		})

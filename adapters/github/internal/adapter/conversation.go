@@ -61,6 +61,9 @@ func (a *Adapter) Answer(ctx context.Context, params surfacev1.AnswerParams) err
 		return nil
 	}
 	body := layout.MessageAnswer(params.Answer, asked.Body, params.Change, askForReview, layout.GitHub.On(layout.Host{LinkTo: a.link, Reviewed: params.Change.Head}))
+	if params.Answer.Record != nil {
+		body += "\n\n" + layout.KeptMarker(*params.Answer.Record)
+	}
 	if params.Answer.Failed == nil {
 		body += "\n\n" + answerMarker(asked)
 	}
@@ -103,8 +106,12 @@ func (a *Adapter) answersIn(messages []github.Message) []surfacev1.GivenAnswer {
 		case said.Edited:
 			fmt.Fprintf(a.log, "panel-github: Panel's answer in comment %d has been edited, so it is left out\n", said.Number)
 		default:
-			text := strings.TrimSuffix(strings.TrimSpace(said.Body), answerMarker(messages[to]))
-			answers = append(answers, surfacev1.GivenAnswer{To: messages[to].ID, Text: strings.TrimSpace(text), At: said.At})
+			text, record := layout.Kept(strings.TrimSuffix(strings.TrimSpace(said.Body), answerMarker(messages[to])))
+			given := surfacev1.GivenAnswer{To: messages[to].ID, Text: strings.TrimSpace(text), At: said.At}
+			if record != "" {
+				given.Record = &record
+			}
+			answers = append(answers, given)
 		}
 	}
 	return answers

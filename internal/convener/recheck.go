@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/one-harsh/panel/internal/logging"
 	"github.com/one-harsh/panel/internal/persona/opening"
@@ -18,13 +19,14 @@ const closedByPanel = "Panel"
 
 // One job for each lens that raised a finding still open, covering all of
 // them, or on an unmoved change those with something new to weigh. A lens since
-// turned off has none, so what it raised stays open for a person to resolve.
+// turned off has none, so what it raised stays open for a person to resolve. It
+// also checks the problems Panel reported for that lens in answers.
 func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error) {
 	open := stillOpen(r.carried)
 	if r.unmoved() {
 		open, r.told = r.toWeigh(open)
 	}
-	if len(open) == 0 {
+	if len(open)+len(r.reported) == 0 {
 		return nil, nil
 	}
 	changed := map[review.Revision]map[string]bool{}
@@ -45,10 +47,17 @@ func (c *Convener) rechecks(ctx context.Context, r *reviewing) ([]lensJob, error
 			job.earlier = append(job.earlier, declare.Earlier{Finding: finding, FoundAt: foundAt, Untouched: untouched, Replies: r.said(finding.ID),
 				ResolvedByAuthor: r.resolvedByAuthor[finding.ID], Unanswered: r.unanswered[finding.ID] != ""})
 		}
-		if len(findings) == 0 {
+		var reported []review.Finding
+		for _, problem := range r.reported {
+			if problem.Lens == lens {
+				reported = append(reported, problem)
+				job.earlier = append(job.earlier, declare.Earlier{Finding: problem, Reported: true})
+			}
+		}
+		if len(job.earlier) == 0 {
 			continue
 		}
-		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings, r.comments, r.replies, r.resolvedByAuthor, r.unanswered)
+		prepared, err := opening.PrepareRecheck(c.common(r), lens, findings, reported, r.comments, r.replies, r.resolvedByAuthor, r.unanswered)
 		if err != nil {
 			return nil, fmt.Errorf("convener: %w", err)
 		}
@@ -193,6 +202,58 @@ func quoted(quote review.Quote, from review.Change) string {
 		}
 	}
 	return ""
+}
+
+// A problem left without an answer is checked at the next review. People read
+// each problem in Panel's answer, so the summary says what came of it.
+func (c *Convener) settleReported(ctx context.Context, r *reviewing, answered map[review.Lens]declare.Declared) {
+	if len(r.reported) == 0 {
+		return
+	}
+	log := c.logger.WithContext(ctx)
+	// Taken before a confirmed problem joins the findings.
+	stands := r.lastReviewStands()
+	said := []string{r.told}
+	for _, problem := range r.reported {
+		declared, finished := answered[problem.Lens]
+		answer, ok := declared.Rechecked[problem.ID]
+		var came string
+		switch {
+		case !ok:
+			came, stands = "the check did not finish. The next review tries again.", false
+			log.Info("problem reported in an answer not checked", logging.Finding(problem.ID), logging.Lens(problem.Lens))
+			if finished {
+				// Nothing is silently lost: a re-check that did not finish is a shortfall already.
+				r.shortfalls = append(r.shortfalls, review.Shortfall{Lens: problem.Lens, Reason: "a problem Panel reported in an answer got no answer from its re-check, so the next review checks it"})
+			}
+		case answer.Result == review.RecheckHolds:
+			came, stands = "it holds. It is now a finding.", false
+			// The lines may have moved since the answer.
+			problem.Anchor, problem.Citations, problem.RaisedAt = review.AnchorOn(answer.Citations), answer.Citations, r.request.Change.Standing.Head
+			r.findings = append(r.findings, problem)
+			log.Info("problem reported in an answer confirmed: it is a finding", logging.Finding(problem.ID), logging.Lens(problem.Lens))
+		default:
+			came = "it does not hold: " + sentence(answer.Reason)
+			r.retracted = append(r.retracted, review.Retracted{Finding: problem, Reason: answer.Reason})
+			log.Info("problem reported in an answer not raised", logging.Finding(problem.ID), logging.Lens(problem.Lens), logging.Reason(answer.Reason))
+		}
+		said = append(said, fmt.Sprintf("While answering a question, Panel reported a new problem: %s This review checked it, and %s", sentence(problem.Substance.Problem), came))
+	}
+	if stands {
+		said = append(said, "Nothing else changed, so the last review stands.")
+	}
+	r.told = strings.TrimSpace(strings.Join(said, " "))
+}
+
+func (r *reviewing) lastReviewStands() bool {
+	previous := r.request.Previous
+	same := func(a, b review.Finding) bool { return a.ID == b.ID }
+	return r.unmoved() && len(r.findings) == 0 && len(r.shortfalls) == 0 &&
+		slices.EqualFunc(stillOpen(r.carried), stillOpen(previous.Findings), same) && len(r.closedRisks) == len(previous.ClosedRisks)
+}
+
+func sentence(text string) string {
+	return strings.TrimRight(strings.TrimSpace(text), ".") + "."
 }
 
 // Answers from an unfinished re-check are ignored.

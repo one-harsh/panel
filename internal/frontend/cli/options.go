@@ -84,7 +84,7 @@ func parseAnswer(args []string, stderr io.Writer) (options, error) {
 	flags.StringVar(&o.repository, "repository", "", "the repository as its host names it")
 	flags.StringVar(&o.change, "change", "", "the change as its host names it, such as a pull request number")
 	flags.StringVar(&o.message, "message", "", "the question as its host names it, such as a comment's number")
-	flags.StringVar(&o.wanted, "review-wanted", "", "a file to create when the question calls for a review, which whatever runs this must then start; the answer says that one is starting")
+	flags.StringVar(&o.wanted, "review-wanted", "", "a file to create when the question, or a new problem found while answering it, calls for a review, which whatever runs this must then start; the answer says that one is starting")
 	flags.StringVar(&o.settings, "settings", "", "the operator's settings file; "+settings.PathEnv+" otherwise")
 	flags.StringVar(&o.logLevel, "log-level", "warn", "the least severe log line written to stderr")
 	if err := flags.Parse(args); err != nil {

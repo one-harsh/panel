@@ -3,6 +3,7 @@ package convener
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -65,7 +66,8 @@ func movedReader(t *testing.T, hunks ...review.Hunk) *repository.MockReader {
 }
 
 // A runner whose re-checks give each lens's answers and finish, except those
-// of a lens with none, and whose other lenses find nothing.
+// of a lens with none, and whose other lenses find nothing. One given an empty
+// list finishes a second time, which leaves its findings unanswered.
 func answering(t *testing.T, answers map[review.Lens][]string) (*MockRunner, func() []persona.Assignment) {
 	var mu sync.Mutex
 	var given []persona.Assignment
@@ -87,6 +89,9 @@ func answering(t *testing.T, answers map[review.Lens][]string) (*MockRunner, fun
 						return persona.Result{}, err
 					}
 				}
+			}
+			if given := answers[a.Lens]; given != nil && len(given) == 0 {
+				_, _ = box.Run(ctx, "finish", nil)
 			}
 			if _, _ = box.Run(ctx, "finish", nil); !box.Finished() {
 				return persona.Result{Shortfall: "it never finished"}, nil
@@ -479,4 +484,91 @@ func TestUntouched_AHeadThatIsGoneHoldsNoFindingOpen(t *testing.T) {
 			assert.EqualError(t, c.examine(t.Context(), r), tc.err)
 		})
 	}
+}
+
+const reportedP = "While answering a question, Panel reported a new problem: p. This review checked it, and "
+
+func TestExamine_AReportedProblemIsAFindingOnlyOnceConfirmed(t *testing.T) {
+	const cited = `"citations":[{"path":"app/orders.py","start_line":3,"end_line":3}]`
+	problem := raised("a1", review.LensCorrectness)
+	confirmed := problem
+	confirmed.Anchor.StartLine, confirmed.RaisedAt = 3, head
+	confirmed.Citations = []review.CodeRef{{Path: "app/orders.py", StartLine: 3, EndLine: 3}}
+	for name, tc := range map[string]struct {
+		answers   []string
+		findings  []review.Finding
+		retracted []review.Retracted
+		told      string
+		moved     bool
+		short     bool
+	}{
+		"confirmed": {answers: []string{`{"id":"a1","result":"holds",` + cited + `}`}, findings: []review.Finding{confirmed}, told: reportedP + "it holds. It is now a finding."},
+		"rejected": {answers: []string{`{"id":"a1","result":"withdrawn","reason":"The caller rounds.",` + cited + `}`},
+			retracted: []review.Retracted{{Finding: problem, Reason: "The caller rounds."}},
+			told:      reportedP + "it does not hold: The caller rounds. Nothing else changed, so the last review stands."},
+		"rejected on a change that moved": {moved: true, answers: []string{`{"id":"a1","result":"withdrawn","reason":"The caller rounds.",` + cited + `}`},
+			retracted: []review.Retracted{{Finding: problem, Reason: "The caller rounds."}},
+			told:      reportedP + "it does not hold: The caller rounds."},
+		"finished without an answer": {answers: []string{}, short: true, told: reportedP + "the check did not finish. The next review tries again."},
+		"never answered":             {short: true, told: reportedP + "the check did not finish. The next review tries again."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: tc.answers})
+			c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)
+			r := afterPlanCarrying(partitionPlan())
+			r.reported = []review.Finding{problem}
+			if !tc.moved {
+				r.scoping.since = head
+			}
+
+			err := c.examine(t.Context(), r)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.findings, r.findings)
+			assert.Equal(t, tc.retracted, r.retracted)
+			assert.True(t, strings.HasSuffix(r.told, tc.told), r.told)
+			assert.Equal(t, tc.short, len(r.shortfalls) == 1, "%v", r.shortfalls)
+		})
+	}
+}
+
+func TestToCheck_AReportedProblemIsCheckedOnce(t *testing.T) {
+	problem := raised("a1", review.LensCorrectness)
+	rejected := review.Retracted{Finding: problem, Reason: "The caller rounds."}
+	on := []review.Lens{review.LensCorrectness}
+	for name, tc := range map[string]struct {
+		lenses    []review.Lens
+		taken     []review.FindingID
+		retracted []review.Retracted
+		left      []review.Finding
+		kept      []review.Retracted
+	}{
+		"not checked yet":     {lenses: on, left: []review.Finding{problem}},
+		"confirmed before":    {lenses: on, taken: []review.FindingID{"a1"}},
+		"rejected before":     {lenses: on, retracted: []review.Retracted{rejected}, kept: []review.Retracted{rejected}},
+		"its lens turned off": {lenses: []review.Lens{review.LensTests}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			left, kept := toCheck([]review.Finding{problem}, tc.lenses, tc.taken, tc.retracted)
+
+			assert.Equal(t, tc.left, left)
+			assert.Equal(t, tc.kept, kept)
+		})
+	}
+}
+
+func TestExamine_TheLastReviewIsNotSaidToStandOnceAnotherFindingCloses(t *testing.T) {
+	const wrong = `","result":"withdrawn","reason":"The caller rounds.","citations":[{"path":"app/orders.py","start_line":3,"end_line":3}]}`
+	runner, _ := answering(t, map[review.Lens][]string{review.LensCorrectness: {`{"id":"a1` + wrong, `{"id":"e1` + wrong}})
+	c := newConvener(t, runner, movedReader(t, editOrders), 1_000_000)
+	earlier := raised("e1", review.LensCorrectness)
+	r := afterPlanCarrying(partitionPlan(), earlier)
+	r.request.Previous.Findings = []review.Finding{earlier}
+	r.scoping.since, r.reported = head, []review.Finding{raised("a1", review.LensCorrectness)}
+	r.comments = []review.Reply{{By: "jo", Body: "The caller rounds."}}
+
+	require.NoError(t, c.examine(t.Context(), r))
+
+	require.NotNil(t, r.carried[0].Closure)
+	assert.True(t, strings.HasSuffix(r.told, reportedP+"it does not hold: The caller rounds."), r.told)
 }

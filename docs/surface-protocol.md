@@ -185,6 +185,7 @@ A message that is not on this change is `NotThisAdapters`, so a front end can pa
 - quotes the question where the host has no thread to hold both, escaped like any other text;
 - lays out `text` and `citations`, and names the head they were read at, since the change may have moved;
 - with `next`, says what comes after: a review is starting, the first review is still to finish and does not weigh questions, or how to ask for a review on this host;
+- keeps `record`, when given, with the answer, and returns it in `answers`, unread;
 - with `failed` instead, says why there is no answer and that asking again retries. That leaves the question unanswered;
 - posts nothing when the question is already answered, and that is no error.
 
@@ -227,8 +228,10 @@ A question is answered like this:
 → {"jsonrpc":"2.0","id":2,"method":"read_message","params":{"message":"3312"}}
 ← {"jsonrpc":"2.0","id":2,"result":{"message":{"id":"3312","author":"sam","role":"writer","body":"/panel why is it safe to retry this call?","at":"2026-12-30T09:00:00Z"},"can_write":true,"answered":false}}
    … acknowledge, read_change and read_record as above, and Panel works out its answer …
-→ {"jsonrpc":"2.0","id":6,"method":"answer","params":{"message":"3312","change":{…},"answer":{"text":"The call carries an idempotency key, so…","citations":[{"path":"pay/client.go","start_line":40,"end_line":52}]}}}
+→ {"jsonrpc":"2.0","id":6,"method":"answer","params":{"message":"3312","change":{…},"answer":{"text":"The call carries an idempotency key, so…","citations":[{"path":"pay/client.go","start_line":40,"end_line":52}],"next":"review_starting","record":"1.H4sI…"}}}
 ← {"jsonrpc":"2.0","id":6,"result":{}}
+   … and the next read_change returns, beside the discussion …
+   "answers":[{"to":"3312","text":"The call carries an idempotency key, so…","at":"2026-12-30T09:01:00Z","record":"1.H4sI…"}]
 ```
 
 A minimal adapter answers `initialize` with `"capabilities":{}`, returns only the change and its description from `read_change`, and publishes the review as one piece of text, returning `"threads":[]`. A re-review publishes an earlier finding since closed in `closed`, never in `findings`, a blocking one accepted without Panel concurring as a risk too, a finding still open whose thread its author resolved with `reopen`, its code moved to another file since with `moved_from`, a risk still standing whose thread its author resolved with `reopen`, and a finding or a risk that a new reply does not settle with `answer`:

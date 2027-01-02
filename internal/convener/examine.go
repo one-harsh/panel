@@ -172,6 +172,7 @@ func (c *Convener) examine(ctx context.Context, r *reviewing) error {
 		}
 	}
 	c.reconcile(ctx, r, answered)
+	c.settleReported(ctx, r, answered)
 	return nil
 }
 
@@ -181,7 +182,11 @@ func shortfallsOf(job lensJob, outcome lensOutcome) []review.Shortfall {
 	var shortfalls []review.Shortfall
 	if reason := cmp.Or(job.unready, outcome.notStarted, outcome.spent.result.Shortfall); !outcome.declared.Finished {
 		if len(job.earlier) > 0 {
-			reason = "earlier findings were not re-checked, so they stay open: " + reason
+			left := "earlier findings were not re-checked, so they stay open: "
+			if !slices.ContainsFunc(job.earlier, func(e declare.Earlier) bool { return !e.Reported }) {
+				left = "problems Panel reported in its answers were not checked, so the next review checks them: "
+			}
+			reason = left + reason
 		}
 		shortfalls = append(shortfalls, review.Shortfall{Partition: job.partition.ID, Lens: job.lens, Hunks: job.partition.Hunks, Reason: reason})
 	}

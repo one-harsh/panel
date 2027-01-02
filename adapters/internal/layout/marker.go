@@ -33,6 +33,27 @@ func AnsweredMarker(to string) string {
 	return "<!-- panel:answered:" + url.QueryEscape(to) + " -->"
 }
 
+// In Panel's answer to a question, before its answered marker: what Panel keeps
+// with it, in letters that cannot end the comment.
+func KeptMarker(record string) string {
+	return "<!-- panel:kept:" + url.QueryEscape(record) + " -->"
+}
+
+var keptMarker = regexp.MustCompile(`\s*<!-- panel:kept:(\S+) -->\s*$`)
+
+// The text without its record, and the record, empty when it holds none.
+func Kept(text string) (string, string) {
+	held := keptMarker.FindStringSubmatchIndex(text)
+	if held == nil {
+		return text, ""
+	}
+	record, err := url.QueryUnescape(text[held[2]:held[3]])
+	if err != nil {
+		return text, ""
+	}
+	return text[:held[0]], record
+}
+
 var answeredMarker = regexp.MustCompile(`<!-- panel:answered:(\S+) -->`)
 
 // The names Panel's own replies on a thread hold, oldest first.

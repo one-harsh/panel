@@ -60,9 +60,15 @@ func (r *Relay) Acknowledge(ctx context.Context, request string) {
 // where it was read, and no later run replaces it. The adapter posts one answer
 // to a message, however often it is asked.
 func (r *Relay) Answer(ctx context.Context, message string, change surfacev1.Change, answer review.MessageAnswer) error {
-	return r.answer(ctx, surfacev1.AnswerParams{Message: message, Change: change, Answer: surfacev1.MessageAnswer{
-		Text: &answer.Text, Citations: refsOf(answer.Citations), Next: optional(nextAfter(answer)),
-	}})
+	published := surfacev1.MessageAnswer{Text: &answer.Text, Citations: refsOf(answer.Citations), Next: optional(nextAfter(answer))}
+	if len(answer.Reported) > 0 {
+		record, err := reportedOf(answer.Reported)
+		if err != nil {
+			return fmt.Errorf("herald: sealing the problems an answer reports: %w", err)
+		}
+		published.Record = &record
+	}
+	return r.answer(ctx, surfacev1.AnswerParams{Message: message, Change: change, Answer: published})
 }
 
 func nextAfter(answer review.MessageAnswer) surfacev1.AnswerNext {
@@ -71,7 +77,7 @@ func nextAfter(answer review.MessageAnswer) surfacev1.AnswerNext {
 		return surfacev1.AnswerNextReviewStarting
 	case answer.Unreviewed:
 		return surfacev1.AnswerNextFirstReviewPending
-	case answer.MayChangeVerdict:
+	case answer.MayChangeVerdict, len(answer.Reported) > 0:
 		return surfacev1.AnswerNextAskForReview
 	}
 	return ""

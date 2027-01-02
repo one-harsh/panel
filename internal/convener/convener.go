@@ -91,6 +91,8 @@ type Request struct {
 	// not read them.
 	Comments     []Reply
 	CommentsRead bool
+	// The problems Panel has reported in answers to questions on the change.
+	Reported []review.Finding
 }
 
 type Convener struct {
@@ -199,6 +201,8 @@ type reviewing struct {
 	// Shown to every re-check, and how many were left out for who wrote them.
 	comments     []review.Reply
 	commentsLeft int
+	// Problems Panel reported in answers that no review has checked.
+	reported []review.Finding
 	// Ids stay unique across the reviews of a change, so no new id meets one
 	// of these.
 	taken []review.FindingID
@@ -287,6 +291,9 @@ func (c *Convener) prepare(ctx context.Context, request Request) (*reviewing, er
 	r.taken = takenIDs(r.carried)
 	if r.applied, r.enabled, err = c.rules(ctx, request); err != nil {
 		return nil, err
+	}
+	if request.Previous != nil {
+		r.reported, r.retracted = toCheck(request.Reported, r.applied.Lenses, r.taken, request.Previous.Retracted)
 	}
 
 	hunks, err := c.reader.Hunks(ctx, standing.MergeBase, standing.Head)
