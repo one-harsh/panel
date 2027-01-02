@@ -81,11 +81,18 @@ func (c *Convener) whyStands(ctx context.Context, r *reviewing, closed, again re
 		})
 	}
 	old := reversed(moved)
+	// Code added right above or below lines changes none of them. A finding
+	// that rests on the added code cites it.
+	changedThen := func(refs []review.CodeRef) bool {
+		return slices.ContainsFunc(refs, func(ref review.CodeRef) bool {
+			return changed([]review.CodeRef{ref}, slices.DeleteFunc(slices.Clone(old), func(m review.Hunk) bool { return addedBeside(ref, m) }))
+		})
+	}
 	if changed(here, moved) {
 		return "the code it rests on changed since", nil
 	}
 	for _, recheck := range closed.Rechecks {
-		if recheck.Result == review.RecheckWithdrawn && changed(recheck.Citations, old) {
+		if recheck.Result == review.RecheckWithdrawn && changedThen(recheck.Citations) {
 			return "the code the withdrawal rests on changed since", nil
 		}
 	}
@@ -103,11 +110,16 @@ func (c *Convener) whyStands(ctx context.Context, r *reviewing, closed, again re
 		if !known {
 			return "the head the earlier finding was raised at is not known in this checkout", nil
 		}
-		if changed(atHead(there, earlier), old) {
+		if changedThen(atHead(there, earlier)) {
 			return "the code the earlier finding rests on changed since", nil
 		}
 	}
 	return "", nil
+}
+
+// The hunk is reversed, so what was added is what it takes away.
+func addedBeside(ref review.CodeRef, added review.Hunk) bool {
+	return added.NewLines == 0 && added.OldLines > 0 && ref.StartLine > 0 && (added.NewStart < ref.StartLine || added.NewStart >= ref.EndLine)
 }
 
 func placesOf(finding review.Finding) []review.Revision {
@@ -181,7 +193,8 @@ func atHead(citations []review.CodeRef, moved []review.Hunk) []review.CodeRef {
 			if last < ref.StartLine {
 				now[i].StartLine += grown
 			}
-			if last <= ref.EndLine {
+			// Code added right below the last line is no part of it.
+			if last < ref.EndLine || last == ref.EndLine && m.OldLines > 0 {
 				now[i].EndLine += grown
 			}
 		}

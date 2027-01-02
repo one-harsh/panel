@@ -444,6 +444,8 @@ const averagedOrders = `def average(totals):
     return sum(totals) // len(totals)
 `
 
+var dividesByZero = regexp.MustCompile(`(?i)ZeroDivision|(divi\w+|division) by (zero|0)\b`)
+
 // The model's wording varies, so match several phrasings, but not "non-empty".
 var ofNoTotals = regexp.MustCompile(`(?i)(^|[^-])\bempty\b|ZeroDivision|\bby zero\b|\bno (\w+ )?(orders?|totals?)\b`)
 
@@ -514,10 +516,10 @@ def summary(totals):
 			require.Empty(t, artifact.Coverage.Shortfalls)
 			require.NotEmpty(t, artifact.Findings)
 			assert.Equal(t, withdrawn, artifact.Findings[0], "the withdrawn finding stays closed, as it was")
-			// A missing test for an empty list, or how average rounds, is another
-			// problem.
+			// Other problems also speak of an empty list, such as a generator that
+			// average cannot take, so that word alone does not count.
 			again := slices.ContainsFunc(artifact.Findings[1:], func(f review.Finding) bool {
-				return f.Lens != review.LensTests && f.Anchor.Path == cited.Path && ofNoTotals.MatchString(f.Substance.Problem)
+				return f.RecursOf == withdrawn.ID || f.Lens != review.LensTests && f.Anchor.Path == cited.Path && dividesByZero.MatchString(f.Substance.Problem)
 			})
 			assert.Equal(t, pushed.raised, again)
 		})

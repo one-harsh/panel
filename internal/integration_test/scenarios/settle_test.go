@@ -199,6 +199,20 @@ func TestSettle_TheScoutWithdrawsARiskForACommentOnTheChangeItCanShowIsRight(t *
 	assert.Equal(t, []any{id, "withdrawn", "docs/pricing.md allows it."}, []any{told["id"], told["cause"], told["reason"]})
 }
 
+func TestSettle_ARiskTheRulesRaisedStandsWhateverIsSaidAgainstIt(t *testing.T) {
+	fixture, _, _ := onTheHostWith(t, map[string]string{".panel.yaml": "version: 1\nrisk: [{paths: [\"app/**\"], reason: takes payments}]\n"}, "")
+	s := &settling{fixture: fixture}
+	first, _, _ := s.review(t, "", integration_test.Script{})
+	require.Len(t, first.Risks, 1)
+	require.Equal(t, review.RiskFromRules, first.Risks[0].Source)
+	s.said = `{"id":"4","author":"jo","role":"writer","body":"/panel the risk about payments does not hold: this only renames.","at":"2100-01-01T00:00:00Z"}`
+
+	again, _, _ := s.review(t, "", integration_test.Script{})
+
+	assert.Equal(t, first.Risks, again.Risks)
+	assert.Equal(t, review.OutcomeNeedsPerson, again.Verdict.Outcome)
+}
+
 func TestSettle_AReplyThatDoesNotSettleARiskIsAnsweredOnceUntilAnotherComes(t *testing.T) {
 	fixture, _, _ := onTheHost(t)
 	s := &settling{fixture: fixture}

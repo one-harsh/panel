@@ -62,6 +62,9 @@ func TestWhyStands_OnlyWhereSomethingEitherRestsOnMayHaveChangedSinceTheClosure(
 		want  string
 	}{
 		"other lines changed":          {moved: []review.Hunk{onOrders(2), onOrders(40)}},
+		"code was added right below":   {moved: []review.Hunk{{Path: "app/orders.py", OldStart: 13, NewStart: 14, NewLines: 6}}},
+		"code was added right above":   {moved: []review.Hunk{{Path: "app/report.py", OldStart: 3, NewStart: 4, NewLines: 6}}},
+		"code was added inside":        {moved: []review.Hunk{{Path: "app/report.py", OldStart: 4, NewStart: 5, NewLines: 6}}, want: "the code the withdrawal rests on changed since"},
 		"the new one's lines changed":  {moved: []review.Hunk{onOrders(12)}, want: "the code it rests on changed since"},
 		"the withdrawal's code moved":  {moved: []review.Hunk{{Path: "app/report.py", OldStart: 5, OldLines: 1, NewStart: 5}}, want: "the code the withdrawal rests on changed since"},
 		"the closure's head is gone":   {gone: recheckedHead, want: "the head the earlier finding closed at is not known in this checkout"},
@@ -214,4 +217,12 @@ func TestPlacesOf_TriesWhereAFindingWasPlacedBesideWhereItWasRaised(t *testing.T
 	assert.Equal(t, []review.Revision{raisedAt, placedAt}, placesOf(alone))
 	assert.Equal(t, []review.Revision{raisedAt}, placesOf(review.Finding{ID: "e1", RaisedAt: raisedAt, PlacedAt: raisedAt}), "a head is tried once")
 	assert.Subset(t, placesOf(merged), []review.Revision{raisedAt, memberPlacedAt, placedAt}, "a merge is tried where each member was placed")
+}
+
+func TestAtHead_CodeAddedRightBelowALineRangeIsNoPartOfIt(t *testing.T) {
+	cited := []review.CodeRef{{Path: "app/orders.py", StartLine: 1, EndLine: 2}}
+	below := []review.Hunk{{Path: "app/orders.py", OldStart: 2, NewStart: 3, NewLines: 6}}
+
+	assert.Equal(t, cited, atHead(cited, below))
+	assert.Equal(t, cited, following(cited, "", below))
 }
