@@ -56,7 +56,7 @@ Each row says what Panel does about a threat, and what remains for the operator 
 | | Threat | What Panel does | What remains |
 |---|---|---|---|
 | P-09 | A model's answer approves a change, or does something else on the host | No model output reaches an adapter as an action. Acting on the verdict is off until the operator turns it on | The adapter carries actions out, so it must be one you trust |
-| P-10 | The change moves during the review, or an older review replaces a newer one | Panel checks both just before it publishes, and publishes nothing if either happened | Two reviews published within the same seconds can both go out. An approval can outlast a push unless the host removes it |
+| P-10 | The change moves during the review, or an older review replaces a newer one | Panel checks both just before it publishes, and publishes nothing if either happened | Where the adapter keeps no record, Panel cannot tell that another review was published. Two published within the same seconds can both go out. An approval can outlast a push unless the host removes it |
 | P-11 | Someone takes "a review was recorded" as leave to merge | The verdict, and every condition that holds, is in the artifact. An incomplete review says so | Exit status 0 means only that a review was recorded. A merge policy must read the verdict |
 | P-12 | A faulty or hostile adapter causes a wrong publication | Messages are checked against the protocol, with limits on time and size. A failed read is never taken as empty | A hostile adapter already holds the host's credential |
 

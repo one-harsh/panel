@@ -92,7 +92,7 @@ Only surface adapters know a code host, and only the provider seam and companion
 
 ## Threat models (binding)
 
-`THREAT-MODEL.md` covers Panel. Each adapter, and the Codex companion, has its own beside its code. A change updates the one it affects, in the same change, when it alters:
+`THREAT-MODEL.md` covers Panel. Each adapter, and the Codex companion, has its own beside its code. A change that adds an adapter or a companion writes one. Any other change updates the one it affects, in the same change, when it alters:
 
 - **who can make Panel act,** or whose words it weighs;
 - **what Panel, an adapter or the companion may do,** or the permissions it asks for;
@@ -100,7 +100,7 @@ Only surface adapters know a code host, and only the provider seam and companion
 - **what Panel trusts,** such as its record, an identity or a file;
 - **a control a threat model names,** whether added, weakened or removed.
 
-Any other change leaves them alone. They state the threat, what is done about it and what remains, never how the code does it. A weakness that can be exploited is reported privately, and fixed before a threat model names it.
+Changes that alter none of these leave them alone. They state the threat, what is done about it and what remains, never how the code does it.
 
 ## Token economics (binding)
 

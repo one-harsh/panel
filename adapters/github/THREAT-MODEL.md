@@ -16,9 +16,11 @@ The App's private key is the most sensitive secret here: it opens every reposito
 
 | Permission | What Panel uses it for | What a stolen token could do |
 |---|---|---|
+| `contents: read` | The repository, and the change under review | Read its code |
 | `pull_requests: write` | Reviews, threads and answers | Edit pull requests, and review as Panel |
 | `checks: write` | Panel's record and its check | Forge both |
 | `contents: write`, optional | Resolving and reopening its own threads. It also makes GitHub count Panel's approvals | Push to any branch not protected from the App, and approve with effect |
+| `issues: read`, and `checks: read` with `statuses: read`, optional | The issues a change closes, and its CI results | Read them |
 | `issues: write`, optional | The 👀 on a comment | Edit or close any issue |
 
 Grant the optional ones only for what they add. With `contents: write`, protect every branch that matters, and do not let the App bypass its rules.
@@ -49,7 +51,7 @@ Grant the optional ones only for what they add. With `contents: write`, protect 
 | | Threat | What is done | What remains |
 |---|---|---|---|
 | GH-10 | An approval counts for code Panel has not seen | The change is checked just before the review is posted, and the review names its commit | GitHub keeps counting an approval after a push. Turn on *Dismiss stale pull request approvals*. It does not cover a rebase that leaves the diff the same |
-| GH-11 | The check passes although the review failed or fell short | The check fails on a blocked change, and passes only on an approvable one | It is neutral when a person is needed, which GitHub accepts as passing, and a failed run sets none. If you require the check, require an approval too |
+| GH-11 | The check passes although the review failed or fell short | The check fails on a blocked change, and passes only on an approvable one | It is neutral when a person is needed or the review is incomplete, which GitHub accepts as passing, and a failed run sets none. If you require the check, require an approval too |
 | GH-12 | Another App sets a check named "Panel" | | Where the check is required, name Panel's App as its source |
 | GH-13 | Someone turns acting on who should not | Only the operator's settings can, or the target branch's rules where the operator allows it. Panel never approves a change to either | Panel does not know which workflow runs it. Add a `risk` rule for that file |
 | GH-14 | Panel gives an approval it cannot take back | It approves only where the branch's rules let it dismiss its own | If the rules change later, the next review says that a person has to dismiss it |
