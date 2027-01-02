@@ -68,7 +68,7 @@ initialize ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ [
 `acknowledge` is called only when it is declared and the front end named what to mark. `read_record` is called only when `record` is declared, and `read_previous` only when `previous_review` is and Panel holds a usable record of an earlier review. A question, with `conversation`, has a sequence of its own:
 
 ```
-initialize ─▶ read_message ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ … ─▶ answer ─▶ (stdin closed)
+initialize ─▶ read_message ─▶ [acknowledge] ─▶ read_change ─▶ [read_record] ─▶ [read_previous] ─▶ … ─▶ answer ─▶ (stdin closed)
 ```
 
 Where the answer starts a review, that review follows from `read_change`, with the same adapter process.
@@ -157,7 +157,7 @@ The threads Panel opened for findings and risks in earlier reviews of the change
                    "finding": string,                               // or "risk": string, never both
                    "resolved_by": "author" | "person" | "program",  // left out while unresolved
                    "resolver": string,                              // the name, where the host gives one
-                   "replies": [ { "by": string, "role": "author" | "writer" | "other",
+                   "replies": [ { "id": string, "by": string, "role": "author" | "writer" | "other",
                                   "body": string } ],               // left out when nobody has replied
                    "answered": [ string ] } ] }                     // left out when Panel has answered nobody
 ```
@@ -168,7 +168,7 @@ The threads Panel opened for findings and risks in earlier reviews of the change
 - `program` is a bot, Panel itself, or the host on its own. A thread whose resolver the host does not name is one too, so an adapter in doubt never closes a finding or settles a risk.
 - A host that could not be read is `CouldNotRead`, never a thread left out, and fails the review before any persona runs.
 
-- `replies` are what people wrote on the thread, oldest first, and never what Panel said. A re-check weighs those of the change's `author` and of a `writer`, someone else who can write to the repository. The rest are counted in the log and reach no persona. A program is `other`, and so is anyone the adapter cannot place.
+- `replies` are what people wrote on the thread, oldest first, and never what Panel said. Each has the `id` it has in `discussion` and `read_message`, which an answer in `answers` names, so Panel can tell which thread a question is on. A re-check weighs those of the change's `author` and of a `writer`, someone else who can write to the repository. The rest are counted in the log and reach no persona. A program is `other`, and so is anyone the adapter cannot place.
 - `answered` is the `to` of each answer Panel's own replies on the thread hold. Panel names a reply itself, so an adapter compares none. Panel gives an `answer` only when the last reply it weighs is not named there, so one is answered once however many reviews follow, one written while a review ran is answered at the next, and an answer that was never posted is given again.
 
 An open finding with no thread here, such as one whose thread somebody deleted, stays open: `publish` gives it again, and the adapter opens a new thread for it as for any finding without one.
@@ -218,7 +218,7 @@ An adapter is any program, in any language, that reads JSON-RPC requests from st
 → {"jsonrpc":"2.0","id":4,"method":"read_record","params":{}}
 ← {"jsonrpc":"2.0","id":4,"result":{"record":"1.H4sI…"}}
 → {"jsonrpc":"2.0","id":5,"method":"read_previous","params":{}}
-← {"jsonrpc":"2.0","id":5,"result":{"threads":[{"thread":"t1","finding":"41ab2c9-p1-tests-1","resolved_by":"person","resolver":"jo","replies":[{"by":"ann","role":"author","body":"The rounding is tested in…"}]},{"thread":"t2","risk":"41ab2c9d07be-risk-1","resolved_by":"author","resolver":"ann"},{"thread":"t3","risk":"41ab2c9d07be-risk-5","replies":[{"by":"ann","role":"author","body":"Only staff call it."},{"by":"ann","role":"author","body":"See roles.py."}],"answered":["5be0…"]},{"thread":"t4","risk":"41ab2c9d07be-risk-3","resolved_by":"person","resolver":"jo"}]}}
+← {"jsonrpc":"2.0","id":5,"result":{"threads":[{"thread":"t1","finding":"41ab2c9-p1-tests-1","resolved_by":"person","resolver":"jo","replies":[{"id":"2208","by":"ann","role":"author","body":"The rounding is tested in…"}]},{"thread":"t2","risk":"41ab2c9d07be-risk-1","resolved_by":"author","resolver":"ann"},{"thread":"t3","risk":"41ab2c9d07be-risk-5","replies":[{"id":"2215","by":"ann","role":"author","body":"Only staff call it."},{"id":"2219","by":"ann","role":"author","body":"See roles.py."}],"answered":["5be0…"]},{"thread":"t4","risk":"41ab2c9d07be-risk-3","resolved_by":"person","resolver":"jo"}]}}
    … the review runs …
 → {"jsonrpc":"2.0","id":6,"method":"still_stands","params":{"change":{…}}}
 ← {"jsonrpc":"2.0","id":6,"result":{"stands":true,"now":{…}}}

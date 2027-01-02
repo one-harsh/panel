@@ -1697,11 +1697,16 @@
         "type": "object",
         "description": "What someone replied on a thread of Panel's. Material.",
         "required": [
+          "id",
           "by",
           "role",
           "body"
         ],
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "The host's identifier, the same as in discussion and read_message."
+          },
           "by": {
             "type": "string",
             "description": "The name on the host of whoever wrote it, empty when the host gives none."

@@ -48,7 +48,7 @@ func TestSurface_WhatRemainsOfAWithdrawnBlockerIsAnOpenAdvisoryFromThenOn(t *tes
 
 	fixture.Write("NOTES.md", "Callers round.\n")
 	fixture.Commit("Say who rounds")
-	threads = `{"threads":[{"thread":"T1","finding":"` + string(blocker.ID) + `","replies":[{"by":"jo","role":"writer","body":"The caller rounds."}]}]}`
+	threads = `{"threads":[{"thread":"T1","finding":"` + string(blocker.ID) + `","replies":[{"id":"2208","by":"jo","role":"writer","body":"The caller rounds."}]}]}`
 	second, published, _ := reviewed(integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
 		if turn.Number == 1 {
 			return integration_test.Call("read_file", `{"path":"app/orders.py"}`)

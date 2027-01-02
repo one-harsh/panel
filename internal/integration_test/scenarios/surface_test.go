@@ -727,7 +727,7 @@ func TestSurface_ARepliedFindingIsWeighedAtTheNextReview(t *testing.T) {
 				surfacev1.MethodInitialize: result(`{"version":"1.0-draft","capabilities":` + keepsThreads + `}`),
 				surfacev1.MethodReadChange: readChange(change),
 				surfacev1.MethodReadRecord: kept(record),
-				surfacev1.MethodReadPrevious: result(`{"threads":[{"thread":"T1","finding":"` + string(finding.ID) + `","replies":[{"by":"jo","role":"` + tc.role +
+				surfacev1.MethodReadPrevious: result(`{"threads":[{"thread":"T1","finding":"` + string(finding.ID) + `","replies":[{"id":"2208","by":"jo","role":"` + tc.role +
 					`","body":"` + tc.body + `"}]}]}`),
 				surfacev1.MethodStillStands: stands(change),
 				surfacev1.MethodPublish:     result(`{"threads":[]}`),

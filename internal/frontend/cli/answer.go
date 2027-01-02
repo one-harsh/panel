@@ -92,6 +92,10 @@ func (s *session) ask(ctx context.Context, source *adapterSource, read surfacev1
 	if err != nil {
 		return review.MessageAnswer{}, err
 	}
+	on, said, err := s.askedOn(ctx, source, read, message, previous)
+	if err != nil {
+		return review.MessageAnswer{}, err
+	}
 	transcript, path, err := openTranscript(s.operator, change.Standing.Head, time.Now())
 	if err != nil {
 		return review.MessageAnswer{}, err
@@ -103,25 +107,82 @@ func (s *session) ask(ctx context.Context, source *adapterSource, read surfacev1
 		recorded = transcript
 	}
 	answer, err := s.convener(recorded).Answer(ctx, convener.Question{
-		Change: change, BaseRevision: base, Previous: previous, Asked: saidIn(message), Before: s.answeredBefore(ctx, read),
+		Change: change, BaseRevision: base, Previous: previous, Asked: saidIn(message), Before: s.answeredBefore(ctx, read, said), On: on,
 	})
 	answer.Unreviewed = none
 	return answer, err
 }
 
-// A question deleted since leaves its answer with nothing to answer, so both
-// are left out.
-func (s *session) answeredBefore(ctx context.Context, read surfacev1.ReadChangeResult) []review.Reply {
-	var before []review.Reply
-	for _, given := range read.Answers {
-		at := slices.IndexFunc(read.Discussion, func(comment surfacev1.Comment) bool { return comment.ID == given.To })
-		if at >= 0 {
-			asked := saidIn(read.Discussion[at])
-			asked.Answer = given.Text
-			before = append(before, asked)
+// The thread the message is on, one of Panel's own or people's on the code, and
+// the ids of what was said there before it. Nil in the main conversation.
+func (s *session) askedOn(ctx context.Context, source *adapterSource, read surfacev1.ReadChangeResult, message surfacev1.Comment, previous *review.Artifact) (*convener.AskedOn, []string, error) {
+	answers := answersIn(read)
+	var said []string
+	if keeps := source.declared.PreviousReview; previous != nil && keeps != nil && *keeps {
+		held, err := source.client.ReadPrevious(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("reading Panel's threads back from the surface: %w", err)
+		}
+		// By the reply, since one on a thread about no code may name no thread.
+		for _, each := range held.Threads {
+			at := slices.IndexFunc(each.Replies, func(reply surfacev1.Reply) bool { return reply.ID == message.ID })
+			if at < 0 {
+				continue
+			}
+			each.Replies = each.Replies[:at]
+			for _, reply := range each.Replies {
+				said = append(said, reply.ID)
+			}
+			return &convener.AskedOn{Thread: threadFrom(each, answers)}, said, nil
 		}
 	}
-	if left := len(read.Answers) - len(before); left > 0 {
+	if message.Thread == nil || message.Anchor == nil {
+		return nil, nil, nil
+	}
+	on := convener.AskedOn{Anchor: anchorFrom(*message.Anchor)}
+	for _, comment := range read.Discussion {
+		if comment.ID == message.ID {
+			break
+		}
+		if comment.Thread != nil && *comment.Thread == *message.Thread {
+			on.Replies = append(on.Replies, convener.Reply{By: comment.Author, Role: convener.ReplyRole(comment.Role), Body: comment.Body, Answer: answers[comment.ID]})
+			said = append(said, comment.ID)
+		}
+	}
+	return &on, said, nil
+}
+
+func anchorFrom(anchor surfacev1.Anchor) review.Anchor {
+	at := review.Anchor{Kind: review.AnchorKind(anchor.Kind)}
+	if anchor.Path != nil {
+		at.Path = *anchor.Path
+	}
+	if anchor.StartLine != nil && anchor.EndLine != nil {
+		at.StartLine, at.EndLine = *anchor.StartLine, *anchor.EndLine
+	}
+	return at
+}
+
+// What Panel answered elsewhere on the change, leaving out the thread's own. A
+// question deleted since leaves its answer with nothing to answer, so both are
+// left out.
+func (s *session) answeredBefore(ctx context.Context, read surfacev1.ReadChangeResult, thread []string) []review.Reply {
+	var before []review.Reply
+	left := 0
+	for _, given := range read.Answers {
+		if slices.Contains(thread, given.To) {
+			continue
+		}
+		at := slices.IndexFunc(read.Discussion, func(comment surfacev1.Comment) bool { return comment.ID == given.To })
+		if at < 0 {
+			left++
+			continue
+		}
+		asked := saidIn(read.Discussion[at])
+		asked.Answer = given.Text
+		before = append(before, asked)
+	}
+	if left > 0 {
 		s.logger.WithContext(ctx).Warn("earlier answers not shown to the Scout: the surface gives no comment they answer", logging.Problems(left))
 	}
 	return before

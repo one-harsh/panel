@@ -181,7 +181,7 @@ func TestDeclared_AQuestionIsReadAndAnsweredOnlyWhereDeclared(t *testing.T) {
 func TestDeclared_ThreadsAreReadBackOnlyWhereDeclared(t *testing.T) {
 	const declared = `{"previous_review":true,"record":true,"threads":{"lines":true,"replies":true}}`
 	for _, side := range []Side{Calling, Answering} {
-		_, _, err := exchange(initialized(t, side, declared), surfacev1.MethodReadPrevious, `{}`, `{"threads":[{"thread":"T1","finding":"f1","resolved_by":"person","resolver":"reviewer","replies":[{"by":"author","role":"author","body":"It rounds in a.py."}]}]}`)
+		_, _, err := exchange(initialized(t, side, declared), surfacev1.MethodReadPrevious, `{}`, `{"threads":[{"thread":"T1","finding":"f1","resolved_by":"person","resolver":"reviewer","replies":[{"id":"2208","by":"author","role":"author","body":"It rounds in a.py."}]}]}`)
 		require.NoError(t, err)
 
 		_, _, err = exchange(initialized(t, side, `{}`), surfacev1.MethodReadPrevious, `{}`, `{"threads":[]}`)

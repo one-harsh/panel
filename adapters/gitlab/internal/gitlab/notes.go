@@ -33,6 +33,7 @@ type Discussion struct {
 }
 
 type Answer struct {
+	ID   string
 	By   Account
 	Body string
 }
@@ -88,7 +89,7 @@ func (c *Client) DiscussionsBy(ctx context.Context, project string, iid int, aut
 			case reply.Author.ID == author:
 				began.Replies = append(began.Replies, reply.Body)
 			default:
-				began.Answers = append(began.Answers, Answer{By: reply.Author, Body: reply.Body})
+				began.Answers = append(began.Answers, Answer{ID: strconv.FormatInt(reply.ID, 10), By: reply.Author, Body: reply.Body})
 			}
 		}
 		own = append(own, began)

@@ -65,7 +65,7 @@ func (a *Adapter) ReadPrevious(ctx context.Context) (surfacev1.ReadPreviousResul
 			if err != nil {
 				return surfacev1.ReadPreviousResult{}, asRead(err)
 			}
-			thread.Replies = append(thread.Replies, surfacev1.Reply{By: answer.By.Username, Role: role, Body: answer.Body})
+			thread.Replies = append(thread.Replies, surfacev1.Reply{ID: answer.ID, By: answer.By.Username, Role: role, Body: answer.Body})
 		}
 		threads = append(threads, thread)
 	}

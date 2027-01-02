@@ -36,7 +36,7 @@ func TestDiscussionsBy_AreThoseTheAuthorBeganFromEveryPage(t *testing.T) {
 	got, err := client.DiscussionsBy(context.Background(), "7", 42, 900)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Discussion{{ID: "d1", Note: 3, Body: "Mine.", Replies: []string{"My answer."}, Answers: []Answer{{By: Account{ID: 12, Username: "jo"}, Body: "A reply."}}, Resolved: true}, {ID: "d3", Note: 7, Body: "Mine alone.", Edited: true}}, got)
+	assert.Equal(t, []Discussion{{ID: "d1", Note: 3, Body: "Mine.", Replies: []string{"My answer."}, Answers: []Answer{{ID: "4", By: Account{ID: 12, Username: "jo"}, Body: "A reply."}}, Resolved: true}, {ID: "d3", Note: 7, Body: "Mine alone.", Edited: true}}, got)
 }
 
 func editorsAsked(t *testing.T, after any) string {

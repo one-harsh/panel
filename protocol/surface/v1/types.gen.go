@@ -727,6 +727,9 @@ type Reply struct {
 	// The name on the host of whoever wrote it, empty when the host gives none.
 	By string `json:"by"`
 
+	// The host's identifier, the same as in discussion and read_message.
+	ID string `json:"id"`
+
 	// Role corresponds to the JSON schema field "role".
 	Role Role `json:"role"`
 }

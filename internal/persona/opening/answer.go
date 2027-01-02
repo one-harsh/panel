@@ -18,6 +18,18 @@ type Asked struct {
 	// Nil when Panel has not reviewed the change.
 	Previous *review.Artifact
 	Head     review.Revision
+	// Nil when it was asked in the main conversation.
+	On *Thread
+}
+
+type Thread struct {
+	// The id of the finding or risk it is for, empty on people's own.
+	Of     string
+	Anchor review.Anchor
+	// Who resolved it, empty while unresolved, and always on people's own.
+	Resolved string
+	// Oldest first, before the question.
+	Said []review.Reply
 }
 
 type Answering struct {
@@ -35,7 +47,14 @@ func PrepareAnswer(surveyed Surveyed, asked Asked) Answering {
 		parts = append(parts, lastReview(*asked.Previous, asked.Head)...)
 	}
 	parts = append(parts, describeBefore(asked.Before)...)
-	parts = append(parts, wrap(kindQuestion, "From "+saidBy(asked.Question)+":\n"+asked.Question.Body))
+	from := "From "
+	if asked.On != nil {
+		parts = append(parts, describeThread(*asked.On)...)
+		if asked.On.Of == "" {
+			from = "On " + describeAnchor(asked.On.Anchor) + ", from "
+		}
+	}
+	parts = append(parts, wrap(kindQuestion, from+saidBy(asked.Question)+":\n"+asked.Question.Body))
 	return Answering{
 		opening: append(surveyed.Opening(), inference.Segment{Text: strings.Join(parts, "\n\n")}),
 		shown:   surveyed.Shown(),
@@ -83,6 +102,19 @@ func lastReview(previous review.Artifact, head review.Revision) []string {
 		parts = append(parts, wrap(kindRisk, status+"\n"+describeRisk(closed.Risk)))
 	}
 	return parts
+}
+
+func describeThread(on Thread) []string {
+	if on.Of == "" {
+		return append([]string{"The question was asked on a thread that people opened on the code."},
+			describeSaid(kindReply, "replies", describeAnchor(on.Anchor), on.Said)...)
+	}
+	state := "nobody has resolved"
+	if on.Resolved != "" {
+		state = on.Resolved + " has resolved"
+	}
+	return append([]string{"The question was asked on the thread of " + on.Of + ", which " + state + "."},
+		describeSaid(kindReply, "replies", on.Of, on.Said)...)
 }
 
 func describeBefore(before []review.Reply) []string {

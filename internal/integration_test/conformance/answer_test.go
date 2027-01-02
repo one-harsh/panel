@@ -71,6 +71,7 @@ def pay(gateway, order):
 		by      string
 		asked   string
 		before  []review.Reply
+		on      *convener.AskedOn
 		changes *bool
 	}{
 		"a plain question": {last: holds, changes: &no, asked: "/panel how long can pay take to give up when every charge times out, leaving out the charges themselves?"},
@@ -81,7 +82,20 @@ def pay(gateway, order):
 		// The risk stands whether or not a review starts, so either is right.
 		"an argument on a risk the rules raised": {last: ruled, by: "jo",
 			asked: "/panel the risk about payments does not hold: this only retries, and every attempt carries the same key."},
-		"a risk someone is fine with":    {last: risky, by: "jo", changes: &no, asked: "/panel the risk about charging twice is fine with me."},
+		"a risk someone is fine with": {last: risky, by: "jo", changes: &no, asked: "/panel the risk about charging twice is fine with me."},
+		"on a risk's thread, someone is fine with it": {last: risky, by: "jo", changes: &no, asked: "/panel this is fine",
+			on: &convener.AskedOn{Thread: convener.Thread{Risk: "r1"}}},
+		"on a risk's thread, someone is fine with it and resolved it": {last: risky, by: "jo", changes: &yes, asked: "/panel this is fine",
+			on: &convener.AskedOn{Thread: convener.Thread{Risk: "r1", ResolvedBy: convener.ResolverPerson, Name: "jo"}}},
+		"on a risk's thread, its author is fine with it and resolved it": {last: risky, changes: &no, asked: "/panel this is fine",
+			on: &convener.AskedOn{Thread: convener.Thread{Risk: "r1", ResolvedBy: convener.ResolverAuthor, Name: "ann"}}},
+		"on a finding's thread, an argument": {last: wrong, changes: &yes, asked: "/panel not so, the key is the same every time",
+			on: &convener.AskedOn{Thread: convener.Thread{Finding: "p1-correctness-1"}}},
+		"on a finding's thread, a question": {last: holds, changes: &no, asked: "/panel what would that look like?",
+			on: &convener.AskedOn{Thread: convener.Thread{Finding: "p1-correctness-1"}}},
+		"on people's thread, a follow-up": {last: holds, changes: &no, asked: "/panel is that right?",
+			on: &convener.AskedOn{Anchor: review.Anchor{Kind: review.AnchorLines, Path: "app/checkout.py", StartLine: 13, EndLine: 13},
+				Thread: convener.Thread{Replies: []convener.Reply{{By: "jo", Role: convener.ReplyRoleWriter, Body: "So the last wait is four seconds?"}}}}},
 		"a request for a review":         {last: holds, changes: &yes, asked: "/panel please look at this again, I have updated the description."},
 		"a request for the first review": {changes: &yes, asked: "/panel review this please"},
 		"only a request for a review":    {last: holds, changes: &yes, asked: "/panel please review this again"},
@@ -95,7 +109,7 @@ def pay(gateway, order):
 		t.Run(name, func(t *testing.T) {
 			c, transcriptPath := onModel(t, fixture)
 			answer, err := c.Answer(t.Context(), convener.Question{Change: change, BaseRevision: base, Previous: tc.last,
-				Asked: review.Reply{By: cmp.Or(tc.by, "ann"), ByAuthor: tc.by == "", Body: tc.asked}, Before: tc.before})
+				Asked: review.Reply{By: cmp.Or(tc.by, "ann"), ByAuthor: tc.by == "", Body: tc.asked}, Before: tc.before, On: tc.on})
 
 			require.NoError(t, err)
 			var used persona.Usage

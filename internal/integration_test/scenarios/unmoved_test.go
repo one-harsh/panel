@@ -66,7 +66,7 @@ func TestUnmoved_OnlyOpenFindingsWithSomethingNewAreReChecked(t *testing.T) {
 		return `{"id":"4","author":"jo","role":"` + role + `","body":"The caller rounds.","at":"2100-01-01T00:00:00Z"},`
 	}
 	reply := func(role string) string {
-		return `,"replies":[{"by":"jo","role":"` + role + `","body":"The caller rounds."}]`
+		return `,"replies":[{"id":"2208","by":"jo","role":"` + role + `","body":"The caller rounds."}]`
 	}
 	for name, tc := range map[string]struct {
 		description, issue, replies, comment, answers string

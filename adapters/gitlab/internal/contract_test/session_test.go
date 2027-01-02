@@ -188,7 +188,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, previous.Threads, 4)
 	f1 := "f1"
-	assert.Equal(t, surfacev1.Thread{Thread: "d1", Finding: &f1, Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds once."}}}, previous.Threads[0])
+	assert.Equal(t, surfacev1.Thread{Thread: "d1", Finding: &f1, Replies: []surfacev1.Reply{{ID: "400", By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds once."}}}, previous.Threads[0])
 
 	answered, err := json.Marshal([]any{initialized, read, stands, merged, kept, previous, refused.Error(), unread.Error(), *posted})
 	require.NoError(t, err)
@@ -428,7 +428,7 @@ func TestSession_AnAnswerOnARisksThreadThatGitLabDropsIsPostedByTheRetryAndReadB
 	previous, err := calling.ReadPrevious(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, []surfacev1.Thread{{Thread: "d0", Risk: &id, Answered: []string{"first"},
-		Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "We have backups."}}}}, previous.Threads)
+		Replies: []surfacev1.Reply{{ID: "301", By: "ann", Role: surfacev1.RoleAuthor, Body: "We have backups."}}}}, previous.Threads)
 }
 
 func TestSession_AnEditedThreadSettlesNothingAndIsToldOnceWhereItsRiskContinues(t *testing.T) {

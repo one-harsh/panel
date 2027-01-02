@@ -128,7 +128,7 @@ func TestSettle_TheScoutWithdrawsARiskOnlyForAReplyItCanShowIsRight(t *testing.T
 	require.Len(t, first.Risks, 1)
 	id := string(first.Risks[0].ID)
 	reply := func(role string) string {
-		return `{"thread":"T1","risk":"` + id + `","replies":[{"by":"jo","role":"` + role + `","body":"docs/pricing.md allows it."}]}`
+		return `{"thread":"T1","risk":"` + id + `","replies":[{"id":"2208","by":"jo","role":"` + role + `","body":"docs/pricing.md allows it."}]}`
 	}
 
 	unread, _, m := s.review(t, reply("other"), integration_test.Script{})
@@ -235,7 +235,7 @@ func TestSettle_AReplyThatDoesNotSettleARiskIsAnsweredOnceUntilAnotherComes(t *t
 		return given
 	}
 
-	const one, stranger, another = `{"by":"ann","role":"author","body":"It is fine."}`, `,{"by":"passer-by","role":"other","body":"Is it?"}`, `,{"by":"jo","role":"writer","body":"It is fine."}`
+	const one, stranger, another = `{"id":"2208","by":"ann","role":"author","body":"It is fine."}`, `,{"id":"2208","by":"passer-by","role":"other","body":"Is it?"}`, `,{"id":"2208","by":"jo","role":"writer","body":"It is fine."}`
 	given := answer(one)
 	require.NotNil(t, given)
 	assert.Equal(t, "Nothing in the repository shows it.", given["reason"])
@@ -271,7 +271,7 @@ func TestSettle_AReplyThatDoesNotSettleAFindingIsAnsweredOnceUntilAnotherComes(t
 		return given
 	}
 
-	const one, another = `{"by":"ann","role":"author","body":"The caller rounds."}`, `,{"by":"jo","role":"writer","body":"It rounds."}`
+	const one, another = `{"id":"2208","by":"ann","role":"author","body":"The caller rounds."}`, `,{"id":"2208","by":"jo","role":"writer","body":"It rounds."}`
 	given := answer(one)
 	require.NotNil(t, given)
 	assert.Equal(t, integration_test.StillThere, given["reason"])
@@ -293,7 +293,7 @@ func TestSettle_APushCanMakeAnEarlierReplyRight(t *testing.T) {
 	s.push("app/orders.py", "def total(price, quantity):\n    amount = quantity * price\n    return amount\n")
 	named.Does, named.Earlier = "Names the amount for every caller, still.", id
 
-	moved, published, _ := s.review(t, `{"thread":"T1","risk":"`+string(id)+`","replies":[{"by":"jo","role":"author","body":"Only total reads it."}]}`,
+	moved, published, _ := s.review(t, `{"thread":"T1","risk":"`+string(id)+`","replies":[{"id":"2208","by":"jo","role":"author","body":"Only total reads it."}]}`,
 		integration_test.Script{Risks: []integration_test.Risk{named}, Replies: func(integration_test.Turn) inference.Response {
 			return integration_test.Call("answer_risk", `{"id":"`+string(id)+`","result":"withdrawn","reason":"Only total reads it.","citations":[{"path":"app/orders.py","start_line":2,"end_line":2}]}`)
 		}})
@@ -313,7 +313,7 @@ func TestSettle_AReplyTooLongToShowCannotWithdrawARisk(t *testing.T) {
 	require.Len(t, first.Risks, 1)
 	id := string(first.Risks[0].ID)
 
-	second, _, _ := s.review(t, `{"thread":"T1","risk":"`+id+`","replies":[{"by":"jo","role":"author","body":"`+strings.Repeat("a", 100_000)+`"}]}`,
+	second, _, _ := s.review(t, `{"thread":"T1","risk":"`+id+`","replies":[{"id":"2208","by":"jo","role":"author","body":"`+strings.Repeat("a", 100_000)+`"}]}`,
 		integration_test.Script{Replies: func(turn integration_test.Turn) inference.Response {
 			if turn.Number == 1 {
 				return integration_test.Call("answer_risk", `{"id":"`+id+`","result":"withdrawn","reason":"It is fine.","citations":[{"path":"app/orders.py","start_line":2,"end_line":2}]}`)
@@ -334,7 +334,7 @@ func TestSettle_ARiskStandsWhenItsRepliesAreNotAnswered(t *testing.T) {
 		{Does: "Names the amount for every caller.", Kind: "allows", Citations: []review.CodeRef{{Path: "app/orders.py", StartLine: 2, EndLine: 2}}}}})
 	require.Len(t, first.Risks, 1)
 
-	second, _, _ := s.review(t, `{"thread":"T1","risk":"`+string(first.Risks[0].ID)+`","replies":[{"by":"jo","role":"writer","body":"It is fine."}]}`,
+	second, _, _ := s.review(t, `{"thread":"T1","risk":"`+string(first.Risks[0].ID)+`","replies":[{"id":"2208","by":"jo","role":"writer","body":"It is fine."}]}`,
 		integration_test.Script{Replies: func(integration_test.Turn) inference.Response {
 			return inference.Response{Content: []inference.Block{{Kind: inference.BlockText, Text: "It is fine."}}, Stop: inference.StopFinished}
 		}})
