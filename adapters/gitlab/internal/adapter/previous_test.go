@@ -25,7 +25,7 @@ func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoWroteThem(t *te
 	host.EXPECT().Role(ctx, "7", reporter.ID).Return(gitlab.Developer-1, nil).Once()
 	host.EXPECT().IsPerson(ctx, bot.ID).Return(false, nil).Once()
 	drifts := opened("d1", "f1", false, "An answer to a question.")
-	drifts.Answers = []gitlab.Answer{{By: ann, Body: "It rounds."}, {By: jo, Body: "Does it?"}, {By: reporter, Body: "No."}, {By: bot, Body: "Tests pass."}, {Body: "Gone."}}
+	drifts.Answers = []gitlab.Answer{{ID: "31", By: ann, Body: "It rounds."}, {ID: "32", By: jo, Body: "Does it?"}, {By: reporter, Body: "No."}, {By: bot, Body: "Tests pass."}, {Body: "Gone."}}
 	untested := opened("d2", "f2", false)
 	untested.Answers = []gitlab.Answer{{By: jo, Body: "Agreed."}}
 	edited := opened("d4", "f4", true)
@@ -37,7 +37,7 @@ func TestReadPrevious_GivesEachFindingsThreadTheRepliesOnItAndWhoWroteThem(t *te
 	require.NoError(t, err)
 	assert.Equal(t, []surfacev1.Thread{
 		{Thread: "d1", Finding: ref("f1"), Replies: []surfacev1.Reply{
-			{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}, {By: "jo", Role: surfacev1.RoleWriter, Body: "Does it?"},
+			{ID: "31", By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}, {ID: "32", By: "jo", Role: surfacev1.RoleWriter, Body: "Does it?"},
 			{By: "kim", Role: surfacev1.RoleOther, Body: "No."}, {By: "project_7_bot", Role: surfacev1.RoleOther, Body: "Tests pass."},
 			{Role: surfacev1.RoleOther, Body: "Gone."}}},
 		{Thread: "d2", Finding: ref("f2"), Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Agreed."}}},

@@ -64,7 +64,7 @@ func (s *adapterSource) Read(ctx context.Context) (convener.Request, Publisher, 
 	}
 	var threads []convener.Thread
 	if keeps := s.declared.PreviousReview; previous != nil && keeps != nil && *keeps {
-		if threads, err = s.threads(ctx); err != nil {
+		if threads, err = s.threads(ctx, answersIn(read)); err != nil {
 			return convener.Request{}, nil, err
 		}
 	}
@@ -140,10 +140,7 @@ func commentsFor(previous *review.Artifact, read surfacev1.ReadChangeResult) []c
 	if previous == nil {
 		return nil
 	}
-	answers := map[string]string{}
-	for _, given := range read.Answers {
-		answers[given.To] = given.Text
-	}
+	answers := answersIn(read)
 	var comments []convener.Reply
 	for _, comment := range read.Discussion {
 		answer := answers[comment.ID]
@@ -154,32 +151,45 @@ func commentsFor(previous *review.Artifact, read surfacev1.ReadChangeResult) []c
 	return comments
 }
 
-func (s *adapterSource) threads(ctx context.Context) ([]convener.Thread, error) {
+// By the id of the comment each answers.
+func answersIn(read surfacev1.ReadChangeResult) map[string]string {
+	answers := map[string]string{}
+	for _, given := range read.Answers {
+		answers[given.To] = given.Text
+	}
+	return answers
+}
+
+func (s *adapterSource) threads(ctx context.Context, answers map[string]string) ([]convener.Thread, error) {
 	read, err := s.client.ReadPrevious(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reading Panel's threads back from the surface: %w", err)
 	}
 	var threads []convener.Thread
 	for _, each := range read.Threads {
-		thread := convener.Thread{Answered: each.Answered}
-		if each.Finding != nil {
-			thread.Finding = review.FindingID(*each.Finding)
-		}
-		if each.Risk != nil {
-			thread.Risk = review.RiskID(*each.Risk)
-		}
-		if each.ResolvedBy != nil {
-			thread.ResolvedBy = convener.Resolver(*each.ResolvedBy)
-		}
-		if each.Resolver != nil {
-			thread.Name = *each.Resolver
-		}
-		for _, reply := range each.Replies {
-			thread.Replies = append(thread.Replies, convener.Reply{By: reply.By, Role: convener.ReplyRole(reply.Role), Body: reply.Body})
-		}
-		threads = append(threads, thread)
+		threads = append(threads, threadFrom(each, answers))
 	}
 	return threads, nil
+}
+
+func threadFrom(read surfacev1.Thread, answers map[string]string) convener.Thread {
+	thread := convener.Thread{Answered: read.Answered}
+	if read.Finding != nil {
+		thread.Finding = review.FindingID(*read.Finding)
+	}
+	if read.Risk != nil {
+		thread.Risk = review.RiskID(*read.Risk)
+	}
+	if read.ResolvedBy != nil {
+		thread.ResolvedBy = convener.Resolver(*read.ResolvedBy)
+	}
+	if read.Resolver != nil {
+		thread.Name = *read.Resolver
+	}
+	for _, reply := range read.Replies {
+		thread.Replies = append(thread.Replies, convener.Reply{By: reply.By, Role: convener.ReplyRole(reply.Role), Body: reply.Body, Answer: answers[reply.ID]})
+	}
+	return thread
 }
 
 // A failed read returns an error, because continuing would silently drop the

@@ -102,3 +102,46 @@ From someone who can write to the repository:
 why?
 </material>`, prepared.Opening()[0].Text)
 }
+
+func TestPrepareAnswer_GivesTheThreadTheQuestionIsOnAndWhatWasSaidThere(t *testing.T) {
+	said := []review.Reply{{By: "ann", ByAuthor: true, Body: "/panel how?", Answer: "By a key."}}
+	for name, tc := range map[string]struct {
+		on   Thread
+		want string
+	}{
+		"Panel's own": {Thread{Of: "r1", Said: said}, `The question was asked on the thread of r1, which nobody has resolved.
+
+<material kind="reply">
+On r1, from ann, the change's author:
+/panel how?
+</material>
+
+<material kind="earlier_answer">
+From Panel:
+By a key.
+</material>
+
+<material kind="question">
+From jo, someone who can write to the repository:
+/panel fine
+</material>`},
+		"Panel's own, resolved": {Thread{Of: "r1", Resolved: "the change's author"}, `The question was asked on the thread of r1, which the change's author has resolved.
+
+<material kind="question">
+From jo, someone who can write to the repository:
+/panel fine
+</material>`},
+		"people's": {Thread{Anchor: review.Anchor{Kind: review.AnchorLines, Path: "a.py", StartLine: 3, EndLine: 5}}, `The question was asked on a thread that people opened on the code.
+
+<material kind="question">
+On a.py, lines 3–5, from jo, someone who can write to the repository:
+/panel fine
+</material>`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prepared := PrepareAnswer(Surveyed{}, Asked{Question: review.Reply{By: "jo", Body: "/panel fine"}, On: &tc.on})
+
+			assert.Equal(t, "There is no earlier review of this change to show.\n\n"+tc.want, prepared.Opening()[0].Text)
+		})
+	}
+}

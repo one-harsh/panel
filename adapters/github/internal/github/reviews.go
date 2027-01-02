@@ -49,6 +49,7 @@ type Thread struct {
 }
 
 type Answer struct {
+	ID   string
 	By   Account
 	Body string
 }
@@ -146,7 +147,7 @@ func (c *Client) OwnThreads(ctx context.Context, number int) ([]Thread, error) {
 	for _, said := range comments {
 		switch {
 		case said.User.ID != c.bot && said.InReplyTo != 0:
-			answers[said.InReplyTo] = append(answers[said.InReplyTo], Answer{By: Account(said.User), Body: said.Body})
+			answers[said.InReplyTo] = append(answers[said.InReplyTo], Answer{ID: said.NodeID, By: Account(said.User), Body: said.Body})
 		case said.User.ID != c.bot:
 		case said.InReplyTo != 0:
 			replies[said.InReplyTo] = append(replies[said.InReplyTo], said.Body)

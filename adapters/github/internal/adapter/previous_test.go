@@ -18,7 +18,7 @@ func TestReadPrevious_GivesEachThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T
 	host.EXPECT().Role(ctx, pr, author).Return(surfacev1.RoleAuthor, nil).Once()
 	host.EXPECT().Role(ctx, pr, jo).Return(surfacev1.RoleWriter, nil).Once()
 	host.EXPECT().OwnThreads(ctx, 42).Return([]github.Thread{
-		{ID: "PRRC_1", Body: "Drifts." + layout.ThreadMarker("f1"), Answers: []github.Answer{{By: author, Body: "It rounds."}, {By: jo, Body: "Does it?"}}},
+		{ID: "PRRC_1", Body: "Drifts." + layout.ThreadMarker("f1"), Answers: []github.Answer{{ID: "PRRC_7", By: author, Body: "It rounds."}, {ID: "PRRC_8", By: jo, Body: "Does it?"}}},
 		{ID: "PRRC_2", Body: "Untested." + layout.ThreadMarker("f2"), Answers: []github.Answer{{By: jo, Body: "Agreed."}}},
 		{ID: "PRRC_3", Body: "Slow." + layout.ThreadMarker("f3"), Replies: []string{"**Accepted**." + closedMarker}},
 		{ID: "PRRC_4", Body: "A comment that holds no finding."},
@@ -40,7 +40,7 @@ func TestReadPrevious_GivesEachThreadTheRepliesOnItAndWhoResolvedIt(t *testing.T
 	person, program, name := surfacev1.ThreadResolvedByPerson, surfacev1.ThreadResolvedByProgram, "reviewer"
 	assert.Equal(t, []surfacev1.Thread{
 		{Thread: "PRRC_1", Finding: &f1, ResolvedBy: &person, Resolver: &name,
-			Replies: []surfacev1.Reply{{By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}, {By: "jo", Role: surfacev1.RoleWriter, Body: "Does it?"}}},
+			Replies: []surfacev1.Reply{{ID: "PRRC_7", By: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds."}, {ID: "PRRC_8", By: "jo", Role: surfacev1.RoleWriter, Body: "Does it?"}}},
 		{Thread: "PRRC_2", Finding: &f2, ResolvedBy: &program, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Agreed."}}},
 		{Thread: "PRRC_3", Finding: &f3},
 		{Thread: "PRRC_5", Risk: &r1, ResolvedBy: &person, Resolver: &name, Replies: []surfacev1.Reply{{By: "jo", Role: surfacev1.RoleWriter, Body: "Kept in the ledger."}}, Answered: []string{"first"}},

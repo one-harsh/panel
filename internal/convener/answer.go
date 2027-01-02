@@ -1,6 +1,7 @@
 package convener
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,15 @@ type Question struct {
 	Asked    review.Reply
 	// The questions Panel has answered on the change, oldest first.
 	Before []review.Reply
+	// Nil when it was asked in the main conversation.
+	On *AskedOn
+}
+
+// A thread of Panel's holds its finding or its risk, and any other its anchor.
+// Its replies are those before the question.
+type AskedOn struct {
+	Thread
+	Anchor review.Anchor
 }
 
 // The Scout ended without an answer, for a reason people can be told.
@@ -45,6 +55,7 @@ func (c *Convener) Answer(ctx context.Context, question Question) (review.Messag
 	}
 	prepared := opening.PrepareAnswer(r.surveyed, opening.Asked{
 		Question: question.Asked, Before: question.Before, Previous: question.Previous, Head: question.Change.Standing.Head,
+		On: c.threadShown(ctx, question.On),
 	})
 	scout := kit.NewAnswering(c.reader, r.trees, question.Change, r.surveyed.Mapped(),
 		reviewID(question.Change.Standing.Head, r.started), r.applied.Lenses, c.logger)
@@ -71,4 +82,25 @@ func (c *Convener) Answer(ctx context.Context, question Question) (review.Messag
 		return review.MessageAnswer{}, &NotAnswered{Reason: result.Shortfall}
 	}
 	return answer, nil
+}
+
+func (c *Convener) threadShown(ctx context.Context, on *AskedOn) *opening.Thread {
+	if on == nil {
+		return nil
+	}
+	said, left := ofAuthorAndWriters(on.Replies)
+	if left > 0 {
+		c.logger.WithContext(ctx).Info("replies on the question's thread not read: their writers are neither the change's author nor able to write to the repository", logging.Problems(left))
+	}
+	shown := opening.Thread{Of: cmp.Or(string(on.Finding), string(on.Risk)), Anchor: on.Anchor, Said: said}
+	switch on.ResolvedBy {
+	case "":
+	case ResolverPerson:
+		shown.Resolved = "someone other than the change's author"
+	case ResolverAuthor:
+		shown.Resolved = "the change's author"
+	default:
+		shown.Resolved = "a program"
+	}
+	return &shown
 }

@@ -131,7 +131,7 @@ func TestOwnThreads_AreTheAppsAloneNamedByTheirFirstComments(t *testing.T) {
 	threads, err := f.client.OwnThreads(context.Background(), 42)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Thread{{ID: "PRRC_1", Comment: 1, Replies: []string{"Fixed."}, Answers: []Answer{{By: Account{ID: 5, Login: "jo"}, Body: "Thanks."}, {Body: "Gone."}}, URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: "Drifts.", Review: 7},
+	assert.Equal(t, []Thread{{ID: "PRRC_1", Comment: 1, Replies: []string{"Fixed."}, Answers: []Answer{{ID: "PRRC_4", By: Account{ID: 5, Login: "jo"}, Body: "Thanks."}, {ID: "PRRC_5", Body: "Gone."}}, URL: "https://github.com/acme/shop/pull/42#discussion_r1", Body: "Drifts.", Review: 7},
 		{ID: "PRRC_6", Comment: 6, Body: "Changed by jo.", Review: 7, Edited: true}}, threads)
 }
 
