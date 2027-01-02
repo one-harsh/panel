@@ -102,14 +102,19 @@ func (a *Adapter) role(ctx context.Context, by gitlab.Account) (surfacev1.Role, 
 	case a.author:
 		return surfacev1.RoleAuthor, nil
 	}
-	who, err := a.lookUp(ctx, by)
+	writes, err := a.mayWrite(ctx, by)
 	if err != nil {
 		return "", err
 	}
-	if who.person && who.level >= gitlab.Developer {
+	if writes {
 		return surfacev1.RoleWriter, nil
 	}
 	return surfacev1.RoleOther, nil
+}
+
+func (a *Adapter) mayWrite(ctx context.Context, by gitlab.Account) (bool, error) {
+	who, err := a.lookUp(ctx, by)
+	return who.person && who.level >= gitlab.Developer, err
 }
 
 type account struct {

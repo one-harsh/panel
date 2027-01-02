@@ -142,7 +142,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	yes, no := true, false
 	assert.Equal(t, surfacev1.InitializeResult{Version: surfacev1.Version1, Capabilities: surfacev1.Capabilities{
 		Reads:   &surfacev1.CapabilitiesReads{Discussion: &yes},
-		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes, Acknowledge: &yes,
+		Threads: &surfacev1.CapabilitiesThreads{Lines: &yes, Files: &yes, Replies: &yes, Resolving: &yes}, Record: &yes, PreviousReview: &yes, Acknowledge: &yes, Conversation: &yes,
 		Actions: &surfacev1.CapabilitiesActions{Approve: &no, RequestChanges: &no, Check: &no}}}, initialized)
 
 	require.ErrorAs(t, calling.Acknowledge(ctx, surfacev1.AcknowledgeParams{Request: "42"}), new(*surfacev1.NotPermitted), "a refused reaction leaves the session usable")
@@ -150,7 +150,7 @@ func TestSession_AReviewReadsTheMergeRequestAndPublishesOnce(t *testing.T) {
 	read, err := calling.ReadChange(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, surfacev1.ReadChangeResult{Change: change, Description: "Round amounts\n\nRound every amount.", Discussion: []surfacev1.Comment{
-		{ID: "290", Author: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds once.", At: time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)}}}, read,
+		{ID: "290", Author: "ann", Role: surfacev1.RoleAuthor, Body: "It rounds once.", At: time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)}}, Answers: []surfacev1.GivenAnswer{}}, read,
 		"what is not offered is left out, never empty")
 
 	stands, err := calling.StillStands(ctx, surfacev1.StillStandsParams{Change: change})
@@ -551,4 +551,71 @@ func TestSession_ConfidentialTextReachesPanelOnlyWhenTheOperatorSaysSoAndTheLogN
 			assert.NotContains(t, log.String(), private)
 		})
 	}
+}
+
+// The answer is among Panel's own replies on the finding's thread, and changes
+// nothing that the next review reads there.
+func TestSession_AQuestionOnAFindingsThreadIsAnsweredThereOnce(t *testing.T) {
+	ctx := context.Background()
+	const mr = project + "/merge_requests/42"
+	base := NewMockRoundTripper(t)
+	base.EXPECT().RoundTrip(asking("/git/api/v4/projects/acme%2Ftools%2Fshop/merge_requests/42")).RunAndReturn(answering(200, mergeRequest("opened"))).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/personal_access_tokens/self")).RunAndReturn(answering(200, `{"scopes":["api"]}`)).Once()
+	base.EXPECT().RoundTrip(asking("/git/api/v4/user")).RunAndReturn(answering(200, `{"id":900}`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/members/all/900")).RunAndReturn(answering(404, `{"message":"404 Not found"}`)).Once()
+	base.EXPECT().RoundTrip(asking(mr)).RunAndReturn(answering(200, mergeRequest("opened"))).Times(3)
+	base.EXPECT().RoundTrip(asking("/git/api/v4/users/12")).RunAndReturn(answering(200, `{"id":12,"bot":false}`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/members/all/12")).RunAndReturn(answering(200, `{"access_level":30,"state":"active"}`)).Once()
+	note := func(id, by int, body string) map[string]any {
+		return map[string]any{"id": id, "body": body, "author": map[string]any{"id": by, "username": "jo"}, "created_at": "2026-12-30T09:00:00Z", "internal": false}
+	}
+	finding := note(300, 900, "Totals drift.\n\n<!-- panel:finding:f1 -->")
+	finding["position"] = map[string]any{"head_sha": head, "new_path": "orders.py", "new_line": 2}
+	notes := []any{finding, note(301, 12, "/panel why does it drift?")}
+	base.EXPECT().RoundTrip(asking(mr + "/discussions")).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		listed, err := json.Marshal([]any{map[string]any{"id": "d1", "notes": notes}})
+		require.NoError(t, err)
+		return answering(200, string(listed))(r)
+	}).Times(6)
+	base.EXPECT().RoundTrip(mock.MatchedBy(func(r *http.Request) bool {
+		return r.Method == http.MethodPost && r.URL.EscapedPath() == mr+"/discussions/d1/notes"
+	})).RunAndReturn(func(r *http.Request) (*http.Response, error) {
+		var sent struct {
+			Body string `json:"body"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		notes = append(notes, note(302, 900, sent.Body))
+		return answering(201, `{"id":302}`)(r)
+	}).Once()
+	editorsOf(base).Times(2)
+	base.EXPECT().RoundTrip(asking(project + "/repository/branches/main")).RunAndReturn(answering(200, `{"commit":{"id":"`+tip+`"}}`)).Once()
+	base.EXPECT().RoundTrip(asking(project + "/repository/merge_base")).RunAndReturn(answering(200, `{"id":"`+string(mergeBase)+`"}`)).Once()
+	calling := serving(t, base, io.Discard, adapter.Options{})
+	_, err := calling.Initialize(ctx, asked)
+	require.NoError(t, err)
+
+	read, err := calling.ReadMessage(ctx, surfacev1.ReadMessageParams{Message: "note_301"})
+	require.NoError(t, err)
+	assert.Equal(t, "d1", *read.Message.Thread)
+	assert.True(t, read.CanWrite)
+	assert.False(t, read.Answered)
+
+	text := "It rounds twice."
+	answer := surfacev1.AnswerParams{Message: "note_301", Change: change, Answer: surfacev1.MessageAnswer{Text: &text}}
+	require.NoError(t, calling.Answer(ctx, answer))
+	require.NoError(t, calling.Answer(ctx, answer), "a retry posts nothing")
+	read, err = calling.ReadMessage(ctx, surfacev1.ReadMessageParams{Message: "note_301"})
+	require.NoError(t, err)
+	assert.True(t, read.Answered)
+
+	now, err := calling.ReadChange(ctx)
+	require.NoError(t, err)
+	require.Len(t, now.Answers, 1)
+	assert.Equal(t, "301", now.Answers[0].To)
+	assert.NotContains(t, now.Answers[0].Text, "<!--")
+	previous, err := calling.ReadPrevious(ctx)
+	require.NoError(t, err)
+	require.Len(t, previous.Threads, 1)
+	assert.Nil(t, previous.Threads[0].ResolvedBy)
+	assert.Equal(t, []surfacev1.Reply{{ID: "301", By: "jo", Role: surfacev1.RoleWriter, Body: "/panel why does it drift?"}}, previous.Threads[0].Replies)
 }

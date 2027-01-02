@@ -31,6 +31,7 @@ type Host interface {
 	PublishDrafts(ctx context.Context, project string, iid int, summary string) error
 	Comment(ctx context.Context, project string, iid int, body string) error
 	Comments(ctx context.Context, project string, iid int, head surfacev1.Revision) ([]gitlab.Comment, error)
+	EditedByOthers(ctx context.Context, project string, iid int) (map[int64]bool, error)
 	UneditedByOthers(ctx context.Context, note, user int64) (body string, unedited bool, err error)
 	EditComment(ctx context.Context, project string, iid int, note int64, body string) error
 	Reply(ctx context.Context, project string, iid int, discussion, body string) error
@@ -46,6 +47,7 @@ type Host interface {
 	RequestChanges(ctx context.Context, path string, iid int) error
 	WithdrawChangeRequest(ctx context.Context, path string, iid int) error
 	ReactWithEyes(ctx context.Context, project string, iid int, user int64) error
+	ReactToCommentWithEyes(ctx context.Context, project string, iid int, note, user int64) error
 }
 
 type Options struct {
@@ -129,6 +131,8 @@ func (a *Adapter) Initialize(ctx context.Context, params surfacev1.InitializePar
 	capabilities.Actions = &surfacev1.CapabilitiesActions{Approve: &approves, RequestChanges: &requests, Check: &a.checks}
 	// A reply on a thread counts by its author's role too, as a comment does.
 	capabilities.PreviousReview = reads.Discussion
+	// Panel answers only people who can write, so it has to read their roles.
+	capabilities.Conversation = reads.Discussion
 	return surfacev1.InitializeResult{Version: speaks[shared], Capabilities: capabilities}, nil
 }
 
@@ -148,7 +152,14 @@ func (a *Adapter) ReadChange(ctx context.Context) (surfacev1.ReadChangeResult, e
 		}
 	}
 	if a.reads.Discussion != nil {
-		if result.Discussion, err = a.discussion(ctx, mr.Head); err != nil {
+		said, err := a.host.Comments(ctx, a.project, a.iid, mr.Head)
+		if err != nil {
+			return surfacev1.ReadChangeResult{}, asRead(err)
+		}
+		if result.Discussion, err = a.discussion(ctx, said); err != nil {
+			return surfacev1.ReadChangeResult{}, err
+		}
+		if result.Answers, err = a.answersIn(ctx, said); err != nil {
 			return surfacev1.ReadChangeResult{}, err
 		}
 	}

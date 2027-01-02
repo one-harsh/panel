@@ -31,9 +31,9 @@ func TestComments_AreEveryPagesOldestFirstWithoutGitLabsOwnNotes(t *testing.T) {
 	sam, kim := Account{ID: 5, Username: "sam"}, Account{ID: 6, Username: "kim"}
 	at := func(minute int) time.Time { return time.Date(2026, 12, 20, 10, minute, 0, 0, time.UTC) }
 	assert.Equal(t, []Comment{
-		{Comment: surfacev1.Comment{ID: "11", Author: "kim", Body: "Ready.", At: at(1)}, By: kim, Internal: true},
-		{Comment: surfacev1.Comment{ID: "12", Author: "sam", Body: "Ship it?", At: at(2)}, By: sam},
-		{Comment: surfacev1.Comment{ID: "14", Author: "kim", Body: "Not yet.", At: at(4)}, By: kim, Internal: true},
+		{Comment: surfacev1.Comment{ID: "11", Author: "kim", Body: "Ready.", At: at(1)}, Note: 11, Discussion: "d1", By: kim, Internal: true},
+		{Comment: surfacev1.Comment{ID: "12", Author: "sam", Body: "Ship it?", At: at(2)}, Note: 12, Discussion: "d2", By: sam},
+		{Comment: surfacev1.Comment{ID: "14", Author: "kim", Body: "Not yet.", At: at(4)}, Note: 14, Discussion: "d2", By: kim, Internal: true},
 	}, comments, "one GitLab does not say is open to every reader counts as internal")
 }
 

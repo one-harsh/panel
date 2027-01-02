@@ -24,3 +24,12 @@ func TestReactWithEyes_ReactsOnceForEachUser(t *testing.T) {
 		require.NoError(t, client.ReactWithEyes(context.Background(), "7", 42, 900), given)
 	}
 }
+
+func TestReactToCommentWithEyes_ReactsToThatComment(t *testing.T) {
+	const reactions = mergeRequest42 + "/notes/3312/award_emoji"
+	client, rt := reaching(t)
+	rt.EXPECT().RoundTrip(asking(reactions + "?per_page=100")).RunAndReturn(replying(200, `[]`, nil)).Once()
+	rt.EXPECT().RoundTrip(sending(t, http.MethodPost, reactions, `{"name":"eyes"}`)).RunAndReturn(replying(201, `{}`, nil)).Once()
+
+	require.NoError(t, client.ReactToCommentWithEyes(context.Background(), "7", 42, 3312, 900))
+}
