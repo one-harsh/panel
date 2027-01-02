@@ -248,7 +248,7 @@ func (c *Convener) settleReported(ctx context.Context, r *reviewing, answered ma
 func (r *reviewing) lastReviewStands() bool {
 	previous := r.request.Previous
 	same := func(a, b review.Finding) bool { return a.ID == b.ID }
-	return r.unmoved() && len(r.findings) == 0 && len(r.shortfalls) == 0 &&
+	return r.unmoved() && changedAround(previous.Change, r.request.Change) == "" && len(r.findings) == 0 && len(r.shortfalls) == 0 &&
 		slices.EqualFunc(stillOpen(r.carried), stillOpen(previous.Findings), same) && len(r.closedRisks) == len(previous.ClosedRisks)
 }
 

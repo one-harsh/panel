@@ -50,7 +50,7 @@ func TestAnswer_AQuestionIsAnsweredFromTheChangeItsLastReviewAndWhatWasAskedBefo
 	code, _, stderr := reviewOnHost(t, settingsPath, answering(t), reviewed)
 	require.Equal(t, 0, code, stderr)
 	m := integration_test.NewModel(t, integration_test.Script{Answer: func(integration_test.Turn) inference.Response {
-		return integration_test.Call("submit_answer", `{"text":"So the total reads plainly.","citations":[{"path":"app/orders.py","start_line":2,"end_line":2}],"may_change_verdict":true}`)
+		return integration_test.Call("submit_answer", `{"text":"So the total reads plainly.","citations":[{"path":"app/orders.py","start_line":2,"end_line":2}],"may_change_verdict":false}`)
 	}})
 	h := hostAnswering(t, map[string]answer{
 		surfacev1.MethodInitialize: result(converses), surfacev1.MethodReadMessage: message("true", "false"), surfacev1.MethodAcknowledge: result(`{}`),
@@ -66,7 +66,7 @@ func TestAnswer_AQuestionIsAnsweredFromTheChangeItsLastReviewAndWhatWasAskedBefo
 	assert.Equal(t, map[string]any{"request": "7"}, h.sent("acknowledge")[0])
 	sent := h.sent("answer")[0]
 	assert.Equal(t, "7", sent["message"])
-	assert.Equal(t, map[string]any{"text": "So the total reads plainly.", "next": "ask_for_review",
+	assert.Equal(t, map[string]any{"text": "So the total reads plainly.",
 		"citations": []any{map[string]any{"path": "app/orders.py", "start_line": 2.0, "end_line": 2.0}}}, sent["answer"])
 	requests := m.Requests(opening.AnswerTask)
 	require.Len(t, requests, 1)
@@ -92,7 +92,7 @@ func TestAnswer_BeforeAnyReviewHasFinishedTheAnswerSaysSo(t *testing.T) {
 	assert.Equal(t, map[string]any{"text": "So the total reads plainly.", "next": "first_review_pending"}, h.sent("answer")[0]["answer"])
 }
 
-func TestAnswer_AReviewIsWantedOnlyOnceTheAnswerThatCallsForItIsPosted(t *testing.T) {
+func TestAnswer_AReviewFollowsOnlyOnceTheAnswerThatCallsForItIsPosted(t *testing.T) {
 	refused := func(int) (string, error) {
 		return "", &jsonrpc.Error{Code: surfacev1.CodeNotPermitted, Message: "it cannot comment"}
 	}
@@ -102,9 +102,9 @@ func TestAnswer_AReviewIsWantedOnlyOnceTheAnswerThatCallsForItIsPosted(t *testin
 		posting answer
 		code    int
 		said    any
-		wanted  bool
+		follows bool
 	}{
-		"the question calls for one": {calls: "true", posting: result(`{}`), said: "review_starting", wanted: true},
+		"the question calls for one": {calls: "true", posting: result(`{}`), said: "review_starting", follows: true},
 		"it does not":                {calls: "false", posting: result(`{}`), said: "first_review_pending"},
 		"a problem before any review": {calls: "false", posting: result(`{}`), said: "first_review_pending",
 			reports: `,"problems":[{"lens":"correctness","severity":"advisory","problem":"p","impact":"i","remedy":"r","citations":[{"path":"app/orders.py","start_line":2,"end_line":2}]}]`},
@@ -119,20 +119,24 @@ func TestAnswer_AReviewIsWantedOnlyOnceTheAnswerThatCallsForItIsPosted(t *testin
 				surfacev1.MethodInitialize: result(converses), surfacev1.MethodReadMessage: message("true", "false"), surfacev1.MethodAcknowledge: result(`{}`),
 				surfacev1.MethodReadChange: result(`{"change":` + change + `,"description":"Name the amount","discussion":[` + asked + `],"answers":[]}`),
 				surfacev1.MethodReadRecord: result(`{}`), surfacev1.MethodAnswer: tc.posting,
+				surfacev1.MethodStillStands: stands(change), surfacev1.MethodPublish: result(`{"threads":[]}`),
 			})
-			file := filepath.Join(t.TempDir(), "wanted")
+			file := filepath.Join(t.TempDir(), "review.json")
 
-			code, stderr := answerOnHost(t, settingsPath, m.Provider, h, "--review-wanted", file)
+			code, stderr := answerOnHost(t, settingsPath, m.Provider, h, "--artifact", file)
 
 			assert.Equal(t, tc.code, code, stderr)
 			sent := h.sent("answer")[0]["answer"].(map[string]any)
 			assert.Equal(t, tc.said, sent["next"])
 			assert.Equal(t, tc.reports != "", sent["record"] != nil, "a problem is kept for the review that can check it")
-			if tc.wanted {
-				assert.FileExists(t, file)
-			} else {
+			calls := []string{"initialize", "read_message", "acknowledge", "read_change", "read_record", "answer"}
+			if !tc.follows {
+				assert.Equal(t, calls, h.asked())
 				assert.NoFileExists(t, file)
+				return
 			}
+			assert.Equal(t, append(calls, "read_change", "read_record", "still_stands", "read_record", "publish"), h.asked())
+			assert.FileExists(t, file)
 		})
 	}
 }
@@ -173,7 +177,7 @@ func TestAnswer_AQuestionNotToAnswerIsLeftAloneAndAFailureIsSaidOnTheChange(t *t
 }
 
 // The change never moves: each review is one somebody asked for.
-func TestAnswer_AProblemItReportsIsCheckedOnceByTheNextReview(t *testing.T) {
+func TestAnswer_AProblemItReportsIsCheckedOnceByTheReviewItStarts(t *testing.T) {
 	const (
 		cited   = `"citations":[{"path":"app/orders.py","start_line":2,"end_line":2}]`
 		recheck = `<assignment role="recheck" lens="correctness"/>`
@@ -206,41 +210,51 @@ func TestAnswer_AProblemItReportsIsCheckedOnceByTheNextReview(t *testing.T) {
 				return writtenArtifact(t, path), h.sent("publish")[0]["record"].(string)
 			}
 			_, record := reviewed("", "", integration_test.NewModel(t, integration_test.Script{}))
-			h := hostAnswering(t, map[string]answer{
+			var h *host
+			given := func() string {
+				answered := h.sent("answer")[0]["answer"].(map[string]any)
+				encoded, err := json.Marshal(map[string]any{"to": "IC_3", "text": answered["text"], "at": "2026-12-30T11:01:00Z", "record": answered["record"]})
+				require.NoError(t, err)
+				return string(encoded)
+			}
+			h = hostAnswering(t, map[string]answer{
 				surfacev1.MethodInitialize: result(converses), surfacev1.MethodReadMessage: message("true", "false"), surfacev1.MethodAcknowledge: result(`{}`),
-				surfacev1.MethodReadChange: reading(""), surfacev1.MethodReadRecord: kept(record), surfacev1.MethodAnswer: result(`{}`),
+				surfacev1.MethodReadChange: func(attempt int) (string, error) {
+					if attempt == 1 {
+						return reading("")(attempt)
+					}
+					return reading(given())(attempt)
+				},
+				surfacev1.MethodReadRecord: kept(record), surfacev1.MethodAnswer: result(`{}`),
+				surfacev1.MethodStillStands: stands(change), surfacev1.MethodPublish: result(`{"threads":[]}`),
 			})
-			scout := integration_test.NewModel(t, integration_test.Script{Answer: func(integration_test.Turn) inference.Response {
-				return integration_test.Call("submit_answer", `{"text":"It reads plainly, but is never rounded.","citations":[],"may_change_verdict":false,"problems":[{"lens":"correctness",`+
-					`"severity":"blocking","problem":"The amount is never rounded.","impact":"Totals drift.","remedy":"Round it.",`+cited+`}]}`)
-			}})
+			model := integration_test.NewModel(t, integration_test.Script{
+				Answer: func(integration_test.Turn) inference.Response {
+					return integration_test.Call("submit_answer", `{"text":"It reads plainly, but is never rounded.","citations":[],"may_change_verdict":false,"problems":[{"lens":"correctness",`+
+						`"severity":"blocking","problem":"The amount is never rounded.","impact":"Totals drift.","remedy":"Round it.",`+cited+`}]}`)
+				},
+				Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
+					if turn.Number == 1 {
+						return integration_test.Call("read_file", `{"path":"app/orders.py"}`)
+					}
+					id := reportedProblem.FindStringSubmatch(openingText(turn.Request))[1]
+					return integration_test.Calls(integration_test.ToolCall("1", "recheck_finding", `{"id":"`+id+`",`+tc.answer+`}`), integration_test.ToolCall("2", "finish", `{}`))
+				},
+			})
+			path := filepath.Join(t.TempDir(), "review.json")
 
-			wanted := filepath.Join(t.TempDir(), "wanted")
-
-			code, stderr := answerOnHost(t, settingsPath, scout.Provider, h, "--review-wanted", wanted)
+			code, stderr := answerOnHost(t, settingsPath, model.Provider, h, "--artifact", path)
 
 			require.Equal(t, 0, code, stderr)
-			answered := h.sent("answer")[0]["answer"].(map[string]any)
-			assert.Equal(t, "review_starting", answered["next"])
-			assert.FileExists(t, wanted)
-			given, err := json.Marshal(map[string]any{"to": "IC_3", "text": answered["text"], "at": "2026-12-30T11:01:00Z", "record": answered["record"]})
-			require.NoError(t, err)
-			specialist := integration_test.NewModel(t, integration_test.Script{Recheck: func(_ review.Lens, turn integration_test.Turn) inference.Response {
-				if turn.Number == 1 {
-					return integration_test.Call("read_file", `{"path":"app/orders.py"}`)
-				}
-				id := reportedProblem.FindStringSubmatch(openingText(turn.Request))[1]
-				return integration_test.Calls(integration_test.ToolCall("1", "recheck_finding", `{"id":"`+id+`",`+tc.answer+`}`), integration_test.ToolCall("2", "finish", `{}`))
-			}})
-
-			second, record := reviewed(record, string(given), specialist)
-
-			assert.Len(t, specialist.Requests(recheck), 2, "it reads the lines, then answers")
+			assert.Equal(t, "review_starting", h.sent("answer")[0]["answer"].(map[string]any)["next"])
+			assert.Len(t, h.sent("acknowledge"), 1)
+			second := writtenArtifact(t, path)
+			assert.Len(t, model.Requests(recheck), 2, "it reads the lines, then answers")
 			assert.Len(t, second.Findings, tc.findings)
 			assert.Equal(t, tc.findings > 0, second.Verdict.Outcome == review.OutcomeBlocked)
 			assert.Contains(t, second.Summary, tc.said)
 			again := integration_test.NewModel(t, integration_test.Script{})
-			third, _ := reviewed(record, string(given), again)
+			third, _ := reviewed(h.sent("publish")[0]["record"].(string), given(), again)
 			assert.NotContains(t, third.Summary, "reported a new problem")
 			for _, request := range again.Requests(recheck) {
 				assert.NotContains(t, openingText(request), "reported_problem", "it is checked once")

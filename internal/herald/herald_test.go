@@ -584,7 +584,7 @@ func TestClosedOf_EachCauseCrossesUnderItsProtocolName(t *testing.T) {
 
 func TestRelay_AnAnswerIsPublishedWhereverTheChangeStandsAndRetriedWhenThatMayHelp(t *testing.T) {
 	adapter := NewMockAdapter(t)
-	text, next, line := "It carries a key.", surfacev1.AnswerNextAskForReview, surfacev1.CodeRefAt(review.SideBase)
+	text, next, line := "It carries a key.", surfacev1.AnswerNextReviewStarting, surfacev1.CodeRefAt(review.SideBase)
 	params := surfacev1.AnswerParams{Message: "7", Change: asReviewed, Answer: surfacev1.MessageAnswer{
 		Text: &text, Next: &next, Citations: []surfacev1.CodeRef{{Path: "a.py", StartLine: 1, EndLine: 2, At: &line}},
 	}}
@@ -598,15 +598,16 @@ func TestRelay_AnAnswerIsPublishedWhereverTheChangeStandsAndRetriedWhenThatMayHe
 }
 
 func TestRelay_AnAnswerSaysOneThingAtMostOfWhatComesNext(t *testing.T) {
-	starting, pending, ask := surfacev1.AnswerNextReviewStarting, surfacev1.AnswerNextFirstReviewPending, surfacev1.AnswerNextAskForReview
+	starting, pending := surfacev1.AnswerNextReviewStarting, surfacev1.AnswerNextFirstReviewPending
 	for name, tc := range map[string]struct {
 		answer review.MessageAnswer
 		want   *surfacev1.AnswerNext
 	}{
-		"nothing":                           {},
-		"a review starts, even the first":   {review.MessageAnswer{MayChangeVerdict: true, Unreviewed: true, ReviewFollows: true}, &starting},
-		"the first review has not finished": {review.MessageAnswer{MayChangeVerdict: true, Unreviewed: true}, &pending},
-		"a new problem and no review":       {review.MessageAnswer{Reported: []review.Finding{{ID: "a1"}}}, &ask},
+		"nothing":                               {},
+		"a review starts, even the first":       {review.MessageAnswer{MayChangeVerdict: true, Unreviewed: true}, &starting},
+		"a review starts for a new problem":     {review.MessageAnswer{Reported: []review.Finding{{ID: "a1"}}}, &starting},
+		"the first review has not finished":     {review.MessageAnswer{Unreviewed: true}, &pending},
+		"a new problem, and no review finished": {review.MessageAnswer{Reported: []review.Finding{{ID: "a1"}}, Unreviewed: true}, &pending},
 	} {
 		t.Run(name, func(t *testing.T) {
 			adapter := NewMockAdapter(t)

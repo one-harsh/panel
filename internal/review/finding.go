@@ -104,10 +104,13 @@ type MessageAnswer struct {
 	Reported []Finding
 	// The question calls for another review.
 	MayChangeVerdict bool
-	// Whoever ran Panel starts that review once the answer is posted.
-	ReviewFollows bool
 	// No review of the change had finished.
 	Unreviewed bool
+}
+
+// A first review has no earlier one to check a reported problem after.
+func (a MessageAnswer) ReviewFollows() bool {
+	return a.MayChangeVerdict || len(a.Reported) > 0 && !a.Unreviewed
 }
 
 type QuoteSource string

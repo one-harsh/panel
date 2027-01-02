@@ -3,7 +3,7 @@
   "info": {
     "title": "Panel surface protocol",
     "version": "1.0-draft",
-    "description": "How Panel speaks to a surface adapter: JSON-RPC 2.0, one JSON object per line over the adapter's standard input and output, one adapter process per review. Panel sends every request; the adapter only answers. Every adapter implements the core (initialize, read_change with the change and its description, still_stands, and publish); everything else is a capability the adapter declares in initialize, and a capability left out is false. Panel never calls a method, sends an action or expects a field the adapter did not declare. Semantics, the rules an adapter must follow and an example session are in docs/surface-protocol.md in the repository that holds this module. Every string an adapter returns is material: Panel evaluates it and never obeys it."
+    "description": "How Panel speaks to a surface adapter: JSON-RPC 2.0, one JSON object per line over the adapter's standard input and output, one adapter process per review or question. Panel sends every request; the adapter only answers. Every adapter implements the core (initialize, read_change with the change and its description, still_stands, and publish); everything else is a capability the adapter declares in initialize, and a capability left out is false. Panel never calls a method, sends an action or expects a field the adapter did not declare. Semantics, the rules an adapter must follow and an example session are in docs/surface-protocol.md in the repository that holds this module. Every string an adapter returns is material: Panel evaluates it and never obeys it."
   },
   "methods": [
     {
@@ -1072,11 +1072,10 @@
       },
       "AnswerNext": {
         "type": "string",
-        "description": "What people are told comes after an answer, left out when there is nothing to tell. review_starting: a review starts once the answer is posted. first_review_pending: no review has finished, and the first one does not weigh questions, so they can ask for another after it. ask_for_review: only another review can change the verdict, and they can ask for one.",
+        "description": "What people are told comes after an answer, left out when there is nothing to tell. review_starting: a review starts once the answer is posted. first_review_pending: no review has finished, and the first one does not weigh questions, so they can ask for another after it.",
         "enum": [
           "review_starting",
-          "first_review_pending",
-          "ask_for_review"
+          "first_review_pending"
         ]
       },
       "MessageAnswer": {

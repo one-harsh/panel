@@ -26,7 +26,7 @@ func panelSaid(body string) github.Message {
 }
 
 func answerSaying(text string) surfacev1.AnswerParams {
-	next := surfacev1.AnswerNextAskForReview
+	next := surfacev1.AnswerNextReviewStarting
 	return surfacev1.AnswerParams{Message: "3312", Change: change, Answer: surfacev1.MessageAnswer{Text: &text, Next: &next}}
 }
 
@@ -110,7 +110,7 @@ func TestAnswer_IsPostedOnce(t *testing.T) {
 
 	assert.Contains(t, posted, layout.KeptMarker(kept))
 	assert.Contains(t, posted, "> /panel why retry?")
-	assert.Contains(t, posted, "**This may change the verdict.** To review again, comment `/panel`.")
+	assert.Contains(t, posted, "**A review of this change is starting.**")
 	host.EXPECT().ConversationMessages(ctx, 42).Return([]github.Message{question, panelSaid(posted)}, nil).Once()
 	require.NoError(t, a.Answer(ctx, answerSaying("It carries a key.")))
 }

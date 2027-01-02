@@ -42,8 +42,6 @@ func MessageAnswer(answer surfacev1.MessageAnswer, question string, change surfa
 	case surfacev1.AnswerNextFirstReviewPending:
 		said = append(said, "*No review of this change has finished yet, and the first one won't take this conversation into account. "+
 			"If it still matters once that review is posted, "+ask+".*")
-	case surfacev1.AnswerNextAskForReview:
-		said = append(said, "**This may change the verdict.** To review again, "+ask+".")
 	}
 	return literal(strings.Join(append(said, "*Read at "+short(change.Head)+".*"), "\n\n"))
 }

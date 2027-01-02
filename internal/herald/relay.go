@@ -85,12 +85,10 @@ func (r *Relay) Answer(ctx context.Context, message string, change surfacev1.Cha
 
 func nextAfter(answer review.MessageAnswer) surfacev1.AnswerNext {
 	switch {
-	case answer.ReviewFollows:
+	case answer.ReviewFollows():
 		return surfacev1.AnswerNextReviewStarting
 	case answer.Unreviewed:
 		return surfacev1.AnswerNextFirstReviewPending
-	case answer.MayChangeVerdict, len(answer.Reported) > 0:
-		return surfacev1.AnswerNextAskForReview
 	}
 	return ""
 }
