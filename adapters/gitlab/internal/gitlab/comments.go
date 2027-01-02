@@ -11,7 +11,10 @@ import (
 // A comment without its author's role, which GitLab does not give with it.
 type Comment struct {
 	surfacev1.Comment
-	By Account
+	Note int64
+	// Every comment is in one, also where Thread names none.
+	Discussion string
+	By         Account
 	// GitLab marks it internal, or does not say that it is not.
 	Internal bool
 }
@@ -38,7 +41,7 @@ func (c *Client) Comments(ctx context.Context, project string, iid int, head sur
 			if each.System {
 				continue
 			}
-			comment := Comment{By: each.Author, Internal: each.Internal == nil || *each.Internal, Comment: surfacev1.Comment{
+			comment := Comment{Note: each.ID, Discussion: on.ID, By: each.Author, Internal: each.Internal == nil || *each.Internal, Comment: surfacev1.Comment{
 				ID: strconv.FormatInt(each.ID, 10), Author: each.Author.Username, Body: each.Body, At: each.CreatedAt}}
 			// GitLab turns any comment into a thread once someone replies to it.
 			// One about no file is still said on the change itself, so its thread

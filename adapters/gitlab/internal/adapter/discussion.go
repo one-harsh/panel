@@ -5,14 +5,11 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/one-harsh/panel/adapters/gitlab/internal/gitlab"
 	surfacev1 "github.com/one-harsh/panel/protocol/surface/v1"
 )
 
-func (a *Adapter) discussion(ctx context.Context, head surfacev1.Revision) ([]surfacev1.Comment, error) {
-	said, err := a.host.Comments(ctx, a.project, a.iid, head)
-	if err != nil {
-		return nil, asRead(err)
-	}
+func (a *Adapter) discussion(ctx context.Context, said []gitlab.Comment) ([]surfacev1.Comment, error) {
 	var comments []surfacev1.Comment
 	internal, unknown := 0, 0
 	refusedFor := map[int64]bool{}
@@ -20,16 +17,14 @@ func (a *Adapter) discussion(ctx context.Context, head surfacev1.Revision) ([]su
 		switch {
 		case each.By.ID == a.user:
 			continue
-		// A finding may quote a comment, and everyone who can read the merge
-		// request can read the finding.
-		case each.Internal && !a.options.IncludeConfidential:
+		case !a.mayUse(each):
 			internal++
 			continue
 		case refusedFor[each.By.ID]:
 			unknown++
 			continue
 		}
-		each.Role, err = a.role(ctx, each.By)
+		role, err := a.role(ctx, each.By)
 		// A comment counts for as much as its writer's role, so a writer the
 		// token may not ask about is left out, and only that writer: anyone can
 		// comment, and one private profile must not take the others' comments.
@@ -42,6 +37,7 @@ func (a *Adapter) discussion(ctx context.Context, head surfacev1.Revision) ([]su
 		if err != nil {
 			return nil, asRead(err)
 		}
+		each.Role = role
 		comments = append(comments, each.Comment)
 	}
 	if internal > 0 {
@@ -51,4 +47,10 @@ func (a *Adapter) discussion(ctx context.Context, head surfacev1.Revision) ([]su
 		fmt.Fprintf(a.log, "panel-gitlab: left out %d comment(s) whose writers the token may not ask about\n", unknown)
 	}
 	return comments, nil
+}
+
+// A finding or an answer may quote a comment, and everyone who can read the
+// merge request can read them.
+func (a *Adapter) mayUse(said gitlab.Comment) bool {
+	return !said.Internal || a.options.IncludeConfidential
 }

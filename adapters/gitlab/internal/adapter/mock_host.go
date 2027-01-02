@@ -738,6 +738,66 @@ func (_c *MockHost_EditComment_Call) RunAndReturn(run func(context.Context, stri
 	return _c
 }
 
+// EditedByOthers provides a mock function with given fields: ctx, project, iid
+func (_m *MockHost) EditedByOthers(ctx context.Context, project string, iid int) (map[int64]bool, error) {
+	ret := _m.Called(ctx, project, iid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for EditedByOthers")
+	}
+
+	var r0 map[int64]bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) (map[int64]bool, error)); ok {
+		return rf(ctx, project, iid)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int) map[int64]bool); ok {
+		r0 = rf(ctx, project, iid)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]bool)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = rf(ctx, project, iid)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockHost_EditedByOthers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'EditedByOthers'
+type MockHost_EditedByOthers_Call struct {
+	*mock.Call
+}
+
+// EditedByOthers is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+func (_e *MockHost_Expecter) EditedByOthers(ctx interface{}, project interface{}, iid interface{}) *MockHost_EditedByOthers_Call {
+	return &MockHost_EditedByOthers_Call{Call: _e.mock.On("EditedByOthers", ctx, project, iid)}
+}
+
+func (_c *MockHost_EditedByOthers_Call) Run(run func(ctx context.Context, project string, iid int)) *MockHost_EditedByOthers_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int))
+	})
+	return _c
+}
+
+func (_c *MockHost_EditedByOthers_Call) Return(_a0 map[int64]bool, _a1 error) *MockHost_EditedByOthers_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockHost_EditedByOthers_Call) RunAndReturn(run func(context.Context, string, int) (map[int64]bool, error)) *MockHost_EditedByOthers_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // HasRequestedChanges provides a mock function with given fields: ctx, path, iid, user
 func (_m *MockHost) HasRequestedChanges(ctx context.Context, path string, iid int, user int64) (bool, error) {
 	ret := _m.Called(ctx, path, iid, user)
@@ -1073,6 +1133,56 @@ func (_c *MockHost_PublishDrafts_Call) Return(_a0 error) *MockHost_PublishDrafts
 }
 
 func (_c *MockHost_PublishDrafts_Call) RunAndReturn(run func(context.Context, string, int, string) error) *MockHost_PublishDrafts_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ReactToCommentWithEyes provides a mock function with given fields: ctx, project, iid, note, user
+func (_m *MockHost) ReactToCommentWithEyes(ctx context.Context, project string, iid int, note int64, user int64) error {
+	ret := _m.Called(ctx, project, iid, note, user)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReactToCommentWithEyes")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int, int64, int64) error); ok {
+		r0 = rf(ctx, project, iid, note, user)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockHost_ReactToCommentWithEyes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReactToCommentWithEyes'
+type MockHost_ReactToCommentWithEyes_Call struct {
+	*mock.Call
+}
+
+// ReactToCommentWithEyes is a helper method to define mock.On call
+//   - ctx context.Context
+//   - project string
+//   - iid int
+//   - note int64
+//   - user int64
+func (_e *MockHost_Expecter) ReactToCommentWithEyes(ctx interface{}, project interface{}, iid interface{}, note interface{}, user interface{}) *MockHost_ReactToCommentWithEyes_Call {
+	return &MockHost_ReactToCommentWithEyes_Call{Call: _e.mock.On("ReactToCommentWithEyes", ctx, project, iid, note, user)}
+}
+
+func (_c *MockHost_ReactToCommentWithEyes_Call) Run(run func(ctx context.Context, project string, iid int, note int64, user int64)) *MockHost_ReactToCommentWithEyes_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(int), args[3].(int64), args[4].(int64))
+	})
+	return _c
+}
+
+func (_c *MockHost_ReactToCommentWithEyes_Call) Return(_a0 error) *MockHost_ReactToCommentWithEyes_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockHost_ReactToCommentWithEyes_Call) RunAndReturn(run func(context.Context, string, int, int64, int64) error) *MockHost_ReactToCommentWithEyes_Call {
 	_c.Call.Return(run)
 	return _c
 }

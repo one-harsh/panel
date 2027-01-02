@@ -16,7 +16,7 @@ The token needs the `api` scope, which allows everything the account's role does
 
 | Role | What Panel uses it for | What a stolen token could do |
 |---|---|---|
-| Reporter | Reviews and threads | Comment as Panel, and forge its record |
+| Reporter | Reviews, threads and answers | Comment as Panel, and forge its record |
 | Developer, optional | The check, approvals and requests for changes | Push to any branch that is not protected, and approve with effect |
 
 Unlike GitHub's, this token is long-lived and nothing revokes it when Panel stops. Give it an expiry date, and keep the role no higher than needed: the adapter does not warn about one that is.

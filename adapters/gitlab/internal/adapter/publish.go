@@ -357,11 +357,18 @@ const maxBody = 1_000_000
 func (a *Adapter) summaryOf(params surfacev1.PublishParams, shown visible, marker string) (string, error) {
 	host := a.hostOf(params.Change.Head, shown, marker)
 	body := layout.Markdown(params.Review, layout.GitLab.On(host), true) + "\n"
-	if length := utf8.RuneCountInString(body + marker); length > maxBody {
-		return "", &surfacev1.CouldNotPublish{
-			Message: fmt.Sprintf("the review is %d characters long, and GitLab takes at most %d in one comment", length, maxBody)}
+	if err := fitting("the review", body+marker); err != nil {
+		return "", err
 	}
 	return body + a.hiddenRecord(params.Record, maxBody-len(body+marker)) + marker, nil
+}
+
+func fitting(what, body string) error {
+	if length := utf8.RuneCountInString(body); length > maxBody {
+		return &surfacev1.CouldNotPublish{
+			Message: fmt.Sprintf("%s is %d characters long, and GitLab takes at most %d in one comment", what, length, maxBody)}
+	}
+	return nil
 }
 
 func (a *Adapter) hostOf(head surfacev1.Revision, shown visible, marker string) layout.Host {

@@ -97,7 +97,7 @@ func (c *Client) DiscussionsBy(ctx context.Context, project string, iid int, aut
 	if len(own) == 0 {
 		return nil, nil
 	}
-	edited, err := c.editedByOthers(ctx, project, iid)
+	edited, err := c.EditedByOthers(ctx, project, iid)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +116,7 @@ const editors = `query($project: ID!, $iid: String!, $after: String) { projects(
 // Every comment on the merge request, and whether someone other than its author
 // may have edited it. Only GraphQL says who edited one.
 // https://docs.gitlab.com/api/graphql/reference/objects/#note
-func (c *Client) editedByOthers(ctx context.Context, project string, iid int) (map[int64]bool, error) {
+func (c *Client) EditedByOthers(ctx context.Context, project string, iid int) (map[int64]bool, error) {
 	edited := map[int64]bool{}
 	var after *string
 	for range transport.MaxPages {
